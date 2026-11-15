@@ -74,6 +74,7 @@ export {
 } from './modules/redis/api'
 export {
   fetchPostgresClusters,
+  fetchPostgresManagedDatabaseCandidates,
   fetchPostgresCluster,
   fetchPostgresCapabilities,
   createPostgresCluster,
@@ -132,3 +133,16 @@ export {
   previewTenantInvitation,
   acceptTenantInvitation,
 } from './modules/tenants/api'
+
+export {
+  createSeaweedFS,
+  getSeaweedFS,
+  listSeaweedFS,
+  getSeaweedFSCapacity,
+  updateSeaweedFSTags,
+  listSeaweedFSBuckets,
+  createSeaweedFSBucket,
+  updateSeaweedFSLifecycle,
+  rotateSeaweedFSBucketKey,
+  revealSeaweedFSCredential,
+} from './modules/seaweedfs/api'
