@@ -602,7 +602,8 @@ with `lab`. The backend manifest and receipt record the mode, filter and exclude
 `check-backend-reports` rejects evidence whose mode does not match its profile, so a stub run never
 stands in for a lab run. CI uses the same classification; manual
 workflow_dispatch and the nightly schedule (00:23 UTC on `master`) force full. Pushes do not cancel
-a nightly run.
+a nightly run. PR shell tests exercise local fixtures. Live PostgreSQL backup recovery and
+SeaweedFS acceptance run in the full profile after lab verification.
 Plain `dotnet test` still discovers all .NET projects in Pole.slnx.
 
 Each group runs with a separate project concurrency limit. Local defaults are Fast 4,
