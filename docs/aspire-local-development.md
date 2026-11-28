@@ -27,7 +27,9 @@ because the replica-set config persisted in its volume records that hostname as 
 Persistent volumes are isolated per worktree. Aspire suffixes persistent container names with a
 hash of the AppHost project path, and the AppHost names each data volume with the same hash, for
 example `pole-mongo-<hash>-data`. Separate worktrees therefore never share local data. Host ports
-remain fixed, so run only one worktree's AppHost at a time.
+remain fixed, and persistent containers keep them bound after their AppHost stops. Before starting
+another worktree's AppHost, stop the previous worktree's persistent containers (list them with
+`podman ps --filter name=pole-` or `docker ps --filter name=pole-`).
 
 Pole validates and loads the complete envelope-encryption key ring before migrations or background
 jobs start. A missing or invalid key is an intentional fail-closed startup error; AppHost never
