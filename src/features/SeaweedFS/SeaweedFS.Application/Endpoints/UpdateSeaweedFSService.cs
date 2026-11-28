@@ -49,14 +49,14 @@ public sealed class UpdateSeaweedFSServiceValidator : AbstractValidator<UpdateSe
 }
 
 public sealed class UpdateSeaweedFSServiceHandler(
-    SeaweedFSMutations mutations
+    SeaweedFSServiceMutations mutations
 ) : IMediatorOutcomeHandler<UpdateSeaweedFSServiceRequest, UpdateSeaweedFSServiceOutcome>
 {
     public async Task<UpdateSeaweedFSServiceOutcome> HandleAsync(
         UpdateSeaweedFSServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await mutations.UpdateAsync(
+        var result = await mutations.UpdateTagsAsync(
             request.TenantId,
             request.Id,
             request.Body.ExpectedRevision,
@@ -67,9 +67,6 @@ public sealed class UpdateSeaweedFSServiceHandler(
             SeaweedFSServiceDto value => value,
             SeaweedFSNotFound value => value,
             SeaweedFSConflict value => value,
-            SeaweedFSCredentialFailure => throw new InvalidOperationException(
-                "Unexpected credential operation in resource mutation."),
-            SeaweedFSBucketDto => throw new InvalidOperationException("Unexpected resource type in mutation result.")
         };
     }
 }

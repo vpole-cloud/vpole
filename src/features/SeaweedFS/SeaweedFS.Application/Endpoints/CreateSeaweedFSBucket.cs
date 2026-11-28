@@ -56,14 +56,14 @@ public sealed class CreateSeaweedFSBucketValidator : AbstractValidator<CreateSea
 }
 
 public sealed class CreateSeaweedFSBucketHandler(
-    SeaweedFSMutations mutations
+    SeaweedFSBucketMutations mutations
 ) : IMediatorOutcomeHandler<CreateSeaweedFSBucketRequest, CreateSeaweedFSBucketOutcome>
 {
     public async Task<CreateSeaweedFSBucketOutcome> HandleAsync(
         CreateSeaweedFSBucketRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await mutations.CreateBucketAsync(
+        var result = await mutations.CreateAsync(
             request.TenantId,
             request.Id,
             request.Body.Name,
@@ -74,7 +74,6 @@ public sealed class CreateSeaweedFSBucketHandler(
             SeaweedFSNotFound value => value,
             SeaweedFSConflict value => value,
             SeaweedFSCredentialFailure value => value,
-            SeaweedFSServiceDto => throw new InvalidOperationException("Unexpected resource type in mutation result.")
         };
     }
 }

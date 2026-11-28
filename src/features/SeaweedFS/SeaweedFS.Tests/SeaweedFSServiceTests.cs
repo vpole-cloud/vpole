@@ -137,4 +137,73 @@ public sealed class SeaweedFSServiceTests
         Assert.False(new CreateSeaweedFSServiceRequestBodyValidator().Validate(create).IsValid);
         Assert.False(new UpdateSeaweedFSServiceValidator().Validate(update).IsValid);
     }
+
+    [Fact]
+    public void Restore_is_available_only_before_the_stored_deadline()
+    {
+        var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
+        var deleting = NewService().BeginDeletion(now, TimeSpan.FromHours(6));
+
+        var restored = deleting.Restore(now.AddHours(5));
+
+        Assert.IsType<ActiveSeaweedFSLifecycle>(restored.Lifecycle);
+        Assert.Equal(deleting.Revision + 1, restored.Revision);
+        Assert.False(deleting.Lifecycle.IsRestorable(now.AddHours(6)));
+        Assert.Throws<InvalidOperationException>(() => deleting.Restore(now.AddHours(6)));
+    }
+
+    [Fact]
+    public void Purge_keeps_a_deleted_bucket_deadline_and_active_buckets_inherit_the_instance_purge()
+    {
+        var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
+        var service = NewService();
+        var instancePurge = Assert.IsType<PurgingSeaweedFSLifecycle>(
+            service.BeginDeletion(now, TimeSpan.FromHours(6)).BeginPurge().Lifecycle);
+        var bucket = SeaweedFSBucket.Create(service.TenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+        var deletedBucket = bucket.BeginDeletion(now.AddHours(-1), TimeSpan.FromHours(2));
+
+        var inherited = bucket.BeginPurge(instancePurge);
+        var own = deletedBucket.BeginPurge(instancePurge);
+
+        Assert.Same(instancePurge, inherited.Lifecycle);
+        Assert.Equal(now.AddHours(1), Assert.IsType<PurgingSeaweedFSLifecycle>(own.Lifecycle).DeletionDeadlineUtc);
+        Assert.Throws<InvalidOperationException>(() => bucket.BeginPurge());
+    }
+
+    [Fact]
+    public void Tombstones_release_the_name_only_after_purge()
+    {
+        var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
+        var service = NewService();
+        Assert.Throws<InvalidOperationException>(() => service.Tombstone(now));
+
+        var tombstone = service.BeginDeletion(now, TimeSpan.Zero).BeginPurge().Tombstone(now);
+
+        Assert.IsType<DeletedSeaweedFSLifecycle>(tombstone.Lifecycle);
+        Assert.False(tombstone.ReservesName);
+    }
+
+    [Fact]
+    public void Tags_and_credentials_change_only_while_active()
+    {
+        var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
+        var service = NewService();
+        var bucket = SeaweedFSBucket.Create(service.TenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+
+        Assert.Equal(2, bucket.RotateCredentials().Revision);
+        Assert.Equal(["blue"], service.ReplaceTags(["blue"]).Tags);
+        Assert.Throws<InvalidOperationException>(() =>
+            service.BeginDeletion(now, TimeSpan.FromHours(1)).ReplaceTags(["blue"]));
+        Assert.Throws<InvalidOperationException>(() =>
+            bucket.BeginDeletion(now, TimeSpan.FromHours(1)).RotateCredentials());
+    }
+
+    private static SeaweedFSService NewService() => SeaweedFSFactory.Create(
+        ObjectId.GenerateNewId().ToString(),
+        "test",
+        ObjectId.GenerateNewId().ToString(),
+        new(SeaweedFSMode.SingleNode, new(10, ObjectId.GenerateNewId().ToString()), new EmbeddedSeaweedFSMetadata()),
+        ImmutableHashSet<string>.Empty,
+        ObjectId.GenerateNewId().ToString(),
+        new(100, 128, 4, 12));
 }

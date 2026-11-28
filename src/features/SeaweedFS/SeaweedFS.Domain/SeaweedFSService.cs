@@ -63,6 +63,28 @@ public sealed record DeletedSeaweedFSLifecycle(
     DateTime DeletedAtUtc
 ) : SeaweedFSLifecycle;
 
+public static class SeaweedFSLifecycleTransitions
+{
+    public static DeletingSeaweedFSLifecycle BeginDeletion(DateTime nowUtc, TimeSpan retention)
+    {
+        if (retention < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(retention));
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("UTC required.", nameof(nowUtc));
+        return new(nowUtc, nowUtc.Add(retention));
+    }
+
+    /// <summary>Restoring is possible only while the stored deletion deadline has not passed.</summary>
+    public static bool IsRestorable(this SeaweedFSLifecycle lifecycle, DateTime nowUtc) =>
+        lifecycle is DeletingSeaweedFSLifecycle deleting && nowUtc < deleting.DeletionDeadlineUtc;
+
+    public static bool IsPurgeDue(this SeaweedFSLifecycle lifecycle, DateTime nowUtc) =>
+        lifecycle is DeletingSeaweedFSLifecycle deleting && nowUtc >= deleting.DeletionDeadlineUtc;
+
+    public static PurgingSeaweedFSLifecycle BeginPurge(this DeletingSeaweedFSLifecycle deleting) =>
+        new(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
+}
+
 public sealed record SeaweedFSService(
     [property: BsonId, BsonRepresentation(BsonType.ObjectId)]
     string Id,
@@ -78,19 +100,50 @@ public sealed record SeaweedFSService(
     bool ReservesName
 ) : ITenantOwned
 {
+    public bool IsActive => Lifecycle is ActiveSeaweedFSLifecycle;
+
+    public SeaweedFSService ReplaceTags(ImmutableHashSet<string> tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        EnsureActive();
+        return NextRevision() with { Tags = tags };
+    }
+
+    /// <summary>Bucket changes advance the instance revision so the deployment applies them.</summary>
+    public SeaweedFSService NextRevision() => this with { Revision = checked(Revision + 1) };
+
     public SeaweedFSService BeginDeletion(DateTime nowUtc, TimeSpan retention)
     {
         if (Lifecycle is not ActiveSeaweedFSLifecycle)
             return this;
-        if (retention < TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(retention));
-        if (nowUtc.Kind != DateTimeKind.Utc)
-            throw new ArgumentException("UTC required.", nameof(nowUtc));
-        return this with
-        {
-            Revision = checked(Revision + 1),
-            Lifecycle = new DeletingSeaweedFSLifecycle(nowUtc, nowUtc.Add(retention))
-        };
+        return NextRevision() with { Lifecycle = SeaweedFSLifecycleTransitions.BeginDeletion(nowUtc, retention) };
+    }
+
+    public SeaweedFSService Restore(DateTime nowUtc)
+    {
+        if (!Lifecycle.IsRestorable(nowUtc))
+            throw new InvalidOperationException("SeaweedFS instance is not restorable.");
+        return NextRevision() with { Lifecycle = new ActiveSeaweedFSLifecycle() };
+    }
+
+    public SeaweedFSService BeginPurge()
+    {
+        if (Lifecycle is not DeletingSeaweedFSLifecycle deleting)
+            throw new InvalidOperationException("Only a deleting SeaweedFS instance can begin purge.");
+        return NextRevision() with { Lifecycle = deleting.BeginPurge() };
+    }
+
+    public SeaweedFSService Tombstone(DateTime nowUtc)
+    {
+        if (Lifecycle is not PurgingSeaweedFSLifecycle)
+            throw new InvalidOperationException("Only a purging SeaweedFS instance can be tombstoned.");
+        return NextRevision() with { Lifecycle = new DeletedSeaweedFSLifecycle(nowUtc), ReservesName = false };
+    }
+
+    private void EnsureActive()
+    {
+        if (Lifecycle is not ActiveSeaweedFSLifecycle)
+            throw new InvalidOperationException("SeaweedFS instance is not active.");
     }
 }
 

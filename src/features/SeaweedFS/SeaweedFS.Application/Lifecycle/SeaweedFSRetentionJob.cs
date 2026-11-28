@@ -11,6 +11,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Mongo;
+using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Events;
 using Pole.Features.Secrets.Contracts;
@@ -132,18 +133,14 @@ public sealed class SeaweedFSRetentionJob(
         transactions.InvokeOutcomeAsync<SeaweedFSRetentionOutcome>(
             async (tx, token) =>
             {
-                if (service.Lifecycle is not DeletingSeaweedFSLifecycle deleting)
+                if (service.Lifecycle is not DeletingSeaweedFSLifecycle)
                     return tx.Commit(new SeaweedFSRetentionProcessed());
                 if (await fence(
                         new(service.TenantId, SeaweedFSResourceDeployment.ResourceType, service.Id),
                         tx.Session,
                         token) is null)
                     return tx.Abort(new SeaweedFSRetentionConflict());
-                var replacement = service with
-                {
-                    Revision = checked(service.Revision + 1),
-                    Lifecycle = new PurgingSeaweedFSLifecycle(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc)
-                };
+                var replacement = service.BeginPurge();
                 var replaced = await services.ReplaceOneAsync(
                     tx.Session,
                     SeaweedFSFilters.AtRevision(service),
@@ -153,15 +150,16 @@ public sealed class SeaweedFSRetentionJob(
                     return tx.Abort(new SeaweedFSRetentionConflict());
                 var children = await buckets.Find(tx.Session, SeaweedFSFilters.Buckets(service.TenantId, service.Id))
                     .ToListAsync(token);
-                foreach (var bucket in children.Where(x => x.Lifecycle is not DeletedSeaweedFSLifecycle))
+                var instancePurge = (PurgingSeaweedFSLifecycle)replacement.Lifecycle;
+                var now = clock.GetUtcNow().UtcDateTime;
+                var unpurged = children.Where(x =>
+                    x.Lifecycle is not (DeletedSeaweedFSLifecycle or PurgingSeaweedFSLifecycle));
+                foreach (var bucket in unpurged)
                 {
-                    if (bucket.Lifecycle is DeletingSeaweedFSLifecycle retained &&
-                        retained.DeletionDeadlineUtc > clock.GetUtcNow().UtcDateTime)
+                    // A bucket deleted before its instance keeps its own deadline.
+                    if (bucket.Lifecycle is DeletingSeaweedFSLifecycle && !bucket.Lifecycle.IsPurgeDue(now))
                         continue;
-                    var lifecycle = bucket.Lifecycle is DeletingSeaweedFSLifecycle childDeletion
-                        ? new PurgingSeaweedFSLifecycle(childDeletion.RequestedAtUtc, childDeletion.DeletionDeadlineUtc)
-                        : replacement.Lifecycle;
-                    var purging = bucket with { Revision = checked(bucket.Revision + 1), Lifecycle = lifecycle };
+                    var purging = bucket.BeginPurge(instancePurge);
                     if ((await buckets.ReplaceOneAsync(
                             tx.Session,
                             SeaweedFSFilters.BucketAtRevision(bucket),
@@ -170,22 +168,18 @@ public sealed class SeaweedFSRetentionJob(
                         return tx.Abort(new SeaweedFSRetentionConflict());
                 }
 
-                await ChangedAsync(tx.Session, replacement, "PurgeStarted", null, token);
+                await ChangedAsync(tx.Session, replacement, SeaweedFSChangeOperations.PurgeStarted, null, token);
                 return tx.Commit(new SeaweedFSRetentionProcessed());
             },
             ct);
 
     private async Task PurgeBucketAsync(SeaweedFSBucket bucket, CancellationToken ct)
     {
-        if (bucket.Lifecycle is DeletingSeaweedFSLifecycle deleting)
+        if (bucket.Lifecycle is DeletingSeaweedFSLifecycle)
         {
-            if (deleting.DeletionDeadlineUtc > clock.GetUtcNow().UtcDateTime)
+            if (!bucket.Lifecycle.IsPurgeDue(clock.GetUtcNow().UtcDateTime))
                 return;
-            var replacement = bucket with
-            {
-                Revision = checked(bucket.Revision + 1),
-                Lifecycle = new PurgingSeaweedFSLifecycle(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc)
-            };
+            var replacement = bucket.BeginPurge();
             var transitioned = await transactions.InvokeOutcomeAsync<SeaweedFSRetentionOutcome>(
                 async (tx, token) =>
                 {
@@ -201,7 +195,12 @@ public sealed class SeaweedFSRetentionJob(
                             replacement,
                             cancellationToken: token)).ModifiedCount != 1)
                         return tx.Abort(new SeaweedFSRetentionConflict());
-                    await ChangedAsync(tx.Session, service, "BucketPurgeStarted", bucket.Id, token);
+                    await ChangedAsync(
+                        tx.Session,
+                        service,
+                        SeaweedFSChangeOperations.BucketPurgeStarted,
+                        bucket.Id,
+                        token);
                     return tx.Commit(new SeaweedFSRetentionProcessed());
                 },
                 ct);
@@ -218,11 +217,7 @@ public sealed class SeaweedFSRetentionJob(
         await transactions.InvokeOutcomeAsync<SeaweedFSRetentionOutcome>(
             async (tx, token) =>
             {
-                var tombstone = bucket with
-                {
-                    Revision = checked(bucket.Revision + 1),
-                    Lifecycle = new DeletedSeaweedFSLifecycle(clock.GetUtcNow().UtcDateTime), ReservesName = false
-                };
+                var tombstone = bucket.Tombstone(clock.GetUtcNow().UtcDateTime);
                 if ((await buckets.ReplaceOneAsync(
                         tx.Session,
                         SeaweedFSFilters.BucketAtRevision(bucket),
@@ -239,7 +234,7 @@ public sealed class SeaweedFSRetentionJob(
                     .Find(tx.Session, SeaweedFSFilters.ById(bucket.TenantId, bucket.SeaweedFSId))
                     .FirstOrDefaultAsync(token);
                 if (service is not null)
-                    await ChangedAsync(tx.Session, service, "BucketPurged", bucket.Id, token);
+                    await ChangedAsync(tx.Session, service, SeaweedFSChangeOperations.BucketPurged, bucket.Id, token);
                 return tx.Commit(new SeaweedFSRetentionProcessed());
             },
             ct);
@@ -324,11 +319,7 @@ public sealed class SeaweedFSRetentionJob(
                     return tx.Abort(new SeaweedFSRetentionConflict());
                 if (await fence(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) is null)
                     return tx.Abort(new SeaweedFSRetentionConflict());
-                var tombstone = service with
-                {
-                    Revision = checked(service.Revision + 1),
-                    Lifecycle = new DeletedSeaweedFSLifecycle(clock.GetUtcNow().UtcDateTime), ReservesName = false
-                };
+                var tombstone = service.Tombstone(clock.GetUtcNow().UtcDateTime);
                 if ((await services.ReplaceOneAsync(
                         tx.Session,
                         SeaweedFSFilters.AtRevision(service),
@@ -357,7 +348,7 @@ public sealed class SeaweedFSRetentionJob(
                         new(charge.CpuMillis, charge.MemoryMi, charge.Instances, charge.StorageGb)),
                     tx.Session,
                     token);
-                await ChangedAsync(tx.Session, tombstone, "Purged", null, token);
+                await ChangedAsync(tx.Session, tombstone, SeaweedFSChangeOperations.Purged, null, token);
                 return tx.Commit(new SeaweedFSRetentionProcessed());
             },
             ct);
@@ -368,18 +359,5 @@ public sealed class SeaweedFSRetentionJob(
         SeaweedFSService service,
         string operation,
         string? bucketId,
-        CancellationToken ct) => outbox(
-        session,
-        [
-            OutboxWrite.Create(
-                new SeaweedFSServiceChangedEvent(
-                    service.Id,
-                    service.Name,
-                    service.ResourceGroupId,
-                    service.Revision,
-                    operation,
-                    EventCore.Create(service.TenantId),
-                    bucketId))
-        ],
-        ct);
+        CancellationToken ct) => outbox(session, [SeaweedFSInstanceChanges.Changed(service, operation, bucketId)], ct);
 }

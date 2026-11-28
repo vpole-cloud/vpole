@@ -35,7 +35,9 @@ public static class SeaweedFSFeatureRegistration
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, SeaweedFSServiceCountQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, SeaweedFSStorageGbQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, SeaweedFSQuotaProfile>());
-        services.AddScoped<SeaweedFSMutations>();
+        services.AddScoped<SeaweedFSInstanceChanges>();
+        services.AddScoped<SeaweedFSServiceMutations>();
+        services.AddScoped<SeaweedFSBucketMutations>();
         services.AddScoped<SeaweedFSQueries>();
         services.AddScoped<SeaweedFSAudit>();
         services.AddScoped<SeaweedFSRetentionJob>();

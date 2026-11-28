@@ -39,14 +39,14 @@ public sealed class DeleteSeaweedFSBucketValidator : AbstractValidator<DeleteSea
 }
 
 public sealed class DeleteSeaweedFSBucketHandler(
-    SeaweedFSMutations mutations
+    SeaweedFSBucketMutations mutations
 ) : IMediatorOutcomeHandler<DeleteSeaweedFSBucketRequest, DeleteSeaweedFSBucketOutcome>
 {
     public async Task<DeleteSeaweedFSBucketOutcome> HandleAsync(
         DeleteSeaweedFSBucketRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await mutations.DeleteBucketAsync(
+        var result = await mutations.DeleteAsync(
             request.TenantId,
             request.Id,
             request.BucketId,
@@ -57,9 +57,6 @@ public sealed class DeleteSeaweedFSBucketHandler(
             SeaweedFSBucketDto value => value,
             SeaweedFSNotFound value => value,
             SeaweedFSConflict value => value,
-            SeaweedFSCredentialFailure => throw new InvalidOperationException(
-                "Unexpected credential operation in resource mutation."),
-            SeaweedFSServiceDto => throw new InvalidOperationException("Unexpected resource type in mutation result.")
         };
     }
 }
