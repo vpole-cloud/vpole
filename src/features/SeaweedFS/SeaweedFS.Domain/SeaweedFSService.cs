@@ -126,9 +126,10 @@ public sealed record SeaweedFSService(
     /// <summary>Bucket changes advance the instance revision so the deployment applies them.</summary>
     public SeaweedFSService NextRevision() => this with { Revision = checked(Revision + 1) };
 
+    /// <summary>Starts retained deletion of an active instance, or of a prepared one removed from its source.</summary>
     public SeaweedFSService BeginDeletion(DateTime nowUtc, TimeSpan retention)
     {
-        if (Lifecycle is not ActiveSeaweedFSLifecycle)
+        if (Lifecycle is not (ActiveSeaweedFSLifecycle or PreparedSeaweedFSLifecycle))
             return this;
         return NextRevision() with { Lifecycle = SeaweedFSLifecycleTransitions.BeginDeletion(nowUtc, retention) };
     }

@@ -27,6 +27,8 @@ using Pole.Features.Quotas.Application;
 using Pole.Features.Quotas.Application.Common;
 using Pole.Features.RedisServices.Application;
 using Pole.Features.RedisServices.Migrations;
+using Pole.Features.SeaweedFS.Application;
+using Pole.Features.SeaweedFS.Migrations;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Migrations;
 using Pole.Features.ResourceDeployments.Application;
@@ -77,6 +79,7 @@ public static class TestServiceProviderFactory
         typeof(StorageProfileEndpoints).Assembly,
         typeof(TenantEndpoints).Assembly,
         typeof(UserEndpoints).Assembly,
+        typeof(SeaweedFSFeatureRegistration).Assembly,
     ];
 
     public static ServiceProvider Create(
@@ -90,6 +93,7 @@ public static class TestServiceProviderFactory
                 new Dictionary<string, string?>
                 {
                     ["kubernetes:NamespaceNamePrefix"] = "test",
+                    ["SeaweedFS:DeletionRetention"] = "00:00:01",
                 })
             .Build();
         var services = new ServiceCollection();
@@ -116,6 +120,7 @@ public static class TestServiceProviderFactory
         services.AddResourceDeploymentsFeature(configuration);
         services.AddResourceGroupsFeature(configuration);
         services.AddRedisServicesFeature();
+        services.AddSeaweedFSFeature();
         services.AddPostgresFeature(configuration);
         services.AddBackupsFeature();
         services.AddResourceConnectionsFeature();
@@ -152,6 +157,7 @@ public static class TestServiceProviderFactory
         services.AddSingleton(TestEnvelopeEncryption.Create());
         services.AddFeatureMigrations("pole.postgres", typeof(PostgresNameIndexesMigration).Assembly);
         services.AddFeatureMigrations("pole.redis", typeof(RedisNameIndexesMigration).Assembly);
+        services.AddFeatureMigrations("pole.seaweedfs", typeof(SeaweedFSSchemaMigration).Assembly);
         services.AddMigrations(
         [
             .. PolePlatform.MigrationAssemblies,
