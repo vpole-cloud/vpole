@@ -25,6 +25,8 @@ public sealed record SeaweedFSSpecDto(
         Mode == SeaweedFSMode.SingleNode ? new EmbeddedSeaweedFSMetadata() : new DedicatedPostgresSeaweedFSMetadata());
 }
 
+public enum SeaweedFSLifecycleState { Active, Deleting, Purging, Deleted }
+
 public sealed record SeaweedFSServiceDto(
     string Id,
     string Name,
@@ -33,7 +35,7 @@ public sealed record SeaweedFSServiceDto(
     ImmutableHashSet<string> Tags,
     PlacementSummaryDto? Placement,
     long Revision,
-    string Lifecycle,
+    SeaweedFSLifecycleState Lifecycle,
     DateTime? DeletionDeadlineUtc
 );
 
@@ -43,16 +45,18 @@ public sealed record SeaweedFSBucketDto(
     string Name,
     string SecretId,
     long Revision,
-    string Lifecycle,
+    SeaweedFSLifecycleState Lifecycle,
     DateTime? DeletionDeadlineUtc
 );
 
 public static class SeaweedFSDtoExtensions
 {
-    public static string State(this SeaweedFSLifecycle lifecycle) => lifecycle switch
+    public static SeaweedFSLifecycleState State(this SeaweedFSLifecycle lifecycle) => lifecycle switch
     {
-        ActiveSeaweedFSLifecycle => "Active", DeletingSeaweedFSLifecycle => "Deleting",
-        PurgingSeaweedFSLifecycle => "Purging", DeletedSeaweedFSLifecycle => "Deleted",
+        ActiveSeaweedFSLifecycle => SeaweedFSLifecycleState.Active,
+        DeletingSeaweedFSLifecycle => SeaweedFSLifecycleState.Deleting,
+        PurgingSeaweedFSLifecycle => SeaweedFSLifecycleState.Purging,
+        DeletedSeaweedFSLifecycle => SeaweedFSLifecycleState.Deleted,
         _ => throw new ArgumentOutOfRangeException(nameof(lifecycle))
     };
 

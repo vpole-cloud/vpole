@@ -3,6 +3,8 @@
 
 import type { ResourcePlacement } from '../../types'
 
+export type SeaweedFSLifecycle = 'Active' | 'Deleting' | 'Purging' | 'Deleted'
+
 export const seaweedFSType = 'pole/seaweedfs'
 export type SeaweedFSMode = 'SingleNode' | 'Replicated'
 export interface SeaweedFSSpec {
@@ -26,14 +28,14 @@ export interface SeaweedFSInstance {
   tags: string[]
   placement: ResourcePlacement | null
   revision: number
-  lifecycle: string
+  lifecycle: SeaweedFSLifecycle
   deletionDeadlineUtc: string | null
 }
 export interface SeaweedFSBucket {
   id: string
   name: string
   revision: number
-  lifecycle: string
+  lifecycle: SeaweedFSLifecycle
   deletionDeadlineUtc: string | null
   secretId: string
 }
