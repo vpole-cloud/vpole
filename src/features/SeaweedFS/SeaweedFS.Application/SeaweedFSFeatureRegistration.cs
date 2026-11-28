@@ -3,6 +3,9 @@
 
 using Hangfire;
 using Microsoft.Extensions.Configuration;
+using Pole.Features.GitOps.Contracts;
+using Pole.Features.ResourceConnections.Contracts;
+using Pole.Features.SeaweedFS.Application.Declarations;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -54,8 +57,29 @@ public static class SeaweedFSFeatureRegistration
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(new RealtimeTopic(SeaweedFSRealtime.Topic, RealtimeScope.Tenant));
+        services.AddSeaweedFSDeclarations();
         services.AddSeaweedFSRuntime();
         services.AddSeaweedFSConnections();
+        return services;
+    }
+
+    private static IServiceCollection AddSeaweedFSDeclarations(this IServiceCollection services)
+    {
+        services.AddScoped<SeaweedFSDeclarationPlanner>();
+        services.AddScoped<SeaweedFSDeclarationReferences>();
+        services.AddScoped<SeaweedFSDeclarationExecution>();
+        services.AddScoped<SeaweedFSDeclarationAdoption>();
+        services.AddScoped<SeaweedFSDeclarationLifecycle>();
+        services.AddScoped<DeclarativeSeaweedFSProvider>();
+        services.AddScoped<IDeclarativeResourceProvider>(sp => sp.GetRequiredService<DeclarativeSeaweedFSProvider>());
+        services.AddScoped<IDeclarativeResourceLifecycleProvider>(sp =>
+            sp.GetRequiredService<DeclarativeSeaweedFSProvider>());
+        services.AddScoped<IDeclarativeLifecycleDependencyProvider>(sp =>
+            sp.GetRequiredService<DeclarativeSeaweedFSProvider>());
+        services.AddSingleton(
+            new ResourceConnectionDeclarationKind(
+                SeaweedFSResourceDeployment.GitOpsKind,
+                SeaweedFSResourceDeployment.ResourceType));
         return services;
     }
 

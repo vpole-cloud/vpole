@@ -21,6 +21,7 @@ public sealed record SeaweedFSServiceChangedEvent(
 public static class SeaweedFSChangeOperations
 {
     public const string Updated = "Updated";
+    public const string Activated = "Activated";
     public const string Deleted = "Deleted";
     public const string Restored = "Restored";
     public const string PurgeStarted = "PurgeStarted";
