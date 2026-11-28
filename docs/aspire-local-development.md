@@ -19,9 +19,15 @@ the integration-test fixture), Keycloak, RabbitMQ, the Pole API, and the Vite fr
 `blog` project requires an explicit start.
 
 The local MongoDB resource explicitly uses plaintext transport through
-`WithoutHttpsCertificate()`. Aspire 13.6 enables MongoDB TLS by default when a developer
+`WithoutHttpsCertificate()`. Aspire enables MongoDB TLS by default when a developer
 certificate is available; Pole's custom replica-set bootstrap and Mongo Express retain
-their existing local connection setup.
+their existing local connection setup. The MongoDB container uses the fixed hostname `pole-mongo`
+because the replica-set config persisted in its volume records that hostname as the member address.
+
+Persistent volumes are isolated per worktree. Aspire suffixes persistent container names with a
+hash of the AppHost project path, and the AppHost names each data volume with the same hash, for
+example `pole-mongo-<hash>-data`. Separate worktrees therefore never share local data. Host ports
+remain fixed, so run only one worktree's AppHost at a time.
 
 Pole validates and loads the complete envelope-encryption key ring before migrations or background
 jobs start. A missing or invalid key is an intentional fail-closed startup error; AppHost never
@@ -34,7 +40,15 @@ Source builds add two optional, explicit-start resources:
 
 They are excluded from the default graph because Harbor requires at least 4 GB of memory and several containers. See [GitHub source build E2E](github-source-build-e2e.md) for the one-time Harbor preparation and AppHost configuration.
 
-Keycloak's management interface uses HTTP locally for Aspire readiness checks. The browser-facing Keycloak endpoint still supports HTTPS; keeping management health on HTTP avoids Windows SChannel failures against the generated development certificate.
+Aspire configures Keycloak with the development certificate: the browser-facing endpoint
+(`https://localhost:8080`) and the management interface used for readiness checks both serve HTTPS.
+Aspire 17 always probes the management endpoint over HTTPS, so the former HTTP management override was
+removed. On Windows, an untrusted development certificate can make that readiness check fail; run
+`aspire certs trust` before the first start.
+
+`pole-server` does not use its launch profile under Aspire: the AppHost declares its `http`,
+`functions-public`, and `functions-internal` endpoints (fixed ports 5224, 8081, and 8082 locally) and
+sets `ASPNETCORE_ENVIRONMENT=Development` in run mode.
 
 ## Start And Inspect
 
@@ -58,9 +72,10 @@ On Windows, stop the `pole-server` Aspire resource before building projects that
 
 Issue #54 intentionally provides no backfill for embedded ResourceGroup resources or legacy
 Storage Profile enum values. For a development environment created before that change, stop the
-AppHost and remove the persistent `pole-mongo-data` Docker volume, then restart the AppHost. This
-deletes all local Pole Mongo data and cannot be undone; do not use this procedure for an environment
-whose data must be retained.
+AppHost and remove this worktree's `pole-mongo-<hash>-data` volume (list candidates with
+`podman volume ls` or `docker volume ls`), then restart the AppHost. This deletes all local Pole
+Mongo data for the worktree and cannot be undone; do not use this procedure for an environment whose
+data must be retained.
 
 For an isolated, disposable AppHost graph with real Keycloak authentication and a browser smoke path, see [Aspire E2E testing](aspire-e2e-testing.md). That profile deliberately uses random host ports and session-scoped containers, rather than the persistent local-development data volumes.
 
