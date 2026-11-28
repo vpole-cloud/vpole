@@ -40,11 +40,14 @@ Source builds add two optional, explicit-start resources:
 
 They are excluded from the default graph because Harbor requires at least 4 GB of memory and several containers. See [GitHub source build E2E](github-source-build-e2e.md) for the one-time Harbor preparation and AppHost configuration.
 
-Aspire configures Keycloak with the development certificate: the browser-facing endpoint
-(`https://localhost:8080`) and the management interface used for readiness checks both serve HTTPS.
-Aspire 17 always probes the management endpoint over HTTPS, so the former HTTP management override was
-removed. On Windows, an untrusted development certificate can make that readiness check fail; run
-`aspire certs trust` before the first start.
+Keycloak opts out of Aspire's development certificate through `WithoutHttpsCertificate()` and
+serves plain HTTP at `http://localhost:8080`. Pole's issuers, realm redirect URIs, CLI discovery and
+the containerized E2E browser all expect HTTP, and that browser cannot trust Aspire's certificate.
+
+The realm import assigns Keycloak's `kc-admin-api` client scope to `pole.control-plane.admin`.
+Keycloak 26.8.2 and later reject Admin REST API tokens without that scope's audience. Keycloak does
+not re-import an existing realm, so remove this worktree's `pole-keycloak-<hash>-data` volume after
+changing the realm file.
 
 `pole-server` does not use its launch profile under Aspire: the AppHost declares its `http`,
 `functions-public`, and `functions-internal` endpoints (fixed ports 5224, 8081, and 8082 locally) and

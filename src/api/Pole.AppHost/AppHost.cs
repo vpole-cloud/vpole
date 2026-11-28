@@ -59,11 +59,16 @@ var mail = builder.AddContainer("pole-mail", "docker.io/axllent/mailpit", "v1.33
 
 var keycloakUsername = builder.AddParameter("keycloak-username");
 var keycloakPassword = builder.AddParameter("keycloak-password", secret: true);
+#pragma warning disable ASPIRECERTIFICATES001 // Aspire's documented local TLS opt-out is experimental.
 var keycloak = builder.AddKeycloak("pole-keycloak", e2eEnabled ? null : 8080, keycloakUsername, keycloakPassword)
+    // Issuers, realm redirect URIs, CLI discovery and the E2E browser container all use plain HTTP. The
+    // containerized E2E browser cannot trust Aspire's development certificate.
+    .WithoutHttpsCertificate()
     .WithRealmImport("../../../infrastructure/keycloak/realms/pole.control-plane.realm.json")
     .WithEnvironment("POLE_SMTP_HOST", mail.GetEndpoint("smtp").Property(EndpointProperty.Host))
     .WithEnvironment("POLE_SMTP_PORT", mail.GetEndpoint("smtp").Property(EndpointProperty.Port))
     .WaitFor(mail);
+#pragma warning restore ASPIRECERTIFICATES001
 if (!e2eEnabled)
 {
     keycloak.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-keycloak")).WithLifetime(ContainerLifetime.Persistent);
