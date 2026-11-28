@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.4">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
@@ -13,11 +13,12 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Tests.E2E"/>
-        <ProjectReference Include="..\..\examples\Blog\Blog.csproj"/>
-        <ProjectReference Include="..\Pole.Server\Pole.Server.csproj"/>
+        <ProjectReference Include="..\..\examples\Blog\Blog.csproj" IsAspireProjectResource="true" ReferenceOutputAssembly="false"/>
+        <ProjectReference Include="..\Pole.Server\Pole.Server.csproj" IsAspireProjectResource="true" ReferenceOutputAssembly="false"/>
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Aspire.Hosting.AppHost"/>
         <PackageReference Include="Aspire.Hosting.JavaScript"/>
         <PackageReference Include="Aspire.Hosting.Keycloak"/>
         <PackageReference Include="Aspire.Hosting.MongoDB"/>
