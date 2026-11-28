@@ -4,6 +4,7 @@
 import { useEffect } from 'react'
 import { listSeaweedFS } from '../../api'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { resourceInterests } from '../../realtime/resourceInterests'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
 import { readResourceRoute } from '../../shell/workspaceState'
@@ -47,6 +48,7 @@ function SeaweedFSCatalog({
     enabled: Boolean(tenant.active),
     keepPrevious: true,
     active,
+    realtime: resourceInterests('seaweedfs', api.tenantId),
     load: (signal) =>
       listSeaweedFS(
         { ...api, token: origin.credential() },

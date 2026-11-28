@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.Realtime.Contracts;
+using Pole.Features.SeaweedFS.Application.Realtime;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
@@ -51,6 +53,7 @@ public static class SeaweedFSFeatureRegistration
                 "SeaweedFS native cleanup timeout must be positive.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(new RealtimeTopic(SeaweedFSRealtime.Topic, RealtimeScope.Tenant));
         services.AddSeaweedFSRuntime();
         services.AddSeaweedFSConnections();
         return services;

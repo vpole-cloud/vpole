@@ -13,7 +13,12 @@ import { matchesRuntimeQuery } from '../modules/operations/runtimeRealtime'
 const sameResource = (id: unknown, event: RealtimeChange) =>
   !event.resourceId || id === event.resourceId
 const sameGroup = (id: unknown, groupId?: string) => !groupId || !id || id === groupId
-const metadataProviders = new Set(['web-services', 'postgres', 'redis'])
+const metadataProviders = new Set(['web-services', 'postgres', 'redis', 'seaweedfs'])
+const providerResourceTypes = {
+  postgres: 'pole/postgresql',
+  redis: 'pole/redis',
+  seaweedfs: 'pole/seaweedfs',
+} as const
 function matchesOperations(key: readonly unknown[], event: RealtimeChange, resourceType?: string) {
   return (
     sameGroup(key[1], event.resourceGroupId) &&
@@ -98,16 +103,15 @@ export function matchesPilotQuery(
             : sameGroup(meta?.resourceGroupId, groupId))))
     )
   }
-  if (event.topic === 'postgres' || event.topic === 'redis') {
+  if (event.topic === 'postgres' || event.topic === 'redis' || event.topic === 'seaweedfs') {
     if (namespace === 'operations')
-      return matchesOperations(
-        key,
-        event,
-        event.topic === 'postgres' ? 'pole/postgresql' : 'pole/redis',
-      )
+      return matchesOperations(key, event, providerResourceTypes[event.topic])
+    // SeaweedFS bucket lists belong to their instance and change with its revision.
     return (
       namespace === event.topic &&
-      (kind === 'inventory' || (kind === 'detail' && sameResource(resourceId, event)))
+      (kind === 'inventory' ||
+        ((kind === 'detail' || (event.topic === 'seaweedfs' && kind === 'buckets')) &&
+          sameResource(resourceId, event)))
     )
   }
   if (event.topic === 'source-builds') {
