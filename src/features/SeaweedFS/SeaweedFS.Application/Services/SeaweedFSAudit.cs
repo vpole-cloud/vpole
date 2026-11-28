@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Mongo;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Events;
@@ -28,7 +29,7 @@ public sealed class SeaweedFSAudit(
         CancellationToken ct) => transactions.InvokeOutcomeAsync<bool>(
         async (tx, token) =>
         {
-            if (await fence(new(tenant, ResourceTypeId.Create("pole/seaweedfs"), id), tx.Session, token) is null)
+            if (await fence(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) is null)
                 return tx.Abort(false);
             var service = await services.Find(tx.Session, SeaweedFSFilters.ById(tenant, id)).FirstOrDefaultAsync(token);
             if (service?.Lifecycle is not ActiveSeaweedFSLifecycle)

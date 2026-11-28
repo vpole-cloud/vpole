@@ -12,12 +12,14 @@ public static class SeaweedFSCredentials
     public const string AccessKey = "accessKey";
     public const string SecretKey = "secretKey";
     public static string BucketPurpose(string bucketId) => "bucket:" + bucketId;
-    public static ManagedSecretOwner AdminOwner(string serviceId) => new("pole/seaweedfs", serviceId, AdminPurpose);
+    public static ManagedSecretOwner AdminOwner(string serviceId) => new(OwnerType, serviceId, AdminPurpose);
 
     public static ManagedSecretOwner BucketOwner(string serviceId, string bucketId) => new(
-        "pole/seaweedfs",
+        OwnerType,
         serviceId,
         BucketPurpose(bucketId));
+
+    private static string OwnerType => SeaweedFSResourceDeployment.ResourceType.Value;
 
     public static PrepareManagedSecretRequest Prepare(
         string tenantId,
