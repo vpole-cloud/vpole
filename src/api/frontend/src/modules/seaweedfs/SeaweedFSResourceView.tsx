@@ -12,11 +12,13 @@ import {
   updateSeaweedFSTags,
 } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
+import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
+import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { PlacementSummary } from '../../ui/PlacementSummary'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
@@ -144,6 +146,9 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
     )
   const available = instance.lifecycle === 'Active'
   const canManage = tenant.canManage && detail.isCurrent && active
+  // Bucket and credential operations stay manual; desired instance configuration belongs to its Git source.
+  const canEditInstance =
+    canManage && canEditDesiredConfiguration(tenant.canManage, instance.gitOps)
   const admin = tenant.active?.role === 'Owner' || tenant.active?.role === 'Admin'
   const refresh = () =>
     origin.invalidate([['seaweedfs'], ['resource-groups'], ['search'], ['overview'], ['secrets']])
@@ -159,7 +164,11 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
     item: { id: string; name: string; revision: number; lifecycle: string },
     isBucket: boolean,
   ) {
-    if (!canManage || (isBucket && (!available || !buckets.isCurrent))) return null
+    if (
+      !(isBucket ? canManage : canEditInstance) ||
+      (isBucket && (!available || !buckets.isCurrent))
+    )
+      return null
     const operation =
       item.lifecycle === 'Active' ? 'delete' : item.lifecycle === 'Deleting' ? 'restore' : null
     if (!operation) return null
@@ -236,7 +245,11 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
           .
         </p>
       )}
-      {available && canManage ? (
+      <GitOwnershipNotice status={instance.gitOps} />
+      {instance.lifecycle === 'Prepared' && (
+        <Notice>Configuration is pending. No workload is running yet.</Notice>
+      )}
+      {available && canEditInstance ? (
         <form
           onSubmit={(event) => {
             event.preventDefault()

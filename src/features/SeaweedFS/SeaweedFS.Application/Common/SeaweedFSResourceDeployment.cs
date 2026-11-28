@@ -11,6 +11,9 @@ public static class SeaweedFSResourceDeployment
 {
     public const string KubernetesResourceTypeLabel = "SeaweedFS";
 
+    /// <summary>The repository declaration kind that owns an instance.</summary>
+    public const string GitOpsKind = "SeaweedFSService";
+
     public static ResourceTypeId ResourceType { get; } = ResourceTypeId.Create("pole/seaweedfs");
 }
 

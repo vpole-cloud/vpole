@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Domain;
 
@@ -36,7 +37,8 @@ public sealed record SeaweedFSServiceDto(
     PlacementSummaryDto? Placement,
     long Revision,
     SeaweedFSLifecycleState Lifecycle,
-    DateTime? DeletionDeadlineUtc
+    DateTime? DeletionDeadlineUtc,
+    GitResourceStatus? GitOps = null
 );
 
 public sealed record SeaweedFSBucketDto(

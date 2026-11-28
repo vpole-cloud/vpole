@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Mediator;
@@ -33,7 +34,8 @@ public sealed class GetSeaweedFSServiceValidator : AbstractValidator<GetSeaweedF
 
 public sealed class GetSeaweedFSServiceHandler(
     LoadSeaweedFSById load,
-    LoadResourceDeployment placement
+    LoadResourceDeployment placement,
+    IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetSeaweedFSServiceRequest, GetSeaweedFSServiceOutcome>
 {
     public async Task<GetSeaweedFSServiceOutcome> HandleAsync(
@@ -43,10 +45,13 @@ public sealed class GetSeaweedFSServiceHandler(
         var service = await load(request.TenantId, request.Id, cancellationToken);
         if (service is null || service.Lifecycle is DeletedSeaweedFSLifecycle)
             return new SeaweedFSNotFound();
-        return service.ToDto(
-            await placement(
-                new(request.TenantId, SeaweedFSResourceDeployment.ResourceType, request.Id),
-                cancellationToken));
+        var deployment = await placement(
+            new(request.TenantId, SeaweedFSResourceDeployment.ResourceType, request.Id),
+            cancellationToken);
+        var status = await git.StatusAsync(
+            new LoadGitResourceStatusRequest(request.TenantId, SeaweedFSResourceDeployment.GitOpsKind, service.Id),
+            cancellationToken);
+        return service.ToDto(deployment) with { GitOps = status };
     }
 }
 
