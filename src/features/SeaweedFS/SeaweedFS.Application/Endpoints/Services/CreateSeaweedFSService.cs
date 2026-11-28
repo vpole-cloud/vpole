@@ -30,7 +30,7 @@ using static Pole.Features.ResourceGroups.Contracts.HttpMapping.ResourceGroupCon
 using ComputeHttpMappings = Pole.Features.ComputeProfiles.Contracts.HttpMapping.ComputeProfileContractHttpMappings;
 using StorageHttpMappings = Pole.Features.StorageProfiles.Contracts.HttpMapping.StorageProfileContractHttpMappings;
 
-namespace Pole.Features.SeaweedFS.Application.Endpoints;
+namespace Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
 public static class CreateSeaweedFSService
 {

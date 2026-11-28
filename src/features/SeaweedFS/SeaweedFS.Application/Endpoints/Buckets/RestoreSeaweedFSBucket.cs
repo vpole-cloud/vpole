@@ -14,65 +14,68 @@ using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Mediator;
 using Pole.Validation;
 
-namespace Pole.Features.SeaweedFS.Application.Endpoints;
+namespace Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 
-public sealed record RestoreSeaweedFSServiceBody(
+public sealed record RestoreSeaweedFSBucketBody(
     long ExpectedRevision
 );
 
-public union RestoreSeaweedFSServiceOutcome(
-    SeaweedFSServiceDto,
+public union RestoreSeaweedFSBucketOutcome(
+    SeaweedFSBucketDto,
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
-public sealed record RestoreSeaweedFSServiceRequest(
+public sealed record RestoreSeaweedFSBucketRequest(
     [FromRoute] string Id,
-    [FromBody] RestoreSeaweedFSServiceBody Body,
+    [FromRoute] string BucketId,
+    [FromBody] RestoreSeaweedFSBucketBody Body,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<RestoreSeaweedFSServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RestoreSeaweedFSBucketOutcome>, ITenantWriteOperation;
 
-public sealed class RestoreSeaweedFSServiceValidator : AbstractValidator<RestoreSeaweedFSServiceRequest>
+public sealed class RestoreSeaweedFSBucketValidator : AbstractValidator<RestoreSeaweedFSBucketRequest>
 {
-    public RestoreSeaweedFSServiceValidator()
+    public RestoreSeaweedFSBucketValidator()
     {
         RuleFor(x => x.Id).MongoObjectId("SeaweedFS ID");
+        RuleFor(x => x.BucketId).MongoObjectId("Bucket ID");
         RuleFor(x => x.Body).NotNull().DependentRules(() => { RuleFor(x => x.Body.ExpectedRevision).GreaterThan(0); });
     }
 }
 
-public sealed class RestoreSeaweedFSServiceHandler(
-    SeaweedFSServiceMutations mutations
-) : IMediatorOutcomeHandler<RestoreSeaweedFSServiceRequest, RestoreSeaweedFSServiceOutcome>
+public sealed class RestoreSeaweedFSBucketHandler(
+    SeaweedFSBucketMutations mutations
+) : IMediatorOutcomeHandler<RestoreSeaweedFSBucketRequest, RestoreSeaweedFSBucketOutcome>
 {
-    public async Task<RestoreSeaweedFSServiceOutcome> HandleAsync(
-        RestoreSeaweedFSServiceRequest request,
+    public async Task<RestoreSeaweedFSBucketOutcome> HandleAsync(
+        RestoreSeaweedFSBucketRequest request,
         CancellationToken cancellationToken = default)
     {
         var result = await mutations.RestoreAsync(
             request.TenantId,
             request.Id,
+            request.BucketId,
             request.Body.ExpectedRevision,
             cancellationToken);
         return result switch
         {
-            SeaweedFSServiceDto value => value,
+            SeaweedFSBucketDto value => value,
             SeaweedFSNotFound value => value,
             SeaweedFSConflict value => value,
         };
     }
 }
 
-public static class RestoreSeaweedFSServiceEndpoint
+public static class RestoreSeaweedFSBucketEndpoint
 {
-    public static IEndpointRouteBuilder MapRestoreSeaweedFSServiceEndpoint(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapRestoreSeaweedFSBucketEndpoint(this IEndpointRouteBuilder app)
     {
         app.MapPost(
-                "/{Id}/restore",
+                "/{Id}/buckets/{BucketId}/restore",
                 async (
-                    IMediator mediator, [AsParameters] RestoreSeaweedFSServiceRequest request,
+                    IMediator mediator, [AsParameters] RestoreSeaweedFSBucketRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    SeaweedFSServiceDto value => Results.Ok(value),
+                    SeaweedFSBucketDto value => Results.Ok(value),
                     SeaweedFSNotFound => SeaweedFSHttpMappings.Problem(
                         404,
                         "not-found",
@@ -82,7 +85,7 @@ public static class RestoreSeaweedFSServiceEndpoint
                         error.Code,
                         "SeaweedFS resource changed or operation unavailable")
                 }))
-            .WithName("RestoreSeaweedFSService");
+            .WithName("RestoreSeaweedFSBucket");
         return app;
     }
 }

@@ -6,7 +6,8 @@ using MongoDB.Bson;
 using Pole.Features.SeaweedFS.Domain;
 using Xunit;
 using Pole.Features.SeaweedFS.Application.Common;
-using Pole.Features.SeaweedFS.Application.Endpoints;
+using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
+using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
 namespace Pole.Features.SeaweedFS.Tests;
 

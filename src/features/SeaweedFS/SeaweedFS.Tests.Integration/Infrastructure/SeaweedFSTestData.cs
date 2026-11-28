@@ -9,7 +9,8 @@ using System.Collections.Immutable;
 using MongoDB.Bson;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.SeaweedFS.Application.Common;
-using Pole.Features.SeaweedFS.Application.Endpoints;
+using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
+using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Domain;
 

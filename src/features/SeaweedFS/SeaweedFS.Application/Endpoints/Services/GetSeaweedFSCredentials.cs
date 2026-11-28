@@ -16,40 +16,37 @@ using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
-namespace Pole.Features.SeaweedFS.Application.Endpoints;
+namespace Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
-public union GetSeaweedFSBucketCredentialsOutcome(
+public union GetSeaweedFSCredentialsOutcome(
     SeaweedFSCredentialsDto,
     SeaweedFSNotFound,
     SeaweedFSForbidden,
     SeaweedFSCredentialFailure);
 
-public sealed record GetSeaweedFSBucketCredentialsRequest(
+public sealed record GetSeaweedFSCredentialsRequest(
     [FromRoute] string Id,
-    [FromRoute] string BucketId,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue ActorUserId
-) : IMediatorRequest<GetSeaweedFSBucketCredentialsOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<GetSeaweedFSCredentialsOutcome>, ITenantWriteOperation;
 
-public sealed class GetSeaweedFSBucketCredentialsValidator : AbstractValidator<GetSeaweedFSBucketCredentialsRequest>
+public sealed class GetSeaweedFSCredentialsValidator : AbstractValidator<GetSeaweedFSCredentialsRequest>
 {
-    public GetSeaweedFSBucketCredentialsValidator()
+    public GetSeaweedFSCredentialsValidator()
     {
         RuleFor(x => x.Id).MongoObjectId("SeaweedFS ID");
-        RuleFor(x => x.BucketId).MongoObjectId("Bucket ID");
     }
 }
 
-public sealed class GetSeaweedFSBucketCredentialsHandler(
+public sealed class GetSeaweedFSCredentialsHandler(
     LoadSeaweedFSById load,
     ReadManagedSecret read,
-    LoadSeaweedFSBuckets buckets,
     LoadTenantMember loadTenantMember,
     SeaweedFSAudit audit
-) : IMediatorOutcomeHandler<GetSeaweedFSBucketCredentialsRequest, GetSeaweedFSBucketCredentialsOutcome>
+) : IMediatorOutcomeHandler<GetSeaweedFSCredentialsRequest, GetSeaweedFSCredentialsOutcome>
 {
-    public async Task<GetSeaweedFSBucketCredentialsOutcome> HandleAsync(
-        GetSeaweedFSBucketCredentialsRequest request,
+    public async Task<GetSeaweedFSCredentialsOutcome> HandleAsync(
+        GetSeaweedFSCredentialsRequest request,
         CancellationToken cancellationToken = default)
     {
         var service = await load(request.TenantId, request.Id, cancellationToken);
@@ -59,14 +56,10 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
                 new(request.TenantId, request.ActorUserId.Value),
                 cancellationToken: cancellationToken) is not TenantMemberSnapshot
             {
-                Role: >= TenantMembershipRole.Member
+                Role: TenantMembershipRole.Owner
             })
             return new SeaweedFSForbidden();
-        var bucket = (await buckets(request.TenantId, request.Id, cancellationToken)).SingleOrDefault(x =>
-            x.Id == request.BucketId);
-        if (bucket is null || bucket.Lifecycle is not ActiveSeaweedFSLifecycle)
-            return new SeaweedFSNotFound();
-        var owner = SeaweedFSCredentials.BucketOwner(request.Id, request.BucketId);
+        var owner = SeaweedFSCredentials.AdminOwner(request.Id);
         var result = await read(request.TenantId, owner, cancellationToken);
         if (result is not ManagedSecretValues values)
             return new SeaweedFSCredentialFailure();
@@ -76,8 +69,8 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
         if (!await audit.RevealAsync(
                 request.TenantId,
                 request.Id,
-                request.BucketId,
-                bucket.Revision,
+                null,
+                service.Revision,
                 request.ActorUserId.Value,
                 cancellationToken))
             return new SeaweedFSNotFound();
@@ -85,14 +78,14 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
     }
 }
 
-public static class GetSeaweedFSBucketCredentialsEndpoint
+public static class GetSeaweedFSCredentialsEndpoint
 {
-    public static IEndpointRouteBuilder MapGetSeaweedFSBucketCredentialsEndpoint(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapGetSeaweedFSCredentialsEndpoint(this IEndpointRouteBuilder app)
     {
         app.MapGet(
-                "/{Id}/buckets/{BucketId}/credentials",
+                "/{Id}/credentials",
                 async (
-                    IMediator mediator, [AsParameters] GetSeaweedFSBucketCredentialsRequest request,
+                    IMediator mediator, [AsParameters] GetSeaweedFSCredentialsRequest request,
                     HttpContext context, CancellationToken ct) =>
                 {
                     context.Response.Headers.CacheControl = "no-store";
@@ -105,15 +98,15 @@ public static class GetSeaweedFSBucketCredentialsEndpoint
                             "SeaweedFS resource not found"),
                         SeaweedFSForbidden => SeaweedFSHttpMappings.Problem(
                             403,
-                            "member-required",
-                            "Tenant member permission required"),
+                            "admin-required",
+                            "Tenant admin permission required"),
                         SeaweedFSCredentialFailure => SeaweedFSHttpMappings.Problem(
                             503,
                             "credentials-unavailable",
                             "Credentials unavailable")
                     });
                 })
-            .WithName("GetSeaweedFSBucketCredentials");
+            .WithName("GetSeaweedFSCredentials");
         return app;
     }
 }

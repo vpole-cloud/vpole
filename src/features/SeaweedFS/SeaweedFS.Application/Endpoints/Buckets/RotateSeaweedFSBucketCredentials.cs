@@ -14,7 +14,7 @@ using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Mediator;
 using Pole.Validation;
 
-namespace Pole.Features.SeaweedFS.Application.Endpoints;
+namespace Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 
 public sealed record RotateSeaweedFSBucketCredentialsBody(
     long ExpectedRevision
