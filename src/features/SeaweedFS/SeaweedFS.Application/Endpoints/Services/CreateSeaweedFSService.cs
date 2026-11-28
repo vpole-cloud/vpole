@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using Pole.Features.Postgres.Contracts;
-using Pole.Features.Secrets.Contracts;
 using System.Collections.Immutable;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
@@ -10,16 +8,19 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Postgres.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.Secrets.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
@@ -137,58 +138,25 @@ public sealed class CreateSeaweedFSServiceHandler(
         CreateSeaweedFSServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var targetResult = await admitDeploymentTarget(
-            new DeploymentTargetAdmissionRequest(
-                request.TenantId,
-                SeaweedFSResourceDeployment.ResourceType,
-                request.Body.Placement?.IsolationScopeId,
-                request.Body.Placement?.DeploymentTargetId,
-                DeploymentTargetRequiredCapabilities.None),
-            cancellationToken);
-        if (targetResult is DeploymentTargetNewWorkloadAdmissionError targetError)
-            return targetError;
-        var target = (DeploymentTargetLookupDto)targetResult.Value;
+        var resolved = await ResolvePlacementAsync(request, cancellationToken);
+        if (resolved is not SeaweedFSCreatePlacement placement)
+            return (CreateSeaweedFSServiceOutcome)resolved.Value;
 
-        var computeProfileResult = await resolveComputeProfile(
-            new ComputeProfileResolutionRequest(
-                request.Body.ComputeProfileId,
-                target.Id,
-                request.TenantId,
-                SeaweedFSResourceDeployment.ResourceType),
-            cancellationToken);
-        if (computeProfileResult is ComputeProfileResolutionError computeProfileError)
-            return computeProfileError;
-
-        var computeProfile = (ResolvedComputeProfile)computeProfileResult.Value;
-        if (!string.IsNullOrWhiteSpace(computeProfile.RuntimeClassName))
-            return new SeaweedFSRuntimeClassUnsupported();
-
-        var storageProfileResult = await resolveStorageProfile(
-            new StorageProfileResolutionRequest(
-                request.Body.Spec.Storage.StorageProfileId,
-                target.Id,
-                request.TenantId,
-                SeaweedFSResourceDeployment.ResourceType,
-                request.Body.Spec.Storage.SizeGb),
-            cancellationToken);
-        if (storageProfileResult is StorageProfileResolutionError storageProfileError)
-            return storageProfileError;
-
-        var storageProfile = (ResolvedStorageProfile)storageProfileResult.Value;
         var adminSecretId = ObjectId.GenerateNewId().ToString();
-        var domainSpec = request.Body.Spec.ToDomain();
+        var spec = request.Body.Spec.ToDomain();
         var quotaInput = SeaweedFSQuotaInput.Create(
-            domainSpec,
-            computeProfile.Requests.CpuMillis,
-            computeProfile.Requests.MemoryMi);
+            spec,
+            placement.Compute.Requests.CpuMillis,
+            placement.Compute.Requests.MemoryMi);
         var service = SeaweedFSFactory.Create(
             request.TenantId,
             request.Body.Name,
             request.Body.ResourceGroupId,
-            domainSpec,
+            spec,
             request.Body.Tags,
             adminSecretId,
             new(quotaInput.CpuMillis, quotaInput.MemoryMi, quotaInput.Instances, quotaInput.StorageGb));
+
         var preparedResult = await prepareManagedSecret(
             SeaweedFSCredentials.Prepare(
                 request.TenantId,
@@ -199,12 +167,7 @@ public sealed class CreateSeaweedFSServiceHandler(
             cancellationToken);
         if (preparedResult is ManagedSecretEncryptionUnavailable encryptionError)
             return encryptionError;
-        var prepared = (PreparedManagedSecret)preparedResult.Value;
-        var deploymentId = ObjectId.GenerateNewId().ToString();
-        var resolvedStorage = new ResourceDeploymentStorageConfiguration(
-            storageProfile.ProfileId,
-            storageProfile.ProfileRevision,
-            storageProfile.StorageClassName);
+        var adminSecret = (PreparedManagedSecret)preparedResult.Value;
 
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<SeaweedFSQuotaInput, CreateSeaweedFSServiceOutcome>(
             new ExecuteQuotaAdmissionRequest<SeaweedFSQuotaInput, CreateSeaweedFSServiceOutcome>(
@@ -212,94 +175,156 @@ public sealed class CreateSeaweedFSServiceHandler(
                 ResourceKey: SeaweedFSQuotaResourceKey.Create(service.Id),
                 Mutation: new CreateQuotaMutation<SeaweedFSQuotaInput>(quotaInput),
                 QuotaError: quotaError => quotaError,
-                MutationCallback: async (transaction, transactionCancellationToken) =>
-                {
-                    var registration = await resourceRegistrar.RegisterAsync(
-                        new RegisterResourceRequest(
-                            TenantId: service.TenantId,
-                            ResourceGroupId: service.ResourceGroupId,
-                            Resource: new ResourceRegistrationDescriptor(
-                                SeaweedFSResourceDeployment.ResourceType,
-                                service.Id,
-                                service.Name)),
-                        session: transaction.Session,
-                        cancellationToken: transactionCancellationToken);
-                    if (registration is ResourceRegistrationMutationError registrationError)
-                        return transaction.Abort(registrationError);
-
-                    var deploymentResult = await createResourceDeployment(
-                        new CreateResourceDeploymentRequest(
-                            deploymentId,
-                            request.TenantId,
-                            SeaweedFSResourceDeployment.ResourceType,
-                            service.Id,
-                            service.ResourceGroupId,
-                            request.Body.Placement?.IsolationScopeId,
-                            ToResolvedResourceDeploymentTarget(target),
-                            computeProfile.ToResourceDeploymentConfiguration(),
-                            resolvedStorage,
-                            ResourcePlacementCapability.SingleTarget,
-                            FixedReplicas: service.Spec.Mode == SeaweedFSMode.Replicated ? 3 : 1),
-                        transaction.Session,
-                        transactionCancellationToken);
-                    if (deploymentResult is CreateResourceDeploymentError deploymentError)
-                        return transaction.Abort(deploymentError);
-                    var deployment = (PlacementSummaryDto)deploymentResult.Value;
-
-                    if (service.Spec.Metadata is ExistingPostgresSeaweedFSMetadata existingMetadata)
-                    {
-                        var claimed = await claimPostgresMetadata(
-                            new(
-                                request.TenantId,
-                                existingMetadata.PostgresId,
-                                new PostgresManagedDatabaseOwner("pole/seaweedfs", service.Id),
-                                new PostgresManagedDatabasePlacement(
-                                    service.ResourceGroupId,
-                                    deployment.IsolationScopeId,
-                                    deployment.DeploymentTargetId),
-                                "filer"),
-                            transaction.Session,
-                            transactionCancellationToken);
-                        if (claimed is PostgresManagedDatabaseUnavailable unavailable)
-                            return transaction.Abort(unavailable);
-                        if (claimed is PostgresManagedDatabaseIneligible ineligible)
-                            return transaction.Abort(ineligible);
-                        if (claimed is PostgresManagedDatabaseChanged changed)
-                            return transaction.Abort(changed);
-                        if (claimed is PostgresManagedDatabaseProtectionUnavailable protection)
-                            return transaction.Abort(protection);
-                        var reference = (PostgresManagedDatabaseReference)claimed.Value;
-                        if (reference.PostgresClusterId != existingMetadata.PostgresId)
-                            return transaction.Abort(new PostgresManagedDatabaseChanged());
-                    }
-
-                    var persisted = await persistCreatedSeaweedFS(
-                        transaction.Session,
-                        service,
-                        transactionCancellationToken);
-                    if (persisted is SeaweedFSServiceNameAlreadyExists nameConflict)
-                        return transaction.Abort(new CreateSeaweedFSServiceOutcome(nameConflict));
-
-                    var secretResult = await createBoundManagedSecret(
-                        new CreateBoundManagedSecretRequest(
-                            prepared,
-                            service.ResourceGroupId,
-                            deployment.IsolationScopeId,
-                            deployment.DeploymentId),
-                        transaction.Session,
-                        transactionCancellationToken);
-                    if (secretResult is ManagedSecretEncryptionUnavailable encryptionFailure)
-                        return transaction.Abort(encryptionFailure);
-                    if (secretResult is ManagedSecretReferenceRejected referenceFailure)
-                        return transaction.Abort(referenceFailure);
-                    if (secretResult is ManagedSecretChanged changedFailure)
-                        return transaction.Abort(changedFailure);
-                    if (secretResult is ManagedSecretUnavailable unavailableFailure)
-                        return transaction.Abort(unavailableFailure);
-                    return transaction.Commit(
-                        new CreateSeaweedFSServiceOutcome(new CreateSeaweedFSServiceResponse(service.Id, deployment)));
-                }),
+                MutationCallback: (transaction, token) =>
+                    PersistAsync(request, service, placement, adminSecret, transaction, token)),
             cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Admission, compute and storage are resolved before any write.</summary>
+    private async Task<SeaweedFSCreatePlacementResult> ResolvePlacementAsync(
+        CreateSeaweedFSServiceRequest request,
+        CancellationToken ct)
+    {
+        var targetResult = await admitDeploymentTarget(
+            new DeploymentTargetAdmissionRequest(
+                request.TenantId,
+                SeaweedFSResourceDeployment.ResourceType,
+                request.Body.Placement?.IsolationScopeId,
+                request.Body.Placement?.DeploymentTargetId,
+                DeploymentTargetRequiredCapabilities.None),
+            ct);
+        if (targetResult is DeploymentTargetNewWorkloadAdmissionError targetError)
+            return new CreateSeaweedFSServiceOutcome(targetError);
+        var target = (DeploymentTargetLookupDto)targetResult.Value;
+
+        var computeResult = await resolveComputeProfile(
+            new ComputeProfileResolutionRequest(
+                request.Body.ComputeProfileId,
+                target.Id,
+                request.TenantId,
+                SeaweedFSResourceDeployment.ResourceType),
+            ct);
+        if (computeResult is ComputeProfileResolutionError computeError)
+            return new CreateSeaweedFSServiceOutcome(computeError);
+        var compute = (ResolvedComputeProfile)computeResult.Value;
+        if (!string.IsNullOrWhiteSpace(compute.RuntimeClassName))
+            return new CreateSeaweedFSServiceOutcome(new SeaweedFSRuntimeClassUnsupported());
+
+        var storageResult = await resolveStorageProfile(
+            new StorageProfileResolutionRequest(
+                request.Body.Spec.Storage.StorageProfileId,
+                target.Id,
+                request.TenantId,
+                SeaweedFSResourceDeployment.ResourceType,
+                request.Body.Spec.Storage.SizeGb),
+            ct);
+        if (storageResult is StorageProfileResolutionError storageError)
+            return new CreateSeaweedFSServiceOutcome(storageError);
+        var storage = (ResolvedStorageProfile)storageResult.Value;
+
+        return new SeaweedFSCreatePlacement(target, compute, storage);
+    }
+
+    /// <summary>Registration, deployment, metadata claim, instance and credential commit together.</summary>
+    private async Task<QuotaAdmissionTransactionDecision<CreateSeaweedFSServiceOutcome>> PersistAsync(
+        CreateSeaweedFSServiceRequest request,
+        SeaweedFSService service,
+        SeaweedFSCreatePlacement placement,
+        PreparedManagedSecret adminSecret,
+        QuotaAdmissionTransactionContext<CreateSeaweedFSServiceOutcome> transaction,
+        CancellationToken ct)
+    {
+        var registration = await resourceRegistrar.RegisterAsync(
+            new RegisterResourceRequest(
+                TenantId: service.TenantId,
+                ResourceGroupId: service.ResourceGroupId,
+                Resource: new ResourceRegistrationDescriptor(
+                    SeaweedFSResourceDeployment.ResourceType,
+                    service.Id,
+                    service.Name)),
+            session: transaction.Session,
+            cancellationToken: ct);
+        if (registration is ResourceRegistrationMutationError registrationError)
+            return transaction.Abort(registrationError);
+
+        var deploymentResult = await createResourceDeployment(
+            new CreateResourceDeploymentRequest(
+                ObjectId.GenerateNewId().ToString(),
+                request.TenantId,
+                SeaweedFSResourceDeployment.ResourceType,
+                service.Id,
+                service.ResourceGroupId,
+                request.Body.Placement?.IsolationScopeId,
+                ToResolvedResourceDeploymentTarget(placement.Target),
+                placement.Compute.ToResourceDeploymentConfiguration(),
+                new ResourceDeploymentStorageConfiguration(
+                    placement.Storage.ProfileId,
+                    placement.Storage.ProfileRevision,
+                    placement.Storage.StorageClassName),
+                ResourcePlacementCapability.SingleTarget,
+                FixedReplicas: service.Spec.Mode == SeaweedFSMode.Replicated ? 3 : 1),
+            transaction.Session,
+            ct);
+        if (deploymentResult is CreateResourceDeploymentError deploymentError)
+            return transaction.Abort(deploymentError);
+        var deployment = (PlacementSummaryDto)deploymentResult.Value;
+
+        if (service.Spec.Metadata is ExistingPostgresSeaweedFSMetadata existing &&
+            await ClaimMetadataAsync(service, existing, deployment, transaction.Session, ct) is { } claimRejected)
+            return transaction.Abort(claimRejected);
+
+        if (await persistCreatedSeaweedFS(transaction.Session, service, ct) is SeaweedFSServiceNameAlreadyExists
+            nameConflict)
+            return transaction.Abort(new CreateSeaweedFSServiceOutcome(nameConflict));
+
+        var secretResult = await createBoundManagedSecret(
+            new CreateBoundManagedSecretRequest(
+                adminSecret,
+                service.ResourceGroupId,
+                deployment.IsolationScopeId,
+                deployment.DeploymentId),
+            transaction.Session,
+            ct);
+        return secretResult switch
+        {
+            ManagedSecretEncryptionUnavailable failure => transaction.Abort(failure),
+            ManagedSecretReferenceRejected failure => transaction.Abort(failure),
+            ManagedSecretChanged failure => transaction.Abort(failure),
+            ManagedSecretUnavailable failure => transaction.Abort(failure),
+            _ => transaction.Commit(
+                new CreateSeaweedFSServiceOutcome(new CreateSeaweedFSServiceResponse(service.Id, deployment)))
+        };
+    }
+
+    /// <summary>Claims a private database and login on the selected cluster in the create transaction.</summary>
+    private async Task<CreateSeaweedFSServiceOutcome?> ClaimMetadataAsync(
+        SeaweedFSService service,
+        ExistingPostgresSeaweedFSMetadata metadata,
+        PlacementSummaryDto deployment,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var claimed = await claimPostgresMetadata(
+            new(
+                service.TenantId,
+                metadata.PostgresId,
+                new PostgresManagedDatabaseOwner(SeaweedFSResourceDeployment.ResourceType.Value, service.Id),
+                new PostgresManagedDatabasePlacement(
+                    service.ResourceGroupId,
+                    deployment.IsolationScopeId,
+                    deployment.DeploymentTargetId),
+                "filer"),
+            session,
+            ct);
+        return claimed switch
+        {
+            PostgresManagedDatabaseReference reference when reference.PostgresClusterId == metadata.PostgresId => null,
+            PostgresManagedDatabaseReference => new PostgresManagedDatabaseChanged(),
+            PostgresManagedDatabaseUnavailable unavailable => unavailable,
+            PostgresManagedDatabaseIneligible ineligible => ineligible,
+            PostgresManagedDatabaseChanged changed => changed,
+            PostgresManagedDatabaseProtectionUnavailable protection => protection,
+        };
     }
 
     private static ResolvedResourceDeploymentTarget
@@ -314,6 +339,16 @@ public sealed class CreateSeaweedFSServiceHandler(
                 [])
             : null);
 }
+
+public sealed record SeaweedFSCreatePlacement(
+    DeploymentTargetLookupDto Target,
+    ResolvedComputeProfile Compute,
+    ResolvedStorageProfile Storage
+);
+
+public union SeaweedFSCreatePlacementResult(
+    SeaweedFSCreatePlacement,
+    CreateSeaweedFSServiceOutcome);
 
 public sealed record CreateSeaweedFSServiceRequest(
     [FromBody] CreateSeaweedFSServiceRequestBody Body,

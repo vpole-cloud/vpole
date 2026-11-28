@@ -240,6 +240,10 @@ public sealed class SeaweedFSRetentionJob(
             ct);
     }
 
+    /// <summary>
+    /// Final purge: physical deletion is confirmed first, then any claimed external metadata is dropped, and only then
+    /// are the name, credentials, registration and quota released.
+    /// </summary>
     private async Task FinalizeServiceAsync(
         string tenant,
         string id,
@@ -251,108 +255,114 @@ public sealed class SeaweedFSRetentionJob(
         var placement = await loadPlacement(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), ct);
         if (placement is null)
             return;
-        var physicalDeletionConfirmed = await transactions.InvokeOutcomeAsync<bool>(
-            async (tx, token) =>
-            {
-                var current = await services.Find(tx.Session, SeaweedFSFilters.ById(tenant, id))
-                    .FirstOrDefaultAsync(token);
-                if (current?.Lifecycle is not PurgingSeaweedFSLifecycle)
-                    return tx.Abort(false);
-                if (await fence(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) is null)
-                    return tx.Abort(false);
-                var unfinished = SeaweedFSFilters.UnfinishedBuckets(tenant, id);
-                if (await buckets.Find(tx.Session, unfinished).AnyAsync(token))
-                    return tx.Commit(false);
-                var state = await readiness(
-                    new(tenant, SeaweedFSResourceDeployment.ResourceType, id),
-                    tx.Session,
-                    token);
-                if (state == ResourceDeploymentFinalizationReadiness.Ready)
-                    return tx.Commit(true);
-                if (placement.DesiredOperation != ResourceDeploymentDesiredOperation.Delete)
-                {
-                    var requested = await deleteDeployment(
-                        new(
-                            tenant,
-                            SeaweedFSResourceDeployment.ResourceType,
-                            id,
-                            placement.DeploymentId,
-                            placement.DeploymentRevision,
-                            placement.Compute.Profile,
-                            ResourceRevision: current.Revision),
-                        tx.Session,
-                        token);
-                    if (requested is ResourceDeploymentMutationError)
-                        return tx.Abort(false);
-                }
 
-                return tx.Commit(false);
-            },
-            ct);
-        if (!physicalDeletionConfirmed)
+        if (!await ConfirmPhysicalDeletionAsync(tenant, id, placement, ct))
             return;
         // Filers and their operator resources are gone before dropping external metadata.
-        if (candidate.Spec.Metadata is ExistingPostgresSeaweedFSMetadata)
-        {
-            var purgedMetadata = await purgeMetadata(new(tenant, new("pole/seaweedfs", id)), ct);
-            if (purgedMetadata is not PostgresManagedDatabasePurged)
-                return;
-        }
-
-        await transactions.InvokeOutcomeAsync<SeaweedFSRetentionOutcome>(
-            async (tx, token) =>
-            {
-                var service = await services.Find(tx.Session, SeaweedFSFilters.ById(tenant, id))
-                    .FirstOrDefaultAsync(token);
-                if (service?.Lifecycle is not PurgingSeaweedFSLifecycle)
-                    return tx.Commit(new SeaweedFSRetentionProcessed());
-                var remaining = SeaweedFSFilters.UnfinishedBuckets(tenant, id);
-                if (await buckets.Find(tx.Session, remaining).AnyAsync(token))
-                    return tx.Commit(new SeaweedFSRetentionProcessed());
-                if (placement is null)
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                var ready = await readiness(
-                    new(tenant, SeaweedFSResourceDeployment.ResourceType, id),
-                    tx.Session,
-                    token);
-                if (ready != ResourceDeploymentFinalizationReadiness.Ready)
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                if (await fence(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) is null)
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                var tombstone = service.Tombstone(clock.GetUtcNow().UtcDateTime);
-                if ((await services.ReplaceOneAsync(
-                        tx.Session,
-                        SeaweedFSFilters.AtRevision(service),
-                        tombstone,
-                        cancellationToken: token)).ModifiedCount != 1)
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                var released = await releaseSecret(new(tenant, SeaweedFSCredentials.AdminOwner(id)), tx.Session, token);
-                if (released is not (ManagedSecretMutationSucceeded or ManagedSecretUnavailable))
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                var unregister = await registrar.UnregisterAsync(
-                    new(tenant, service.ResourceGroupId, SeaweedFSResourceDeployment.ResourceType, id),
-                    tx.Session,
-                    token);
-                if (unregister is ResourceRegistrationMutationError)
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                var purged = await purgeDeployments(
-                    new(tenant, SeaweedFSResourceDeployment.ResourceType, id),
-                    tx.Session,
-                    token);
-                if (purged is ResourceDeploymentFinalizationConflict)
-                    return tx.Abort(new SeaweedFSRetentionConflict());
-                var charge = service.QuotaCharge;
-                await quotaRelease.ReleaseAsync(
-                    new ReleaseQuotaUsageRequest<SeaweedFSQuotaInput>(
-                        tenant,
-                        new(charge.CpuMillis, charge.MemoryMi, charge.Instances, charge.StorageGb)),
-                    tx.Session,
-                    token);
-                await ChangedAsync(tx.Session, tombstone, SeaweedFSChangeOperations.Purged, null, token);
-                return tx.Commit(new SeaweedFSRetentionProcessed());
-            },
-            ct);
+        if (!await PurgeExternalMetadataAsync(candidate, ct))
+            return;
+        await ReleaseAsync(tenant, id, ct);
     }
+
+    /// <summary>Requests deletion of the deployment once every bucket is finished; true when it has completed.</summary>
+    private Task<bool> ConfirmPhysicalDeletionAsync(
+        string tenant,
+        string id,
+        PlacementSummaryDto placement,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<bool>(
+        async (tx, token) =>
+        {
+            var current = await services.Find(tx.Session, SeaweedFSFilters.ById(tenant, id)).FirstOrDefaultAsync(token);
+            if (current?.Lifecycle is not PurgingSeaweedFSLifecycle)
+                return tx.Abort(false);
+            if (await fence(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) is null)
+                return tx.Abort(false);
+            if (await buckets.Find(tx.Session, SeaweedFSFilters.UnfinishedBuckets(tenant, id)).AnyAsync(token))
+                return tx.Commit(false);
+
+            var state = await readiness(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token);
+            if (state == ResourceDeploymentFinalizationReadiness.Ready)
+                return tx.Commit(true);
+            if (placement.DesiredOperation == ResourceDeploymentDesiredOperation.Delete)
+                return tx.Commit(false);
+
+            var requested = await deleteDeployment(
+                new(
+                    tenant,
+                    SeaweedFSResourceDeployment.ResourceType,
+                    id,
+                    placement.DeploymentId,
+                    placement.DeploymentRevision,
+                    placement.Compute.Profile,
+                    ResourceRevision: current.Revision),
+                tx.Session,
+                token);
+            return requested is ResourceDeploymentMutationError ? tx.Abort(false) : tx.Commit(false);
+        },
+        ct);
+
+    private async Task<bool> PurgeExternalMetadataAsync(SeaweedFSService service, CancellationToken ct)
+    {
+        if (service.Spec.Metadata is not ExistingPostgresSeaweedFSMetadata)
+            return true;
+        var purged = await purgeMetadata(
+            new(service.TenantId, new(SeaweedFSResourceDeployment.ResourceType.Value, service.Id)),
+            ct);
+        return purged is PostgresManagedDatabasePurged;
+    }
+
+    private Task<SeaweedFSRetentionOutcome> ReleaseAsync(
+        string tenant,
+        string id,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<SeaweedFSRetentionOutcome>(
+        async (tx, token) =>
+        {
+            var service = await services.Find(tx.Session, SeaweedFSFilters.ById(tenant, id)).FirstOrDefaultAsync(token);
+            if (service?.Lifecycle is not PurgingSeaweedFSLifecycle)
+                return tx.Commit(new SeaweedFSRetentionProcessed());
+            if (await buckets.Find(tx.Session, SeaweedFSFilters.UnfinishedBuckets(tenant, id)).AnyAsync(token))
+                return tx.Commit(new SeaweedFSRetentionProcessed());
+            var resource = new FenceRegisteredResourceRequest(tenant, SeaweedFSResourceDeployment.ResourceType, id);
+            if (await readiness(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) !=
+                ResourceDeploymentFinalizationReadiness.Ready ||
+                await fence(resource, tx.Session, token) is null)
+                return tx.Abort(new SeaweedFSRetentionConflict());
+
+            var tombstone = service.Tombstone(clock.GetUtcNow().UtcDateTime);
+            if ((await services.ReplaceOneAsync(
+                    tx.Session,
+                    SeaweedFSFilters.AtRevision(service),
+                    tombstone,
+                    cancellationToken: token)).ModifiedCount != 1)
+                return tx.Abort(new SeaweedFSRetentionConflict());
+
+            var released = await releaseSecret(new(tenant, SeaweedFSCredentials.AdminOwner(id)), tx.Session, token);
+            if (released is not (ManagedSecretMutationSucceeded or ManagedSecretUnavailable))
+                return tx.Abort(new SeaweedFSRetentionConflict());
+            var unregister = await registrar.UnregisterAsync(
+                new(tenant, service.ResourceGroupId, SeaweedFSResourceDeployment.ResourceType, id),
+                tx.Session,
+                token);
+            if (unregister is ResourceRegistrationMutationError)
+                return tx.Abort(new SeaweedFSRetentionConflict());
+            var purged = await purgeDeployments(
+                new(tenant, SeaweedFSResourceDeployment.ResourceType, id),
+                tx.Session,
+                token);
+            if (purged is ResourceDeploymentFinalizationConflict)
+                return tx.Abort(new SeaweedFSRetentionConflict());
+
+            var charge = service.QuotaCharge;
+            await quotaRelease.ReleaseAsync(
+                new ReleaseQuotaUsageRequest<SeaweedFSQuotaInput>(
+                    tenant,
+                    new(charge.CpuMillis, charge.MemoryMi, charge.Instances, charge.StorageGb)),
+                tx.Session,
+                token);
+            await ChangedAsync(tx.Session, tombstone, SeaweedFSChangeOperations.Purged, null, token);
+            return tx.Commit(new SeaweedFSRetentionProcessed());
+        },
+        ct);
 
     private Task ChangedAsync(
         IClientSessionHandle session,
