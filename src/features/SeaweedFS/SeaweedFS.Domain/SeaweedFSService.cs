@@ -131,7 +131,13 @@ public sealed record SeaweedFSService(
     {
         if (Lifecycle is not (ActiveSeaweedFSLifecycle or PreparedSeaweedFSLifecycle))
             return this;
-        return NextRevision() with { Lifecycle = SeaweedFSLifecycleTransitions.BeginDeletion(nowUtc, retention) };
+        // A prepared instance never stored data, so its deletion is due at once and cannot be restored into an
+        // instance that skipped its Configure step.
+        var effectiveRetention = Lifecycle is PreparedSeaweedFSLifecycle ? TimeSpan.Zero : retention;
+        return NextRevision() with
+        {
+            Lifecycle = SeaweedFSLifecycleTransitions.BeginDeletion(nowUtc, effectiveRetention)
+        };
     }
 
     public SeaweedFSService Restore(DateTime nowUtc)

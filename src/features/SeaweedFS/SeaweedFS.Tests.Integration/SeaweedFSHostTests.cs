@@ -157,6 +157,37 @@ public sealed class SeaweedFSHostTests(
     }
 
     [Fact]
+    public async Task Prepared_instance_without_a_source_can_be_deleted_but_not_restored()
+    {
+        await using var host = await StartAsync();
+        using var client = AuthenticatedClient(host);
+        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
+        Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
+        var serviceId = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!.SeaweedFSId;
+        var services = Fixture.Database.GetCollection<SeaweedFSService>("SeaweedFS");
+        var stored = await services.Find(x => x.Id == serviceId).SingleAsync();
+        // A source can be detached while its instance is still prepared.
+        await services.ReplaceOneAsync(
+            x => x.Id == serviceId,
+            stored with { Lifecycle = new PreparedSeaweedFSLifecycle() });
+        var deployments = Fixture.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
+        var placementRevision = (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision;
+
+        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=" + stored.Revision);
+
+        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        var deleting = Assert.IsType<DeletingSeaweedFSLifecycle>(
+            (await services.Find(x => x.Id == serviceId).SingleAsync()).Lifecycle);
+        Assert.Equal(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
+        Assert.Equal(placementRevision, (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision);
+        using var restore = await client.PostAsJsonAsync(
+            Route + serviceId + "/restore",
+            new { expectedRevision = stored.Revision + 1 },
+            Json);
+        Assert.Equal(HttpStatusCode.Conflict, restore.StatusCode);
+    }
+
+    [Fact]
     public async Task Instance_purge_finishes_buckets_without_the_operator_after_the_native_cleanup_timeout()
     {
         var nativeCalls = 0;

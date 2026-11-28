@@ -17,6 +17,13 @@ public union SeaweedFSInstanceLoad(
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
+/// <summary>The exact deployment revision and compute an apply is fenced on.</summary>
+public sealed record SeaweedFSApplyTarget(
+    string DeploymentId,
+    long DeploymentRevision,
+    ComputeProfileReference Compute
+);
+
 public union SeaweedFSInstanceCommit(
     PlacementSummaryDto,
     SeaweedFSConflict);
@@ -61,11 +68,27 @@ public sealed class SeaweedFSInstanceChanges(
             ? SeaweedFSConflict.RegistrationUnavailable
             : null;
 
-    public async Task<SeaweedFSInstanceCommit> CommitAsync(
+    public Task<SeaweedFSInstanceCommit> CommitAsync(
         IClientSessionHandle session,
         SeaweedFSService current,
         SeaweedFSService replacement,
         PlacementSummaryDto placement,
+        string operation,
+        string? bucketId,
+        CancellationToken ct) => CommitAsync(
+        session,
+        current,
+        replacement,
+        new SeaweedFSApplyTarget(placement.DeploymentId, placement.DeploymentRevision, placement.Compute.Profile),
+        operation,
+        bucketId,
+        ct);
+
+    public async Task<SeaweedFSInstanceCommit> CommitAsync(
+        IClientSessionHandle session,
+        SeaweedFSService current,
+        SeaweedFSService replacement,
+        SeaweedFSApplyTarget target,
         string operation,
         string? bucketId,
         CancellationToken ct)
@@ -83,9 +106,9 @@ public sealed class SeaweedFSInstanceChanges(
                 replacement.TenantId,
                 SeaweedFSResourceDeployment.ResourceType,
                 replacement.Id,
-                placement.DeploymentId,
-                placement.DeploymentRevision,
-                placement.Compute.Profile,
+                target.DeploymentId,
+                target.DeploymentRevision,
+                target.Compute,
                 ResourceRevision: replacement.Revision),
             session,
             ct);
@@ -94,6 +117,28 @@ public sealed class SeaweedFSInstanceChanges(
 
         await outbox(session, [Changed(replacement, operation, bucketId)], ct);
         return (PlacementSummaryDto)applied.Value;
+    }
+
+    /// <summary>
+    /// Persists a change of an instance whose deferred placement never ran: there is nothing to apply, and applying
+    /// would activate it.
+    /// </summary>
+    public async Task<SeaweedFSConflict?> CommitWithoutApplyAsync(
+        IClientSessionHandle session,
+        SeaweedFSService current,
+        SeaweedFSService replacement,
+        string operation,
+        CancellationToken ct)
+    {
+        var replaced = await services.ReplaceOneAsync(
+            session,
+            SeaweedFSFilters.AtRevision(current),
+            replacement,
+            cancellationToken: ct);
+        if (replaced.ModifiedCount != 1)
+            return SeaweedFSConflict.Revision;
+        await outbox(session, [Changed(replacement, operation, null)], ct);
+        return null;
     }
 
     public static OutboxWrite Changed(

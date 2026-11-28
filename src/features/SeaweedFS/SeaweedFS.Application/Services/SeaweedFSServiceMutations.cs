@@ -44,7 +44,7 @@ public sealed class SeaweedFSServiceMutations(
         id,
         expectedRevision,
         SeaweedFSChangeOperations.Deleted,
-        (service, now) => service.IsActive
+        (service, now) => service.Lifecycle is ActiveSeaweedFSLifecycle or PreparedSeaweedFSLifecycle
             ? service.BeginDeletion(now, settings.Value.DeletionRetention)
             : SeaweedFSConflict.Lifecycle,
         unchanged: null,
@@ -86,14 +86,6 @@ public sealed class SeaweedFSServiceMutations(
                     return tx.Abort(unavailable);
                 var service = (SeaweedFSService)loaded.Value;
 
-                // Repeating an update that is already persisted is idempotent and needs no new revision.
-                if (service.Revision == expectedRevision && unchanged?.Invoke(service) == true)
-                    return tx.Commit(service.ToDto(placement));
-
-                if (await changes.FenceAsync(tx.Session, service, token) is { } fenced)
-                    return tx.Abort(fenced);
-                if (service.Revision != expectedRevision)
-                    return tx.Abort(SeaweedFSConflict.Revision);
                 // Desired configuration and lifecycle of a Git-owned instance change only through its source.
                 if (!await git.AuthorizeAsync(
                         new AuthorizeGitResourceMutationRequest(
@@ -105,10 +97,32 @@ public sealed class SeaweedFSServiceMutations(
                         token))
                     return tx.Abort(SeaweedFSConflict.GitOwned);
 
+                // Repeating an update that is already persisted is idempotent and needs no new revision.
+                if (service.Revision == expectedRevision && unchanged?.Invoke(service) == true)
+                    return tx.Commit(service.ToDto(placement));
+
+                if (await changes.FenceAsync(tx.Session, service, token) is { } fenced)
+                    return tx.Abort(fenced);
+                if (service.Revision != expectedRevision)
+                    return tx.Abort(SeaweedFSConflict.Revision);
+
                 var next = transition(service, clock.GetUtcNow().UtcDateTime);
                 if (next is SeaweedFSConflict rejected)
                     return tx.Abort(rejected);
                 var replacement = (SeaweedFSService)next.Value;
+
+                if (service.Lifecycle is PreparedSeaweedFSLifecycle)
+                {
+                    var retired = await changes.CommitWithoutApplyAsync(
+                        tx.Session,
+                        service,
+                        replacement,
+                        operation,
+                        token);
+                    return retired is { } conflict
+                        ? tx.Abort(conflict)
+                        : tx.Commit(replacement.ToDto(placement));
+                }
 
                 var committed = await changes.CommitAsync(
                     tx.Session,

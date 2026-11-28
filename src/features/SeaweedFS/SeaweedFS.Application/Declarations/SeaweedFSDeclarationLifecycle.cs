@@ -27,7 +27,6 @@ internal sealed class SeaweedFSDeclarationLifecycle(
     FenceResourceDeploymentPlanningSnapshot fencePlacements,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascade,
-    StoreOutboxWrites outbox,
     IOptions<SeaweedFSSettings> settings,
     TimeProvider clock
 )
@@ -104,53 +103,34 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             return new DeclarationPreconditionsChanged();
 
         var deleting = current.BeginDeletion(clock.GetUtcNow().UtcDateTime, settings.Value.DeletionRetention);
-        return current.IsActive
-            ? await CloseAccessAsync(current, deleting, session, ct)
-            : await RetirePreparedAsync(current, deleting, session, ct);
-    }
+        if (!current.IsActive)
+            return await changes.CommitWithoutApplyAsync(
+                session,
+                current,
+                deleting,
+                SeaweedFSChangeOperations.Deleted,
+                ct) is null
+                ? new GitLifecycleRemovalRequested()
+                : new DeclarationPreconditionsChanged();
 
-    /// <summary>An active instance closes its S3 gateway through the usual apply.</summary>
-    private async Task<RemoveLifecycleResourceOutcome> CloseAccessAsync(
-        SeaweedFSService current,
-        SeaweedFSService deleting,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var placement = await changes.LoadPlacementAsync(current.TenantId, current.Id, ct);
-        if (placement is null)
-            return Blocked(SeaweedFSDeclarationError.PlacementUnavailable);
+        // An active instance closes its S3 gateway through an apply fenced on the placement read in this session.
+        var placement = placed.Items[0];
         var committed = await changes.CommitAsync(
             session,
             current,
             deleting,
-            placement,
+            new SeaweedFSApplyTarget(
+                placement.DeploymentId,
+                placement.Revision,
+                new ComputeProfileReference(
+                    placement.Compute.ComputeProfileId,
+                    placement.Compute.ComputeProfileRevision)),
             SeaweedFSChangeOperations.Deleted,
             null,
             ct);
         return committed is PlacementSummaryDto
             ? new GitLifecycleRemovalRequested()
             : new DeclarationPreconditionsChanged();
-    }
-
-    /// <summary>A prepared instance never ran; its deferred placement is deleted by the retention purge.</summary>
-    private async Task<RemoveLifecycleResourceOutcome> RetirePreparedAsync(
-        SeaweedFSService current,
-        SeaweedFSService deleting,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var replaced = await resources.ReplaceOneAsync(
-            session,
-            SeaweedFSFilters.AtRevision(current),
-            deleting,
-            cancellationToken: ct);
-        if (replaced.ModifiedCount != 1)
-            return new DeclarationPreconditionsChanged();
-        await outbox(
-            session,
-            [SeaweedFSInstanceChanges.Changed(deleting, SeaweedFSChangeOperations.Deleted, null)],
-            ct);
-        return new GitLifecycleRemovalRequested();
     }
 
     /// <summary>ResourceConnections to the instance must be removed by the same approved plan.</summary>
