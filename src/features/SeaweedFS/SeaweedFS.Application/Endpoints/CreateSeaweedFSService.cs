@@ -357,7 +357,9 @@ public sealed class CreateSeaweedFSServiceRequestBodyValidator : AbstractValidat
             .DependentRules(() =>
             {
                 RuleFor(x => x.Spec.Mode).IsInEnum();
-                RuleFor(x => x.Spec.ExistingPostgresId).OptionalMongoObjectId("Postgres cluster ID");
+                RuleFor(x => x.Spec.ExistingPostgresId)
+                    .Must(id => id is null || IsCanonicalObjectId(id))
+                    .WithMessage("Postgres cluster ID must be omitted or a MongoDB ObjectId.");
                 RuleFor(x => x.Spec.ExistingPostgresId)
                     .Must((body, id) => id is null || body.Spec.Mode == SeaweedFSMode.Replicated)
                     .WithMessage("Existing Postgres metadata requires Replicated mode.");
@@ -370,6 +372,7 @@ public sealed class CreateSeaweedFSServiceRequestBodyValidator : AbstractValidat
                     });
             });
         RuleFor(x => x.Tags).NotNull();
+        RuleForEach(x => x.Tags).NotEmpty().MaximumLength(30);
         RuleFor(body => body.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
         When(
             body => body.Placement is not null,
@@ -379,4 +382,8 @@ public sealed class CreateSeaweedFSServiceRequestBodyValidator : AbstractValidat
                 RuleFor(body => body.Placement!.DeploymentTargetId).OptionalMongoObjectId("Deployment target ID");
             });
     }
+
+    // The metadata choice is persisted verbatim, so padded or non-canonical IDs are rejected rather than trimmed.
+    private static bool IsCanonicalObjectId(string id) =>
+        ObjectId.TryParse(id, out var parsed) && string.Equals(parsed.ToString(), id, StringComparison.Ordinal);
 }

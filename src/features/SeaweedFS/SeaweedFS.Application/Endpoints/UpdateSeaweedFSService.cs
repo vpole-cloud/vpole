@@ -43,6 +43,7 @@ public sealed class UpdateSeaweedFSServiceValidator : AbstractValidator<UpdateSe
             {
                 RuleFor(x => x.Body.ExpectedRevision).GreaterThan(0);
                 RuleFor(x => x.Body.Tags).NotNull();
+                RuleForEach(x => x.Body.Tags).NotEmpty().MaximumLength(30);
             });
     }
 }
