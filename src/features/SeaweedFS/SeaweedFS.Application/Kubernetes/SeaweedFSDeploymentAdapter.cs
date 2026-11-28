@@ -42,8 +42,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
                 "SeaweedFSPlacementMissing",
                 "SeaweedFS placement is unavailable.",
                 false);
-        if (instance.Lifecycle is ActiveSeaweedFSLifecycle &&
-            !string.IsNullOrWhiteSpace(deployment.Placement.Compute.RuntimeClassName))
+        if (instance.IsActive && !string.IsNullOrWhiteSpace(deployment.Placement.Compute.RuntimeClassName))
             return ResourceDeploymentAdapterResult.Failed.Create(
                 "RuntimeClassUnsupported",
                 "This operator cannot apply a runtime class.",
@@ -56,32 +55,8 @@ internal sealed class SeaweedFSDeploymentAdapter(
             options.Namespace,
             options.Identity.ToDictionary(),
             deployment.DesiredGeneration);
-        if (instance.Lifecycle is not ActiveSeaweedFSLifecycle)
-        {
-            // Closing must also work while the metadata provider or its credentials are unavailable.
-            var current = await objects.ReadAsync(SeaweedFSObjectKind.Cluster, options.Name, ct);
-            if (current?["spec"] is JsonObject spec && spec.Remove("s3"))
-                await objects.ApplyAsync(
-                    SeaweedFSObjectKind.Cluster,
-                    new
-                    {
-                        apiVersion = SeaweedFSClusterManifests.SeaweedApiVersion, kind = "Seaweed",
-                        metadata = new
-                        {
-                            name = options.Name, @namespace = options.Namespace,
-                            labels = options.Identity.ToDictionary()
-                        },
-                        spec,
-                    },
-                    ct);
-            var pods = await client.CoreV1.ListNamespacedPodAsync(
-                options.Namespace,
-                labelSelector: $"pole.io/resource-deployment-id={deployment.Id},app.kubernetes.io/component=s3",
-                cancellationToken: ct);
-            return pods.Items.Count == 0
-                ? ResourceDeploymentAdapterResult.Succeeded.Create()
-                : Pending("SeaweedFSAccessClosing", "Waiting for the private S3 gateway to stop.");
-        }
+        if (!instance.IsActive)
+            return await CloseAccessAsync(client, objects, options, deployment, ct);
 
         var storage = new SeaweedFSOwnedStorage(client, options);
         if (!await storage.SupportsAutomaticReclaimAsync(ct))
@@ -96,25 +71,109 @@ internal sealed class SeaweedFSDeploymentAdapter(
             return Pending(
                 "SeaweedFSNetworkPolicyUnavailable",
                 "Check the target operator network sources and isolation policy.");
-        string? metadataPassword = null;
-        if (instance.Spec.Metadata is ExistingPostgresSeaweedFSMetadata existing)
-        {
-            var result = await ensureMetadata(new(instance.TenantId, new("pole/seaweedfs", instance.Id)), ct);
-            if (result.Value is not PostgresManagedDatabaseReady database ||
-                database.Reference.PostgresClusterId != existing.PostgresId ||
-                database.Runtime.DeploymentTargetId != deployment.Placement.DeploymentTargetId ||
-                database.Runtime.Port != 5432 || database.Reference.Username != database.Credential.Username)
-                return Pending(
-                    "SeaweedFSMetadataPending",
-                    "Waiting for the PostgreSQL database, role and network policy.");
-            options = options with
+
+        var metadata = await ResolveExistingMetadataAsync(instance, deployment, options, ct);
+        if (metadata is null)
+            return Pending(
+                "SeaweedFSMetadataPending",
+                "Waiting for the PostgreSQL database, role and network policy.");
+        options = metadata.Options;
+
+        var clusterReady = await ApplyClusterAsync(instance, objects, storage, options, metadata.Password, ct);
+        if (clusterReady is { } clusterPending)
+            return clusterPending;
+
+        var buckets = await loadBuckets(instance.TenantId, instance.Id, ct);
+        var allReady = true;
+        foreach (var bucket in buckets)
+            allReady &= await bucketReconciler.ApplyAsync(objects, options, bucket, ct);
+        if (!allReady)
+            return Pending("SeaweedFSBucketsPending", "Waiting for bucket and credential reconciliation.");
+
+        return ResourceDeploymentAdapterResult.Succeeded.Create(
+        [
+            ResourceDeploymentEndpointDto.Create(
+                "s3",
+                $"{SeaweedFSNames.S3Service(instance.Id)}.{options.Namespace}.svc.cluster.local",
+                8333,
+                "http")
+        ]);
+    }
+
+    /// <summary>Removes the S3 gateway; this must also work while metadata or its credentials are unavailable.</summary>
+    private static async Task<ResourceDeploymentAdapterResult> CloseAccessAsync(
+        IKubernetes client,
+        SeaweedFSCustomObjects objects,
+        SeaweedFSClusterManifestOptions options,
+        ResourceDeploymentReconciliationSnapshot deployment,
+        CancellationToken ct)
+    {
+        var current = await objects.ReadAsync(SeaweedFSObjectKind.Cluster, options.Name, ct);
+        if (current?["spec"] is JsonObject spec && spec.Remove("s3"))
+            await objects.ApplyAsync(
+                SeaweedFSObjectKind.Cluster,
+                new
+                {
+                    apiVersion = SeaweedFSClusterManifests.SeaweedApiVersion, kind = "Seaweed",
+                    metadata = new
+                    {
+                        name = options.Name, @namespace = options.Namespace,
+                        labels = options.Identity.ToDictionary()
+                    },
+                    spec,
+                },
+                ct);
+
+        var pods = await client.CoreV1.ListNamespacedPodAsync(
+            options.Namespace,
+            labelSelector: $"pole.io/resource-deployment-id={deployment.Id},app.kubernetes.io/component=s3",
+            cancellationToken: ct);
+        return pods.Items.Count == 0
+            ? ResourceDeploymentAdapterResult.Succeeded.Create()
+            : Pending("SeaweedFSAccessClosing", "Waiting for the private S3 gateway to stop.");
+    }
+
+    private sealed record SeaweedFSResolvedMetadata(
+        SeaweedFSClusterManifestOptions Options,
+        string? Password
+    );
+
+    /// <summary>Returns null while a claimed database on an existing PostgreSQL cluster is not ready.</summary>
+    private async Task<SeaweedFSResolvedMetadata?> ResolveExistingMetadataAsync(
+        SeaweedFSService instance,
+        ResourceDeploymentReconciliationSnapshot deployment,
+        SeaweedFSClusterManifestOptions options,
+        CancellationToken ct)
+    {
+        if (instance.Spec.Metadata is not ExistingPostgresSeaweedFSMetadata existing)
+            return new(options, null);
+
+        var result = await ensureMetadata(
+            new(instance.TenantId, new(SeaweedFSResourceDeployment.ResourceType.Value, instance.Id)),
+            ct);
+        if (result.Value is not PostgresManagedDatabaseReady database ||
+            database.Reference.PostgresClusterId != existing.PostgresId ||
+            database.Runtime.DeploymentTargetId != deployment.Placement.DeploymentTargetId ||
+            database.Runtime.Port != 5432 || database.Reference.Username != database.Credential.Username)
+            return null;
+
+        return new(
+            options with
             {
                 ExistingMetadata = new(database.Runtime.Host, database.Reference.Database, database.Reference.Username)
-            };
-            metadataPassword = database.Credential.Password;
-        }
+            },
+            database.Credential.Password);
+    }
 
-        var manifests = SeaweedFSClusterManifests.Build(options);
+    /// <summary>Applies credentials, dedicated metadata and the cluster; returns a pending result until ready.</summary>
+    private async Task<ResourceDeploymentAdapterResult?> ApplyClusterAsync(
+        SeaweedFSService instance,
+        SeaweedFSCustomObjects objects,
+        SeaweedFSOwnedStorage storage,
+        SeaweedFSClusterManifestOptions options,
+        string? metadataPassword,
+        CancellationToken ct)
+    {
         var adminResult = await readSecret(instance.TenantId, Common.SeaweedFSCredentials.AdminOwner(instance.Id), ct);
         if (adminResult.Value is not ManagedSecretValues admin)
             return Pending("SeaweedFSCredentialsUnavailable", "The administrator credential is unavailable.");
@@ -123,6 +182,8 @@ internal sealed class SeaweedFSDeploymentAdapter(
                 options,
                 new(admin.Values["accessKey"], admin.Values["secretKey"])),
             ct);
+
+        var manifests = SeaweedFSClusterManifests.Build(options);
         if (manifests.MetadataCluster is not null)
         {
             var metadata = await storage.EnsureSecretAsync(
@@ -140,22 +201,10 @@ internal sealed class SeaweedFSDeploymentAdapter(
         var cluster = await objects.ApplyAsync(SeaweedFSObjectKind.Cluster, manifests.Seaweed, ct);
         if (manifests.RepairScript is not null)
             await objects.ApplyAsync(SeaweedFSObjectKind.Repair, manifests.RepairScript, ct);
-        if (!SeaweedFSCustomObjects.Ready(cluster))
-            return Pending("SeaweedFSNotReady", "Waiting for SeaweedFS components and metadata storage.");
-        var buckets = await loadBuckets(instance.TenantId, instance.Id, ct);
-        var allReady = true;
-        foreach (var bucket in buckets)
-            allReady &= await bucketReconciler.ApplyAsync(objects, options, bucket, ct);
-        if (!allReady)
-            return Pending("SeaweedFSBucketsPending", "Waiting for bucket and credential reconciliation.");
-        return ResourceDeploymentAdapterResult.Succeeded.Create(
-        [
-            ResourceDeploymentEndpointDto.Create(
-                "s3",
-                $"{SeaweedFSNames.S3Service(instance.Id)}.{options.Namespace}.svc.cluster.local",
-                8333,
-                "http")
-        ]);
+
+        return SeaweedFSCustomObjects.Ready(cluster)
+            ? null
+            : Pending("SeaweedFSNotReady", "Waiting for SeaweedFS components and metadata storage.");
     }
 
     public async Task<ResourceDeploymentAdapterResult> DeleteAsync(
