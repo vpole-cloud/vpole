@@ -329,7 +329,7 @@ public sealed class SeaweedFSHostTests(
     }
 
     [Fact]
-    public async Task Admin_credentials_require_current_owner_membership_and_reveals_are_audited_without_values()
+    public async Task Admin_credentials_require_current_admin_membership_and_reveals_are_audited_without_values()
     {
         await using var host = await StartAsync();
         using var client = AuthenticatedClient(host);
@@ -347,19 +347,21 @@ public sealed class SeaweedFSHostTests(
             .Find(x => x.EventType == "pole.seaweedfs/v1/credentials-revealed")
             .ToListAsync();
         var audit = Assert.Single(audits);
+        var tenants = Fixture.Database.GetCollection<Tenant>("Tenants");
+        var tenant = await tenants.Find(x => x.Id == TestPlatformDefaults.TenantId).SingleAsync();
         Assert.Contains(TestPlatformDefaults.UserId, audit.PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.AccessKey, audit.PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.SecretKey, audit.PayloadJson, StringComparison.Ordinal);
-        var tenants = Fixture.Database.GetCollection<Tenant>("Tenants");
-        var tenant = await tenants.Find(x => x.Id == TestPlatformDefaults.TenantId).SingleAsync();
         await tenants.ReplaceOneAsync(
             x => x.Id == tenant.Id,
             tenant with
             {
                 Members = tenant.Members.Select(member => member with { Role = TenantRole.Admin }).ToImmutableList()
             });
-        using var deniedAdmin = await client.GetAsync(credentialsRoute);
-        Assert.Equal(HttpStatusCode.Forbidden, deniedAdmin.StatusCode);
+        using var revealedByAdmin = await client.GetAsync(credentialsRoute);
+        Assert.True(
+            revealedByAdmin.StatusCode == HttpStatusCode.OK,
+            await revealedByAdmin.Content.ReadAsStringAsync());
         await tenants.ReplaceOneAsync(
             x => x.Id == tenant.Id,
             tenant with

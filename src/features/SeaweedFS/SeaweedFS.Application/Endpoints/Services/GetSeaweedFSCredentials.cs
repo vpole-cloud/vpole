@@ -56,7 +56,7 @@ public sealed class GetSeaweedFSCredentialsHandler(
                 new(request.TenantId, request.ActorUserId.Value),
                 cancellationToken: cancellationToken) is not TenantMemberSnapshot
             {
-                Role: TenantMembershipRole.Owner
+                Role: >= TenantMembershipRole.Admin
             })
             return new SeaweedFSForbidden();
         var owner = SeaweedFSCredentials.AdminOwner(request.Id);

@@ -139,7 +139,7 @@ const button = (label: string) =>
   [...container.querySelectorAll('button')].find(
     (element) => element.textContent === label && !element.closest('[hidden]'),
   )
-it('hides revealed credentials on blur and reserves administrator reveal for the owner', async () => {
+it('hides revealed credentials on blur and reserves administrator reveal for admins', async () => {
   await render('Owner')
   await act(async () => button('Show administrator credentials')!.click())
   expect(container.textContent).toContain('only-test-value')
@@ -148,6 +148,8 @@ it('hides revealed credentials on blur and reserves administrator reveal for the
   })
   expect(container.textContent).not.toContain('only-test-value')
   await render('Admin')
+  expect(button('Show administrator credentials')).toBeDefined()
+  await render('Member')
   expect(button('Show administrator credentials')).toBeUndefined()
   expect(button('Show bucket credentials')).toBeDefined()
 })

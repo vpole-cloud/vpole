@@ -20,7 +20,7 @@ Replicated mode defaults to a dedicated CNPG cluster. Choose an existing, eligib
 
 ## Buckets and access
 
-Create a bucket on the instance page. Its workload Secret contains `accessKey` and `secretKey`. Bind the Secret to the workload and declare a ResourceConnection to the instance's `s3` endpoint on TCP 8333. Rotation creates a new credential version. Clients using static credentials must pick up the projected version. Managed bucket keys are private to a bucket. The tenant owner can reveal the administrator credential and manage native IAM. Extra native permissions belong to the administrator.
+Create a bucket on the instance page. Its workload Secret contains `accessKey` and `secretKey`. Bind the Secret to the workload and declare a ResourceConnection to the instance's `s3` endpoint on TCP 8333. Rotation creates a new credential version. Clients using static credentials must pick up the projected version. Managed bucket keys are private to a bucket. Tenant owners and admins can reveal the administrator credential and manage native IAM. Extra native permissions belong to the administrator.
 
 An authorized Private Access grant permits local access using `pole forward seaweedfs/<instance-name>`. Use the forwarded S3 URL with path-style addressing. The grant authorizes network access. S3 authenticates the caller using its own credentials.
 
