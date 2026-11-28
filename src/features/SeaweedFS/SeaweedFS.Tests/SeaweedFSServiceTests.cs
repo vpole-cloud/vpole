@@ -199,6 +199,19 @@ public sealed class SeaweedFSServiceTests
             bucket.BeginDeletion(now, TimeSpan.FromHours(1)).RotateCredentials());
     }
 
+    [Fact]
+    public void Deleting_a_prepared_instance_is_due_at_once_and_cannot_be_restored()
+    {
+        var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
+        var prepared = NewService() with { Lifecycle = new PreparedSeaweedFSLifecycle() };
+
+        var deleting = prepared.BeginDeletion(now, TimeSpan.FromDays(7));
+
+        Assert.Equal(now, Assert.IsType<DeletingSeaweedFSLifecycle>(deleting.Lifecycle).DeletionDeadlineUtc);
+        Assert.False(deleting.Lifecycle.IsRestorable(now));
+        Assert.True(deleting.Lifecycle.IsPurgeDue(now));
+    }
+
     private static SeaweedFSService NewService() => SeaweedFSFactory.Create(
         ObjectId.GenerateNewId().ToString(),
         "test",

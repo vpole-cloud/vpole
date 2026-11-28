@@ -169,8 +169,13 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
       (isBucket && (!available || !buckets.isCurrent))
     )
       return null
+    // A prepared instance never ran and can only be deleted; its deletion is not restorable.
     const operation =
-      item.lifecycle === 'Active' ? 'delete' : item.lifecycle === 'Deleting' ? 'restore' : null
+      item.lifecycle === 'Active' || (!isBucket && item.lifecycle === 'Prepared')
+        ? 'delete'
+        : item.lifecycle === 'Deleting'
+          ? 'restore'
+          : null
     if (!operation) return null
     return (
       <Button
