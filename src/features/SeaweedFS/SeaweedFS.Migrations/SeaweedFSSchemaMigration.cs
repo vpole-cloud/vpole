@@ -68,11 +68,11 @@ public sealed class SeaweedFSSchemaMigration : IMigration
 
     private static BsonDocument CreateValidator(string collection)
     {
+        // Only instances are prepared by a GitOps step; buckets start active.
         var lifecycle = new BsonDocument(
             "oneOf",
             new BsonArray
             {
-                Variant("SeaweedFSLifecycle", "PreparedSeaweedFSLifecycle"),
                 Variant("SeaweedFSLifecycle", "ActiveSeaweedFSLifecycle"),
                 Variant(
                     "SeaweedFSLifecycle",
@@ -86,6 +86,8 @@ public sealed class SeaweedFSSchemaMigration : IMigration
                     ("DeletionDeadlineUtc", Type("date"))),
                 Variant("SeaweedFSLifecycle", "DeletedSeaweedFSLifecycle", ("DeletedAtUtc", Type("date")))
             });
+        if (collection == "SeaweedFS")
+            lifecycle["oneOf"].AsBsonArray.Insert(0, Variant("SeaweedFSLifecycle", "PreparedSeaweedFSLifecycle"));
         var common = new List<(string Name, BsonDocument Schema)>
         {
             ("_id", Type("objectId")), ("TenantId", Identity()),
