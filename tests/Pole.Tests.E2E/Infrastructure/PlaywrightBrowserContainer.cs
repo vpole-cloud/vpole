@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Reflection;
 using Docker.DotNet;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -12,7 +13,11 @@ namespace Pole.Tests.E2E.Infrastructure;
 internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
 {
     private const int PlaywrightPort = 3000;
-    private const string PlaywrightVersion = "1.64.1";
+
+    // The browser server must run the exact Playwright version of the client package, or it rejects the
+    // WebSocket handshake with 428 Precondition Required. Deriving it keeps package updates in sync.
+    private static readonly string PlaywrightVersion = ResolveClientVersion();
+
     private readonly IContainer _container;
 
     public PlaywrightBrowserContainer(TestRunIdentity identity)
@@ -34,6 +39,16 @@ internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
     public string WebSocketEndpoint => $"ws://{_container.Hostname}:{_container.GetMappedPublicPort(PlaywrightPort)}/";
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
+
+    private static string ResolveClientVersion()
+    {
+        // The package's informational version is a constant 1.0.0; its file version carries the release.
+        var version = typeof(Microsoft.Playwright.IPlaywright).Assembly
+            .GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
+        return Version.TryParse(version, out var parsed) && parsed.Build >= 0
+            ? parsed.ToString(3)
+            : throw new InvalidOperationException($"Microsoft.Playwright declares an unusable file version '{version}'.");
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {

@@ -89,7 +89,9 @@ replace them with their real relay settings. Keycloak supports [environment plac
 realm import](https://www.keycloak.org/server/importExport). Keep public registration disabled
 and allow the exact public frontend `/invitations` callback in the UI client's redirect URIs.
 Configure Keycloak's public hostname and proxy settings so its emailed action links are reachable
-by recipients. The admin client needs the existing manage-users service-account authority.
+by recipients. The admin client needs the existing manage-users service-account authority and,
+on Keycloak 26.8.2 or later, the built-in `kc-admin-api` client scope as a default scope. Without
+that scope's Admin REST API audience, Keycloak rejects the client's tokens and user management fails.
 
 Aspire supplies the `pole-mail` Mailpit container to both Pole and Keycloak. Its `smtp` endpoint
 receives mail; the `http` endpoint exposes the local inbox and JSON API. E2E instances use isolated

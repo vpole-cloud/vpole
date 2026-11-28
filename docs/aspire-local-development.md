@@ -19,9 +19,17 @@ the integration-test fixture), Keycloak, RabbitMQ, the Pole API, and the Vite fr
 `blog` project requires an explicit start.
 
 The local MongoDB resource explicitly uses plaintext transport through
-`WithoutHttpsCertificate()`. Aspire 13.6 enables MongoDB TLS by default when a developer
+`WithoutHttpsCertificate()`. Aspire enables MongoDB TLS by default when a developer
 certificate is available; Pole's custom replica-set bootstrap and Mongo Express retain
-their existing local connection setup.
+their existing local connection setup. The MongoDB container uses the fixed hostname `pole-mongo`
+because the replica-set config persisted in its volume records that hostname as the member address.
+
+Persistent volumes are isolated per worktree. Aspire suffixes persistent container names with a
+hash of the AppHost project path, and the AppHost names each data volume with the same hash, for
+example `pole-mongo-<hash>-data`. Separate worktrees therefore never share local data. Host ports
+remain fixed, and persistent containers keep them bound after their AppHost stops. Before starting
+another worktree's AppHost, stop the previous worktree's persistent containers (list them with
+`podman ps --filter name=pole-` or `docker ps --filter name=pole-`).
 
 Pole validates and loads the complete envelope-encryption key ring before migrations or background
 jobs start. A missing or invalid key is an intentional fail-closed startup error; AppHost never
@@ -34,7 +42,18 @@ Source builds add two optional, explicit-start resources:
 
 They are excluded from the default graph because Harbor requires at least 4 GB of memory and several containers. See [GitHub source build E2E](github-source-build-e2e.md) for the one-time Harbor preparation and AppHost configuration.
 
-Keycloak's management interface uses HTTP locally for Aspire readiness checks. The browser-facing Keycloak endpoint still supports HTTPS; keeping management health on HTTP avoids Windows SChannel failures against the generated development certificate.
+Keycloak opts out of Aspire's development certificate through `WithoutHttpsCertificate()` and
+serves plain HTTP at `http://localhost:8080`. Pole's issuers, realm redirect URIs, CLI discovery and
+the containerized E2E browser all expect HTTP, and that browser cannot trust Aspire's certificate.
+
+The realm import assigns Keycloak's `kc-admin-api` client scope to `pole.control-plane.admin`.
+Keycloak 26.8.2 and later reject Admin REST API tokens without that scope's audience. Keycloak does
+not re-import an existing realm, so remove this worktree's `pole-keycloak-<hash>-data` volume after
+changing the realm file.
+
+`pole-server` does not use its launch profile under Aspire: the AppHost declares its `http`,
+`functions-public`, and `functions-internal` endpoints (fixed ports 5224, 8081, and 8082 locally) and
+sets `ASPNETCORE_ENVIRONMENT=Development` in run mode.
 
 ## Start And Inspect
 
@@ -58,9 +77,10 @@ On Windows, stop the `pole-server` Aspire resource before building projects that
 
 Issue #54 intentionally provides no backfill for embedded ResourceGroup resources or legacy
 Storage Profile enum values. For a development environment created before that change, stop the
-AppHost and remove the persistent `pole-mongo-data` Docker volume, then restart the AppHost. This
-deletes all local Pole Mongo data and cannot be undone; do not use this procedure for an environment
-whose data must be retained.
+AppHost and remove this worktree's `pole-mongo-<hash>-data` volume (list candidates with
+`podman volume ls` or `docker volume ls`), then restart the AppHost. This deletes all local Pole
+Mongo data for the worktree and cannot be undone; do not use this procedure for an environment whose
+data must be retained.
 
 For an isolated, disposable AppHost graph with real Keycloak authentication and a browser smoke path, see [Aspire E2E testing](aspire-e2e-testing.md). That profile deliberately uses random host ports and session-scoped containers, rather than the persistent local-development data volumes.
 

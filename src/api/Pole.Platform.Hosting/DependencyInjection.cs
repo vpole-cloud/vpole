@@ -171,6 +171,15 @@ public static class DependencyInjection
 
     extension(WebApplication app)
     {
+        /// <summary>
+        ///     Initializes Hangfire's global job storage before static <see cref="RecurringJob" /> scheduling.
+        /// </summary>
+        /// <remarks>
+        ///     Hangfire assigns <see cref="JobStorage.Current" /> while resolving <see cref="JobStorage" />. Resolving it
+        ///     explicitly keeps startup independent of environment-specific components such as the development dashboard.
+        /// </remarks>
+        public void InitializeHangfireJobStorage() => _ = app.Services.GetRequiredService<JobStorage>();
+
         public void MapDevelopmentHangfireDashboard()
         {
             if (app.Environment.IsDevelopment())

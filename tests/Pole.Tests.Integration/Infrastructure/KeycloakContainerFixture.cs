@@ -30,7 +30,7 @@ public sealed class KeycloakContainerFixture : IAsyncLifetime
             .WithEnvironment("POLE_SMTP_PORT", "1025")
             .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
             .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
-            .WithResourceMapping(new FileInfo(realmFile), "/opt/keycloak/data/import/")
+            .WithResourceMapping(FilePath.Of(realmFile), DirectoryPath.Of("/opt/keycloak/data/import/"))
             .WithPortBinding(KeycloakPort, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(KeycloakPort))
             .WithCommand("start-dev", "--import-realm")

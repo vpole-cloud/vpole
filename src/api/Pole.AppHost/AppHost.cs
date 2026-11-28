@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.Configuration;
+using Pole.AppHost.LocalDevelopment;
 using Pole.AppHost.MongoDb;
 using Pole.AppHost.Realtime;
 using Projects;
@@ -24,6 +25,9 @@ var mongoServer = builder.AddMongoDB("pole-mongo", userName: mongoUsername, pass
     // Avoid executing a host bind mount, which rootless SELinux runtimes can deny.
     .WithEntrypoint("/bin/bash")
     .WithArgs("-c", mongoEntrypointScript, "mongo-entrypoint")
+    // replSetInitiate records the container hostname as the member address. A stable hostname keeps
+    // the persisted replica-set config valid when Aspire recreates the persistent container.
+    .WithContainerRuntimeArgs("--hostname", "pole-mongo")
     .WithMongoExpress(options =>
     {
         if (!e2eEnabled)
@@ -41,30 +45,33 @@ if (!e2eEnabled)
                 endpoint.IsProxied = false;
             },
             createIfNotExists: true)
-        .WithDataVolume("pole-mongo-data")
+        .WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-mongo"))
         .WithLifetime(ContainerLifetime.Persistent);
 else
     mongoServer.WithLifetime(ContainerLifetime.Session);
 
 var mongoReplicaSet = builder.AddMongoReplicaSet("pole-database", mongoServer.Resource);
 
-var mail = builder.AddContainer("pole-mail", "axllent/mailpit", "v1.33.1")
+var mail = builder.AddContainer("pole-mail", "docker.io/axllent/mailpit", "v1.33.1")
     .WithEndpoint(port: e2eEnabled ? null : 1025, targetPort: 1025, name: "smtp")
     .WithHttpEndpoint(port: e2eEnabled ? null : 8025, targetPort: 8025, name: "http")
     .WithLifetime(ContainerLifetime.Session);
 
 var keycloakUsername = builder.AddParameter("keycloak-username");
 var keycloakPassword = builder.AddParameter("keycloak-password", secret: true);
+#pragma warning disable ASPIRECERTIFICATES001 // Aspire's documented local TLS opt-out is experimental.
 var keycloak = builder.AddKeycloak("pole-keycloak", e2eEnabled ? null : 8080, keycloakUsername, keycloakPassword)
+    // Issuers, realm redirect URIs, CLI discovery and the E2E browser container all use plain HTTP. The
+    // containerized E2E browser cannot trust Aspire's development certificate.
+    .WithoutHttpsCertificate()
     .WithRealmImport("../../../infrastructure/keycloak/realms/pole.control-plane.realm.json")
     .WithEnvironment("POLE_SMTP_HOST", mail.GetEndpoint("smtp").Property(EndpointProperty.Host))
     .WithEnvironment("POLE_SMTP_PORT", mail.GetEndpoint("smtp").Property(EndpointProperty.Port))
-    .WaitFor(mail)
-    .WithEnvironment("KC_HTTP_MANAGEMENT_SCHEME", "http")
-    .WithEndpoint("management", endpoint => endpoint.UriScheme = "http");
+    .WaitFor(mail);
+#pragma warning restore ASPIRECERTIFICATES001
 if (!e2eEnabled)
 {
-    keycloak.WithDataVolume("pole-keycloak-data").WithLifetime(ContainerLifetime.Persistent);
+    keycloak.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-keycloak")).WithLifetime(ContainerLifetime.Persistent);
 }
 else
 {
@@ -101,15 +108,28 @@ if (retainedEnvelopeKeyParametersPresent is > 0 and < 3)
 
 var rabbitMq = builder.AddRabbitMQ("pole-rabbitmq", rabbitMqUsername, rabbitMqPassword).WithManagementPlugin();
 if (!e2eEnabled)
-    rabbitMq.WithDataVolume("pole-rabbitmq-data").WithLifetime(ContainerLifetime.Persistent);
+    rabbitMq.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-rabbitmq")).WithLifetime(ContainerLifetime.Persistent);
 else
     rabbitMq.WithLifetime(ContainerLifetime.Session);
 
-var api = builder.AddProject<Pole_Server>("pole-server")
-    .WithHttpEndpoint(targetPort: 5224, name: "http")
-    .WithHttpEndpoint(targetPort: 8081, name: "functions-public")
-    .WithHttpEndpoint(targetPort: 8082, name: "functions-internal")
+// Aspire 17 maps every launch-profile URL to its own endpoint, which collides with the functions
+// endpoints below. Pole.Server's endpoints are therefore declared only here. Local development keeps
+// the fixed ports used by the frontend and Keycloak realm; E2E uses proxied random host ports.
+var api = builder.AddProject<Pole_Server>("pole-server", launchProfileName: null)
+    .WithHttpEndpoint(port: e2eEnabled ? null : 5224, targetPort: 5224, name: "http", isProxied: e2eEnabled)
+    .WithHttpEndpoint(port: e2eEnabled ? null : 8081, targetPort: 8081, name: "functions-public", isProxied: e2eEnabled)
+    .WithHttpEndpoint(
+        port: e2eEnabled ? null : 8082,
+        targetPort: 8082,
+        name: "functions-internal",
+        isProxied: e2eEnabled)
     .WithEnvironment("Functions__Gateway__ControlPort", "5224")
+    // The launch profile used to supply this; local runs and E2E rely on development configuration.
+    .WithEnvironment(context =>
+    {
+        if (context.ExecutionContext.IsRunMode)
+            context.EnvironmentVariables["ASPNETCORE_ENVIRONMENT"] = "Development";
+    })
     .WithEnvironment("EnvelopeEncryption__ActiveProviderId", "local-key-file")
     .WithEnvironment("EnvelopeEncryption__LocalKeyFile__ActiveKeyId", envelopeEncryptionActiveKeyId)
     .WithEnvironment("EnvelopeEncryption__LocalKeyFile__ActiveKeyVersion", envelopeEncryptionActiveKeyVersion)
@@ -131,18 +151,9 @@ if (retainedEnvelopeKeyParametersPresent == retainedEnvelopeKeyParameterNames.Le
 }
 
 if (e2eEnabled)
-    api.WithEndpoint("http", endpoint => endpoint.Port = null)
-        .WithEndpoint("functions-public", endpoint => endpoint.Port = null)
-        .WithEndpoint("functions-internal", endpoint => endpoint.Port = null)
-        .WaitFor(mongoReplicaSet)
-        .WaitFor(rabbitMq);
+    api.WaitFor(mongoReplicaSet).WaitFor(rabbitMq);
 else
-    api
-        // Local launch settings bind these same host ports directly; Aspire cannot proxy them.
-        .WithEndpoint("http", endpoint => endpoint.IsProxied = false)
-        .WithEndpoint("functions-public", endpoint => endpoint.IsProxied = false)
-        .WithEndpoint("functions-internal", endpoint => endpoint.IsProxied = false)
-        .WaitFor(keycloak)
+    api.WaitFor(keycloak)
         .WaitFor(mongoServer)
         .WaitFor(mongoReplicaSet)
         .WaitFor(rabbitMq);
@@ -167,7 +178,7 @@ if (bool.TryParse(builder.Configuration["LocalSourceBuilds:Enabled"], out var lo
             "--remove-orphans")
         .WithExplicitStart();
 
-    var buildKit = builder.AddContainer("pole-buildkit", "moby/buildkit", "v0.31.2")
+    var buildKit = builder.AddContainer("pole-buildkit", "docker.io/moby/buildkit", "v0.31.2")
         .WithBindMount("BuildKit/buildkitd.toml", "/etc/buildkit/buildkitd.toml", isReadOnly: true)
         .WithArgs("--addr", "tcp://0.0.0.0:1234", "--config", "/etc/buildkit/buildkitd.toml")
         .WithContainerRuntimeArgs("--privileged")
@@ -186,7 +197,7 @@ if (bool.TryParse(builder.Configuration["LocalSourceBuilds:Enabled"], out var lo
                 endpoint.UriScheme = "tcp";
             });
     if (!e2eEnabled)
-        buildKit.WithVolume("pole-buildkit-data", "/var/lib/buildkit").WithLifetime(ContainerLifetime.Persistent);
+        buildKit.WithVolume(WorktreeVolumes.DataVolumeName(builder, "pole-buildkit"), "/var/lib/buildkit").WithLifetime(ContainerLifetime.Persistent);
     else
         buildKit.WithLifetime(ContainerLifetime.Session);
 
@@ -265,7 +276,7 @@ if (realtimeEnabled)
                     context.Args.Add(argument);
         });
     if (!e2eEnabled)
-        realtime.WithDataVolume("pole-realtime-data").WithLifetime(ContainerLifetime.Persistent);
+        realtime.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-realtime")).WithLifetime(ContainerLifetime.Persistent);
     else
         realtime.WithPersistence().WithLifetime(ContainerLifetime.Session);
     var certificatePath = builder.Configuration["Realtime:KeyProtectionCertificatePath"];
