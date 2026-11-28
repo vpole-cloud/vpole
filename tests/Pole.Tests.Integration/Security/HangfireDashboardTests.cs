@@ -35,8 +35,8 @@ public sealed class HangfireDashboardTests(
     [Fact]
     public async Task DevelopmentRequiresAnAdminBearerOnEveryDashboardRequest()
     {
-        await using var app = await StartAsync("Development");
-        using var client = app.GetTestClient();
+        await using var host = await StartAsync("Development");
+        using var client = host.App.GetTestClient();
         client.BaseAddress = new Uri("https://localhost");
         const string page = "/hangfire";
         const string stylesheet = "/hangfire/css1";
@@ -76,14 +76,23 @@ public sealed class HangfireDashboardTests(
     [InlineData("Staging")]
     public async Task DashboardIsAbsentOutsideDevelopment(string environment)
     {
-        await using var app = await StartAsync(environment);
-        using var client = app.GetTestClient();
+        await using var host = await StartAsync(environment);
+        using var client = host.App.GetTestClient();
         client.DefaultRequestHeaders.Authorization = Bearer(Roles.Admin);
         using var response = await client.GetAsync("/hangfire");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    private async Task<WebApplication> StartAsync(string environment)
+    [Fact]
+    public async Task StoppedDashboardHostLeavesProcessWideHangfireLoggingUsable()
+    {
+        await (await StartAsync("Development")).DisposeAsync();
+
+        // Hangfire types created later, such as MongoDistributedLock, resolve their logger from the global provider.
+        Assert.NotNull(Hangfire.Logging.LogProvider.GetLogger("pole.dashboard-test"));
+    }
+
+    private async Task<DashboardHost> StartAsync(string environment)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
@@ -110,7 +119,25 @@ public sealed class HangfireDashboardTests(
         app.UseAuthorization();
         app.MapDevelopmentHangfireDashboard();
         await app.StartAsync();
-        return app;
+        return new DashboardHost(app);
+    }
+
+    /// <summary>
+    /// AddHangfire binds Hangfire's process-wide log provider to the host's LoggerFactory. The default is restored
+    /// before that factory is disposed; otherwise the next Hangfire type initialized by another suite fails.
+    /// </summary>
+    private sealed class DashboardHost(
+        WebApplication app
+    ) : IAsyncDisposable
+    {
+        public WebApplication App { get; } = app;
+
+        public async ValueTask DisposeAsync()
+        {
+            await App.StopAsync();
+            Hangfire.Logging.LogProvider.SetCurrentLogProvider(null);
+            await App.DisposeAsync();
+        }
     }
 
     private AuthenticationHeaderValue Bearer(string role)
