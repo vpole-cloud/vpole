@@ -39,8 +39,22 @@ internal static class SeaweedFSFilters
         string serviceId,
         string bucketId) => Buckets(tenant, serviceId) & Builders<SeaweedFSBucket>.Filter.Eq(x => x.Id, bucketId);
 
+    /// <summary>Matches the exact business revision and GitOps planning fence that were read.</summary>
     public static FilterDefinition<SeaweedFSService> AtRevision(SeaweedFSService service) =>
-        ById(service.TenantId, service.Id) & Builders<SeaweedFSService>.Filter.Eq(x => x.Revision, service.Revision);
+        ById(service.TenantId, service.Id) & Builders<SeaweedFSService>.Filter.Eq(x => x.Revision, service.Revision) &
+        Builders<SeaweedFSService>.Filter.Eq(x => x.PlanningFence, service.PlanningFence);
+
+    public static FilterDefinition<SeaweedFSService> ByName(string tenantId, string name) =>
+        Builders<SeaweedFSService>.Filter.ForTenant(tenantId) &
+        Builders<SeaweedFSService>.Filter.Eq(item => item.Name, name) &
+        Builders<SeaweedFSService>.Filter.Eq(item => item.ReservesName, true);
+
+    public static FilterDefinition<SeaweedFSService> LifecycleDependencies(string tenantId, string? resourceGroupId)
+    {
+        var f = Builders<SeaweedFSService>.Filter;
+        var filter = f.ForTenant(tenantId) & f.Eq(item => item.ReservesName, true);
+        return resourceGroupId is null ? filter : filter & f.Eq(item => item.ResourceGroupId, resourceGroupId);
+    }
 
     public static FilterDefinition<SeaweedFSBucket> BucketAtRevision(SeaweedFSBucket bucket) => BucketAtRevision(
         bucket.TenantId,

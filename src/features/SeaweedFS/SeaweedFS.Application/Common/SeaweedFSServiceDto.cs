@@ -25,7 +25,7 @@ public sealed record SeaweedFSSpecDto(
         Mode == SeaweedFSMode.SingleNode ? new EmbeddedSeaweedFSMetadata() : new DedicatedPostgresSeaweedFSMetadata());
 }
 
-public enum SeaweedFSLifecycleState { Active, Deleting, Purging, Deleted }
+public enum SeaweedFSLifecycleState { Prepared, Active, Deleting, Purging, Deleted }
 
 public sealed record SeaweedFSServiceDto(
     string Id,
@@ -53,6 +53,7 @@ public static class SeaweedFSDtoExtensions
 {
     public static SeaweedFSLifecycleState State(this SeaweedFSLifecycle lifecycle) => lifecycle switch
     {
+        PreparedSeaweedFSLifecycle => SeaweedFSLifecycleState.Prepared,
         ActiveSeaweedFSLifecycle => SeaweedFSLifecycleState.Active,
         DeletingSeaweedFSLifecycle => SeaweedFSLifecycleState.Deleting,
         PurgingSeaweedFSLifecycle => SeaweedFSLifecycleState.Purging,

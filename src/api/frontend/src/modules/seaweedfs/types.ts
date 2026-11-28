@@ -3,7 +3,7 @@
 
 import type { ResourcePlacement } from '../../types'
 
-export type SeaweedFSLifecycle = 'Active' | 'Deleting' | 'Purging' | 'Deleted'
+export type SeaweedFSLifecycle = 'Prepared' | 'Active' | 'Deleting' | 'Purging' | 'Deleted'
 
 export const seaweedFSType = 'pole/seaweedfs'
 export type SeaweedFSMode = 'SingleNode' | 'Replicated'

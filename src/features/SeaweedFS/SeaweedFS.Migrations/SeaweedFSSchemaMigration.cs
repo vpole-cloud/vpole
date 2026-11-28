@@ -72,6 +72,7 @@ public sealed class SeaweedFSSchemaMigration : IMigration
             "oneOf",
             new BsonArray
             {
+                Variant("SeaweedFSLifecycle", "PreparedSeaweedFSLifecycle"),
                 Variant("SeaweedFSLifecycle", "ActiveSeaweedFSLifecycle"),
                 Variant(
                     "SeaweedFSLifecycle",
@@ -104,6 +105,7 @@ public sealed class SeaweedFSSchemaMigration : IMigration
             common.AddRange(
             [
                 ("ResourceGroupId", Identity()), ("AdminSecretId", Identity()),
+                ("PlanningFence", new BsonDocument { ["bsonType"] = "long", ["minimum"] = 0 }),
                 ("Tags",
                     new BsonDocument { ["bsonType"] = "array", ["items"] = Type("string"), ["uniqueItems"] = true }),
                 ("Spec",

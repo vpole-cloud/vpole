@@ -41,11 +41,15 @@ public sealed record ExistingPostgresSeaweedFSMetadata(
 
 [BsonDiscriminator(RootClass = true)]
 [BsonKnownTypes(
+    typeof(PreparedSeaweedFSLifecycle),
     typeof(ActiveSeaweedFSLifecycle),
     typeof(DeletingSeaweedFSLifecycle),
     typeof(PurgingSeaweedFSLifecycle),
     typeof(DeletedSeaweedFSLifecycle))]
 public abstract record SeaweedFSLifecycle;
+
+/// <summary>Created by a GitOps Prepare step; inert until its declaration is configured.</summary>
+public sealed record PreparedSeaweedFSLifecycle : SeaweedFSLifecycle;
 
 public sealed record ActiveSeaweedFSLifecycle : SeaweedFSLifecycle;
 
@@ -95,12 +99,22 @@ public sealed record SeaweedFSService(
     ImmutableHashSet<string> Tags,
     string AdminSecretId,
     long Revision,
+    long PlanningFence,
     SeaweedFSLifecycle Lifecycle,
     SeaweedFSQuotaCharge QuotaCharge,
     bool ReservesName
 ) : ITenantOwned
 {
     public bool IsActive => Lifecycle is ActiveSeaweedFSLifecycle;
+
+    /// <summary>Activates a prepared instance, or repeats the tag update of an active one.</summary>
+    public SeaweedFSService ActivatePrepared(ImmutableHashSet<string> tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        if (Lifecycle is not (PreparedSeaweedFSLifecycle or ActiveSeaweedFSLifecycle))
+            throw new InvalidOperationException("A deleted SeaweedFS instance cannot be configured.");
+        return NextRevision() with { Tags = tags, Lifecycle = new ActiveSeaweedFSLifecycle() };
+    }
 
     public SeaweedFSService ReplaceTags(ImmutableHashSet<string> tags)
     {
@@ -166,7 +180,9 @@ public static class SeaweedFSFactory
         SeaweedFSSpec spec,
         ImmutableHashSet<string> tags,
         string adminSecretId,
-        SeaweedFSQuotaCharge quotaCharge)
+        SeaweedFSQuotaCharge quotaCharge,
+        string? id = null,
+        bool prepared = false)
     {
         if (!ObjectId.TryParse(tenantId, out _) || !ObjectId.TryParse(resourceGroupId, out _) ||
             !ObjectId.TryParse(adminSecretId, out _))
@@ -190,8 +206,10 @@ public static class SeaweedFSFactory
         if (!Enum.IsDefined(spec.Mode) || spec.Storage.SizeGb is < 1 or > SeaweedFSStorage.MaximumSizeGb ||
             !ObjectId.TryParse(spec.Storage.StorageProfileId, out _))
             throw new ArgumentException("Invalid SeaweedFS specification.", nameof(spec));
+        if (id is not null && !ObjectId.TryParse(id, out _))
+            throw new ArgumentException("SeaweedFS identities must be ObjectIds.", nameof(id));
         return new(
-            ObjectId.GenerateNewId().ToString(),
+            id ?? ObjectId.GenerateNewId().ToString(),
             tenantId,
             name,
             resourceGroupId,
@@ -199,7 +217,8 @@ public static class SeaweedFSFactory
             tags,
             adminSecretId,
             1,
-            new ActiveSeaweedFSLifecycle(),
+            0,
+            prepared ? new PreparedSeaweedFSLifecycle() : new ActiveSeaweedFSLifecycle(),
             quotaCharge,
             true);
     }
