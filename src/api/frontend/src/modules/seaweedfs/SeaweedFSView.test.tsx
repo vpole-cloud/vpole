@@ -32,6 +32,7 @@ let root: Root
 let container: HTMLDivElement
 let reveal: Promise<Response>
 let ownedBy: object | null = null
+let instanceOverride: object = {}
 const json = (value: unknown) => Promise.resolve(Response.json(value))
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -43,6 +44,7 @@ beforeEach(() => {
   requests.reset()
   reveal = json({ accessKey: 'access-test', secretKey: 'only-test-value' })
   ownedBy = null
+  instanceOverride = {}
   requests.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname
@@ -87,7 +89,8 @@ beforeEach(() => {
     }
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
-    if (path.endsWith('/seaweedfs/instance')) return json({ ...instance, gitOps: ownedBy })
+    if (path.endsWith('/seaweedfs/instance'))
+      return json({ ...instance, ...instanceOverride, gitOps: ownedBy })
     if (path.endsWith('/instance/buckets'))
       return json([
         { id: 'bucket', name: 'assets', revision: 1, lifecycle: 'Active', secretId: 'secret' },
@@ -215,4 +218,19 @@ it('keeps a Git-owned instance read-only while bucket operations stay available'
   expect(button('Save tags')).toBeUndefined()
   expect(button('Delete bucket')).toBeDefined()
   expect(button('Show bucket credentials')).toBeDefined()
+})
+
+it('offers restore only before the stored deletion deadline', async () => {
+  instanceOverride = {
+    lifecycle: 'Deleting',
+    deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+  }
+  await render('Owner')
+  expect(button('Restore instance')).toBeDefined()
+  instanceOverride = {
+    lifecycle: 'Deleting',
+    deletionDeadlineUtc: new Date(Date.now() - 1).toISOString(),
+  }
+  await render('Admin')
+  expect(button('Restore instance')).toBeUndefined()
 })

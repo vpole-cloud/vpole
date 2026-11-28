@@ -115,6 +115,17 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
   const [name, setName] = useState('')
   const [tags, setTags] = useState<{ revision: number; value: string } | null>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
+  // Restore availability depends on the stored deadline; refresh the clock outside render.
+  const [now, setNow] = useState<number | null>(null)
+  useEffect(() => {
+    const update = () => setNow(Date.now())
+    const first = window.setTimeout(update, 0)
+    const timer = window.setInterval(update, 15000)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(timer)
+    }
+  }, [])
   const context = () => ({ ...api, token: origin.credential() })
   const realtime = resourceInterests('seaweedfs', api.tenantId, id)
   const detail = useScopedQuery({
@@ -161,7 +172,13 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
       .catch(() => {})
   }
   function lifecycleAction(
-    item: { id: string; name: string; revision: number; lifecycle: string },
+    item: {
+      id: string
+      name: string
+      revision: number
+      lifecycle: string
+      deletionDeadlineUtc?: string | null
+    },
     isBucket: boolean,
   ) {
     if (
@@ -169,11 +186,17 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
       (isBucket && (!available || !buckets.isCurrent))
     )
       return null
-    // A prepared instance never ran and can only be deleted; its deletion is not restorable.
+    // A prepared instance never ran and can only be deleted. Restore is offered only before the stored deadline;
+    // a prepared instance's deletion is due at once.
+    const restorable =
+      item.lifecycle === 'Deleting' &&
+      now !== null &&
+      Boolean(item.deletionDeadlineUtc) &&
+      Date.parse(item.deletionDeadlineUtc!) > now
     const operation =
       item.lifecycle === 'Active' || (!isBucket && item.lifecycle === 'Prepared')
         ? 'delete'
-        : item.lifecycle === 'Deleting'
+        : restorable
           ? 'restore'
           : null
     if (!operation) return null
