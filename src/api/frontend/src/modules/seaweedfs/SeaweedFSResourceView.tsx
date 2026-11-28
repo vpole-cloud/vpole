@@ -140,7 +140,7 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
     )
   const available = instance.lifecycle === 'Active'
   const canManage = tenant.canManage && detail.isCurrent && active
-  const admin = tenant.active?.role === 'Owner'
+  const admin = tenant.active?.role === 'Owner' || tenant.active?.role === 'Admin'
   const refresh = () =>
     origin.invalidate([['seaweedfs'], ['resource-groups'], ['search'], ['overview'], ['secrets']])
   const run = (action: (signal: AbortSignal) => Promise<unknown>, accepted: () => void) => {
