@@ -350,6 +350,23 @@ type UpdatePostgresClusterRequestValidator() as this =
         |> ignore
 
         this
+            .RuleFor(_.Body.ReplicationMode)
+            .Must(fun mode -> Option.forall Enum.IsDefined mode)
+            .WithMessage("Replication mode is not supported.")
+        |> ignore
+
+        // Only a request that supplies both values can be judged here; the workflow checks omitted values
+        // against the persisted cluster.
+        this
+            .RuleFor(_.Body)
+            .Must(fun body ->
+                match body.Instances, body.ReplicationMode with
+                | Some instances, Some mode -> PostgresReplication.valid instances mode
+                | _ -> true)
+            .WithMessage("Synchronous HA PostgreSQL requires at least three instances.")
+        |> ignore
+
+        this
             .RuleFor(fun request -> Option.toObj request.Body.ComputeProfileId)
             .OptionalMongoObjectId("Compute profile ID")
             .OverridePropertyName("Body.ComputeProfileId")
