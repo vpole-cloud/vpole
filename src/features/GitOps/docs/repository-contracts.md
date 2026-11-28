@@ -2,7 +2,7 @@
 
 This is the canonical contract for the single #88/#98 delivery. Repository acquisition, the source
 API, durable execution, polling, push webhooks and managed drift reconciliation are implemented.
-All thirteen resource providers are registered, including connectivity, domains and source
+All fourteen resource providers are registered, including connectivity, domains and source
 delivery. Lifecycle commands use server-owned previews and explicit confirmation. Manual snapshot entrypoints are removed.
 The verification section describes required evidence separately from implementation scope.
 
@@ -80,6 +80,7 @@ lifecycle decisions of stage 7; they never imply silent adoption or replacement.
 | SecretBinding / Secrets                  | Implemented: secret, consumer kind/name, usage, keyMappings                                                                                      | Secret/consumer/usage immutable; scope admission; Runtime for WebService/FunctionApp, Bootstrap for PostgreSQL, BackupStorage for BackupDestination | Native projections and retained rollout pins; Bind                                                                        |
 | WebService / WebServices                 | Implemented: image, environment, logical secrets, ports, probes, tags, exposure, fixed replicas or autoscaling, pinned compute                   | Group/scope/target immutable; Secret grants required                                                                                                | Connection environment references, registry credentials, generated hostnames, releases, observations; Prepare → Configure |
 | RedisService / RedisServices             | Implemented: tags, pinned compute; storage size/profile and placement on creation                                                                | Group/scope/target and storage profile/revision/size immutable                                                                                      | Runtime, timestamps; Prepare → Configure                                                                                  |
+| SeaweedFSService / SeaweedFS             | Implemented: tags; mode, pinned compute, storage size/profile, metadata and placement on creation                                                | Group/scope/target, mode, compute, storage and optional existing `PostgresCluster` metadata immutable; removal starts retained deletion             | Buckets, credentials, rotation, runtime; Prepare → Configure after the metadata cluster's Configure                       |
 | PostgresCluster / Postgres               | Implemented: version, instances, storage size, bootstrap reference, pinned compute/storage, placement                                            | Version, bootstrap identity, group/scope/target and storage profile/revision immutable; CNPG capacity supports growth                               | Credentials, runtime, timestamps; Prepare → Configure with separate Bootstrap binding                                     |
 | BackupDestination / Backups              | Existing S3 endpoint, bucket/prefix and logical credential keys in a tenant group/scope                                                          | Storage identity and placement immutable; explicit BackupStorage binding; retained archive access                                                   | Secret values, catalog, generated native objects; Prepare → Configure                                                     |
 | BackupPolicy / Backups                   | Service reference, destination, five-field UTC cron, suspension and retention days                                                               | One policy per service; service identity fixed; independent cross-source references resolve to tenant IDs                                           | Catalog, manual operations, native observations and restore results; Configure                                            |
@@ -92,7 +93,7 @@ lifecycle decisions of stage 7; they never imply silent adoption or replacement.
 
 Schemas and phase evidence live with their owners: `DeclarativeResourceGroupProvider`,
 `DeclarativeIsolationScopeProvider`, `DeclarativeSecretProvider`, `DeclarativeSecretBindingProvider`,
-`DeclarativeWebServiceProvider`, `DeclarativeRedisProvider`, `PostgresDeclaration.fs` and
+`DeclarativeWebServiceProvider`, `DeclarativeRedisProvider`, `DeclarativeSeaweedFSProvider`, `PostgresDeclaration.fs` and
 `FunctionDeclaration.cs`. Provider API evidence is in the Domains, ResourceConnections,
 GitProviders and SourceBuilds endpoints. Build output cannot mutate Git-owned desired image configuration.
 
@@ -157,7 +158,7 @@ concrete reviewed action. Failed read/preflight never authorizes deletion. The l
 ## Verification and delivery
 
 Required evidence covers current-schema BSON, factories, phases, normalized projections, explicit
-constructor inputs and pinned identities. Mongo checks cover all thirteen providers, catalog history/current
+constructor inputs and pinned identities. Mongo checks cover all fourteen providers, catalog history/current
 policy, mutation/quota/ownership/receipt/revision/outbox atomicity, fencing, retry, bootstrap recovery,
 rollout retention and absence of no-op side effects. Architecture checks enforce Domain ownership,
 provider boundaries, records and the three-parameter contract limit. No legacy documents exist.
@@ -340,6 +341,19 @@ Function resources/scaling/handlers are explicit. Redis tags, Function/WebServic
 Secret purpose and binding key mappings default to empty collections/text; PostgreSQL instances default
 to one. Omission resets managed optional fields to their documented defaults, not to their prior value.
 
+## SeaweedFS object storage
+
+`SeaweedFSService` declares a private S3 instance: `resourceGroup`, `placement` (target, pinned compute and
+optional isolation scope), `mode` (`SingleNode` or `Replicated`), `storage.sizeGb` with a pinned
+StorageProfile, optional `metadata.postgresCluster` and `tags`. Existing PostgreSQL metadata is valid
+only for `Replicated`; omitting it selects a dedicated CNPG cluster. The referenced cluster may belong to
+another group or source and must be synchronous HA on the same target. Prepare creates an inert instance,
+its deferred placement and administrator credential. Configure activates the placement, claims the
+metadata database and applies tags. Only tags are managed configuration; every other field is fixed at
+creation. Buckets, their credentials and rotation stay manual operations on a Git-owned instance.
+Removing the declaration closes S3 access and starts the configured deletion retention; the data and
+name remain until the retention job purges them. See the [SeaweedFS snapshot](../examples/seaweedfs/manifests).
+
 ## Connectivity, domains and source delivery
 
 The following schemas complete the thirteen-kind contract and participate in reviewed lifecycle execution. All declarations retain tenant-local technical
@@ -354,7 +368,7 @@ identity and accepted reference IDs. Missing previously created resources are bl
 | SourceBuildConfiguration | repository, webService, recipe `{dockerfile}`                            | Configure after repository and WebService Prepare                | Editable Dockerfile; associations immutable     |
 
 ResourceConnection uses the existing provider capabilities: WebService, PostgreSQL, Redis and
-FunctionApp sources, with WebService, PostgreSQL and Redis destinations. Networking admission
+FunctionApp sources, with WebService, PostgreSQL, Redis and SeaweedFSService destinations. Networking admission
 continues to support cross-group and cross-scope references. WebService may declare logical
 connection environment references to Host, Port or a provider-published Configuration key;
 connections do not grant credentials. Cyclic phase dependencies fail complete preflight.

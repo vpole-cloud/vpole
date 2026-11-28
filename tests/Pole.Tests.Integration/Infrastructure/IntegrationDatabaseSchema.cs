@@ -11,6 +11,7 @@ using Pole.Features.Functions.Migrations;
 using Pole.Features.Outbox.Migrations;
 using Pole.Features.Postgres.Migrations;
 using Pole.Features.RedisServices.Migrations;
+using Pole.Features.SeaweedFS.Migrations;
 using Pole.Features.ResourceConnections.Migrations;
 using Pole.Features.ResourceDeployments.Migrations;
 using Pole.Features.StorageProfiles.Migrations;
@@ -34,6 +35,7 @@ internal static class IntegrationDatabaseSchema
         {
             services.AddFeatureMigrations("pole.postgres", typeof(PostgresNameIndexesMigration).Assembly);
             services.AddFeatureMigrations("pole.redis", typeof(RedisNameIndexesMigration).Assembly);
+            services.AddFeatureMigrations("pole.seaweedfs", typeof(SeaweedFSSchemaMigration).Assembly);
         }
 
         await using var provider = services.BuildServiceProvider();

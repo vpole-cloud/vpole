@@ -9,6 +9,7 @@ repository and select that exact directory when creating a GitOps source. Pole r
 | `minimal/manifests`                 | ResourceGroup and Private WebService                         | First repository apply and same-commit no-op                                           |
 | `full/manifests`                    | Fifteen declarations across thirteen core kinds              | Scopes, bootstrap/runtime grants, workloads, connectivity, domains and source delivery |
 | `backups/manifests`                 | Secret metadata, BackupStorage grant, destination and policy | Backups for a separately managed PostgreSQL service                                    |
+| `seaweedfs/manifests`               | ResourceGroup and two SeaweedFS instances                    | Single-node S3 and replicated S3 on a separately managed PostgreSQL cluster            |
 | `lifecycle/before/manifests`        | Group, Private WebService and Secret metadata                | Adoption and reviewed lifecycle starting point                                         |
 | `lifecycle/after-rename/manifests`  | Same group/Secret, renamed WebService                        | Explicit replacement/rename                                                            |
 | `lifecycle/after-removal/manifests` | Group only                                                   | Retain versus protected removal                                                        |

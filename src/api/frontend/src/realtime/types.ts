@@ -11,6 +11,7 @@ export type RealtimeTopic =
   | 'workspace-inventory'
   | 'postgres'
   | 'redis'
+  | 'seaweedfs'
   | 'compute-profiles'
   | 'storage-profiles'
   | 'deployment-targets'

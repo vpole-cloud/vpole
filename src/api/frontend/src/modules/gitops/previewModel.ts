@@ -170,6 +170,10 @@ const warnings: Record<string, string> = {
     'Redis PersistentVolumeClaims are deleted by the owner workflow.',
   PersistentVolumeReclaimPolicyDeterminesDataRetention:
     'Underlying volume retention also depends on the storage class reclaim policy.',
+  SeaweedFSDataRetainedUntilDeletionDeadline:
+    'SeaweedFS keeps the data until the configured deletion deadline, then purges it.',
+  SeaweedFSPurgeDeletesBucketsAndVolumes:
+    'SeaweedFS purge deletes every bucket and the instance volumes.',
   SecretStoredVersionsDeleted: 'Stored Secret versions are deleted.',
   ReplacementSecretValuesRequired: 'A replacement Secret requires new values supplied outside Git.',
   PostgresOperatorClaimsFollowOperatorPolicy:

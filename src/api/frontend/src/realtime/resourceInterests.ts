@@ -9,7 +9,7 @@ export const groupInterests = (tenantId?: string, groupId?: string): RealtimeSub
   { topic: 'workspace-inventory', tenantId },
 ]
 export const resourceInterests = (
-  topic: 'postgres' | 'redis',
+  topic: 'postgres' | 'redis' | 'seaweedfs',
   tenantId?: string,
   resourceId?: string,
 ): RealtimeSubscription[] => [
@@ -26,6 +26,7 @@ export function operationInterests(
     'pole/web-service': 'web-services',
     'pole/postgresql': 'postgres',
     'pole/redis': 'redis',
+    'pole/seaweedfs': 'seaweedfs',
   } as const
   if (resourceType && !Object.hasOwn(topics, resourceType)) return undefined
   const providers = resourceType

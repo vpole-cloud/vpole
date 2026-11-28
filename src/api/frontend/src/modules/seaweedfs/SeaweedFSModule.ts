@@ -1,0 +1,25 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { AppModule } from '../../shell/contracts'
+import { lazy } from 'react'
+const SeaweedFSView = lazy(() =>
+  import('./SeaweedFSView').then((module) => ({ default: module.SeaweedFSView })),
+)
+
+export const seaweedFSModule: AppModule = {
+  id: 'seaweedfs',
+  views: [{ id: 'seaweedfs', label: 'SeaweedFS', component: SeaweedFSView, access: 'tenant' }],
+  resourceTypes: [{ id: 'pole/seaweedfs', label: 'SeaweedFS', viewId: 'seaweedfs' }],
+  commands: [
+    {
+      id: 'seaweedfs.create',
+      label: 'Create SeaweedFS instance',
+      viewId: 'seaweedfs',
+      surface: 'palette',
+      available: ({ tenant }) => tenant.canManage,
+      run: ({ navigation }) =>
+        navigation.openResource({ resourceTypeId: 'pole/seaweedfs', resourceId: 'create' }),
+    },
+  ],
+}

@@ -1,0 +1,7 @@
+apiVersion: pole.io/v1alpha1
+kind: ResourceGroup
+metadata:
+  name: object-storage
+spec:
+  description: Private S3 storage
+  tags: [gitops]

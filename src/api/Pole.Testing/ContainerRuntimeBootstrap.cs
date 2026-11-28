@@ -11,7 +11,7 @@ public static class ContainerRuntimeBootstrap
         if (!File.Exists(statePath))
             return;
 
-        Configure(KubernetesLabState.Load(statePath).Runtime);
+        Configure(KubernetesLabState.LoadRuntime(statePath));
     }
 
     public static void Configure(KubernetesLabRuntime runtime)

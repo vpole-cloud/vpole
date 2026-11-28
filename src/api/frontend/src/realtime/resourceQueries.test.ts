@@ -369,3 +369,32 @@ it('maps storage hints only to privileged exact target/connection snapshot queri
     matchesPilotQuery(['platform-storage', 'discovery', 'target', 3], event, { privileged: false }),
   ).toBe(false)
 })
+
+it('routes SeaweedFS hints to its inventory, detail, buckets and operations only', () => {
+  const event: RealtimeChange = {
+    version: 1,
+    topic: 'seaweedfs',
+    tenantId: 'tenant',
+    resourceId: 'objects',
+    resourceGroupId: 'group',
+  }
+  expect(matchesPilotQuery(['seaweedfs', 'inventory', 1, 20, ''], event)).toBe(true)
+  expect(matchesPilotQuery(['seaweedfs', 'detail', 'objects'], event)).toBe(true)
+  expect(matchesPilotQuery(['seaweedfs', 'buckets', 'objects'], event)).toBe(true)
+  expect(matchesPilotQuery(['seaweedfs', 'buckets', 'other'], event)).toBe(false)
+  expect(matchesPilotQuery(['seaweedfs', 'credentials', 'objects'], event)).toBe(false)
+  expect(matchesPilotQuery(['redis', 'detail', 'objects'], event)).toBe(false)
+  expect(matchesPilotQuery(['operations', 'group', 'pole/seaweedfs', 'objects', 1], event)).toBe(
+    true,
+  )
+  expect(matchesPilotQuery(['operations', null, 'pole/redis', null, 1], event)).toBe(false)
+  expect(
+    operationInterests('tenant', 'pole/seaweedfs', 'objects')?.map((value) => value.topic),
+  ).toEqual(['operations', 'workspace-inventory', 'seaweedfs'])
+  expect(
+    endpointInterests('tenant', { resourceType: 'pole/seaweedfs', resourceId: 'objects' }),
+  ).toEqual([
+    { topic: 'workspace-inventory', tenantId: 'tenant' },
+    { topic: 'seaweedfs', tenantId: 'tenant', resourceId: 'objects' },
+  ])
+})
