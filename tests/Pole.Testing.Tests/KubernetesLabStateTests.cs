@@ -215,6 +215,8 @@ public sealed class KubernetesLabStateTests
 
         var exception = Assert.Throws<InvalidOperationException>(() => KubernetesLabState.Load(statePath));
         Assert.Contains("exact checked-in overlay contract", exception.Message, StringComparison.Ordinal);
+        // Container-only suites still find the runtime of a lab provisioned before the overlay was added.
+        Assert.Equal("docker", KubernetesLabState.LoadRuntime(statePath).Name);
     }
 
     [Fact]

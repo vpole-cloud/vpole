@@ -118,31 +118,21 @@ public sealed class KubernetesLabState
                 $"Kubernetes lab target '{key.Trim()}' does not exist in profile '{Profile}'.");
     }
 
+    /// <summary>
+    /// Reads only the container runtime of a ready lab. Container-backed suites that do not use Kubernetes must not
+    /// fail because the lab was provisioned with an older overlay or target contract than the checkout.
+    /// </summary>
+    public static KubernetesLabRuntime LoadRuntime(string statePath)
+    {
+        using var document = OpenState(statePath, out _);
+        return ParseRuntime(RequireReadyRoot(document));
+    }
+
     public static KubernetesLabState Load(string statePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(statePath);
-        if (!Path.IsPathFullyQualified(statePath))
-            throw new InvalidOperationException("POLE_K8S_LAB_STATE must be an absolute path.");
-
-        var fullStatePath = Path.GetFullPath(statePath);
-        var stateFile = new FileInfo(fullStatePath);
-        if (!stateFile.Exists)
-            throw new FileNotFoundException("The configured Kubernetes lab state file does not exist.", fullStatePath);
-        if (stateFile.LinkTarget is not null)
-            throw new InvalidOperationException("The Kubernetes lab state file must not be a symbolic link.");
-
-        using var stream = stateFile.OpenRead();
-        using var document = JsonDocument.Parse(stream);
-        var root = RequireObject(document.RootElement, "state");
-        var schemaVersion = RequireInt32(root, "schemaVersion");
-        if (schemaVersion != CurrentSchemaVersion)
-            throw new InvalidOperationException(
-                $"Kubernetes lab state schema {schemaVersion} is not supported; expected {CurrentSchemaVersion}.");
-        if (!string.Equals(RequireString(root, "managedBy"), ManagedByValue, StringComparison.Ordinal))
-            throw new InvalidOperationException("The Kubernetes lab state ownership marker is invalid.");
+        using var document = OpenState(statePath, out var stateFile);
+        var root = RequireReadyRoot(document);
         var instanceId = RequireHexIdentifier(root, "instanceId", 32);
-        if (!string.Equals(RequireString(root, "phase"), "ready", StringComparison.Ordinal))
-            throw new InvalidOperationException("The Kubernetes lab state is not ready.");
 
         var profile = RequireString(root, "profile");
         var stateRoot = stateFile.DirectoryName ??
@@ -182,7 +172,7 @@ public sealed class KubernetesLabState
             throw new InvalidOperationException("The Kubernetes lab state contains duplicate cluster names.");
 
         return new KubernetesLabState(
-            fullStatePath,
+            stateFile.FullName,
             instanceId,
             profile,
             runtime,
@@ -190,6 +180,37 @@ public sealed class KubernetesLabState
             services,
             buildctlPath,
             targets);
+    }
+
+    private static JsonDocument OpenState(string statePath, out FileInfo stateFile)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(statePath);
+        if (!Path.IsPathFullyQualified(statePath))
+            throw new InvalidOperationException("POLE_K8S_LAB_STATE must be an absolute path.");
+
+        var fullStatePath = Path.GetFullPath(statePath);
+        stateFile = new FileInfo(fullStatePath);
+        if (!stateFile.Exists)
+            throw new FileNotFoundException("The configured Kubernetes lab state file does not exist.", fullStatePath);
+        if (stateFile.LinkTarget is not null)
+            throw new InvalidOperationException("The Kubernetes lab state file must not be a symbolic link.");
+
+        using var stream = stateFile.OpenRead();
+        return JsonDocument.Parse(stream);
+    }
+
+    private static JsonElement RequireReadyRoot(JsonDocument document)
+    {
+        var root = RequireObject(document.RootElement, "state");
+        var schemaVersion = RequireInt32(root, "schemaVersion");
+        if (schemaVersion != CurrentSchemaVersion)
+            throw new InvalidOperationException(
+                $"Kubernetes lab state schema {schemaVersion} is not supported; expected {CurrentSchemaVersion}.");
+        if (!string.Equals(RequireString(root, "managedBy"), ManagedByValue, StringComparison.Ordinal))
+            throw new InvalidOperationException("The Kubernetes lab state ownership marker is invalid.");
+        if (!string.Equals(RequireString(root, "phase"), "ready", StringComparison.Ordinal))
+            throw new InvalidOperationException("The Kubernetes lab state is not ready.");
+        return root;
     }
 
     private static KubernetesLabRuntime ParseRuntime(JsonElement root)
