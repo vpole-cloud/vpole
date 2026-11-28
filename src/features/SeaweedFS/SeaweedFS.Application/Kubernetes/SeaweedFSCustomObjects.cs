@@ -152,6 +152,41 @@ internal sealed class SeaweedFSCustomObjects(
         return false;
     }
 
+    /// <summary>
+    /// Deletes an object and clears its finalizers so a broken native service cannot block its removal.
+    /// Only for instance purge, where the backing volumes are deleted afterwards.
+    /// </summary>
+    public async Task<bool> ForceDeleteAsync(
+        SeaweedFSObjectKind kind,
+        string name,
+        CancellationToken ct)
+    {
+        if (await DeleteAsync(kind, name, ct))
+            return true;
+        var current = await ReadAsync(kind, name, ct);
+        if (current is null)
+            return true;
+        if (current["metadata"]?["finalizers"] is JsonArray { Count: > 0 })
+            await client.CustomObjects.PatchNamespacedCustomObjectAsync(
+                new V1Patch(
+                    new
+                    {
+                        metadata = new
+                        {
+                            finalizers = Array.Empty<string>(),
+                            resourceVersion = (string)current["metadata"]!["resourceVersion"]!
+                        }
+                    },
+                    V1Patch.PatchType.MergePatch),
+                kind.Group,
+                "v1",
+                ns,
+                kind.Plural,
+                name,
+                cancellationToken: ct);
+        return false;
+    }
+
     internal static bool Contains(JsonNode? actual, JsonNode? desired) => desired switch
     {
         JsonObject fields => actual is JsonObject values && fields.All(pair => Contains(values[pair.Key], pair.Value)),

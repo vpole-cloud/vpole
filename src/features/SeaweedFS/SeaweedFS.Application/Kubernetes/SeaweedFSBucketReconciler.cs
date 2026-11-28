@@ -99,6 +99,33 @@ internal sealed class SeaweedFSBucketReconciler(
             : Task.FromResult(false),
         ct);
 
+    /// <summary>Removes every native object of the bucket without waiting for the operator's finalizers.</summary>
+    public Task<bool> ForcePurgeAsync(
+        SeaweedFSCustomObjects objects,
+        SeaweedFSBucket bucket,
+        CancellationToken ct) => operations.RunAsync(
+        bucket,
+        current => current is null ? Task.FromResult(true) : ForcePurgeCurrentAsync(objects, current.Id, ct),
+        ct);
+
+    private static async Task<bool> ForcePurgeCurrentAsync(
+        SeaweedFSCustomObjects objects,
+        string id,
+        CancellationToken ct)
+    {
+        var name = SeaweedFSNames.Bucket(id);
+        var policy = SeaweedFSNames.BucketPolicy(id);
+        var removed = true;
+        foreach (var (kind, objectName) in new[]
+                 {
+                     (SeaweedFSObjectKind.Bucket, name), (SeaweedFSObjectKind.Binding, policy),
+                     (SeaweedFSObjectKind.Policy, policy), (SeaweedFSObjectKind.Credentials, name),
+                     (SeaweedFSObjectKind.Identity, name),
+                 })
+            removed &= await objects.ForceDeleteAsync(kind, objectName, ct);
+        return removed;
+    }
+
     private static async Task<bool> PurgeCurrentAsync(
         SeaweedFSCustomObjects objects,
         string id,
