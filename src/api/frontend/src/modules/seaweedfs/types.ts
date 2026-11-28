@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { GitOpsStatus } from '../../data/gitOps'
 import type { ResourcePlacement } from '../../types'
 
 export type SeaweedFSLifecycle = 'Prepared' | 'Active' | 'Deleting' | 'Purging' | 'Deleted'
@@ -30,6 +31,7 @@ export interface SeaweedFSInstance {
   revision: number
   lifecycle: SeaweedFSLifecycle
   deletionDeadlineUtc: string | null
+  gitOps?: GitOpsStatus | null
 }
 export interface SeaweedFSBucket {
   id: string

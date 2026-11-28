@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.Options;
 using Pole.Database;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Domain;
@@ -15,6 +16,7 @@ namespace Pole.Features.SeaweedFS.Application.Services;
 public sealed class SeaweedFSServiceMutations(
     SeaweedFSInstanceChanges changes,
     MongoRunTransaction transactions,
+    IGitOpsMutations git,
     IOptions<SeaweedFSSettings> settings,
     TimeProvider clock
 )
@@ -92,6 +94,16 @@ public sealed class SeaweedFSServiceMutations(
                     return tx.Abort(fenced);
                 if (service.Revision != expectedRevision)
                     return tx.Abort(SeaweedFSConflict.Revision);
+                // Desired configuration and lifecycle of a Git-owned instance change only through its source.
+                if (!await git.AuthorizeAsync(
+                        new AuthorizeGitResourceMutationRequest(
+                            tenant,
+                            SeaweedFSResourceDeployment.GitOpsKind,
+                            service.Id,
+                            null),
+                        tx.Session,
+                        token))
+                    return tx.Abort(SeaweedFSConflict.GitOwned);
 
                 var next = transition(service, clock.GetUtcNow().UtcDateTime);
                 if (next is SeaweedFSConflict rejected)

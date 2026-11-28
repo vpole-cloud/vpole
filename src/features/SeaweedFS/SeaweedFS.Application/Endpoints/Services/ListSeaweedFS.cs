@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Mediator;
@@ -46,7 +47,8 @@ public sealed class ListSeaweedFSValidator : AbstractValidator<ListSeaweedFSRequ
 
 public sealed class ListSeaweedFSHandler(
     SeaweedFSQueries query,
-    LoadResourceDeployments deployments
+    LoadResourceDeployments deployments,
+    IGitOpsMutations git
 ) : IMediatorOutcomeHandler<ListSeaweedFSRequest, ListSeaweedFSOutcome>
 {
     public async Task<ListSeaweedFSOutcome> HandleAsync(
@@ -60,11 +62,19 @@ public sealed class ListSeaweedFSHandler(
             request.PageNumber,
             request.PageSize,
             cancellationToken);
+        var ids = page.Items.Select(x => x.Id).ToArray();
         var placement = await deployments(
-            new(request.TenantId, SeaweedFSResourceDeployment.ResourceType, page.Items.Select(x => x.Id).ToArray()),
+            new(request.TenantId, SeaweedFSResourceDeployment.ResourceType, ids),
+            cancellationToken);
+        var statuses = await git.StatusesAsync(
+            new LoadGitResourceStatusesRequest(request.TenantId, SeaweedFSResourceDeployment.GitOpsKind, ids),
             cancellationToken);
         return new ListSeaweedFSOutcome(
-            page.Items.Select(x => x.ToDto(placement.GetValueOrDefault(x.Id))).ToArray(),
+            page.Items.Select(x => x.ToDto(placement.GetValueOrDefault(x.Id)) with
+                {
+                    GitOps = statuses.GetValueOrDefault(x.Id),
+                })
+                .ToArray(),
             page.Count,
             request.PageNumber,
             request.PageSize);

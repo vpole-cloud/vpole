@@ -18,6 +18,7 @@ public sealed record SeaweedFSConflict(
     public static SeaweedFSConflict RegistrationUnavailable { get; } = new("registration-unavailable");
     public static SeaweedFSConflict DeploymentChanged { get; } = new("deployment-changed");
     public static SeaweedFSConflict BucketNameTaken { get; } = new("bucket-name-conflict");
+    public static SeaweedFSConflict GitOwned { get; } = new("git-owned-configuration");
 }
 
 public sealed record SeaweedFSCredentialFailure;

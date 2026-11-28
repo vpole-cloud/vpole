@@ -31,6 +31,7 @@ const instance = {
 let root: Root
 let container: HTMLDivElement
 let reveal: Promise<Response>
+let ownedBy: object | null = null
 const json = (value: unknown) => Promise.resolve(Response.json(value))
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -41,6 +42,7 @@ beforeEach(() => {
   root = createRoot(container)
   requests.reset()
   reveal = json({ accessKey: 'access-test', secretKey: 'only-test-value' })
+  ownedBy = null
   requests.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname
@@ -85,7 +87,7 @@ beforeEach(() => {
     }
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
-    if (path.endsWith('/seaweedfs/instance')) return json(instance)
+    if (path.endsWith('/seaweedfs/instance')) return json({ ...instance, gitOps: ownedBy })
     if (path.endsWith('/instance/buckets'))
       return json([
         { id: 'bucket', name: 'assets', revision: 1, lifecycle: 'Active', secretId: 'secret' },
@@ -198,4 +200,19 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
   expect(field('PostgreSQL cluster').value).toBe('')
   expect(container.textContent).toContain('No eligible PostgreSQL clusters')
   expect(button('Create SeaweedFS')?.disabled).toBe(true)
+})
+
+it('keeps a Git-owned instance read-only while bucket operations stay available', async () => {
+  ownedBy = {
+    sourceId: 'source',
+    sourceUrl: 'https://github.com/example/infra',
+    blocker: null,
+    pendingRemoval: false,
+    configurationApplied: true,
+  }
+  await render('Owner')
+  expect(button('Delete instance')).toBeUndefined()
+  expect(button('Save tags')).toBeUndefined()
+  expect(button('Delete bucket')).toBeDefined()
+  expect(button('Show bucket credentials')).toBeDefined()
 })
