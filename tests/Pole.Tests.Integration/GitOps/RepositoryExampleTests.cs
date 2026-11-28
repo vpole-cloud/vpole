@@ -20,6 +20,7 @@ public sealed class RepositoryExampleTests(
     [InlineData("minimal", 2, 3)]
     [InlineData("full", 15, 19)]
     [InlineData("backups", 4, 5)]
+    [InlineData("seaweedfs", 3, 5)]
     [InlineData("lifecycle/before", 3, 4)]
     [InlineData("lifecycle/after-rename", 3, 4)]
     [InlineData("lifecycle/after-removal", 1, 1)]
