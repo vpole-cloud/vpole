@@ -14,53 +14,44 @@ using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Mediator;
 using Pole.Validation;
 
-namespace Pole.Features.SeaweedFS.Application.Endpoints;
+namespace Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
-public sealed record UpdateSeaweedFSServiceBody(
-    long ExpectedRevision,
-    ImmutableHashSet<string> Tags
+public sealed record RestoreSeaweedFSServiceBody(
+    long ExpectedRevision
 );
 
-public union UpdateSeaweedFSServiceOutcome(
+public union RestoreSeaweedFSServiceOutcome(
     SeaweedFSServiceDto,
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
-public sealed record UpdateSeaweedFSServiceRequest(
+public sealed record RestoreSeaweedFSServiceRequest(
     [FromRoute] string Id,
-    [FromBody] UpdateSeaweedFSServiceBody Body,
+    [FromBody] RestoreSeaweedFSServiceBody Body,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<UpdateSeaweedFSServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RestoreSeaweedFSServiceOutcome>, ITenantWriteOperation;
 
-public sealed class UpdateSeaweedFSServiceValidator : AbstractValidator<UpdateSeaweedFSServiceRequest>
+public sealed class RestoreSeaweedFSServiceValidator : AbstractValidator<RestoreSeaweedFSServiceRequest>
 {
-    public UpdateSeaweedFSServiceValidator()
+    public RestoreSeaweedFSServiceValidator()
     {
         RuleFor(x => x.Id).MongoObjectId("SeaweedFS ID");
-        RuleFor(x => x.Body)
-            .NotNull()
-            .DependentRules(() =>
-            {
-                RuleFor(x => x.Body.ExpectedRevision).GreaterThan(0);
-                RuleFor(x => x.Body.Tags).NotNull();
-                RuleForEach(x => x.Body.Tags).NotEmpty().MaximumLength(30);
-            });
+        RuleFor(x => x.Body).NotNull().DependentRules(() => { RuleFor(x => x.Body.ExpectedRevision).GreaterThan(0); });
     }
 }
 
-public sealed class UpdateSeaweedFSServiceHandler(
+public sealed class RestoreSeaweedFSServiceHandler(
     SeaweedFSServiceMutations mutations
-) : IMediatorOutcomeHandler<UpdateSeaweedFSServiceRequest, UpdateSeaweedFSServiceOutcome>
+) : IMediatorOutcomeHandler<RestoreSeaweedFSServiceRequest, RestoreSeaweedFSServiceOutcome>
 {
-    public async Task<UpdateSeaweedFSServiceOutcome> HandleAsync(
-        UpdateSeaweedFSServiceRequest request,
+    public async Task<RestoreSeaweedFSServiceOutcome> HandleAsync(
+        RestoreSeaweedFSServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await mutations.UpdateTagsAsync(
+        var result = await mutations.RestoreAsync(
             request.TenantId,
             request.Id,
             request.Body.ExpectedRevision,
-            request.Body.Tags,
             cancellationToken);
         return result switch
         {
@@ -71,14 +62,14 @@ public sealed class UpdateSeaweedFSServiceHandler(
     }
 }
 
-public static class UpdateSeaweedFSServiceEndpoint
+public static class RestoreSeaweedFSServiceEndpoint
 {
-    public static IEndpointRouteBuilder MapUpdateSeaweedFSServiceEndpoint(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapRestoreSeaweedFSServiceEndpoint(this IEndpointRouteBuilder app)
     {
-        app.MapPut(
-                "/{Id}",
+        app.MapPost(
+                "/{Id}/restore",
                 async (
-                    IMediator mediator, [AsParameters] UpdateSeaweedFSServiceRequest request,
+                    IMediator mediator, [AsParameters] RestoreSeaweedFSServiceRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
                     SeaweedFSServiceDto value => Results.Ok(value),
@@ -91,7 +82,7 @@ public static class UpdateSeaweedFSServiceEndpoint
                         error.Code,
                         "SeaweedFS resource changed or operation unavailable")
                 }))
-            .WithName("UpdateSeaweedFSService");
+            .WithName("RestoreSeaweedFSService");
         return app;
     }
 }

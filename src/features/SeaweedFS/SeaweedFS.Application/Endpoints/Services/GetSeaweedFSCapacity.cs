@@ -15,7 +15,7 @@ using Pole.Features.Secrets.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
-namespace Pole.Features.SeaweedFS.Application.Endpoints;
+namespace Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
 public sealed record GetSeaweedFSCapacityOutcome(
     long StorageGb,
