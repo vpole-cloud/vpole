@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Victor Shnaider and vPole contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Real operator and S3 acceptance on its own disposable k3d cluster, never the shared lab.
 set -Eeuo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lab.sh"

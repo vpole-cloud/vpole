@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Victor Shnaider and vPole contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Generate the exact operator-0.1.47 acceptance fixture; emit no credentials."""
 import argparse
 import json
