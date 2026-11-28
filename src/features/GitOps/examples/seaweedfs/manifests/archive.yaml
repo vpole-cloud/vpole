@@ -1,0 +1,17 @@
+apiVersion: pole.io/v1alpha1
+kind: SeaweedFSService
+metadata:
+  name: archive
+spec:
+  resourceGroup: object-storage
+  placement:
+    deploymentTarget: demo-target
+    computeProfile: { name: demo-compute, revision: 1 }
+  mode: Replicated
+  storage:
+    sizeGb: 50
+    profile: { name: demo-storage, revision: 1 }
+  # A separately managed synchronous HA PostgreSQL cluster on the same target. Omit to use a dedicated one.
+  metadata:
+    postgresCluster: shared-ha
+  tags: [gitops]

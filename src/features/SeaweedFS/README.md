@@ -18,6 +18,10 @@ Single-node mode depends on its worker and disk. Replicated mode spreads each co
 
 Replicated mode defaults to a dedicated CNPG cluster. Choose an existing, eligible PostgreSQL cluster on the same target to reuse capacity. Pole checks tenant ownership, availability and synchronous HA when creating the instance. It provisions a database and login for the filer, grants the filers network access and protects the dependency until final purge. The cluster owner retains responsibility for the PostgreSQL service. The metadata choice is fixed for the lifetime of the SeaweedFS instance.
 
+## GitOps
+
+A repository source can own an instance through the `SeaweedFSService` kind. Group, placement, mode, compute, storage and metadata are fixed at creation; tags are the managed configuration. The console and API reject manual tag, delete and restore requests for a Git-owned instance. Buckets, their credentials and rotation remain manual. Removing the declaration starts the same retained deletion as the console. The schema is in the [repository contract](../GitOps/docs/repository-contracts.md#seaweedfs-object-storage).
+
 ## Buckets and access
 
 Create a bucket on the instance page. Its workload Secret contains `accessKey` and `secretKey`. Bind the Secret to the workload and declare a ResourceConnection to the instance's `s3` endpoint on TCP 8333. Rotation creates a new credential version. Clients using static credentials must pick up the projected version. Managed bucket keys are private to a bucket. Tenant owners and admins can reveal the administrator credential and manage native IAM. Extra native permissions belong to the administrator.
