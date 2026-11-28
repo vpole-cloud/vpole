@@ -13,6 +13,7 @@ import {
 } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { resourceInterests } from '../../realtime/resourceInterests'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
@@ -113,10 +114,12 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
   const [tags, setTags] = useState<{ revision: number; value: string } | null>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
   const context = () => ({ ...api, token: origin.credential() })
+  const realtime = resourceInterests('seaweedfs', api.tenantId, id)
   const detail = useScopedQuery({
     scope,
     key: ['seaweedfs', 'detail', id],
     active,
+    realtime,
     interval: 15000,
     load: (signal) => getSeaweedFS(context(), id, signal),
   })
@@ -124,6 +127,7 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
     scope,
     key: ['seaweedfs', 'buckets', id],
     active,
+    realtime,
     interval: 15000,
     load: (signal) => listSeaweedFSBuckets(context(), id, signal),
   })
