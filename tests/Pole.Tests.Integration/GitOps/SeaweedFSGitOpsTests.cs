@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.FSharp.Core;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
@@ -11,13 +13,18 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Domain;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -144,7 +151,82 @@ public sealed class SeaweedFSGitOpsTests(
         Assert.True(removed.ReservesName);
     }
 
-    private static ManifestFile[] Snapshot(string? metadata = null) =>
+    [Fact]
+    public async Task Replicated_instance_claims_its_existing_metadata_database_on_activation_once()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var cluster = await SeedSynchronousHaClusterAsync("shared-ha");
+        var files = Snapshot(metadata: "shared-ha", mode: "Replicated");
+
+        var created = await Apply(files);
+
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            created.Status);
+        var instance = await Instances.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.IsType<ActiveSeaweedFSLifecycle>(instance.Lifecycle);
+        Assert.Equal(cluster.Id, Assert.IsType<ExistingPostgresSeaweedFSMetadata>(instance.Spec.Metadata).PostgresId);
+        var claims = Services.GetRequiredService<IMongoCollection<PostgresManagedDatabase>>();
+        var claim = Assert.Single(await claims.Find(item => item.TenantId == Data.TenantId).ToListAsync());
+        Assert.Equal(instance.Id, claim.Owner.ResourceId);
+        Assert.Equal(cluster.Id, claim.ClusterId);
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        Assert.Single(await claims.Find(item => item.TenantId == Data.TenantId).ToListAsync());
+    }
+
+    private async Task<PostgresCluster> SeedSynchronousHaClusterAsync(string name)
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("pg-host"));
+        var cluster = PostgresCluster.Create(
+            group.TenantId,
+            name,
+            group.Id,
+            17,
+            NamedCatalogTestData.PostgresStorageProfileId,
+            new CreatePostgresClusterOptions(
+                FSharpOption<string>.Some(ObjectId.GenerateNewId().ToString()),
+                3,
+                10,
+                PostgresReplicationMode.SynchronousHa));
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        await Services.GetRequiredService<IMongoCollection<PostgresCluster>>().InsertOneAsync(session, cluster);
+        Assert.IsType<RegisteredResource>(
+            (await Services.GetRequiredService<IResourceRegistrar>()
+                .RegisterAsync(
+                    new RegisterResourceRequest(
+                        group.TenantId,
+                        group.Id,
+                        new ResourceRegistrationDescriptor(PostgresResourceDeployment.ResourceType, cluster.Id, name)),
+                    session)).Value);
+        var placement = ResolvedResourcePlacement.Create(
+            ObjectId.GenerateNewId().ToString(),
+            TestData.DefaultDeploymentTargetId,
+            $"managed-{group.Id}",
+            1,
+            1,
+            ResolvedIngressConfiguration.Create("traefik", "letsencrypt-prod"),
+            null,
+            ResourceDeploymentTestData.Compute(),
+            DateTime.UtcNow);
+        await DbContext.ResourceDeployments.InsertOneAsync(
+            session,
+            ResourceDeploymentFactory.Create(
+                group.TenantId,
+                PostgresResourceDeployment.ResourceType,
+                cluster.Id,
+                group.Id,
+                group.DefaultIsolationScopeId,
+                placement,
+                ResourcePlacementCapability.SingleTarget,
+                true,
+                ResourceDeploymentFactory.DefaultOptions with { FixedReplicas = 3 }));
+        await session.CommitTransactionAsync();
+        return cluster;
+    }
+
+    private static ManifestFile[] Snapshot(string? metadata = null, string mode = "SingleNode") =>
     [
         new(
             "seaweedfs.yaml",
@@ -158,7 +240,7 @@ public sealed class SeaweedFSGitOpsTests(
                 placement:
                   deploymentTarget: lab
                   computeProfile: { name: small, revision: 1 }
-                mode: SingleNode
+                mode: {{mode}}
                 storage:
                   sizeGb: 10
                   profile: { name: seaweedfs-storage, revision: 1 }
