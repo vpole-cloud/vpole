@@ -41,7 +41,7 @@ public sealed class RestoreSeaweedFSServiceValidator : AbstractValidator<Restore
 }
 
 public sealed class RestoreSeaweedFSServiceHandler(
-    SeaweedFSMutations mutations
+    SeaweedFSServiceMutations mutations
 ) : IMediatorOutcomeHandler<RestoreSeaweedFSServiceRequest, RestoreSeaweedFSServiceOutcome>
 {
     public async Task<RestoreSeaweedFSServiceOutcome> HandleAsync(
@@ -58,9 +58,6 @@ public sealed class RestoreSeaweedFSServiceHandler(
             SeaweedFSServiceDto value => value,
             SeaweedFSNotFound value => value,
             SeaweedFSConflict value => value,
-            SeaweedFSCredentialFailure => throw new InvalidOperationException(
-                "Unexpected credential operation in resource mutation."),
-            SeaweedFSBucketDto => throw new InvalidOperationException("Unexpected resource type in mutation result.")
         };
     }
 }

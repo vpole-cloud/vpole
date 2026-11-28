@@ -45,14 +45,14 @@ public sealed class RotateSeaweedFSBucketCredentialsValidator
 }
 
 public sealed class RotateSeaweedFSBucketCredentialsHandler(
-    SeaweedFSMutations mutations
+    SeaweedFSBucketMutations mutations
 ) : IMediatorOutcomeHandler<RotateSeaweedFSBucketCredentialsRequest, RotateSeaweedFSBucketCredentialsOutcome>
 {
     public async Task<RotateSeaweedFSBucketCredentialsOutcome> HandleAsync(
         RotateSeaweedFSBucketCredentialsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await mutations.RotateBucketAsync(
+        var result = await mutations.RotateCredentialsAsync(
             request.TenantId,
             request.Id,
             request.BucketId,
@@ -64,7 +64,6 @@ public sealed class RotateSeaweedFSBucketCredentialsHandler(
             SeaweedFSNotFound value => value,
             SeaweedFSConflict value => value,
             SeaweedFSCredentialFailure value => value,
-            SeaweedFSServiceDto => throw new InvalidOperationException("Unexpected resource type in mutation result.")
         };
     }
 }
