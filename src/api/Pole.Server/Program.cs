@@ -129,6 +129,7 @@ app.UseRealtimeOriginGuard();
 app.UseCors("frontend-dev");
 app.UsePoleTenantPipeline();
 
+app.InitializeHangfireJobStorage();
 app.MapDevelopmentHangfireDashboard();
 app.Services
     .ScheduleBackupRecurringJobs()
