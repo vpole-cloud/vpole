@@ -115,7 +115,7 @@ public sealed class SeaweedFSBucketConcurrencyTests(
         Assert.True(await first.ApplyAsync(objects, options, stale, ct));
         Assert.Equal(afterReuse, handler.RequestCount);
         Assert.True(await first.PurgeAsync(objects, stale, ct));
-        var bucket = Assert.Single(handler.Resources.Values.Where(x => (string?)x["kind"] == "Bucket"));
+        var bucket = Assert.Single(handler.Resources.Values, x => (string?)x["kind"] == "Bucket");
         Assert.Equal(SeaweedFSNames.Bucket(replacement.Id), (string?)bucket["metadata"]?["name"]);
         Assert.Equal(stale.Name, (string?)bucket["spec"]?["name"]);
         Assert.DoesNotContain(handler.Resources.Values, x => (string?)x["kind"] is "S3Policy" or "S3PolicyBinding");

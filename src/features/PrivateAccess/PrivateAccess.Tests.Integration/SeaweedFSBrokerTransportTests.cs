@@ -39,7 +39,7 @@ public sealed class SeaweedFSBrokerTransportTests
             });
         await using var seaweed = new ContainerBuilder(SeaweedImage).WithTestOwnership(identity)
             .WithPortBinding(8333, true)
-            .WithResourceMapping(configuration, "/config/s3.json")
+            .WithResourceMapping(configuration, FilePath.Of("/config/s3.json"))
             .WithCommand(
                 "server",
                 "-dir=/data",
