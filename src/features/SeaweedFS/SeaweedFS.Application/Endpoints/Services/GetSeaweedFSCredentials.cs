@@ -22,6 +22,7 @@ public union GetSeaweedFSCredentialsOutcome(
     SeaweedFSCredentialsDto,
     SeaweedFSNotFound,
     SeaweedFSForbidden,
+    SeaweedFSConflict,
     SeaweedFSCredentialFailure);
 
 public sealed record GetSeaweedFSCredentialsRequest(
@@ -73,7 +74,7 @@ public sealed class GetSeaweedFSCredentialsHandler(
                 service.Revision,
                 request.ActorUserId.Value,
                 cancellationToken))
-            return new SeaweedFSNotFound();
+            return SeaweedFSConflict.Revision;
         return new SeaweedFSCredentialsDto(access, secret);
     }
 }
@@ -100,6 +101,10 @@ public static class GetSeaweedFSCredentialsEndpoint
                             403,
                             "admin-required",
                             "Tenant admin permission required"),
+                        SeaweedFSConflict error => SeaweedFSHttpMappings.Problem(
+                            409,
+                            error.Code,
+                            "SeaweedFS resource changed while revealing credentials"),
                         SeaweedFSCredentialFailure => SeaweedFSHttpMappings.Problem(
                             503,
                             "credentials-unavailable",
