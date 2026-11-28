@@ -157,6 +157,53 @@ public sealed class SeaweedFSHostTests(
     }
 
     [Fact]
+    public async Task Instance_purge_finishes_buckets_without_the_operator_after_the_native_cleanup_timeout()
+    {
+        var nativeCalls = 0;
+        await using var host = await StartAsync(services => services.AddScoped<PurgeSeaweedFSBucketData>(_ => (_, _) =>
+        {
+            Interlocked.Increment(ref nativeCalls);
+            return Task.FromResult<PurgeSeaweedFSBucketDataOutcome>(
+                new SeaweedFSBucketPurgeRetryableFailure("WaitingForBucketFinalizers"));
+        }));
+        using var client = AuthenticatedClient(host);
+        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
+        Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
+        var serviceId = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!.SeaweedFSId;
+        using var createdBucket = await client.PostAsJsonAsync(
+            Route + serviceId + "/buckets",
+            new { name = "assets" },
+            Json);
+        Assert.True(createdBucket.StatusCode == HttpStatusCode.OK, await createdBucket.Content.ReadAsStringAsync());
+        var bucketId = (await createdBucket.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!.Id;
+        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=2");
+        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+
+        Clock.Now = Clock.Now.AddSeconds(2);
+        using var scope = host.Services.CreateScope();
+        var retention = scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>();
+        await retention.ProcessAsync(CancellationToken.None);
+
+        var buckets = Fixture.Database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets");
+        var deployments = Fixture.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
+        Assert.Equal(1, nativeCalls);
+        Assert.IsType<PurgingSeaweedFSLifecycle>((await buckets.Find(x => x.Id == bucketId).SingleAsync()).Lifecycle);
+        Assert.NotEqual(
+            ResourceDeploymentOperation.Delete,
+            (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).DesiredOperation);
+
+        Clock.Now = Clock.Now.AddHours(1);
+        await retention.ProcessAsync(CancellationToken.None);
+
+        var bucket = await buckets.Find(x => x.Id == bucketId).SingleAsync();
+        Assert.Equal(1, nativeCalls);
+        Assert.IsType<DeletedSeaweedFSLifecycle>(bucket.Lifecycle);
+        Assert.Equal(
+            ResourceDeploymentOperation.Delete,
+            (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).DesiredOperation);
+    }
+
+    [Fact]
     public async Task
         Existing_metadata_admission_is_atomic_and_cleanup_follows_physical_deletion_before_quota_and_name_release()
     {

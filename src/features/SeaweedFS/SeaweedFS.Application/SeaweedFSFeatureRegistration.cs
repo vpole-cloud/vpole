@@ -46,6 +46,9 @@ public static class SeaweedFSFeatureRegistration
             .Validate(
                 options => options.DeletionRetention > TimeSpan.Zero,
                 "SeaweedFS deletion retention must be positive.")
+            .Validate(
+                options => options.NativeCleanupTimeout > TimeSpan.Zero,
+                "SeaweedFS native cleanup timeout must be positive.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSeaweedFSRuntime();

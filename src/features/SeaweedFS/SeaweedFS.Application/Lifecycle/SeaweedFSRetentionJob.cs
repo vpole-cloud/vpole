@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.Features.Postgres.Contracts;
 using Pole.Database;
@@ -41,6 +42,7 @@ public sealed class SeaweedFSRetentionJob(
     IQuotaUsageRelease quotaRelease,
     StoreOutboxWrites outbox,
     TimeProvider clock,
+    IOptions<SeaweedFSSettings> settings,
     ILogger<SeaweedFSRetentionJob> logger
 )
 {
@@ -211,9 +213,13 @@ public sealed class SeaweedFSRetentionJob(
 
         if (bucket.Lifecycle is not PurgingSeaweedFSLifecycle)
             return;
-        var result = await purgeBucket(new(bucket.TenantId, bucket.SeaweedFSId, bucket.Id, bucket.Name), ct);
-        if (result is SeaweedFSBucketPurgeRetryableFailure)
-            return;
+        if (!await IsNativeCleanupExpiredAsync(bucket, ct))
+        {
+            var result = await purgeBucket(new(bucket.TenantId, bucket.SeaweedFSId, bucket.Id, bucket.Name), ct);
+            if (result is SeaweedFSBucketPurgeRetryableFailure)
+                return;
+        }
+
         await transactions.InvokeOutcomeAsync<SeaweedFSRetentionOutcome>(
             async (tx, token) =>
             {
@@ -241,6 +247,18 @@ public sealed class SeaweedFSRetentionJob(
     }
 
     /// <summary>
+    /// A bucket of an instance whose native cleanup deadline has passed is finished without the operator; the instance
+    /// deletion removes its objects and destroys its volumes.
+    /// </summary>
+    private async Task<bool> IsNativeCleanupExpiredAsync(SeaweedFSBucket bucket, CancellationToken ct)
+    {
+        var service = await services.Find(SeaweedFSFilters.ById(bucket.TenantId, bucket.SeaweedFSId))
+            .FirstOrDefaultAsync(ct);
+        return service?.IsNativeCleanupExpired(clock.GetUtcNow().UtcDateTime, settings.Value.NativeCleanupTimeout) ==
+            true;
+    }
+
+    /// <summary>
     /// Final purge: physical deletion is confirmed first, then any claimed external metadata is dropped, and only then
     /// are the name, credentials, registration and quota released.
     /// </summary>
@@ -264,7 +282,7 @@ public sealed class SeaweedFSRetentionJob(
         await ReleaseAsync(tenant, id, ct);
     }
 
-    /// <summary>Requests deletion of the deployment once every bucket is finished; true when it has completed.</summary>
+    /// <summary>Requests deployment deletion once every bucket is finished; true when it completed.</summary>
     private Task<bool> ConfirmPhysicalDeletionAsync(
         string tenant,
         string id,

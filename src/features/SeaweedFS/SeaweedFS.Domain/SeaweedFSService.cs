@@ -133,6 +133,16 @@ public sealed record SeaweedFSService(
         return NextRevision() with { Lifecycle = deleting.BeginPurge() };
     }
 
+    /// <summary>
+    /// After the purge deadline plus <paramref name="timeout" />, cleanup stops waiting for the operator to delete each
+    /// bucket through the filer: deleting the instance and its reclaimable volumes destroys the bucket data anyway.
+    /// </summary>
+    public bool IsNativeCleanupExpired(DateTime nowUtc, TimeSpan timeout) =>
+        Lifecycle is PurgingSeaweedFSLifecycle purging && nowUtc >= NativeCleanupDeadline(purging, timeout);
+
+    public static DateTime NativeCleanupDeadline(PurgingSeaweedFSLifecycle purging, TimeSpan timeout) =>
+        purging.DeletionDeadlineUtc.Add(timeout);
+
     public SeaweedFSService Tombstone(DateTime nowUtc)
     {
         if (Lifecycle is not PurgingSeaweedFSLifecycle)

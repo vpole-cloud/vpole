@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using k8s;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -26,7 +27,9 @@ internal sealed class SeaweedFSDeploymentAdapter(
     EnsurePostgresManagedDatabase ensureMetadata,
     IKubernetesClientProvider clients,
     SeaweedFSBucketReconciler bucketReconciler,
-    SeaweedFSIngress ingress
+    SeaweedFSIngress ingress,
+    IOptions<SeaweedFSSettings> settings,
+    TimeProvider clock
 ) : IResourceDeploymentAdapter
 {
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
@@ -100,7 +103,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
         ]);
     }
 
-    /// <summary>Removes the S3 gateway; this must also work while metadata or its credentials are unavailable.</summary>
+    /// <summary>Removes the S3 gateway; works while metadata or its credentials are unavailable.</summary>
     private static async Task<ResourceDeploymentAdapterResult> CloseAccessAsync(
         IKubernetes client,
         SeaweedFSCustomObjects objects,
@@ -165,7 +168,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
             database.Credential.Password);
     }
 
-    /// <summary>Applies credentials, dedicated metadata and the cluster; returns a pending result until ready.</summary>
+    /// <summary>Applies credentials, dedicated metadata and the cluster; pending until it is ready.</summary>
     private async Task<ResourceDeploymentAdapterResult?> ApplyClusterAsync(
         SeaweedFSService instance,
         SeaweedFSCustomObjects objects,
@@ -223,11 +226,8 @@ internal sealed class SeaweedFSDeploymentAdapter(
             options.Namespace,
             options.Identity.ToDictionary(),
             deployment.DesiredGeneration);
-        var ready = true;
-        foreach (var bucket in await loadBuckets(instance.TenantId, instance.Id, ct))
-            ready &= await bucketReconciler.PurgeAsync(objects, bucket, ct);
-        if (!ready)
-            return Pending("SeaweedFSBucketCleanup", "Waiting for bucket finalizers.");
+        if (await PurgeBucketsAsync(instance, objects, ct) is { } bucketsPending)
+            return bucketsPending;
         if (options.Mode == SeaweedFSMode.Replicated && !await objects.DeleteAsync(
                 SeaweedFSObjectKind.Repair,
                 $"{options.Name}-repair",
@@ -250,6 +250,33 @@ internal sealed class SeaweedFSDeploymentAdapter(
                 ct))
             return Pending("SeaweedFSNetworkCleanup", "Waiting for network policy cleanup.");
         return ResourceDeploymentAdapterResult.Succeeded.Create();
+    }
+
+    /// <summary>
+    /// Buckets are first deleted through the operator. Past the native cleanup deadline their objects are removed
+    /// without finalizers, because deleting the instance volumes destroys the remaining data.
+    /// </summary>
+    private async Task<ResourceDeploymentAdapterResult?> PurgeBucketsAsync(
+        SeaweedFSService instance,
+        SeaweedFSCustomObjects objects,
+        CancellationToken ct)
+    {
+        var timeout = settings.Value.NativeCleanupTimeout;
+        var forced = instance.IsNativeCleanupExpired(clock.GetUtcNow().UtcDateTime, timeout);
+        var ready = true;
+        foreach (var bucket in await loadBuckets(instance.TenantId, instance.Id, ct))
+            ready &= forced
+                ? await bucketReconciler.ForcePurgeAsync(objects, bucket, ct)
+                : await bucketReconciler.PurgeAsync(objects, bucket, ct);
+        if (ready)
+            return null;
+
+        var deadline = SeaweedFSService.NativeCleanupDeadline((PurgingSeaweedFSLifecycle)instance.Lifecycle, timeout);
+        return forced
+            ? Pending("SeaweedFSBucketForcedCleanup", "Removing bucket objects without native cleanup.")
+            : Pending(
+                "SeaweedFSBucketCleanup",
+                $"Waiting for bucket finalizers. Forced cleanup starts at {deadline:u}.");
     }
 
     private static ResourceDeploymentAdapterResult Pending(string code, string message) =>
