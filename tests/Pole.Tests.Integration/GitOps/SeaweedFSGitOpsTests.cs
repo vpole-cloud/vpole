@@ -4,27 +4,25 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.FSharp.Core;
-using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
-using Pole.Features.GitOps.Compiler;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
-using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Domain;
-using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.Quotas.Domain;
+using Pole.Features.Quotas.Primitives;
 using Pole.Features.ResourceDeployments.Domain;
-using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
+using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Domain;
 using Pole.Tests.Integration.Infrastructure;
-using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -34,19 +32,16 @@ public sealed class SeaweedFSGitOpsTests(
     MongoReplicaSetFixture fixture
 ) : DeclarativePipelineTestBase(fixture)
 {
-    private IMongoCollection<SeaweedFSService> Instances =>
-        Fixture.Database.GetCollection<SeaweedFSService>("SeaweedFS");
-
     [Fact]
     public async Task Declared_instance_is_prepared_activated_repaired_and_protected_from_manual_changes()
     {
         await Fixture.PrepareNamedCatalogAsync();
-        var files = Snapshot();
+        var files = SeaweedFSSnapshot();
 
         var created = await Apply(files);
 
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, created.Status);
-        var instance = await Instances.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        var instance = await LoadSeaweedFSAsync();
         Assert.IsType<ActiveSeaweedFSLifecycle>(instance.Lifecycle);
         Assert.Equal(SeaweedFSMode.SingleNode, instance.Spec.Mode);
         Assert.IsType<EmbeddedSeaweedFSMetadata>(instance.Spec.Metadata);
@@ -61,12 +56,12 @@ public sealed class SeaweedFSGitOpsTests(
                 .Find(item => item.TenantId == Data.TenantId && item.Id == instance.AdminSecretId)
                 .AnyAsync());
 
-        await Instances.ReplaceOneAsync(
+        await SeaweedFSInstances.ReplaceOneAsync(
             item => item.Id == instance.Id,
             instance with { Revision = instance.Revision + 1, Tags = ImmutableHashSet.Create("drift-private-value") });
         var repairedRun = await Apply(files);
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, repairedRun.Status);
-        var repaired = await Instances.Find(item => item.Id == instance.Id).SingleAsync();
+        var repaired = await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync();
         Assert.True(repaired.Tags.SetEquals(instance.Tags));
         var operations = (await Services.GetRequiredService<GitRepositoryQueries>()
             .OperationsAsync(Data.TenantId, source, repairedRun.Context!.RunId, 1, 20, default))!.Items;
@@ -80,7 +75,7 @@ public sealed class SeaweedFSGitOpsTests(
         var events = await BusinessEvents();
         var stableRun = await Apply(files);
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, stableRun.Status);
-        Assert.Equal(repaired.Revision, (await Instances.Find(item => item.Id == instance.Id).SingleAsync()).Revision);
+        Assert.Equal(repaired.Revision, (await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync()).Revision);
         Assert.Equal(events, await BusinessEvents());
 
         var detail = await ActivatorUtilities.CreateInstance<GetSeaweedFSServiceHandler>(Services)
@@ -106,19 +101,19 @@ public sealed class SeaweedFSGitOpsTests(
     {
         await Fixture.PrepareNamedCatalogAsync();
 
-        var result = await Apply(Snapshot(metadata: "shared-database"));
+        var result = await Apply(SeaweedFSSnapshot(metadata: "shared-database"));
 
         Assert.NotEqual(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
-        Assert.False(await Instances.Find(item => item.TenantId == Data.TenantId).AnyAsync());
+        Assert.False(await SeaweedFSInstances.Find(item => item.TenantId == Data.TenantId).AnyAsync());
     }
 
     [Fact]
     public async Task Confirmed_removal_starts_retained_deletion_instead_of_purging()
     {
         await Fixture.PrepareNamedCatalogAsync();
-        var files = Snapshot();
+        var files = SeaweedFSSnapshot();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
-        var instance = await Instances.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        var instance = await LoadSeaweedFSAsync();
         var sources = Services.GetRequiredService<GitRepositorySources>();
         var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
         repository.Publish(
@@ -145,7 +140,7 @@ public sealed class SeaweedFSGitOpsTests(
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(owner.TenantId, owner.Id), default);
 
-        var removed = await Instances.Find(item => item.Id == instance.Id).SingleAsync();
+        var removed = await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync();
         var deleting = Assert.IsType<DeletingSeaweedFSLifecycle>(removed.Lifecycle);
         Assert.True(deleting.DeletionDeadlineUtc > deleting.RequestedAtUtc);
         Assert.True(removed.ReservesName);
@@ -155,15 +150,15 @@ public sealed class SeaweedFSGitOpsTests(
     public async Task Replicated_instance_claims_its_existing_metadata_database_on_activation_once()
     {
         await Fixture.PrepareNamedCatalogAsync();
-        var cluster = await SeedSynchronousHaClusterAsync("shared-ha");
-        var files = Snapshot(metadata: "shared-ha", mode: "Replicated");
+        var cluster = await SeedMetadataClusterAsync("shared-ha");
+        var files = SeaweedFSSnapshot(metadata: "shared-ha", mode: "Replicated");
 
         var created = await Apply(files);
 
         Assert.Equal(
             RepositoryPipelineStatus.ConfigurationApplied,
             created.Status);
-        var instance = await Instances.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        var instance = await LoadSeaweedFSAsync();
         Assert.IsType<ActiveSeaweedFSLifecycle>(instance.Lifecycle);
         Assert.Equal(cluster.Id, Assert.IsType<ExistingPostgresSeaweedFSMetadata>(instance.Spec.Metadata).PostgresId);
         var claims = Services.GetRequiredService<IMongoCollection<PostgresManagedDatabase>>();
@@ -175,85 +170,216 @@ public sealed class SeaweedFSGitOpsTests(
         Assert.Single(await claims.Find(item => item.TenantId == Data.TenantId).ToListAsync());
     }
 
-    private async Task<PostgresCluster> SeedSynchronousHaClusterAsync(string name)
+    [Fact]
+    public async Task A_metadata_cluster_group_and_scope_report_and_fence_their_dependent_instance()
     {
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("pg-host"));
-        var cluster = PostgresCluster.Create(
-            group.TenantId,
-            name,
-            group.Id,
-            17,
-            NamedCatalogTestData.PostgresStorageProfileId,
-            new CreatePostgresClusterOptions(
-                FSharpOption<string>.Some(ObjectId.GenerateNewId().ToString()),
-                3,
-                10,
-                PostgresReplicationMode.SynchronousHa));
+        await Fixture.PrepareNamedCatalogAsync();
+        var cluster = await SeedMetadataClusterAsync("shared-ha");
+        var applied = await Apply(SeaweedFSSnapshot("shared-ha", "Replicated"));
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, applied.Status);
+        var instance = await LoadSeaweedFSAsync();
+        var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == instance.Id).SingleAsync();
+        var provider = Services.GetServices<IDeclarativeLifecycleDependencyProvider>()
+            .Single(item => item.DependencyOwner == "SeaweedFS");
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        await Services.GetRequiredService<IMongoCollection<PostgresCluster>>().InsertOneAsync(session, cluster);
-        Assert.IsType<RegisteredResource>(
-            (await Services.GetRequiredService<IResourceRegistrar>()
-                .RegisterAsync(
-                    new RegisterResourceRequest(
-                        group.TenantId,
-                        group.Id,
-                        new ResourceRegistrationDescriptor(PostgresResourceDeployment.ResourceType, cluster.Id, name)),
-                    session)).Value);
-        var placement = ResolvedResourcePlacement.Create(
-            ObjectId.GenerateNewId().ToString(),
-            TestData.DefaultDeploymentTargetId,
-            $"managed-{group.Id}",
-            1,
-            1,
-            ResolvedIngressConfiguration.Create("traefik", "letsencrypt-prod"),
-            null,
-            ResourceDeploymentTestData.Compute(),
-            DateTime.UtcNow);
-        await DbContext.ResourceDeployments.InsertOneAsync(
+
+        Task<IReadOnlyList<GitLifecycleDependency>> Read(
+            string kind,
+            string id,
+            string? tenantId = null) => provider.ReadDependenciesAsync(
+            new ReadLifecycleDependenciesRequest(tenantId ?? Data.TenantId, Reference(kind, id)),
             session,
-            ResourceDeploymentFactory.Create(
-                group.TenantId,
-                PostgresResourceDeployment.ResourceType,
-                cluster.Id,
-                group.Id,
-                group.DefaultIsolationScopeId,
-                placement,
-                ResourcePlacementCapability.SingleTarget,
-                true,
-                ResourceDeploymentFactory.DefaultOptions with { FixedReplicas = 3 }));
-        await session.CommitTransactionAsync();
-        return cluster;
+            default);
+
+        foreach (var (kind, id) in new[]
+                 {
+                     ("PostgresCluster", cluster.Id), ("ResourceGroup", instance.ResourceGroupId),
+                     ("IsolationScope", placement.IsolationScopeId)
+                 })
+        {
+            var dependency = Assert.Single(await Read(kind, id));
+            Assert.Equal(instance.Id, dependency.Dependent.ResourceId);
+            Assert.Equal(Reference(kind, id), dependency.Target);
+            Assert.Empty(await Read(kind, Id()));
+            Assert.Empty(await Read(kind, id, Id()));
+        }
+
+        Assert.Empty(await Read("RedisService", cluster.Id));
+
+        var reviewed = await Read("PostgresCluster", cluster.Id);
+        var fence = new FenceLifecycleDependenciesRequest(
+            Data.TenantId,
+            Reference("PostgresCluster", cluster.Id),
+            reviewed);
+        Assert.IsType<DeclarationFenced>((await provider.FenceDependenciesAsync(fence, session, default)).Value);
+        // The fence changed the reviewed version, so the same review cannot be used twice.
+        Assert.IsType<DeclarationPreconditionsChanged>(
+            (await provider.FenceDependenciesAsync(fence, session, default)).Value);
+        Assert.IsType<DeclarationPreconditionsChanged>(
+            (await provider.FenceDependenciesAsync(fence with { Expected = [] }, session, default)).Value);
+        await session.AbortTransactionAsync();
     }
 
-    private static ManifestFile[] Snapshot(string? metadata = null, string mode = "SingleNode") =>
-    [
-        new(
-            "seaweedfs.yaml",
-            $$"""
-              apiVersion: pole.io/v1alpha1
-              kind: SeaweedFSService
-              metadata:
-                name: media
-              spec:
-                resourceGroup: objects
-                placement:
-                  deploymentTarget: lab
-                  computeProfile: { name: small, revision: 1 }
-                mode: {{mode}}
-                storage:
-                  sizeGb: 10
-                  profile: { name: seaweedfs-storage, revision: 1 }
-                {{(metadata is null ? "" : $"metadata: {{ postgresCluster: {metadata} }}")}}
-                tags: [production, media]
-              ---
-              apiVersion: pole.io/v1alpha1
-              kind: ResourceGroup
-              metadata:
-                name: objects
-              spec:
-                description: Object storage
-                tags: []
-              """),
-    ];
+    [Fact]
+    public async Task A_manual_instance_is_adopted_without_changing_it()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var files = SeaweedFSSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        await RetainAsManualAsync();
+        var original = await LoadSeaweedFSAsync();
+        var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == original.Id).SingleAsync();
+        using var host = AdoptionHost();
+        using var scope = host.CreateScope();
+        var adopter = await AdoptionSourceAsync([AdoptionManifest("SeaweedFSService", files)]);
+
+        var previews = scope.ServiceProvider.GetRequiredService<GitLifecyclePreviews>();
+        var preview = Assert.IsType<GitOperationPreview>((await PreviewAdoptionAsync(previews, adopter, original)).Value);
+        Assert.Contains(preview.References, item => item.Target.ResourceId == original.ResourceGroupId);
+        var scheduled = Assert.IsType<GitLifecycleScheduled>(
+            (await previews.ConfirmAsync(
+                new ConfirmLifecyclePreview(
+                    new GitSourceIdentity(adopter.TenantId, adopter.Id),
+                    preview.Id,
+                    preview.Revision,
+                    Data.UserId),
+                default)).Value);
+        await scope.ServiceProvider.GetRequiredService<RepositorySourceJob>()
+            .ProcessAsync(new GitSourceIdentity(adopter.TenantId, adopter.Id), default);
+
+        var run = (await scope.ServiceProvider.GetRequiredService<GitRepositorySources>()
+            .RunAsync(adopter.TenantId, adopter.Id, scheduled.RunId, default))!;
+        Assert.True(
+            run.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied },
+            string.Join(",", run.Diagnostics.Select(item => item.Code)));
+        Assert.Equal(
+            original.Id,
+            (await Inventory.Find(item => item.SourceId == adopter.Id).SingleAsync()).ResourceId);
+        var adopted = await LoadSeaweedFSAsync();
+        Assert.Equal(
+            (original.Revision, original.Spec, original.AdminSecretId),
+            (adopted.Revision, adopted.Spec, adopted.AdminSecretId));
+        Assert.Equal(
+            placement.DesiredGeneration,
+            (await DbContext.ResourceDeployments.Find(item => item.Id == placement.Id).SingleAsync())
+            .DesiredGeneration);
+    }
+
+    [Fact]
+    public async Task Adoption_is_rejected_when_an_immutable_field_differs()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(SeaweedFSSnapshot())).Status);
+        await RetainAsManualAsync();
+        var original = await LoadSeaweedFSAsync();
+        using var host = AdoptionHost();
+        using var scope = host.CreateScope();
+        var adopter = await AdoptionSourceAsync([AdoptionManifest("SeaweedFSService", SeaweedFSSnapshot(sizeGb: 20))]);
+
+        var outcome = await PreviewAdoptionAsync(
+            scope.ServiceProvider.GetRequiredService<GitLifecyclePreviews>(),
+            adopter,
+            original);
+
+        Assert.IsType<GitPreviewRejected>(outcome.Value);
+        Assert.Equal(0, await Inventory.CountDocumentsAsync(item => item.SourceId == adopter.Id));
+    }
+
+    private static GitLifecycleResourceReference Reference(string kind, string id) =>
+        new(new ResourceAddress(kind, "reviewed"), id);
+
+    private ServiceProvider AdoptionHost() => TestServiceProviderFactory.Create(
+        Fixture,
+        services =>
+        {
+            ConfigureServices(services);
+            NamedCatalogTestData.ConfigureIsolatedApi(services);
+        });
+
+    private static Task<CreateLifecyclePreviewOutcome> PreviewAdoptionAsync(
+        GitLifecyclePreviews previews,
+        RepositorySource adopter,
+        SeaweedFSService instance) => previews.CreateAsync(
+        new CreateLifecyclePreview(
+            new GitSourceIdentity(adopter.TenantId, adopter.Id),
+            adopter.Revision,
+            new GitPreviewAdoption([new GitResourceIdentity("SeaweedFSService", instance.Name, instance.Id)])),
+        default);
+}
+
+/// <summary>The retention job scans every tenant, so this case owns its database.</summary>
+[Collection(IntegrationTestCollection.Global4)]
+public sealed class SeaweedFSPreparedPurgeTests(
+    MongoReplicaSetFixture fixture
+) : IsolatedDeclarativePipelineTestBase(fixture)
+{
+    [Fact]
+    public async Task A_never_activated_instance_is_purged_without_activating_its_deferred_placement()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        // Prepare succeeds, but an asynchronous metadata cluster blocks Configure.
+        await SeedMetadataClusterAsync("asynchronous", PostgresReplicationMode.Asynchronous);
+        Assert.Equal(
+            RepositoryPipelineStatus.Blocked,
+            (await Apply(SeaweedFSSnapshot("asynchronous", "Replicated"))).Status);
+        var instance = await LoadSeaweedFSAsync();
+        Assert.IsType<PreparedSeaweedFSLifecycle>(instance.Lifecycle);
+        Assert.IsType<PreparedResourceDeploymentState>((await LoadPlacementAsync(instance)).State);
+        Assert.NotEqual(0, await CpuUsageAsync());
+        await RetainAsManualAsync();
+
+        var deleted = await ActivatorUtilities.CreateInstance<SeaweedFSServiceMutations>(Services)
+            .DeleteAsync(instance.TenantId, instance.Id, instance.Revision, default);
+        Assert.IsType<SeaweedFSServiceDto>(deleted.Value);
+        Assert.IsType<PreparedResourceDeploymentState>((await LoadPlacementAsync(instance)).State);
+
+        await PurgeAsync();
+        Assert.IsType<PurgingSeaweedFSLifecycle>((await LoadSeaweedFSAsync()).Lifecycle);
+        var deleting = await LoadPlacementAsync(instance);
+        Assert.Equal(ResourceDeploymentOperation.Delete, deleting.DesiredOperation);
+        Assert.NotEqual(0, await CpuUsageAsync());
+
+        // The reconciler confirms that nothing exists on the target.
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == deleting.Id,
+            deleting with
+            {
+                State = new DeletedResourceDeploymentState(deleting.DesiredGeneration, DateTime.UtcNow),
+                ObservedGeneration = deleting.DesiredGeneration
+            });
+        await PurgeAsync();
+
+        var purged = await LoadSeaweedFSAsync();
+        Assert.IsType<DeletedSeaweedFSLifecycle>(purged.Lifecycle);
+        Assert.False(purged.ReservesName);
+        Assert.Equal(0, await CpuUsageAsync());
+        Assert.Equal(
+            0,
+            await DbContext.ResourceRegistrations.CountDocumentsAsync(item => item.ResourceId == instance.Id));
+        Assert.Equal(
+            0,
+            await Services.GetRequiredService<IMongoCollection<PostgresManagedDatabase>>()
+                .CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+    }
+
+    private Task PurgeAsync()
+    {
+        // The instance has no buckets, so native bucket cleanup must never run.
+        PurgeSeaweedFSBucketData unexpected = (_, _) => Task.FromException<PurgeSeaweedFSBucketDataOutcome>(
+            new InvalidOperationException("No bucket can be purged."));
+        return ActivatorUtilities.CreateInstance<SeaweedFSRetentionJob>(Services, unexpected)
+            .ProcessAsync(CancellationToken.None);
+    }
+
+    private Task<ResourceDeployment> LoadPlacementAsync(SeaweedFSService instance) =>
+        DbContext.ResourceDeployments.Find(item => item.ResourceId == instance.Id).SingleAsync();
+
+    private async Task<long> CpuUsageAsync()
+    {
+        var usage = await Services.GetRequiredService<IMongoCollection<TenantQuotaUsage>>()
+            .Find(item => item.TenantId == Data.TenantId)
+            .SingleAsync();
+        return QuotaValues.GetValue(usage.Values, CpuQuota.QuotaKey);
+    }
 }
