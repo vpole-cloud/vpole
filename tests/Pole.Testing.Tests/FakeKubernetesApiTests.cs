@@ -416,6 +416,31 @@ public sealed class FakeKubernetesApiTests
         Assert.Single(api.List<V1Secret>(Ns));
     }
 
+    [Fact]
+    public async Task Untyped_list_returns_copies_of_a_registered_type_in_one_or_every_namespace()
+    {
+        var api = new FakeKubernetesApi()
+            .AddNamespace(Ns)
+            .AddNamespace("other")
+            .RegisterCustomResource("postgresql.cnpg.io", "v1", "clusters", "Cluster");
+        using var client = api.CreateClient();
+        foreach (var (ns, name) in new[] { (Ns, "b"), ("other", "a"), (Ns, "a") })
+            await client.CustomObjects.CreateNamespacedCustomObjectAsync(
+                Cluster(name),
+                "postgresql.cnpg.io",
+                "v1",
+                ns,
+                "clusters");
+
+        var local = api.List("postgresql.cnpg.io/v1", "clusters", Ns);
+        local[0]["spec"]!["instances"] = 9;
+
+        Assert.Equal(["a", "b"], local.Select(item => (string)item["metadata"]!["name"]!));
+        Assert.Equal(3, api.List("postgresql.cnpg.io/v1", "clusters").Count);
+        Assert.Equal(1, (int)api.Get("postgresql.cnpg.io/v1", "clusters", Ns, "a")!["spec"]!["instances"]!);
+        Assert.Throws<InvalidOperationException>(() => api.List("example.test/v1", "widgets"));
+    }
+
     private static JsonElement Cluster(string name, int instances = 1) => JsonSerializer.SerializeToElement(
         new
         {

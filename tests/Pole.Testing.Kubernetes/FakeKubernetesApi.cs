@@ -197,6 +197,21 @@ public sealed partial class FakeKubernetesApi
         }
     }
 
+    /// <summary>Lists stored objects of a registered type, in one namespace or in all of them, ordered by name.</summary>
+    public IReadOnlyList<JsonObject> List(string apiVersion, string plural, string? ns = null)
+    {
+        lock (_lock)
+        {
+            var type = Type(apiVersion, plural);
+            return _objects
+                .Where(entry => entry.Key.ApiVersion == type.ApiVersion && entry.Key.Plural == type.Plural)
+                .Where(entry => ns is null || entry.Key.Namespace == ns)
+                .OrderBy(entry => $"{entry.Key.Namespace}/{entry.Key.Name}", StringComparer.Ordinal)
+                .Select(entry => entry.Value.DeepClone().AsObject())
+                .ToArray();
+        }
+    }
+
     /// <summary>Reads a stored object of a registered type.</summary>
     public JsonObject? Get(string apiVersion, string plural, string? ns, string name) =>
         Get(Type(apiVersion, plural), ns, name);

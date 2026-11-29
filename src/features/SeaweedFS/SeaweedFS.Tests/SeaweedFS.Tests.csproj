@@ -13,5 +13,6 @@
         <ProjectReference Include="../SeaweedFS.Domain/SeaweedFS.Domain.csproj"/>
         <ProjectReference Include="../SeaweedFS.Application/SeaweedFS.Application.csproj"/>
         <ProjectReference Include="../SeaweedFS.Events/SeaweedFS.Events.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
     </ItemGroup>
 </Project>
