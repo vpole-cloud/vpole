@@ -139,6 +139,16 @@ public sealed class SeaweedFSBucketMutations(
         long expectedRevision,
         CancellationToken ct)
     {
+        // A missing or finished bucket has no credential, so classify it before reading one. The transaction repeats
+        // these checks against the state it changes.
+        var candidate = await buckets.Find(SeaweedFSFilters.BucketById(tenant, id, bucketId)).FirstOrDefaultAsync(ct);
+        if (candidate is null)
+            return new SeaweedFSNotFound();
+        if (candidate.Revision != expectedRevision)
+            return SeaweedFSConflict.Revision;
+        if (!candidate.IsActive)
+            return SeaweedFSConflict.Lifecycle;
+
         var owner = SeaweedFSCredentials.BucketOwner(id, bucketId);
         if (await readSecret(tenant, owner, ct) is not ManagedSecretValues current)
             return new SeaweedFSCredentialFailure();
