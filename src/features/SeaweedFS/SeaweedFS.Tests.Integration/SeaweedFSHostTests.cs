@@ -134,4 +134,117 @@ public sealed class SeaweedFSHostTests(
             bucketCredentials.StatusCode == HttpStatusCode.OK,
             await bucketCredentials.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task Instance_and_bucket_lifecycle_binds_and_persists_through_the_real_pipeline()
+    {
+        using var client = Case.CreateClient();
+        using var capacity = await client.GetAsync(
+            Route + "capacity?mode=Replicated&sizeGb=10&usesExistingPostgres=true");
+        Assert.Equal(
+            new GetSeaweedFSCapacityOutcome(33, 12),
+            await SeaweedFSTestCase.ReadAsync<GetSeaweedFSCapacityOutcome>(capacity, HttpStatusCode.OK));
+
+        var instance = Route + (await Case.CreateInstanceAsync(client)).SeaweedFSId;
+        using var tagged = await client.PutAsJsonAsync(
+            instance,
+            new { expectedRevision = 1, tags = new[] { "blue" } },
+            Json);
+        Assert.Equal(["blue"], (await ReadInstanceAsync(tagged)).Tags);
+
+        using var createdBucket = await client.PostAsJsonAsync(instance + "/buckets", new { name = "assets" }, Json);
+        var bucket = await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto>(createdBucket, HttpStatusCode.OK);
+        var bucketRoute = instance + "/buckets/" + bucket.Id;
+        using var deletedBucket = await client.DeleteAsync(bucketRoute + "?expectedRevision=1");
+        Assert.Equal(HttpStatusCode.OK, deletedBucket.StatusCode);
+        using var restoredBucket = await client.PostAsJsonAsync(
+            bucketRoute + "/restore",
+            new { expectedRevision = 2 },
+            Json);
+        Assert.Equal(HttpStatusCode.OK, restoredBucket.StatusCode);
+        using var buckets = await client.GetAsync(instance + "/buckets");
+        var listed = Assert.Single(
+            await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto[]>(buckets, HttpStatusCode.OK));
+        Assert.Equal((bucket.Id, 3L, SeaweedFSLifecycleState.Active), (listed.Id, listed.Revision, listed.Lifecycle));
+
+        // Tags and three bucket changes each advanced the instance revision.
+        using var deleted = await client.DeleteAsync(instance + "?expectedRevision=5");
+        Assert.Equal(SeaweedFSLifecycleState.Deleting, (await ReadInstanceAsync(deleted)).Lifecycle);
+        using var restored = await client.PostAsJsonAsync(instance + "/restore", new { expectedRevision = 6 }, Json);
+        Assert.Equal(SeaweedFSLifecycleState.Active, (await ReadInstanceAsync(restored)).Lifecycle);
+        using var read = await client.GetAsync(instance);
+        Assert.Equal(7, (await ReadInstanceAsync(read)).Revision);
+        using var list = await client.GetAsync(Route + "?search=seaweed&pageSize=5");
+        Assert.Single((await SeaweedFSTestCase.ReadAsync<ListSeaweedFSOutcome>(list, HttpStatusCode.OK)).Items);
+        using var invalid = await client.GetAsync(Route + "?pageSize=101");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GET", "", true)]
+    [InlineData("GET", "capacity?mode=SingleNode&sizeGb=1", true)]
+    [InlineData("GET", "{id}", true)]
+    [InlineData("GET", "{id}/buckets", true)]
+    [InlineData("POST", "", false)]
+    [InlineData("PUT", "{id}", false)]
+    [InlineData("DELETE", "{id}?expectedRevision=2", false)]
+    [InlineData("POST", "{id}/restore", false)]
+    [InlineData("GET", "{id}/credentials", false)]
+    [InlineData("POST", "{id}/buckets", false)]
+    [InlineData("DELETE", "{id}/buckets/{bucket}?expectedRevision=1", false)]
+    [InlineData("POST", "{id}/buckets/{bucket}/restore", false)]
+    [InlineData("POST", "{id}/buckets/{bucket}/rotate-credentials", false)]
+    [InlineData("GET", "{id}/buckets/{bucket}/credentials", false)]
+    public async Task Viewers_only_read_and_outsiders_are_rejected_by_every_endpoint(
+        string method,
+        string path,
+        bool viewerAllowed)
+    {
+        var instance = await Case.SeedInstanceAsync();
+        var bucket = await Case.SeedBucketAsync(instance.Id);
+        await Case.SetRoleAsync(TenantRole.Viewer);
+        var target = Route + path.Replace("{id}", instance.Id, StringComparison.Ordinal)
+            .Replace("{bucket}", bucket.Id, StringComparison.Ordinal);
+
+        using var viewer = Case.CreateClient();
+        using var viewed = await viewer.SendAsync(Request(method, target));
+        Assert.True(
+            viewed.StatusCode == (viewerAllowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden),
+            await viewed.Content.ReadAsStringAsync());
+
+        using var outsider = Case.Host.GetClient();
+        outsider.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, "outsider-" + Case.TenantId);
+        outsider.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", Case.TenantId);
+        using var rejected = await outsider.SendAsync(Request(method, target));
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+
+        using var anonymous = Case.Host.GetClient();
+        anonymous.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", Case.TenantId);
+        using var unauthenticated = await anonymous.SendAsync(Request(method, target));
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+
+        Assert.Equal(2, (await Case.LoadInstanceAsync(instance.Id)).Revision);
+        Assert.Equal(bucket, await Case.LoadBucketAsync(bucket.Id));
+        Assert.Equal(0, await Case.CountEventsAsync("pole.seaweedfs/v1/credentials-revealed"));
+    }
+
+    private HttpRequestMessage Request(string method, string target)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), target);
+        // Valid bodies keep request validation from hiding an authorization result.
+        request.Content = method switch
+        {
+            "PUT" => JsonContent.Create(new { expectedRevision = 2, tags = new[] { "blue" } }, options: Json),
+            "POST" when target == Route => JsonContent.Create(Case.CreateBody("denied"), options: Json),
+            "POST" when target.EndsWith("/buckets", StringComparison.Ordinal) => JsonContent.Create(
+                new { name = "denied" },
+                options: Json),
+            "POST" => JsonContent.Create(new { expectedRevision = 1 }, options: Json),
+            _ => null
+        };
+        return request;
+    }
+
+    private static Task<SeaweedFSServiceDto> ReadInstanceAsync(HttpResponseMessage response) =>
+        SeaweedFSTestCase.ReadAsync<SeaweedFSServiceDto>(response, HttpStatusCode.OK);
 }
