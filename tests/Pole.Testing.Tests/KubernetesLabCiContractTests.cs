@@ -16,11 +16,11 @@ public sealed class KubernetesLabCiContractTests
         var workflow = ReadRepositoryFile(".github", "workflows", "kubernetes-lab.yml");
 
         Assert.Contains(
-            "--profile \"${{ github.event_name == 'workflow_dispatch' && 'full' || 'pr' }}\"",
+            "--profile \"${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}\"",
             workflow,
             StringComparison.Ordinal);
         Assert.Contains(
-            "timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 240 || 120 }}",
+            "timeout-minutes: ${{ needs.selection.outputs.full == 'true' && 240 || 120 }}",
             workflow,
             StringComparison.Ordinal);
         Assert.Contains("Reclaim runner disk space", workflow, StringComparison.Ordinal);
@@ -35,6 +35,25 @@ public sealed class KubernetesLabCiContractTests
         Assert.Contains("describe nodes", workflow, StringComparison.Ordinal);
         Assert.Contains("get pods --all-namespaces --output wide", workflow, StringComparison.Ordinal);
         Assert.Contains("get events --all-namespaces", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Github_workflow_runs_the_full_profile_nightly_without_push_cancellation()
+    {
+        var workflow = ReadRepositoryFile(".github", "workflows", "kubernetes-lab.yml");
+        const string fullRun = "${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}";
+
+        Assert.Contains("  schedule:\n", workflow, StringComparison.Ordinal);
+        Assert.Contains("    - cron: \"", workflow, StringComparison.Ordinal);
+        Assert.Contains($"full: {fullRun}", workflow, StringComparison.Ordinal);
+        Assert.Contains($"FORCE_FULL: {fullRun}", workflow, StringComparison.Ordinal);
+        Assert.Contains(
+            "${{ github.event_name == 'schedule' && 'nightly' || github.ref }}",
+            workflow,
+            StringComparison.Ordinal);
+        // Every full-only step must use the shared output, or nightly runs would skip it.
+        Assert.DoesNotContain("if: github.event_name", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("&& github.event_name", workflow, StringComparison.Ordinal);
     }
 
     [Fact]

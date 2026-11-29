@@ -6,9 +6,13 @@ on:
     branches:
       - master
   workflow_dispatch:
+  schedule:
+    # Nightly full profile on master. Off the hour, when GitHub delays fewer scheduled runs.
+    - cron: "23 0 * * *"
 
 concurrency:
-  group: pole-test-${{ github.workflow }}-${{ github.ref }}
+  # A push to master must not cancel the nightly run, which shares its ref.
+  group: pole-test-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -20,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
+      full: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
       behavioral: ${{ steps.scope.outputs.behavioral }}
       automation: ${{ steps.scope.outputs.automation }}
       template: ${{ steps.scope.outputs.template }}
@@ -40,7 +45,7 @@ jobs:
         id: scope
         env:
           REVIEW_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/master' }}
-          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' }}
+          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
         run: |
           force=()
           if [[ "$FORCE_FULL" == true ]]; then force=(--force-full); fi
@@ -94,7 +99,7 @@ jobs:
     if: needs.selection.outputs.behavioral == 'true'
     name: Backend
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 240 || 120 }}
+    timeout-minutes: ${{ needs.selection.outputs.full == 'true' && 240 || 120 }}
     env:
       POLE_K8S_LAB_RUNTIME: docker
       POLE_TEST_WORKTREE_ID: ci-${{ github.run_id }}
@@ -106,7 +111,7 @@ jobs:
           fetch-depth: 0
 
       - name: Reclaim runner disk space
-        if: github.event_name == 'workflow_dispatch'
+        if: needs.selection.outputs.full == 'true'
         run: |
           sudo rm -rf -- /usr/local/lib/android
           docker system prune --all --force
@@ -130,7 +135,7 @@ jobs:
           cache-dependency-path: src/api/frontend/package-lock.json
 
       - name: Install frontend runtime dependencies
-        if: github.event_name == 'workflow_dispatch'
+        if: needs.selection.outputs.full == 'true'
         run: npm ci --prefix src/api/frontend
 
       - name: Restore backend
@@ -164,7 +169,7 @@ jobs:
           done
 
       - name: Start and verify the full lab
-        if: github.event_name == 'workflow_dispatch'
+        if: needs.selection.outputs.full == 'true'
         run: |
           python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase before-lab
           ./infrastructure/kubernetes-lab/lab.sh up
@@ -172,11 +177,11 @@ jobs:
           python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase after-lab
 
       - name: Run selected backend suites with coverage
-        run: python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw --profile "${{ github.event_name == 'workflow_dispatch' && 'full' || 'pr' }}"
+        run: python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw --profile "${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}"
 
       - name: Reject failed, skipped, or missing backend suites
         if: ${{ !cancelled() }}
-        run: python3 scripts/quality_gate.py check-backend-reports --profile "${{ github.event_name == 'workflow_dispatch' && 'full' || 'pr' }}" --directory .artifacts/coverage/backend/raw
+        run: python3 scripts/quality_gate.py check-backend-reports --profile "${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}" --directory .artifacts/coverage/backend/raw
 
       - name: Generate backend coverage report
         run: |
@@ -200,7 +205,7 @@ jobs:
           retention-days: 14
 
       - name: Reject leaked test resources
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && needs.selection.outputs.full == 'true'
         run: ./infrastructure/kubernetes-lab/lab.sh audit-tests
 
       - name: Snapshot failed runner headroom
@@ -224,7 +229,7 @@ jobs:
           retention-days: 14
 
       - name: Lab diagnostics
-        if: failure() && github.event_name == 'workflow_dispatch'
+        if: failure() && needs.selection.outputs.full == 'true'
         run: |
           set +e
           df -h
