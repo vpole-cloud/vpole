@@ -380,6 +380,27 @@ explicit helper bases rather than one partial class that serializes the whole fa
 contract test checks collection declarations and physical-isolation markers; tracked rename maps
 preserve the original case inventory when a class is split.
 
+## Feature integration suites
+
+Share one HTTP host and one migrated database by default. Give each case its own tenant and unique
+IDs, and scope its queries, assertions and fake call counts to them. Run cases that share a host
+serially; reset switchable fakes and the clock before each case.
+
+Use a separate host and database for a collection or group of cases when their work would affect
+other groups, such as a database-wide job. Use one per case only when its state cannot be scoped:
+schema or migration changes, an empty database, host startup or configuration, or a database-wide
+result that cannot be attributed to the case. Explain why next to the test. Different fakes, time or
+convenience are not reasons.
+
+Never drop, reset or clean a shared database. A host or database created for one group or case is
+disposed with it. When a case asserts that its tenant has no documents, also prove that the same
+query finds them after a successful operation: a filter with the wrong stored ID type matches nothing.
+
+`SeaweedFSHostFixture` is the reference: an API host and a retention host use separate databases in
+one Mongo container, external contracts are routed to the case that owns the tenant, and
+`ResetDatabaseAsync` throws. Suites that still reset their database follow this rule when they are
+migrated. The central suite keeps its own stricter isolation described above.
+
 ## Code coverage
 
 Both local and CI profiles require backend coverage. They use the selected project inventory,
