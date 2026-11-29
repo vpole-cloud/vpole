@@ -369,7 +369,9 @@ must not be added together as wall time.
 ## CI
 
 The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab and the complete
-backend test set on GitHub-hosted Ubuntu for every pull request and push to `master`. The workflow
+backend test set, including Kubernetes and Aspire E2E, on GitHub-hosted Ubuntu every night at
+00:23 UTC on `master` and on manual `workflow_dispatch`. Pull requests and pushes to `master` run the
+PR profile selected from their diff, without the lab. A full run
 removes the unused preinstalled Android SDK to retain enough disk for the nested clusters, restores
 and builds once, then runs the shared `quality_gate.py backend --results-directory` executor with
 coverage and a fresh results directory. The complete local gate uses that same project inventory,

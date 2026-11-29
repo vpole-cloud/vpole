@@ -143,8 +143,8 @@ selected lanes. Unknown or unproven changes retain behavioral verification.
 The default `python3 scripts/quality_gate.py run --profile pr` selects these obligations; mixed
 changes take their union. `--profile full` explicitly forces every lane, including Kubernetes and
 Aspire E2E, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
-PRs/master pushes; manual workflow_dispatch forces full. Unselected jobs are **not required**, not
-passed tests. The stable `Required verification` CI job rejects failed, cancelled, missing or
+PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
+Unselected jobs are **not required**, not passed tests. The stable `Required verification` CI job rejects failed, cancelled, missing or
 skipped selected jobs. Configure branch protection to require that aggregate check.
 
 Formatting proof is deliberately narrow. C# uses the pinned SDK's preview parser and compares

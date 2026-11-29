@@ -16,7 +16,7 @@ public sealed class TestCoverageCiContractTests
         var workflow = ReadRepositoryFile(".github", "workflows", "kubernetes-lab.yml");
 
         Assert.Contains(
-            "--profile \"${{ github.event_name == 'workflow_dispatch' && 'full' || 'pr' }}\"",
+            "--profile \"${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}\"",
             workflow,
             StringComparison.Ordinal);
         // Collector and bounded execution arguments are exercised by test_quality_gate.py.
