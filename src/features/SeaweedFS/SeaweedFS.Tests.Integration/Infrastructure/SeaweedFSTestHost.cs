@@ -134,6 +134,11 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
         services.AddScoped<PurgeSeaweedFSBucketData>(_ => (request, ct) =>
             fakes.For(request.TenantId).PurgeBucket(request, ct));
 
+        var mediator = services.Last(descriptor => descriptor.ServiceType == typeof(IMediator)).ImplementationType!;
+        services.AddScoped<IMediator>(provider => new SeaweedFSTestMediator(
+            (IMediator)ActivatorUtilities.CreateInstance(provider, mediator),
+            fakes));
+
         var createSecret = services
             .Last(descriptor => descriptor.ServiceType == typeof(CreateBoundManagedSecret))
             .ImplementationFactory!;
