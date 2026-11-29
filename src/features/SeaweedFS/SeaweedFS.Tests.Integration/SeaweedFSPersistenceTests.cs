@@ -2,46 +2,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Pole.Features.Outbox.Application;
 using Pole.Features.Outbox.Domain;
-using Pole.Features.SeaweedFS.Application;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
-using Pole.Features.SeaweedFS.Events;
-using Pole.Features.SeaweedFS.Migrations;
-using Pole.Testing;
+using Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Features.SeaweedFS.Tests.Integration;
 
-[CollectionDefinition("seaweedfs-mongo")]
-public sealed class SeaweedFSMongoCollection : ICollectionFixture<MongoReplicaSetFixture>;
-
-[Collection("seaweedfs-mongo")]
+[Collection(SeaweedFSCollection.Name)]
 public sealed class SeaweedFSPersistenceTests(
-    MongoReplicaSetFixture fixture
-) : IAsyncLifetime
+    SeaweedFSHostFixture fixture
+) : SeaweedFSHostTestBase(fixture)
 {
-    public Task InitializeAsync() => fixture.ResetDatabaseAsync();
-    public Task DisposeAsync() => Task.CompletedTask;
-
     [Fact]
     public async Task Create_and_event_commit_together_and_abort_together()
     {
-        await new SeaweedFSSchemaMigration().Up(fixture.Database);
-        var services = new ServiceCollection().AddLogging();
-        services.AddSingleton(fixture.Database);
-        services.AddOutboxFeature(new ConfigurationBuilder().Build(), typeof(SeaweedFSServiceCreatedEvent).Assembly);
-        services.AddSeaweedFSFeature();
-        await using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
+        using var scope = Case.Host.Services.CreateScope();
         var persist = scope.ServiceProvider.GetRequiredService<PersistCreatedSeaweedFS>();
         var load = scope.ServiceProvider.GetRequiredService<LoadSeaweedFSById>();
-        var tenant = ObjectId.GenerateNewId().ToString();
+        var tenant = Case.TenantId;
 
         SeaweedFSService Create(string name) => SeaweedFSFactory.Create(
             tenant,
@@ -56,7 +39,7 @@ public sealed class SeaweedFSPersistenceTests(
             new(100, 128, 4, 12));
 
         var committed = Create("committed");
-        using (var session = await fixture.Client.StartSessionAsync())
+        using (var session = await Case.Host.Database.Client.StartSessionAsync())
         {
             session.StartTransaction();
             Assert.IsType<SeaweedFSServicePersisted>((await persist(session, committed)).Value);
@@ -64,7 +47,7 @@ public sealed class SeaweedFSPersistenceTests(
         }
 
         var aborted = Create("aborted");
-        using (var session = await fixture.Client.StartSessionAsync())
+        using (var session = await Case.Host.Database.Client.StartSessionAsync())
         {
             session.StartTransaction();
             await persist(session, aborted);
@@ -74,9 +57,8 @@ public sealed class SeaweedFSPersistenceTests(
         Assert.NotNull(await load(tenant, committed.Id));
         Assert.Null(await load(tenant, aborted.Id));
         Assert.Null(await load(ObjectId.GenerateNewId().ToString(), committed.Id));
-        var messages = await fixture.Database
-            .GetCollection<OutboxMessage>("OutboxMessages")
-            .Find(_ => true)
+        var messages = await Case.Collection<OutboxMessage>("OutboxMessages")
+            .Find(message => message.TenantId == tenant)
             .ToListAsync();
         Assert.Equal(tenant, Assert.Single(messages).TenantId);
         Assert.Equal("pole.seaweedfs/v1/seaweedfs-service-created", messages[0].EventType);

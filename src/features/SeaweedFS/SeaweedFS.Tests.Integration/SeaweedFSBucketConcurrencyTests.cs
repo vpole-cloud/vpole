@@ -15,19 +15,16 @@ using Pole.Features.SeaweedFS.Application.Kubernetes;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Contracts;
-using Pole.Testing;
+using Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Features.SeaweedFS.Tests.Integration;
 
-[Collection("seaweedfs-mongo")]
+[Collection(SeaweedFSCollection.Name)]
 public sealed class SeaweedFSBucketConcurrencyTests(
-    MongoReplicaSetFixture fixture
-) : IAsyncLifetime
+    SeaweedFSHostFixture fixture
+) : SeaweedFSHostTestBase(fixture)
 {
-    public Task InitializeAsync() => fixture.ResetDatabaseAsync();
-    public Task DisposeAsync() => Task.CompletedTask;
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -35,11 +32,11 @@ public sealed class SeaweedFSBucketConcurrencyTests(
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = cancellation.Token;
-        var buckets = fixture.Database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets");
+        var buckets = Case.Buckets;
         var now = DateTime.UtcNow;
         var stale = new SeaweedFSBucket(
             ObjectId.GenerateNewId().ToString(),
-            ObjectId.GenerateNewId().ToString(),
+            Case.TenantId,
             ObjectId.GenerateNewId().ToString(),
             "app-assets",
             ObjectId.GenerateNewId().ToString(),
@@ -132,9 +129,9 @@ public sealed class SeaweedFSBucketConcurrencyTests(
     public async Task Failed_or_cancelled_native_operation_releases_the_lock_on_its_acquiring_thread(bool cancelled)
     {
         var bucket = new SeaweedFSBucket(
-            "bucket",
-            "tenant",
-            "service",
+            ObjectId.GenerateNewId().ToString(),
+            Case.TenantId,
+            ObjectId.GenerateNewId().ToString(),
             "app-assets",
             "secret",
             1,
@@ -173,7 +170,7 @@ public sealed class SeaweedFSBucketConcurrencyTests(
                 {
                     using var connection = Storage().GetConnection();
                     using var bucketLock = connection.AcquireDistributedLock(
-                        "pole:seaweedfs:bucket:tenant:service:bucket",
+                        $"pole:seaweedfs:bucket:{bucket.TenantId}:{bucket.SeaweedFSId}:{bucket.Id}",
                         TimeSpan.Zero);
                 },
                 CancellationToken.None,
@@ -185,14 +182,14 @@ public sealed class SeaweedFSBucketConcurrencyTests(
     private SeaweedFSBucketOperations Operations()
     {
         var reads = new MongoSeaweedFSReads(
-            fixture.Database.GetCollection<SeaweedFSService>("SeaweedFS"),
-            fixture.Database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets"));
+            Case.Instances,
+            Case.Buckets);
         return new SeaweedFSBucketOperations(Storage(), reads.BucketAsync);
     }
 
     private MongoStorage Storage() => new(
-        fixture.Client,
-        fixture.Database.DatabaseNamespace.DatabaseName,
+        Case.Host.Database.Client,
+        Case.Host.Database.DatabaseNamespace.DatabaseName,
         new MongoStorageOptions
         {
             Prefix = "seaweedfs-bucket-tests", CheckConnection = false,

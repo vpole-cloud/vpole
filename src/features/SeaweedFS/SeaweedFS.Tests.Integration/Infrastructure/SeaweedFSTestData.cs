@@ -9,7 +9,6 @@ using System.Collections.Immutable;
 using MongoDB.Bson;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.SeaweedFS.Application.Common;
-using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Domain;
@@ -18,21 +17,15 @@ namespace Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
 
 public static class SeaweedFSTestData
 {
-    public const string TenantId = "507f1f77bcf86cd799439011";
     public const string DefaultDeploymentTargetId = "507f1f77bcf86cd799439098";
     public const string DefaultStorageProfileId = "507f1f77bcf86cd799439099";
     public const string DefaultComputeProfileId = "507f1f77bcf86cd799439097";
 
-    public static CreateSeaweedFSServiceRequest CreateSeaweedFSServiceRequest(
-        string resourceGroupId,
-        string name = "seaweedfs-main",
-        string? tenantId = null) => new(
-        new CreateSeaweedFSServiceRequestBody(
-            name,
-            resourceGroupId,
-            ValidSeaweedFSSpec(),
-            ImmutableHashSet<string>.Empty),
-        tenantId ?? TenantId);
+    public static CreateSeaweedFSServiceRequestBody CreateBody(string resourceGroupId, string name) => new(
+        name,
+        resourceGroupId,
+        ValidSeaweedFSSpec(),
+        ImmutableHashSet<string>.Empty);
 
     public static SeaweedFSSpecDto ValidSeaweedFSSpec() => new(
         SeaweedFSMode.SingleNode,
@@ -78,7 +71,7 @@ public static class SeaweedFSTestData
         isDefault,
         new ComputeProfileFactory.CreateOptions(id, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
 
-    public static ResourceGroup SeedResourceGroup(string name = "alpha", string tenantId = TenantId) =>
+    public static ResourceGroup SeedResourceGroup(string tenantId, string name = "alpha") =>
         ResourceGroupFactory.Create(
             tenantId,
             name,

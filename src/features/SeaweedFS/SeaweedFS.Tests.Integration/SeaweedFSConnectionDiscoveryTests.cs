@@ -13,22 +13,21 @@ using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Domain;
-using Pole.Testing;
+using Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Features.SeaweedFS.Tests.Integration;
 
-[Collection("seaweedfs-mongo")]
+[Collection(SeaweedFSCollection.Name)]
 public sealed class SeaweedFSConnectionDiscoveryTests(
-    MongoReplicaSetFixture fixture
+    SeaweedFSHostFixture fixture
 ) : SeaweedFSHostTestBase(fixture)
 {
     [Fact]
     public async Task Concrete_S3_discovery_and_CLI_name_resolution_reject_foreign_deleting_and_unapplied_resources()
     {
-        await using var host = await StartAsync();
-        using var client = AuthenticatedClient(host);
-        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
+        using var client = Case.CreateClient();
+        using var created = await client.PostAsJsonAsync(Route, Case.CreateBody(), Json);
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         var service = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!;
         var id = service.SeaweedFSId;
@@ -42,21 +41,21 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
         Assert.Equal(8333, endpoint.Port);
 
         var grant = PrivateAccessGrantFactory.Create(
-            TestPlatformDefaults.TenantId,
-            TestPlatformDefaults.UserId,
+            Case.TenantId,
+            Case.UserId,
             "pole/seaweedfs",
             id,
             service.Placement.DeploymentId,
             "s3",
-            TestPlatformDefaults.UserId,
+            Case.UserId,
             DateTime.UtcNow,
             DateTime.UtcNow.AddHours(1));
-        await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertOneAsync(grant);
+        await Case.Collection<PrivateAccessGrant>("PrivateAccessGrants").InsertOneAsync(grant);
         var cli = new PrivateAccessApiClient(client, client.BaseAddress!, _ => Task.FromResult("test-token"));
-        var resources = Fixture.Database.GetCollection<SeaweedFSService>("SeaweedFS");
+        var resources = Case.Instances;
         var resource = await resources.Find(item => item.Id == id).SingleAsync();
         var foreignTenant = ObjectId.GenerateNewId().ToString();
-        await host.SeedTenantAsync(foreignTenant);
+        await Case.Host.SeedTenantAsync(foreignTenant, Case.UserId);
         await resources.InsertOneAsync(
             resource with
             {
@@ -66,14 +65,14 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
                 AdminSecretId = ObjectId.GenerateNewId().ToString()
             });
         var unresolved = await cli.GetResourceGrantsAsync(
-            TestPlatformDefaults.TenantId,
+            Case.TenantId,
             "seaweedfs",
             resource.Name,
             deploymentId: null,
             endpointId: "s3",
             CancellationToken.None);
         Assert.Empty(unresolved);
-        var deployments = Fixture.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
+        var deployments = Case.Collection<ResourceDeployment>("ResourceDeployments");
         var deployment = await deployments.Find(item => item.Id == service.Placement.DeploymentId).SingleAsync();
         await deployments.ReplaceOneAsync(
             item => item.Id == deployment.Id,
@@ -83,7 +82,7 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
                 ObservedGeneration = deployment.DesiredGeneration
             });
         var available = await cli.GetResourceGrantsAsync(
-            TestPlatformDefaults.TenantId,
+            Case.TenantId,
             "seaweedfs",
             resource.Name,
             deploymentId: null,
@@ -92,7 +91,7 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
         Assert.Equal(grant.Id, Assert.Single(available).GrantId);
         Assert.Equal("s3", available[0].EndpointId);
         var missing = await cli.GetResourceGrantsAsync(
-            TestPlatformDefaults.TenantId,
+            Case.TenantId,
             "seaweedfs",
             "missing",
             deploymentId: null,
@@ -116,7 +115,7 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
         using var deleted = await client.DeleteAsync(Route + id + "?expectedRevision=1");
         Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
         var deleting = await cli.GetResourceGrantsAsync(
-            TestPlatformDefaults.TenantId,
+            Case.TenantId,
             "seaweedfs",
             resource.Name,
             deploymentId: null,

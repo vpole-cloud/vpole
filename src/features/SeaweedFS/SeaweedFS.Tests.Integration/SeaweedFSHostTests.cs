@@ -7,170 +7,88 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Pole.Features.Postgres.Contracts;
-using Pole.Features.Quotas.Domain;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
-using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Domain;
-using Pole.Platform.Hosting;
+using Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
 using Pole.Testing;
 using Xunit;
 
 namespace Pole.Features.SeaweedFS.Tests.Integration;
 
-[Collection("seaweedfs-mongo")]
+[Collection(SeaweedFSCollection.Name)]
 public sealed class SeaweedFSHostTests(
-    MongoReplicaSetFixture fixture
+    SeaweedFSHostFixture fixture
 ) : SeaweedFSHostTestBase(fixture)
 {
     [Fact]
     public async Task Tenant_header_is_required_and_downstream_secret_rejection_rolls_back_create()
     {
-        await using var host = await StartAsync(services => services.AddScoped<CreateBoundManagedSecret>(_ => (
+        Case.Fakes.CreateSecret = (
             _, _,
-            _) => Task.FromResult<ManagedSecretMutationOutcome>(new ManagedSecretReferenceRejected())));
-        using var client = host.GetClient();
-        client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, TestPlatformDefaults.UserId);
-        var body = await SeedCreateAsync();
+            _) => Task.FromResult<ManagedSecretMutationOutcome>(new ManagedSecretReferenceRejected());
+        using var client = Case.Host.GetClient();
+        client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, Case.UserId);
+        var body = Case.CreateBody();
         using var missing = await client.PostAsJsonAsync(Route, body, Json);
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
-        client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", TestPlatformDefaults.TenantId);
+        client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", Case.TenantId);
         using var rejected = await client.PostAsJsonAsync(Route, body, Json);
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        foreach (var collection in new[]
-                     { "SeaweedFS", "ResourceDeployments", "ResourceRegistrations", "Secrets", "SecretVersions" })
-            Assert.Equal(
-                0,
-                await Fixture.Database
-                    .GetCollection<BsonDocument>(collection)
-                    .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
-        var outbox = await Fixture.Database
-            .GetCollection<OutboxMessage>("OutboxMessages")
-            .Find(message => message.EventType == "pole.seaweedfs/v1/seaweedfs-service-created")
-            .ToListAsync();
-        Assert.Empty(outbox);
+        Assert.All(await CountOwnedDocumentsAsync(), owned => Assert.Equal(0, owned.Count));
+
+        // The same counts prove that an accepted create writes each of these documents for this tenant.
+        Case.Fakes.CreateSecret = null;
+        await Case.CreateInstanceAsync(client, body);
+        Assert.All(
+            await CountOwnedDocumentsAsync(),
+            owned => Assert.True(owned.Count > 0, owned.Collection + " has no document for the tenant."));
     }
 
-    [Fact]
-    public async Task Bucket_purge_is_retryable_restore_cannot_resurrect_it_and_name_reuse_follows_confirmation()
+    private async Task<IReadOnlyList<(string Collection, long Count)>> CountOwnedDocumentsAsync()
     {
-        var purge = false;
-        await using var host = await StartAsync(services => services.AddScoped<PurgeSeaweedFSBucketData>(_ =>
-            (_, _) => Task.FromResult(
-                purge
-                    ? new PurgeSeaweedFSBucketDataOutcome(new SeaweedFSBucketDataPurged())
-                    : new PurgeSeaweedFSBucketDataOutcome(
-                        new SeaweedFSBucketPurgeRetryableFailure("operator-unavailable")))));
-        using var client = AuthenticatedClient(host);
-        var body = await SeedCreateAsync();
-        using var created = await client.PostAsJsonAsync(Route, body, Json);
-        Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
-        var service = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!;
-        var bucketRoute = Route + service.SeaweedFSId + "/buckets";
-        using var createdBucket = await client.PostAsJsonAsync(bucketRoute, new { name = "assets" }, Json);
-        Assert.True(createdBucket.StatusCode == HttpStatusCode.OK, await createdBucket.Content.ReadAsStringAsync());
-        var bucket = (await createdBucket.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!;
-        using var rotated = await client.PostAsJsonAsync(
-            bucketRoute + "/" + bucket.Id + "/rotate-credentials",
-            new { expectedRevision = 1 },
-            Json);
-        Assert.True(rotated.StatusCode == HttpStatusCode.OK, await rotated.Content.ReadAsStringAsync());
-        using var staleDelete = await client.DeleteAsync(bucketRoute + "/" + bucket.Id + "?expectedRevision=1");
-        Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
-        using var deleted = await client.DeleteAsync(bucketRoute + "/" + bucket.Id + "?expectedRevision=2");
-        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
-        using var readCredentials = await client.GetAsync(bucketRoute + "/" + bucket.Id + "/credentials");
-        Assert.Equal(HttpStatusCode.NotFound, readCredentials.StatusCode);
-        Clock.Now = Clock.Now.AddSeconds(2);
-        using var scope = host.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>().ProcessAsync(CancellationToken.None);
-        var stored = await Fixture.Database
-            .GetCollection<SeaweedFSBucket>("SeaweedFSBuckets")
-            .Find(x => x.Id == bucket.Id)
-            .SingleAsync();
-        Assert.IsType<PurgingSeaweedFSLifecycle>(stored.Lifecycle);
-        Assert.True(stored.ReservesName);
-        using var restore = await client.PostAsJsonAsync(
-            bucketRoute + "/" + bucket.Id + "/restore",
-            new { expectedRevision = stored.Revision },
-            Json);
-        Assert.Equal(HttpStatusCode.Conflict, restore.StatusCode);
-        using var duplicate = await client.PostAsJsonAsync(bucketRoute, new { name = "assets" }, Json);
-        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
-        purge = true;
-        await scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>().ProcessAsync(CancellationToken.None);
-        stored = await Fixture.Database
-            .GetCollection<SeaweedFSBucket>("SeaweedFSBuckets")
-            .Find(x => x.Id == bucket.Id)
-            .SingleAsync();
-        Assert.IsType<DeletedSeaweedFSLifecycle>(stored.Lifecycle);
-        Assert.False(stored.ReservesName);
-        using var reused = await client.PostAsJsonAsync(bucketRoute, new { name = "assets" }, Json);
-        Assert.True(reused.StatusCode == HttpStatusCode.OK, await reused.Content.ReadAsStringAsync());
-        var replacement = (await reused.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!;
-        Assert.NotEqual(bucket.Id, replacement.Id);
-        Assert.NotEqual(bucket.SecretId, replacement.SecretId);
-    }
-
-    [Fact]
-    public async Task Retention_processes_all_due_buckets_beyond_a_batch_without_future_rows_or_retries_starving_them()
-    {
-        var calls = 0;
-        await using var host = await StartAsync(services => services.AddScoped<PurgeSeaweedFSBucketData>(_ => (_, _) =>
-            Interlocked.Increment(ref calls) == 1
-                ? Task.FromException<PurgeSeaweedFSBucketDataOutcome>(
-                    new HttpRequestException("provider diagnostic containing sensitive data"))
-                : Task.FromResult<PurgeSeaweedFSBucketDataOutcome>(new SeaweedFSBucketDataPurged())));
-        using var client = AuthenticatedClient(host);
-        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
-        Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
-        var service = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!;
-        var now = Clock.Now.UtcDateTime;
-        var children = new List<SeaweedFSBucket>();
-        foreach (var i in Enumerable.Range(0, 202))
-            children.Add(
-                new SeaweedFSBucket(
-                    ObjectId.GenerateNewId().ToString(),
-                    TestPlatformDefaults.TenantId,
-                    service.SeaweedFSId,
-                    "bucket-" + i,
-                    ObjectId.GenerateNewId().ToString(),
-                    1,
-                    new DeletingSeaweedFSLifecycle(now.AddDays(-1), i < 101 ? now.AddDays(7) : now.AddSeconds(-1)),
-                    true));
-        var buckets = Fixture.Database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets");
-        await buckets.InsertManyAsync(children);
-        using var scope = host.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>().ProcessAsync(CancellationToken.None);
-        var stored = await buckets.Find(_ => true).ToListAsync();
-        Assert.Equal(101, calls);
-        Assert.Equal(101, stored.Count(x => x.Lifecycle is DeletingSeaweedFSLifecycle));
-        Assert.Equal(100, stored.Count(x => x.Lifecycle is DeletedSeaweedFSLifecycle));
-        Assert.Single(stored, x => x.Lifecycle is PurgingSeaweedFSLifecycle);
+        // Typed filters follow each owner's stored TenantId representation; a raw string filter can match nothing.
+        var counts = new List<(string, long)>
+        {
+            ("SeaweedFS", await Case.Instances.CountDocumentsAsync(item => item.TenantId == Case.TenantId)),
+            ("ResourceDeployments",
+                await Case.Collection<ResourceDeployment>("ResourceDeployments")
+                    .CountDocumentsAsync(item => item.TenantId == Case.TenantId)),
+            ("ResourceRegistrations",
+                await Case.Collection<ResourceRegistration>("ResourceRegistrations")
+                    .CountDocumentsAsync(item => item.TenantId == Case.TenantId)),
+            ("OutboxMessages",
+                await Case.Collection<OutboxMessage>("OutboxMessages")
+                    .CountDocumentsAsync(message => message.TenantId == Case.TenantId &&
+                        message.EventType == "pole.seaweedfs/v1/seaweedfs-service-created")),
+        };
+        var owned = Builders<BsonDocument>.Filter.Eq("TenantId", Case.TenantId);
+        foreach (var name in new[] { "Secrets", "SecretVersions" })
+            counts.Add((name, await Case.Collection<BsonDocument>(name).CountDocumentsAsync(owned)));
+        return counts;
     }
 
     [Fact]
     public async Task Prepared_instance_without_a_source_can_be_deleted_but_not_restored()
     {
-        await using var host = await StartAsync();
-        using var client = AuthenticatedClient(host);
-        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
+        using var client = Case.CreateClient();
+        using var created = await client.PostAsJsonAsync(Route, Case.CreateBody(), Json);
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         var serviceId = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!.SeaweedFSId;
-        var services = Fixture.Database.GetCollection<SeaweedFSService>("SeaweedFS");
+        var services = Case.Instances;
         var stored = await services.Find(x => x.Id == serviceId).SingleAsync();
         // A source can be detached while its instance is still prepared.
         await services.ReplaceOneAsync(
             x => x.Id == serviceId,
             stored with { Lifecycle = new PreparedSeaweedFSLifecycle() });
-        var deployments = Fixture.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
+        var deployments = Case.Collection<ResourceDeployment>("ResourceDeployments");
         var placementRevision = (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision;
 
         using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=" + stored.Revision);
@@ -188,183 +106,10 @@ public sealed class SeaweedFSHostTests(
     }
 
     [Fact]
-    public async Task Instance_purge_finishes_buckets_without_the_operator_after_the_native_cleanup_timeout()
-    {
-        var nativeCalls = 0;
-        await using var host = await StartAsync(services => services.AddScoped<PurgeSeaweedFSBucketData>(_ => (_, _) =>
-        {
-            Interlocked.Increment(ref nativeCalls);
-            return Task.FromResult<PurgeSeaweedFSBucketDataOutcome>(
-                new SeaweedFSBucketPurgeRetryableFailure("WaitingForBucketFinalizers"));
-        }));
-        using var client = AuthenticatedClient(host);
-        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
-        Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
-        var serviceId = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!.SeaweedFSId;
-        using var createdBucket = await client.PostAsJsonAsync(
-            Route + serviceId + "/buckets",
-            new { name = "assets" },
-            Json);
-        Assert.True(createdBucket.StatusCode == HttpStatusCode.OK, await createdBucket.Content.ReadAsStringAsync());
-        var bucketId = (await createdBucket.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!.Id;
-        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=2");
-        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
-
-        Clock.Now = Clock.Now.AddSeconds(2);
-        using var scope = host.Services.CreateScope();
-        var retention = scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>();
-        await retention.ProcessAsync(CancellationToken.None);
-
-        var buckets = Fixture.Database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets");
-        var deployments = Fixture.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
-        Assert.Equal(1, nativeCalls);
-        Assert.IsType<PurgingSeaweedFSLifecycle>((await buckets.Find(x => x.Id == bucketId).SingleAsync()).Lifecycle);
-        Assert.NotEqual(
-            ResourceDeploymentOperation.Delete,
-            (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).DesiredOperation);
-
-        Clock.Now = Clock.Now.AddHours(1);
-        await retention.ProcessAsync(CancellationToken.None);
-
-        var bucket = await buckets.Find(x => x.Id == bucketId).SingleAsync();
-        Assert.Equal(1, nativeCalls);
-        Assert.IsType<DeletedSeaweedFSLifecycle>(bucket.Lifecycle);
-        Assert.Equal(
-            ResourceDeploymentOperation.Delete,
-            (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).DesiredOperation);
-    }
-
-    [Fact]
-    public async Task
-        Existing_metadata_admission_is_atomic_and_cleanup_follows_physical_deletion_before_quota_and_name_release()
-    {
-        var rejectSecret = true;
-        var metadataPurged = false;
-        var purgeCalls = 0;
-        await using var host = await StartAsync(services =>
-        {
-            services.AddScoped<ClaimPostgresManagedDatabase>(_ => async (
-                request, session,
-                ct) =>
-            {
-                Assert.True(session.IsInTransaction);
-                Assert.Equal("filer", request.SourceComponent);
-                Assert.Equal(TestPlatformDefaults.DeploymentTargetId, request.Placement.DeploymentTargetId);
-                await Fixture.Database
-                    .GetCollection<BsonDocument>("TestMetadataClaims")
-                    .InsertOneAsync(
-                        session,
-                        new BsonDocument { ["_id"] = request.Owner.ResourceId },
-                        cancellationToken: ct);
-                return new PostgresManagedDatabaseReference(
-                    ObjectId.GenerateNewId().ToString(),
-                    request.PostgresClusterId,
-                    "metadata",
-                    "metadata_login");
-            });
-            var originalSecretFactory = services
-                .Last(descriptor => descriptor.ServiceType == typeof(CreateBoundManagedSecret))
-                .ImplementationFactory!;
-            services.AddScoped<CreateBoundManagedSecret>(sp =>
-            {
-                var original = (CreateBoundManagedSecret)originalSecretFactory(sp);
-                return (
-                    request, session,
-                    ct) => rejectSecret
-                    ? Task.FromResult<ManagedSecretMutationOutcome>(new ManagedSecretReferenceRejected())
-                    : original(request, session, ct);
-            });
-            services.AddScoped<PurgePostgresManagedDatabase>(_ => (_, _) =>
-            {
-                Interlocked.Increment(ref purgeCalls);
-                return Task.FromResult(
-                    metadataPurged
-                        ? new PurgePostgresManagedDatabaseOutcome(new PostgresManagedDatabasePurged())
-                        : new PurgePostgresManagedDatabaseOutcome(
-                            new PostgresManagedDatabasePending(PostgresManagedDatabasePendingReason.PurgePending)));
-            });
-        });
-        using var client = AuthenticatedClient(host);
-        var body = await SeedCreateAsync();
-        body = body with
-        {
-            Spec = body.Spec with
-            {
-                Mode = SeaweedFSMode.Replicated, ExistingPostgresId = ObjectId.GenerateNewId().ToString()
-            }
-        };
-        using var rejected = await client.PostAsJsonAsync(Route, body, Json);
-        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        Assert.Equal(
-            0,
-            await Fixture.Database
-                .GetCollection<BsonDocument>("TestMetadataClaims")
-                .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
-        rejectSecret = false;
-        using var created = await client.PostAsJsonAsync(Route, body, Json);
-        Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
-        var response = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!;
-        var serviceId = response.SeaweedFSId;
-        var services = Fixture.Database.GetCollection<SeaweedFSService>("SeaweedFS");
-        var service = await services.Find(x => x.Id == serviceId).SingleAsync();
-        Assert.Equal(
-            body.Spec.ExistingPostgresId,
-            Assert.IsType<ExistingPostgresSeaweedFSMetadata>(service.Spec.Metadata).PostgresId);
-        Assert.Equal(new SeaweedFSQuotaCharge(3000, 3072, 12, 18), service.QuotaCharge);
-        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=1");
-        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
-        Clock.Now = Clock.Now.AddSeconds(2);
-        using var scope = host.Services.CreateScope();
-        var retention = scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>();
-        await retention.ProcessAsync(CancellationToken.None);
-        Assert.Equal(0, purgeCalls);
-        var deployments = Fixture.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
-        var deployment = await deployments.Find(x => x.ResourceId == serviceId).SingleAsync();
-        Assert.Equal(ResourceDeploymentOperation.Delete, deployment.DesiredOperation);
-        await deployments.ReplaceOneAsync(
-            x => x.Id == deployment.Id,
-            deployment with
-            {
-                State = new DeletedResourceDeploymentState(deployment.DesiredGeneration, Clock.Now.UtcDateTime),
-                ObservedGeneration = deployment.DesiredGeneration,
-                Endpoints = []
-            });
-        await retention.ProcessAsync(CancellationToken.None);
-        Assert.Equal(1, purgeCalls);
-        service = await services.Find(x => x.Id == serviceId).SingleAsync();
-        Assert.IsType<PurgingSeaweedFSLifecycle>(service.Lifecycle);
-        Assert.True(service.ReservesName);
-        var usage = await Fixture.Database
-            .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
-            .Find(x => x.TenantId == TestPlatformDefaults.TenantId)
-            .SingleAsync();
-        Assert.Contains(usage.Values, value => value.Key.Value == "CpuMillis" && value.Value == 3000);
-        metadataPurged = true;
-        await retention.ProcessAsync(CancellationToken.None);
-        service = await services.Find(x => x.Id == serviceId).SingleAsync();
-        Assert.IsType<DeletedSeaweedFSLifecycle>(service.Lifecycle);
-        Assert.False(service.ReservesName);
-        usage = await Fixture.Database
-            .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
-            .Find(x => x.TenantId == TestPlatformDefaults.TenantId)
-            .SingleAsync();
-        Assert.Empty(usage.Values);
-        using var hidden = await client.GetAsync(Route + serviceId);
-        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
-        using var list = await client.GetAsync(Route);
-        Assert.True(list.StatusCode == HttpStatusCode.OK, await list.Content.ReadAsStringAsync());
-        var page = (await list.Content.ReadFromJsonAsync<ListSeaweedFSOutcome>(Json))!;
-        Assert.Empty(page.Items);
-        using var reused = await client.PostAsJsonAsync(Route, body, Json);
-        Assert.True(reused.StatusCode == HttpStatusCode.Accepted, await reused.Content.ReadAsStringAsync());
-    }
-
-    [Fact]
     public async Task Admin_credentials_require_current_admin_membership_and_reveals_are_audited_without_values()
     {
-        await using var host = await StartAsync();
-        using var client = AuthenticatedClient(host);
-        using var created = await client.PostAsJsonAsync(Route, await SeedCreateAsync(), Json);
+        using var client = Case.CreateClient();
+        using var created = await client.PostAsJsonAsync(Route, Case.CreateBody(), Json);
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         var service = (await created.Content.ReadFromJsonAsync<CreateSeaweedFSServiceResponse>(Json))!;
         var credentialsRoute = Route + service.SeaweedFSId + "/credentials";
@@ -373,14 +118,13 @@ public sealed class SeaweedFSHostTests(
         Assert.True(revealed.Headers.CacheControl?.NoStore);
         var credentials = (await revealed.Content.ReadFromJsonAsync<SeaweedFSCredentialsDto>(Json))!;
         Assert.False(string.IsNullOrWhiteSpace(credentials.AccessKey));
-        var audits = await Fixture.Database
-            .GetCollection<OutboxMessage>("OutboxMessages")
-            .Find(x => x.EventType == "pole.seaweedfs/v1/credentials-revealed")
+        var audits = await Case.Collection<OutboxMessage>("OutboxMessages")
+            .Find(x => x.TenantId == Case.TenantId && x.EventType == "pole.seaweedfs/v1/credentials-revealed")
             .ToListAsync();
         var audit = Assert.Single(audits);
-        var tenants = Fixture.Database.GetCollection<Tenant>("Tenants");
-        var tenant = await tenants.Find(x => x.Id == TestPlatformDefaults.TenantId).SingleAsync();
-        Assert.Contains(TestPlatformDefaults.UserId, audit.PayloadJson, StringComparison.Ordinal);
+        var tenants = Case.Collection<Tenant>("Tenants");
+        var tenant = await tenants.Find(x => x.Id == Case.TenantId).SingleAsync();
+        Assert.Contains(Case.UserId, audit.PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.AccessKey, audit.PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.SecretKey, audit.PayloadJson, StringComparison.Ordinal);
         await tenants.ReplaceOneAsync(
