@@ -1,13 +1,23 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
+using Pole.Features.Outbox.Domain;
+using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.ResourceGroups.Testing;
+using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.Tenants.Domain;
 using Pole.Testing;
 using Xunit;
 
@@ -21,6 +31,8 @@ public sealed class SeaweedFSTestCase(
     TestResourceGroup group
 ) : IDisposable
 {
+    private readonly IServiceScope _scope = host.Services.CreateScope();
+
     public const string Route = "/api/v1/seaweedfs/";
 
     public static readonly System.Text.Json.JsonSerializerOptions Json = PoleHttpJson.CreateSerializerOptions();
@@ -35,6 +47,13 @@ public sealed class SeaweedFSTestCase(
     public IMongoCollection<SeaweedFSBucket> Buckets => Collection<SeaweedFSBucket>("SeaweedFSBuckets");
 
     public IMongoCollection<T> Collection<T>(string name) => Host.Database.GetCollection<T>(name);
+
+    public T Service<T>()
+        where T : notnull => _scope.ServiceProvider.GetRequiredService<T>();
+
+    /// <summary>Composes a handler or workflow from the host, replacing only the supplied dependencies.</summary>
+    public T Create<T>(params object[] replacements) =>
+        ActivatorUtilities.CreateInstance<T>(_scope.ServiceProvider, replacements);
 
     public HttpClient CreateClient()
     {
@@ -55,11 +74,66 @@ public sealed class SeaweedFSTestCase(
         return await ReadAsync<CreateSeaweedFSServiceResponse>(created, HttpStatusCode.Accepted);
     }
 
+    /// <summary>Creates an active instance through its real handler, without HTTP.</summary>
+    public async Task<SeaweedFSService> SeedInstanceAsync(string name = "seaweedfs-main")
+    {
+        var outcome = await Create<CreateSeaweedFSServiceHandler>()
+            .HandleAsync(new CreateSeaweedFSServiceRequest(CreateBody(name), TenantId));
+        return await LoadInstanceAsync(Assert.IsType<CreateSeaweedFSServiceResponse>(outcome.Value).SeaweedFSId);
+    }
+
+    public async Task<SeaweedFSBucket> SeedBucketAsync(string instanceId, string name = "assets")
+    {
+        var outcome = await Create<CreateSeaweedFSBucketHandler>()
+            .HandleAsync(new CreateSeaweedFSBucketRequest(instanceId, new(name), TenantId));
+        return await LoadBucketAsync(Assert.IsType<SeaweedFSBucketDto>(outcome.Value).Id);
+    }
+
+    public Task<SeaweedFSService> LoadInstanceAsync(string id) => Instances.Find(item => item.Id == id).SingleAsync();
+    public Task<SeaweedFSBucket> LoadBucketAsync(string id) => Buckets.Find(item => item.Id == id).SingleAsync();
+
+    public async Task SetRoleAsync(TenantRole role)
+    {
+        var tenants = Collection<Tenant>("Tenants");
+        var tenant = await tenants.Find(item => item.Id == TenantId).SingleAsync();
+        await tenants.ReplaceOneAsync(
+            item => item.Id == TenantId,
+            tenant with { Members = tenant.Members.Select(member => member with { Role = role }).ToImmutableList() });
+    }
+
+    public Task<long> CountEventsAsync(string eventType) => Collection<OutboxMessage>("OutboxMessages")
+        .CountDocumentsAsync(message => message.TenantId == TenantId && message.EventType == eventType);
+
+    /// <summary>Counts every document an accepted create writes for this tenant.</summary>
+    public async Task<IReadOnlyList<(string Collection, long Count)>> CountCreatedDocumentsAsync()
+    {
+        // Typed filters follow each owner's stored TenantId representation; a raw string filter can match nothing.
+        var counts = new List<(string, long)>
+        {
+            ("SeaweedFS", await Instances.CountDocumentsAsync(item => item.TenantId == TenantId)),
+            ("ResourceDeployments",
+                await Collection<ResourceDeployment>("ResourceDeployments")
+                    .CountDocumentsAsync(item => item.TenantId == TenantId)),
+            ("ResourceRegistrations",
+                await Collection<ResourceRegistration>("ResourceRegistrations")
+                    .CountDocumentsAsync(item => item.TenantId == TenantId)),
+            ("OutboxMessages", await CountEventsAsync("pole.seaweedfs/v1/seaweedfs-service-created")),
+        };
+        var owned = Builders<BsonDocument>.Filter.Eq("TenantId", TenantId);
+        foreach (var name in new[] { "Secrets", "SecretVersions" })
+            counts.Add((name, await Collection<BsonDocument>(name).CountDocumentsAsync(owned)));
+        return counts;
+    }
+
     public static async Task<T> ReadAsync<T>(HttpResponseMessage response, HttpStatusCode expected)
     {
         Assert.True(response.StatusCode == expected, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<T>(Json))!;
     }
 
-    public void Dispose() => Host.Fakes.Remove(TenantId);
+    public void Dispose()
+    {
+        _scope.Dispose();
+        Host.Fakes.Remove(TenantId);
+    }
 }

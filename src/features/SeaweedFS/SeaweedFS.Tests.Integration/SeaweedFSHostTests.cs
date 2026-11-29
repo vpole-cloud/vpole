@@ -42,37 +42,14 @@ public sealed class SeaweedFSHostTests(
         client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", Case.TenantId);
         using var rejected = await client.PostAsJsonAsync(Route, body, Json);
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        Assert.All(await CountOwnedDocumentsAsync(), owned => Assert.Equal(0, owned.Count));
+        Assert.All(await Case.CountCreatedDocumentsAsync(), owned => Assert.Equal(0, owned.Count));
 
         // The same counts prove that an accepted create writes each of these documents for this tenant.
         Case.Fakes.CreateSecret = null;
         await Case.CreateInstanceAsync(client, body);
         Assert.All(
-            await CountOwnedDocumentsAsync(),
+            await Case.CountCreatedDocumentsAsync(),
             owned => Assert.True(owned.Count > 0, owned.Collection + " has no document for the tenant."));
-    }
-
-    private async Task<IReadOnlyList<(string Collection, long Count)>> CountOwnedDocumentsAsync()
-    {
-        // Typed filters follow each owner's stored TenantId representation; a raw string filter can match nothing.
-        var counts = new List<(string, long)>
-        {
-            ("SeaweedFS", await Case.Instances.CountDocumentsAsync(item => item.TenantId == Case.TenantId)),
-            ("ResourceDeployments",
-                await Case.Collection<ResourceDeployment>("ResourceDeployments")
-                    .CountDocumentsAsync(item => item.TenantId == Case.TenantId)),
-            ("ResourceRegistrations",
-                await Case.Collection<ResourceRegistration>("ResourceRegistrations")
-                    .CountDocumentsAsync(item => item.TenantId == Case.TenantId)),
-            ("OutboxMessages",
-                await Case.Collection<OutboxMessage>("OutboxMessages")
-                    .CountDocumentsAsync(message => message.TenantId == Case.TenantId &&
-                        message.EventType == "pole.seaweedfs/v1/seaweedfs-service-created")),
-        };
-        var owned = Builders<BsonDocument>.Filter.Eq("TenantId", Case.TenantId);
-        foreach (var name in new[] { "Secrets", "SecretVersions" })
-            counts.Add((name, await Case.Collection<BsonDocument>(name).CountDocumentsAsync(owned)));
-        return counts;
     }
 
     [Fact]
