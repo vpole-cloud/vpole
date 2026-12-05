@@ -8,11 +8,31 @@ namespace Pole.Testing.Kubernetes;
 
 /// <summary>Label and field selectors as the API server evaluates them.</summary>
 /// <remarks>
-/// Field selectors accept any dotted path, while the real API server supports only a few fields
-/// per resource. Contract tests against the lab keep production code on supported fields.
+/// Field selectors accept only the fields the API server supports for the resource; others are
+/// rejected with <see cref="NotSupportedException"/>, which the API answers with 400.
 /// </remarks>
 internal static class FakeKubernetesSelectors
 {
+    private static readonly Dictionary<string, string[]> SupportedFields = new(StringComparer.Ordinal)
+    {
+        ["pods"] =
+        [
+            "spec.nodeName", "spec.restartPolicy", "spec.schedulerName", "spec.serviceAccountName",
+            "spec.hostNetwork", "status.phase", "status.podIP", "status.nominatedNodeName",
+        ],
+        ["events"] =
+        [
+            "involvedObject.kind", "involvedObject.namespace", "involvedObject.name", "involvedObject.uid",
+            "involvedObject.apiVersion", "involvedObject.resourceVersion", "involvedObject.fieldPath", "reason",
+            "reportingComponent", "source", "type",
+        ],
+        ["secrets"] = ["type"],
+        ["namespaces"] = ["status.phase"],
+        ["nodes"] = ["spec.unschedulable"],
+        ["replicasets"] = ["status.replicas"],
+        ["jobs"] = ["status.successful"],
+    };
+
     public static Func<JsonObject, bool> Labels(string? selector)
     {
         if (string.IsNullOrWhiteSpace(selector))
@@ -25,12 +45,12 @@ internal static class FakeKubernetesSelectors
         };
     }
 
-    public static Func<JsonObject, bool> Fields(string? selector)
+    public static Func<JsonObject, bool> Fields(string? selector, FakeKubernetesResourceType type)
     {
         if (string.IsNullOrWhiteSpace(selector))
             return _ => true;
         var requirements = selector.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(ParseFieldRequirement)
+            .Select(requirement => ParseFieldRequirement(requirement, type))
             .ToArray();
         return item => requirements.All(requirement => requirement(item));
     }
@@ -82,22 +102,20 @@ internal static class FakeKubernetesSelectors
         return labels => Label(labels, requirement) is not null;
     }
 
-    private static Func<JsonObject, bool> ParseFieldRequirement(string requirement)
+    private static Func<JsonObject, bool> ParseFieldRequirement(string requirement, FakeKubernetesResourceType type)
     {
         var notEqual = requirement.IndexOf("!=", StringComparison.Ordinal);
-        if (notEqual >= 0)
-        {
-            var path = requirement[..notEqual].Trim();
-            var value = requirement[(notEqual + 2)..].Trim();
-            return item => Field(item, path) != value;
-        }
-
         var equal = requirement.IndexOf('=');
         if (equal < 0)
             throw new FormatException($"Invalid field selector requirement '{requirement}'.");
-        var fieldPath = requirement[..equal].Trim();
-        var expected = requirement[(equal + 1)..].TrimStart('=').Trim();
-        return item => Field(item, fieldPath) == expected;
+        var (path, value) = notEqual >= 0
+            ? (requirement[..notEqual].Trim(), requirement[(notEqual + 2)..].Trim())
+            : (requirement[..equal].Trim(), requirement[(equal + 1)..].TrimStart('=').Trim());
+        var supported = path is "metadata.name" or "metadata.namespace" ||
+            (type.BuiltIn && SupportedFields.TryGetValue(type.Plural, out var fields) && fields.Contains(path));
+        if (!supported)
+            throw new NotSupportedException($"field label not supported: {path}");
+        return notEqual >= 0 ? item => Field(item, path) != value : item => Field(item, path) == value;
     }
 
     private static string? Label(JsonObject? labels, string key) =>

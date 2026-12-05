@@ -14,8 +14,10 @@ public sealed partial class FakeKubernetesApi
     private const string Json = "application/json";
     private readonly List<StoredEvent> _events = [];
     private readonly List<FakeKubernetesWatch> _watches = [];
-    private long _compactedBefore;
-    private long _resourceVersion = 1000;
+    // History starts at the first version, so a watch from an older one is expired as on a real cluster.
+    private const long FirstResourceVersion = 1000;
+    private long _compactedBefore = FirstResourceVersion;
+    private long _resourceVersion = FirstResourceVersion;
 
     /// <summary>Sends a bookmark with the current resource version to watches that allow bookmarks.</summary>
     public void SendBookmarks()
@@ -61,13 +63,26 @@ public sealed partial class FakeKubernetesApi
 
     private FakeKubernetesResponse Handle(FakeKubernetesRequest request)
     {
+        try
+        {
+            return Dispatch(request);
+        }
+        catch (NotSupportedException exception)
+        {
+            return Error(HttpStatusCode.BadRequest, "BadRequest", exception.Message);
+        }
+    }
+
+    private FakeKubernetesResponse Dispatch(FakeKubernetesRequest request)
+    {
         if (request.Route is not { } route)
             return Error(HttpStatusCode.NotFound, "NotFound", "the server could not find the requested resource");
         if (route.Type.Namespaced && route.Namespace is null && request.Verb is not ("list" or "watch"))
             return Error(HttpStatusCode.NotFound, "NotFound", "the server could not find the requested resource");
         return (request.Verb, route.Subresource) switch
         {
-            ("get", null or "status") => Read(route),
+            ("get", null) => Read(route),
+            ("get", "status") when route.Type.HasStatus => Read(route),
             ("get", "scale") when route.Type.HasScale => ReadScale(route),
             ("get", "log") when route.Type.Plural == "pods" => ReadLog(route),
             ("list", null) => List(route, request),
@@ -128,7 +143,7 @@ public sealed partial class FakeKubernetesApi
     private FakeKubernetesResponse List(FakeKubernetesRoute route, FakeKubernetesRequest request)
     {
         var labels = FakeKubernetesSelectors.Labels(request.QueryValue("labelSelector"));
-        var fields = FakeKubernetesSelectors.Fields(request.QueryValue("fieldSelector"));
+        var fields = FakeKubernetesSelectors.Fields(request.QueryValue("fieldSelector"), route.Type);
         var after = request.QueryValue("continue") is { Length: > 0 } token
             ? Encoding.UTF8.GetString(Convert.FromBase64String(token))
             : null;
@@ -183,7 +198,7 @@ public sealed partial class FakeKubernetesApi
             route.Type,
             route.Namespace,
             FakeKubernetesSelectors.Labels(request.QueryValue("labelSelector")),
-            FakeKubernetesSelectors.Fields(request.QueryValue("fieldSelector")),
+            FakeKubernetesSelectors.Fields(request.QueryValue("fieldSelector"), route.Type),
             FakeKubernetesRequest.IsTrue(request.QueryValue("allowWatchBookmarks")),
             closed => { lock (_lock) _watches.Remove(closed); });
         var requested = request.QueryValue("resourceVersion");
@@ -235,6 +250,13 @@ public sealed partial class FakeKubernetesApi
                     "BadRequest",
                     "the namespace of the provided object does not match the namespace sent on the request");
             metadata["namespace"] = route.Namespace;
+            if (!_objects.ContainsKey(new ObjectKey("v1", "namespaces", "", route.Namespace!)))
+                return Error(
+                    HttpStatusCode.NotFound,
+                    "NotFound",
+                    $"namespaces \"{route.Namespace}\" not found",
+                    Type("v1", "namespaces"),
+                    route.Namespace);
             if (Terminating(route.Namespace!))
                 return Error(
                     HttpStatusCode.Forbidden,
@@ -258,6 +280,7 @@ public sealed partial class FakeKubernetesApi
         metadata["uid"] = Guid.NewGuid().ToString();
         metadata["creationTimestamp"] = Timestamp();
         metadata.Remove("deletionTimestamp");
+        ApplyDefaults(route.Type, candidate);
         if (route.Type.HasStatus)
         {
             metadata["generation"] = 1;
@@ -367,13 +390,32 @@ public sealed partial class FakeKubernetesApi
         if (Precondition(existing, preconditions?["uid"]?.GetValue<string>(),
                 preconditions?["resourceVersion"]?.GetValue<string>()) is { } conflict)
             return conflict;
-        return Ok(HttpStatusCode.OK, RequestDeletion(route.Type, key, existing));
+        var result = RequestDeletion(route.Type, key, existing);
+        // Built-in objects removed at once are reported with a Status; pending deletions, pods and
+        // custom resources return the object.
+        if (_objects.ContainsKey(key) || !route.Type.BuiltIn || route.Type.Plural == "pods")
+            return Ok(HttpStatusCode.OK, result);
+        var success = new JsonObject
+        {
+            ["kind"] = "Status",
+            ["apiVersion"] = "v1",
+            ["metadata"] = new JsonObject(),
+            ["status"] = "Success",
+            ["details"] = new JsonObject
+            {
+                ["name"] = route.Name,
+                ["group"] = route.Type.Group,
+                ["kind"] = route.Type.Plural,
+                ["uid"] = result["metadata"]?["uid"]?.DeepClone(),
+            },
+        };
+        return new FakeKubernetesResponse(HttpStatusCode.OK, Json, success.ToJsonString(), null);
     }
 
     private FakeKubernetesResponse DeleteCollection(FakeKubernetesRoute route, FakeKubernetesRequest request)
     {
         var labels = FakeKubernetesSelectors.Labels(request.QueryValue("labelSelector"));
-        var fields = FakeKubernetesSelectors.Fields(request.QueryValue("fieldSelector"));
+        var fields = FakeKubernetesSelectors.Fields(request.QueryValue("fieldSelector"), route.Type);
         var deleted = new JsonArray();
         foreach (var (key, item) in _objects
                      .Where(entry => entry.Key.ApiVersion == route.Type.ApiVersion &&
@@ -495,6 +537,13 @@ public sealed partial class FakeKubernetesApi
         _events.Add(stored);
         foreach (var watch in _watches.Where(watch => watch.Type == type))
             watch.Publish(eventType, stored.Current, stored.Previous);
+    }
+
+    /// <summary>The API server defaults that production code observes.</summary>
+    private static void ApplyDefaults(FakeKubernetesResourceType type, JsonObject item)
+    {
+        if (type is { BuiltIn: true, Plural: "secrets" })
+            item["type"] ??= "Opaque";
     }
 
     private bool Terminating(string ns) =>

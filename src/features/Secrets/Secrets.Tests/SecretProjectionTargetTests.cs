@@ -177,7 +177,7 @@ public sealed class SecretProjectionTargetTests
                     ["password"],
                     DateTime.UtcNow)
                 .Bind(Binding, DateTime.UtcNow);
-            Api = Provider.Add("target");
+            Api = Provider.Add("target", new FakeKubernetesApi().AddNamespace(Namespace));
             var collection = new ServiceCollection().AddSecretsFeature();
             collection.AddSingleton<IKubernetesClientProvider>(Provider);
             collection.AddSingleton<LoadSecretById>((

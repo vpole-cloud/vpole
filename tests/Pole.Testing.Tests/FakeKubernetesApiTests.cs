@@ -20,7 +20,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Create_assigns_server_metadata_and_rejects_a_duplicate_name()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
 
         var created = await client.CoreV1.CreateNamespacedSecretAsync(Secret("db"), Ns);
@@ -41,7 +41,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Replace_requires_the_current_resource_version_and_keeps_server_owned_metadata()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var created = await client.CoreV1.CreateNamespacedSecretAsync(Secret("db"), Ns);
 
@@ -69,7 +69,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Main_resource_writes_keep_status_and_only_spec_changes_increment_generation()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var created = await client.AppsV1.CreateNamespacedDeploymentAsync(Deployment("web", replicas: 1), Ns);
         api.Modify<V1Deployment>(Ns, "web", deployment => deployment.Status = new V1DeploymentStatus { ReadyReplicas = 1 });
@@ -95,7 +95,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Delete_checks_preconditions_and_finalizers_hold_the_object_until_they_are_removed()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var plain = await client.CoreV1.CreateNamespacedSecretAsync(Secret("plain"), Ns);
         var held = Secret("held");
@@ -136,7 +136,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task List_applies_label_and_field_selectors_across_namespaces_and_pages_with_continue()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         foreach (var (ns, name, tier) in new[]
                  {
@@ -172,7 +172,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Custom_resources_require_registration_and_resource_version_and_support_both_patch_types()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var unknown = await Assert.ThrowsAsync<HttpOperationException>(() =>
             client.CustomObjects.CreateNamespacedCustomObjectAsync(Cluster("pg"), "postgresql.cnpg.io", "v1", Ns, "clusters"));
@@ -223,7 +223,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Watch_replays_from_a_resource_version_and_translates_selector_changes()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var before = await client.CoreV1.CreateNamespacedPodAsync(Pod("before", "web"), Ns);
         await client.CoreV1.CreateNamespacedPodAsync(Pod("after", "web"), Ns);
@@ -251,7 +251,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Watch_without_a_version_lists_current_objects_then_sends_bookmarks_and_reports_expired_history()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var first = await client.CoreV1.CreateNamespacedPodAsync(Pod("first", "web"), Ns);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -307,7 +307,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Gates_hold_and_failures_answer_only_matching_requests_and_every_request_is_journaled()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         api.Fail(request => request.Is("create", "secrets"), HttpStatusCode.ServiceUnavailable);
         var unavailable = await Assert.ThrowsAsync<HttpOperationException>(() =>
@@ -334,7 +334,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Scale_subresource_changes_replicas_and_pod_log_returns_the_configured_text()
     {
-        var api = new FakeKubernetesApi();
+        var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         await client.AppsV1.CreateNamespacedDeploymentAsync(Deployment("web", replicas: 2), Ns);
         await client.CoreV1.CreateNamespacedPodAsync(Pod("web-1", "web"), Ns);
@@ -357,7 +357,7 @@ public sealed class FakeKubernetesApiTests
     {
         using var provider = new FakeKubernetesClientProvider();
         var first = provider.Add("first", isDefault: true);
-        var second = provider.Add("second");
+        var second = provider.Add("second", new FakeKubernetesApi().AddNamespace(Ns));
         await (await provider.GetAsync("second")).CoreV1.CreateNamespacedSecretAsync(Secret("db"), Ns);
         var unknown = await Assert.ThrowsAsync<DeploymentTargetUnavailableException>(() => provider.GetAsync("third"));
         provider.Fail("first", new DeploymentTargetUnavailableException("first", DeploymentTargetUnavailableReason.Disabled));

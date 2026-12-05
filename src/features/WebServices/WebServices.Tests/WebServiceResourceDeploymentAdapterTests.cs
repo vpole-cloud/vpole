@@ -740,12 +740,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal(resourceVersion, preconditions["resourceVersion"]!.GetValue<string>());
     }
 
-    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().RegisterCustomResource(
-        "monitoring.coreos.com",
-        "v1",
-        "servicemonitors",
-        "ServiceMonitor",
-        statusSubresource: false);
+    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
+        .AddNamespace(KubernetesNamespace)
+        .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor");
 
     /// <summary>Stores the ingress an earlier apply of deployment generation 1 created.</summary>
     private static V1Ingress SeedOwnedIngress(FakeKubernetesApi api) => api.Seed(

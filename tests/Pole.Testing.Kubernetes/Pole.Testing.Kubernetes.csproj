@@ -7,6 +7,9 @@
         <PoleArchitectureRole>TestSupport</PoleArchitectureRole>
     </PropertyGroup>
     <ItemGroup>
+        <PackageReference Include="xunit"/>
+    </ItemGroup>
+    <ItemGroup>
         <ProjectReference Include="../../src/shared/Kubernetes/Kubernetes.csproj"/>
         <ProjectReference Include="../../src/features/DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
     </ItemGroup>

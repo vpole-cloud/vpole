@@ -23,8 +23,9 @@ namespace Pole.Testing.Kubernetes;
 /// finalization and other cluster behavior happen only when a test calls the matching method.
 /// </para>
 /// <para>
-/// It does not validate object schemas, enforce namespace existence or authorize requests. Manifest
-/// tests and live lab tests cover those boundaries.
+/// Creating an object requires its namespace, as on a real cluster: call <see cref="AddNamespace"/>
+/// first. The fake does not validate object schemas or authorize requests; manifest tests and live
+/// lab tests cover those boundaries.
 /// </para>
 /// </remarks>
 public sealed partial class FakeKubernetesApi
@@ -129,6 +130,13 @@ public sealed partial class FakeKubernetesApi
             _podLogs[(ns, pod)] = text;
     }
 
+    /// <summary>Stores an active namespace, as cluster setup or another client would have created it.</summary>
+    public FakeKubernetesApi AddNamespace(string name)
+    {
+        Seed(new V1Namespace { Metadata = new V1ObjectMeta { Name = name }, Status = new V1NamespaceStatus { Phase = "Active" } });
+        return this;
+    }
+
     /// <summary>Stores an object as if another client created it, keeping its status and finalizers.</summary>
     public T Seed<T>(T item) where T : class, IKubernetesObject<V1ObjectMeta> =>
         KubernetesJson.Deserialize<T>(Seed(ToJson(item, TypeOf<T>())).ToJsonString());
@@ -146,6 +154,7 @@ public sealed partial class FakeKubernetesApi
                 throw new InvalidOperationException($"{type.Kind} '{key.Name}' already exists in the fake.");
             metadata["uid"] ??= Guid.NewGuid().ToString();
             metadata["creationTimestamp"] ??= Timestamp();
+            ApplyDefaults(type, candidate);
             if (type.HasStatus)
                 metadata["generation"] ??= 1;
             return Store(type, key, candidate, previous: null);
