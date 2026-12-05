@@ -50,6 +50,7 @@ fixture.e2e.users.prepare
 cleanup.action cleanup.compute.delete cleanup.group.concurrent cleanup.group.delete-and-wait
 cleanup.group.sequence cleanup.namespace.wait-deleted cleanup.redis.healthy cleanup.redis.relay
 cleanup.storage.disable cleanup.target.delete cleanup.total cleanup.transport.restore
+e2e.backup.restores e2e.backup.unreachable-recovery
 e2e.browser.acquire e2e.browser.container.dispose e2e.browser.context.dispose e2e.browser.dispose e2e.browser.setup
 e2e.cleanup.DeleteAdminResourceAsync e2e.cleanup.DeleteAsync e2e.cleanup.DeleteComputeProfileAsync
 e2e.cleanup.DeleteDatabaseAsync e2e.cleanup.DeleteGroupAsync e2e.cleanup.DeleteIfPresentAsync

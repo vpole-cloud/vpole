@@ -207,6 +207,7 @@ public sealed partial class PoleE2EFixture
                             continue;
 
                         rejectedJobs.Add(job.Metadata.Uid);
+                        await ExpediteRejectedRecoveryJobAsync(ns, job, token);
                         break;
                     }
                 }
@@ -214,10 +215,34 @@ public sealed partial class PoleE2EFixture
                 return rejectedJobs.Contains(job.Metadata.Uid) && job.Status?.Conditions?.Any(condition =>
                     condition.Status == "True" && condition.Type is "Failed" or "FailureTarget") == true;
             },
-            TimeSpan.FromMinutes(15),
-            "The native recovery Job did not finish its default retry lifecycle after PostgreSQL rejected the target.",
+            TimeSpan.FromMinutes(5),
+            "The native recovery Job did not fail after PostgreSQL rejected the target.",
             ct,
             TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>
+    /// Ends the remaining retries of a recovery Job whose pod PostgreSQL already rejected.
+    /// </summary>
+    /// <remarks>
+    /// CloudNativePG leaves the Job at the default backoff limit, so the retries, which fail the same
+    /// way, add about twelve minutes. Pole observes only the terminal Job condition, not its reason.
+    /// The UID test guards against replacing a Job that was recreated since it was listed.
+    /// </remarks>
+    private async Task ExpediteRejectedRecoveryJobAsync(string ns, V1Job job, CancellationToken ct)
+    {
+        if (job.Status?.Conditions?.Any(condition =>
+                condition.Status == "True" && condition.Type is "Failed" or "FailureTarget") == true)
+            return;
+        var patch = new V1Patch(
+            $$"""
+              [
+                {"op":"test","path":"/metadata/uid","value":"{{job.Metadata.Uid}}"},
+                {"op":"add","path":"/spec/activeDeadlineSeconds","value":1}
+              ]
+              """,
+            V1Patch.PatchType.JsonPatch);
+        await _kubernetes.BatchV1.PatchNamespacedJobAsync(patch, job.Metadata.Name, ns, cancellationToken: ct);
     }
 
     public async Task WaitForBackupCredentialVersionAsync(
