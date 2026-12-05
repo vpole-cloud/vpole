@@ -414,6 +414,13 @@ Use a concurrent cleanup group only for independent resources such as same-run n
 different lab targets.
 Kubernetes cleanup must retain the namespace UID and ownership-label checks; do not register deletion
 of shared operators, volumes, ingress controllers, or other lab infrastructure.
+`OwnedTestNamespace` implements that contract: it deletes with a UID precondition and then deletes the
+remaining pods without a grace period, because a terminating namespace admits no new pods. Tests that
+verify graceful pod shutdown must observe it before disposal. The namespace controller needs about
+20 seconds per namespace on the lab's `default` target regardless of content, and several deletions
+take about as long as one, so `KubernetesIntegrationTestBase` only requests deletion and
+`KubernetesClusterFixture` waits for every requested namespace concurrently when the collection ends.
+A namespace that is not deleted in time fails the collection cleanup and therefore the test run.
 
 ## Deterministic E2E contracts
 

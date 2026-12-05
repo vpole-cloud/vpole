@@ -75,7 +75,7 @@ e2e.readiness.WaitForReleaseAsync e2e.readiness.WaitForReleaseOutcomeAsync
 e2e.readiness.WaitForRuntimeCellsAsync e2e.readiness.public-service
 e2e.source-build.infrastructure.ready e2e.web-service.ready e2e.workloads.ready
 kubernetes.namespace.create kubernetes.namespace.delete-request kubernetes.namespace.dispose
-kubernetes.namespace.wait-deleted kubernetes.peer.dispose kubernetes.pod.create-and-ready
+kubernetes.namespace.expedite-pods kubernetes.namespace.wait-deleted kubernetes.peer.dispose kubernetes.pod.create-and-ready
 kubernetes.policy.scenario kubernetes.traffic.allow kubernetes.traffic.deny test.body""".split())
 MONGO_COMMANDS = frozenset("""aggregate abortTransaction buildInfo collMod commitTransaction
 count create createIndexes delete distinct drop dropDatabase dropIndexes endSessions find

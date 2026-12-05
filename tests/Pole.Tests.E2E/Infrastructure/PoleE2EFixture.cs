@@ -903,11 +903,14 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             return;
         VerifyOwnedNamespace(existing, recorded.Uid);
 
-        var exitCode = await RunKubectlAsync(
-            ["wait", "--for=delete", $"namespace/{recorded.Name}", "--timeout=2m"],
+        await OwnedTestNamespace.WaitForRequestedDeletionAsync(
+            _kubernetes,
+            recorded.Name,
+            recorded.Uid,
+            Identity,
+            $"on target '{_kubernetesTarget.Key}'",
+            TimeSpan.FromMinutes(2),
             cancellationToken);
-        if (exitCode != 0)
-            throw new TimeoutException($"Kubernetes namespace '{recorded.Name}' was not deleted.");
     }
 
     public async Task WaitForNamespaceCreationAsync(
