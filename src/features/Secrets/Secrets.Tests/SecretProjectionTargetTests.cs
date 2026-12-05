@@ -3,7 +3,6 @@
 
 using System.Net;
 using System.Text;
-using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -12,6 +11,7 @@ using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Projections;
 using Pole.Features.Secrets.Application.Secrets;
 using Pole.Features.Secrets.Domain;
+using Pole.Testing.Kubernetes;
 using Xunit;
 
 namespace Pole.Features.Secrets.Tests;
@@ -25,23 +25,23 @@ public sealed class SecretProjectionTargetTests
         var old = fixture.Projection;
         Assert.IsType<SecretProjectionTargetSucceeded>(
             (await fixture.Target.ApplyAsync(old, fixture.Manifest("old"), default)).Value);
-        fixture.Api.DelayNextPut = true;
+        var gate = fixture.Api.Gate(request => request.Is("update", "secrets"));
         var delayed = fixture.Target.ApplyAsync(old, fixture.Manifest("old-delayed"), default);
-        await fixture.Api.PutDelayed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
         fixture.Secret = fixture.Secret.Rotate(["password"], DateTime.UtcNow);
         Assert.IsType<SecretProjectionTargetSucceeded>(
             (await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("new"), default)).Value);
-        fixture.Api.ReleasePut.SetResult();
+        gate.Release();
         Assert.IsType<SecretProjectionConcurrentWrite>((await delayed).Value);
-        Assert.Equal("new", Encoding.UTF8.GetString(fixture.Api.Current!.Data["password"]));
+        Assert.Equal("new", Encoding.UTF8.GetString(fixture.Current!.Data["password"]));
         Assert.IsType<SecretProjectionDesiredStateChanged>(
             (await fixture.Target.ApplyAsync(old, fixture.Manifest("stale"), default)).Value);
-        fixture.Api.Current.Metadata.Annotations["pole.io/secret-revision"] = "999999999";
+        fixture.Modify(secret => secret.Metadata.Annotations["pole.io/secret-revision"] = "999999999");
         Assert.IsType<SecretProjectionTargetSucceeded>(
             (await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("repaired"), default)).Value);
         Assert.Equal(
             fixture.Secret.Revision.ToString(),
-            fixture.Api.Current.Metadata.Annotations["pole.io/secret-revision"]);
+            fixture.Current!.Metadata.Annotations["pole.io/secret-revision"]);
     }
 
     [Fact]
@@ -52,28 +52,34 @@ public sealed class SecretProjectionTargetTests
         Assert.IsType<SecretProjectionTargetSucceeded>(
             (await fixture.Target.ApplyAsync(old, fixture.Manifest("value"), default)).Value);
         Assert.IsType<SecretProjectionTargetSucceeded>((await fixture.Target.DeleteAsync(old, default)).Value);
-        Assert.Null(fixture.Api.DeleteOptions);
+        Assert.DoesNotContain(fixture.Api.Requests, request => request.Verb == "delete");
+        var projected = fixture.Current!;
         fixture.Secret = fixture.Secret.Detach(fixture.Binding.Id, DateTime.UtcNow);
         Assert.IsType<SecretProjectionTargetSucceeded>((await fixture.Target.DeleteAsync(old, default)).Value);
-        Assert.Equal("owned-uid", fixture.Api.DeleteOptions!.Preconditions.Uid);
-        Assert.Equal("1", fixture.Api.DeleteOptions.Preconditions.ResourceVersion);
-        Assert.Null(fixture.Api.Current);
+        var preconditions = Assert.Single(fixture.Api.Requests, request => request.Verb == "delete").Json!["preconditions"]!;
+        Assert.Equal(projected.Metadata.Uid, preconditions["uid"]!.GetValue<string>());
+        Assert.Equal(projected.Metadata.ResourceVersion, preconditions["resourceVersion"]!.GetValue<string>());
+        Assert.Null(fixture.Current);
     }
 
     [Fact]
     public async Task Sdk_exception_body_is_discarded_but_provider_bug_propagates()
     {
         using var fixture = new Fixture();
-        fixture.Api.FailWrites = true;
+        fixture.Api.Fail(
+            request => request.Verb is "create" or "update",
+            HttpStatusCode.BadRequest,
+            int.MaxValue,
+            "Secret data private-password is invalid.");
         var error = Assert.IsType<SecretProjectionRequestRejected>(
             (await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("private-password"), default)).Value);
         Assert.DoesNotContain("private-password", error.ToString());
-        fixture.Provider.Failure = new DeploymentTargetUnavailableException(
+        fixture.Provider.Fail(
             "target",
-            DeploymentTargetUnavailableReason.Disabled);
+            new DeploymentTargetUnavailableException("target", DeploymentTargetUnavailableReason.Disabled));
         Assert.IsType<SecretProjectionTargetDisabled>(
             (await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("value"), default)).Value);
-        fixture.Provider.Failure = new InvalidOperationException("provider-bug");
+        fixture.Provider.Fail("target", new InvalidOperationException("provider-bug"));
         var bug = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("value"), default));
         Assert.Equal("provider-bug", bug.Message);
@@ -85,7 +91,7 @@ public sealed class SecretProjectionTargetTests
         using var fixture = new Fixture();
         var initial = await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("initial"), default);
         Assert.IsType<SecretProjectionTargetSucceeded>(initial.Value);
-        fixture.Api.Current!.Metadata.Labels["pole.io/tenant-id"] = "other-tenant";
+        fixture.Modify(secret => secret.Metadata.Labels["pole.io/tenant-id"] = "other-tenant");
         var prepared = false;
 
         Task<SecretProjectionManifestOutcome> Decrypt(CancellationToken ct)
@@ -97,12 +103,12 @@ public sealed class SecretProjectionTargetTests
         var rejected = await fixture.Target.ApplyAsync(fixture.Projection, Decrypt, default);
         Assert.IsType<SecretProjectionOwnershipConflict>(rejected.Value);
         Assert.False(prepared);
-        fixture.Api.Current.Metadata.Labels["pole.io/tenant-id"] = fixture.Secret.TenantId;
+        var restored = fixture.Modify(secret => secret.Metadata.Labels["pole.io/tenant-id"] = fixture.Secret.TenantId);
         var failed = await fixture.Target.ApplyAsync(fixture.Projection, Decrypt, default);
         Assert.IsType<SecretProjectionDecryptionUnavailable>(failed.Value);
         Assert.True(prepared);
-        Assert.Equal("1", fixture.Api.Current.Metadata.ResourceVersion);
-        Assert.Equal("initial", Encoding.UTF8.GetString(fixture.Api.Current.Data["password"]));
+        Assert.Equal(restored.Metadata.ResourceVersion, fixture.Current!.Metadata.ResourceVersion);
+        Assert.Equal("initial", Encoding.UTF8.GetString(fixture.Current.Data["password"]));
     }
 
     [Fact]
@@ -116,8 +122,8 @@ public sealed class SecretProjectionTargetTests
             .Detach(fixture.Binding.Id, DateTime.UtcNow)
             .Bind(fixture.Binding with { Id = "new-binding" }, DateTime.UtcNow);
         Assert.IsType<SecretProjectionTargetSucceeded>((await fixture.Target.DeleteAsync(old, default)).Value);
-        Assert.Null(fixture.Api.DeleteOptions);
-        Assert.NotNull(fixture.Api.Current);
+        Assert.DoesNotContain(fixture.Api.Requests, request => request.Verb == "delete");
+        Assert.NotNull(fixture.Current);
     }
 
     [Fact]
@@ -126,7 +132,7 @@ public sealed class SecretProjectionTargetTests
         using var fixture = new Fixture();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        fixture.Provider.Failure = new OperationCanceledException(cancellation.Token);
+        fixture.Provider.Fail("target", new OperationCanceledException(cancellation.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("unused"), cancellation.Token));
     }
@@ -139,12 +145,13 @@ public sealed class SecretProjectionTargetTests
         var failure = await Assert.ThrowsAsync<TimeoutException>(() =>
             fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("unused"), default));
         Assert.Same(fixture.StorageFailure, failure);
-        Assert.Null(fixture.Api.Current);
+        Assert.Null(fixture.Current);
     }
 
     private sealed class Fixture : IDisposable
     {
-        public readonly SecretApi Api = new();
+        private const string Namespace = "namespace";
+        public readonly FakeKubernetesApi Api;
 
         public readonly SecretBinding Binding = SecretBinding.Create(
             "binding",
@@ -153,7 +160,7 @@ public sealed class SecretProjectionTargetTests
             new AllSecretDeployments(),
             []);
 
-        public readonly ClientProvider Provider;
+        public readonly FakeKubernetesClientProvider Provider = new();
         private readonly ServiceProvider services;
         public Secret Secret;
         public Exception? StorageFailure;
@@ -170,8 +177,7 @@ public sealed class SecretProjectionTargetTests
                     ["password"],
                     DateTime.UtcNow)
                 .Bind(Binding, DateTime.UtcNow);
-            Provider = new ClientProvider(
-                new Kubernetes(new KubernetesClientConfiguration { Host = "http://kubernetes.test" }, Api));
+            Api = Provider.Add("target");
             var collection = new ServiceCollection().AddSecretsFeature();
             collection.AddSingleton<IKubernetesClientProvider>(Provider);
             collection.AddSingleton<LoadSecretById>((
@@ -186,7 +192,7 @@ public sealed class SecretProjectionTargetTests
                         "resource",
                         "cell",
                         "target",
-                        "namespace",
+                        Namespace,
                         1,
                         1,
                         null!,
@@ -199,13 +205,22 @@ public sealed class SecretProjectionTargetTests
         public ISecretProjectionTarget Target => services.GetRequiredService<ISecretProjectionTarget>();
 
         public SecretProjection Projection =>
-            SecretProjectionFactory.Create(Secret, Binding, "deployment", "cell", "target", "namespace");
+            SecretProjectionFactory.Create(Secret, Binding, "deployment", "cell", "target", Namespace);
+
+        /// <summary>The projected Secret currently stored on the target.</summary>
+        public V1Secret? Current => Api.List<V1Secret>(Namespace).SingleOrDefault();
 
         public void Dispose()
         {
             services.Dispose();
-            Provider.Client.Dispose();
+            Provider.Dispose();
+            // Placement-aware projections must never fall back to the default target.
+            Assert.Equal(0, Provider.DefaultRequests);
         }
+
+        /// <summary>Changes the projected Secret as another actor on the cluster would.</summary>
+        public V1Secret Modify(Action<V1Secret> change) =>
+            Api.Modify(Namespace, Current!.Metadata.Name, change)!;
 
         public Func<CancellationToken, Task<SecretProjectionManifestOutcome>> Manifest(string password) => _ =>
             Task.FromResult<SecretProjectionManifestOutcome>(
@@ -213,80 +228,5 @@ public sealed class SecretProjectionTargetTests
                     Projection,
                     Binding,
                     new Dictionary<string, string> { ["password"] = password }));
-    }
-
-    private sealed class ClientProvider(
-        IKubernetes client
-    ) : IKubernetesClientProvider
-    {
-        public Exception? Failure;
-        public IKubernetes Client => client;
-
-        public Task<IKubernetes> GetAsync(string id, CancellationToken ct = default)
-        {
-            Assert.Equal("target", id);
-            return Failure is null ? Task.FromResult(client) : Task.FromException<IKubernetes>(Failure);
-        }
-
-        public Task<IKubernetes> GetForCleanupAsync(
-            string deploymentTargetId,
-            CancellationToken cancellationToken = default) => GetAsync(deploymentTargetId, cancellationToken);
-
-        public Task<IKubernetes> GetDefaultAsync(CancellationToken ct = default) =>
-            throw new InvalidOperationException("Default target must not be used.");
-    }
-
-    private sealed class SecretApi : DelegatingHandler
-    {
-        public readonly TaskCompletionSource PutDelayed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public readonly TaskCompletionSource ReleasePut = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public V1Secret? Current;
-        public bool DelayNextPut;
-        public V1DeleteOptions? DeleteOptions;
-        public bool FailWrites;
-        private int revision;
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (request.Method == HttpMethod.Get)
-                return Response(
-                    request,
-                    Current is null ? HttpStatusCode.NotFound : HttpStatusCode.OK,
-                    Current is null ? "{}" : KubernetesJson.Serialize(Current));
-            var body = await request.Content!.ReadAsStringAsync(ct);
-            if (FailWrites)
-                return Response(request, HttpStatusCode.BadRequest, body);
-            if (request.Method == HttpMethod.Delete)
-            {
-                DeleteOptions = KubernetesJson.Deserialize<V1DeleteOptions>(body);
-                Current = null;
-                return Response(request, HttpStatusCode.OK, "{}");
-            }
-
-            var next = KubernetesJson.Deserialize<V1Secret>(body);
-            if (request.Method == HttpMethod.Put)
-            {
-                if (DelayNextPut)
-                {
-                    DelayNextPut = false;
-                    PutDelayed.SetResult();
-                    await ReleasePut.Task.WaitAsync(ct);
-                }
-
-                if (next.Metadata.ResourceVersion != Current?.Metadata.ResourceVersion)
-                    return Response(request, HttpStatusCode.Conflict, "{}");
-            }
-
-            next.Metadata.Uid = "owned-uid";
-            next.Metadata.ResourceVersion = (++revision).ToString();
-            Current = next;
-            return Response(request, HttpStatusCode.OK, KubernetesJson.Serialize(next));
-        }
-
-        private static HttpResponseMessage Response(
-            HttpRequestMessage request,
-            HttpStatusCode code,
-            string body) => new(code)
-            { RequestMessage = request, Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
 }
