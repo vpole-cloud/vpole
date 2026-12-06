@@ -15,8 +15,9 @@ Inspect the changed files, nearest tests, and the verified commands in `AGENTS.m
 - Feature references, forbidden APIs, endpoint boundaries, or module composition: run `Pole.Tests.Architecture`.
 - Handlers, Mediator pipelines, Mongo persistence, transactions, pagination, filtering, API binding, auth, or result mapping: run focused `Pole.Tests.Integration` tests.
 - Kubernetes object shape: run manifest tests; these are not evidence for live apply/replace/delete behavior.
-- Kubernetes client behavior: use a small live-cluster test only when manifests or fakes cannot prove it.
-- Production DI, Keycloak, RabbitMQ, browser flows, or cross-service behavior: use Aspire E2E.
+- Kubernetes client behavior (apply, replace, conflicts, ownership, cleanup, status, watches, routing): run the owning `*.Tests` project with `FakeKubernetesApi`. Use a small live-cluster test only for what real controllers and nodes do; see the Kubernetes test levels in `docs/testing.md`.
+- Changed `FakeKubernetesApi` behavior: run `Pole.Testing.Tests`, and the lab contract (`Pole.Tests.Kubernetes --filter KubernetesApiContractTests`) when an API contract scenario changed.
+- Production DI, Keycloak, RabbitMQ, browser flows, or cross-service behavior: use Aspire E2E. It runs on fake clusters by default; data-plane scenarios (`Requires=DataPlane`) need `POLE_E2E_KUBERNETES=lab` and the lab.
 - Frontend logic: run Vitest. TypeScript and production bundling: run the build. React and lint rules: run lint.
 - Documentation, skills and proven formatting use the structural publication lane; executable assets, fixtures and unproven changes retain behavioral verification. Templates are checked through generated code. Follow the complete-diff criteria in `docs/agent-delivery.md`.
 

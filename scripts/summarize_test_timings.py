@@ -36,6 +36,7 @@ fixture.e2e.cleanup.gitops.namespace fixture.e2e.cleanup.gitops.namespaces
 fixture.e2e.cleanup.harbor.forward.dispose fixture.e2e.cleanup.harbor.project.delete
 fixture.e2e.cleanup.keycloak.direct-client.delete fixture.e2e.cleanup.keycloak.ui-client.restore
 fixture.e2e.cleanup.keycloak.user.delete fixture.e2e.cleanup.kubernetes-client.dispose
+fixture.e2e.cleanup.kubernetes-stub.stop fixture.e2e.kubernetes.start
 fixture.e2e.cleanup.port-reservations fixture.e2e.cleanup.scratch.remove
 fixture.e2e.cleanup.startup-budget.dispose fixture.e2e.cleanup.startup.cancel
 fixture.e2e.credentials.prepare fixture.e2e.default-tenant.ready fixture.e2e.dispose

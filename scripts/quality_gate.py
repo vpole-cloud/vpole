@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Victor Shnaider and vPole contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Profiled local and CI gate. Selected suites never accept filters or skipped tests."""
+"""Profiled local and CI gate. Selected suites never accept skipped tests or filters, except the
+E2E stub lane, whose only filter excludes scenarios that need running workloads and is verified."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -62,7 +63,12 @@ def test_projects(root=ROOT):
 
 
 GROUPS = ("fast", "services", "kubernetes", "e2e")
-PROFILES = {"pr": GROUPS[:2], "full": GROUPS}
+PROFILES = {"pr": ("fast", "services", "e2e"), "full": GROUPS}
+# One E2E suite runs against either cluster backend without knowing which. The stub lane excludes
+# exactly the scenarios that need running workloads; the lab lane runs every scenario.
+E2E_MODE_VARIABLE = "POLE_E2E_KUBERNETES"
+E2E_LANES = {"pr": {"mode": "stub", "filter": "Requires!=DataPlane", "excluded": "Requires=DataPlane"},
+             "full": {"mode": "lab"}}
 
 
 def project_group(project):
@@ -80,6 +86,33 @@ def selected_projects(profile, root=ROOT):
     if profile not in PROFILES:
         raise GateError(f"Unknown test profile: {profile}")
     return [project for project in test_projects(root) if project_group(project) in PROFILES[profile]]
+
+
+def listed_tests(log):
+    """Test methods from a `dotnet test --list-tests` log; theory cases collapse to their method."""
+    lines = log.read_text().splitlines()
+    try:
+        start = lines.index("The following Tests are available:") + 1
+    except ValueError:
+        return set()
+    return {line.strip().split("(", 1)[0] for line in lines[start:] if line.startswith("    ") and line.strip()}
+
+
+def executed_tests(path):
+    namespace = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+    return {f"{method.get('className')}.{method.get('name')}"
+            for method in ET.parse(path).findall(".//t:TestMethod", namespace)}
+
+
+def check_e2e_lane(directory, profile, root=ROOT):
+    """A selected E2E project must record the cluster mode and filter its profile requires."""
+    if not any(project_group(project) == "e2e" for project in selected_projects(profile, root)):
+        return
+    manifest = directory / "backend-manifest.json"
+    lane = json.loads(manifest.read_text()).get("e2e") if manifest.exists() else None
+    expected = E2E_LANES[profile]
+    if not lane or lane.get("mode") != expected["mode"] or lane.get("filter") != expected.get("filter"):
+        raise GateError(f"E2E evidence does not record the {expected['mode']} cluster mode the {profile} profile requires")
 
 
 def gate_settings(config=None):
@@ -231,6 +264,7 @@ def check_backend_reports(directory, root=ROOT, profile="full"):
                 observed.add(Path(codebase).stem.lower())
     if observed != expected:
         raise GateError(f"Backend report inventory differs: missing={sorted(expected - observed)}, unexpected={sorted(observed - expected)}")
+    check_e2e_lane(directory, profile, root)
     print(f"Validated zero failures/skips in {len(reports)} backend reports.")
 
 
@@ -394,8 +428,27 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
                        "--logger", "trx;LogFileName=results.trx", "--results-directory", str(output)]
             if Path(project).stem == "Pole.Tests.Integration":
                 command.extend(["--", f"xUnit.MaxParallelThreads={integration_max_parallel_threads}"])
-            execute(name, command, directory, steps, environment)
+            if project_group(project) != "e2e":
+                execute(name, command, directory, steps, environment)
+                return read_trx(output / "results.trx"), read_coverage_reports(output, coverage_evidence["assemblies"])
+            lane = E2E_LANES[profile]
+            lane_environment = {**environment, E2E_MODE_VARIABLE: lane["mode"]}
+            evidence = {"mode": lane["mode"]}
+            if "filter" in lane:
+                listing = ["dotnet", "test", project, "--no-build", "--no-restore", "--nologo", "--list-tests"]
+                execute(f"{name}-list", listing, directory, steps, lane_environment)
+                execute(f"{name}-list-excluded", [*listing, "--filter", lane["excluded"]], directory, steps, lane_environment)
+                listed = listed_tests(directory / f"{name}-list.log")
+                excluded = listed_tests(directory / f"{name}-list-excluded.log")
+                if not listed or not excluded <= listed:
+                    raise GateError(f"Could not list the E2E scenarios of {project}")
+                command[3:3] = ["--filter", lane["filter"]]
+                evidence.update(filter=lane["filter"], listed=len(listed), excluded=sorted(excluded))
+            execute(name, command, directory, steps, lane_environment)
             result = read_trx(output / "results.trx")
+            if "filter" in lane and executed_tests(output / "results.trx") != listed - excluded:
+                raise GateError(f"The {lane['mode']} E2E run of {project} did not execute exactly the unexcluded scenarios")
+            manifest["e2e"] = evidence
             modules = read_coverage_reports(output, coverage_evidence["assemblies"])
             return result, modules
 
@@ -474,6 +527,9 @@ def run_full(base, profile="full", config=None):
         receipt["generated_tests"] = generated["tests"]
         run_backend(directory, steps, receipt["tests"], profile,
                     {group: settings[group] for group in GROUPS}, settings["integrationMaxParallelThreads"])
+        backend = directory / "backend-manifest.json"
+        if backend.exists() and "e2e" in (lane := json.loads(backend.read_text())):
+            receipt["e2e"] = lane["e2e"]
         frontend_report = directory / "frontend.json"
         execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json", f"--outputFile={frontend_report}"], directory, steps)
         receipt["tests"]["frontend"] = read_vitest(frontend_report)

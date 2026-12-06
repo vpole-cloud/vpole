@@ -134,8 +134,8 @@ jobs:
           cache: npm
           cache-dependency-path: src/api/frontend/package-lock.json
 
+      # Aspire E2E serves the frontend in both cluster modes: stub on PRs, the lab on full runs.
       - name: Install frontend runtime dependencies
-        if: needs.selection.outputs.full == 'true'
         run: npm ci --prefix src/api/frontend
 
       - name: Restore backend

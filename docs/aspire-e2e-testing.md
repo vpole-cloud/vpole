@@ -1,8 +1,33 @@
 # Aspire E2E testing
 
 `tests/Pole.Tests.E2E` starts an isolated Aspire graph with disposable MongoDB, Keycloak, and
-RabbitMQ containers; real Pole API/frontend processes; and a local GitHub protocol stub. It uses
-the reusable Kubernetes lab for deployment targets, Harbor, and BuildKit.
+RabbitMQ containers; real Pole API/frontend processes; and a local GitHub protocol stub. Its
+deployment targets are either fake clusters in the test process or the reusable Kubernetes lab,
+which also provides Harbor and BuildKit.
+
+## Cluster modes
+
+`POLE_E2E_KUBERNETES` selects where workloads go; scenarios do not know which mode runs them.
+
+- `stub` (default): three `FakeKubernetesServer` instances named like the lab targets (`default`,
+  `workload-a`, `workload-b`), with the lab's namespaces, node, storage and ingress classes and the
+  CRDs of its capabilities. Controllers are simulated: workloads become ready, claims bind and pods
+  log what the suite's images write at startup. Stock nginx answers readiness only on `/`, as in the
+  lab. Nothing runs, so there is no Harbor, BuildKit, SQL or ingress traffic.
+- `lab`: the targets from `.tmp/kubernetes-lab/state.json`, with Harbor and BuildKit.
+
+A scenario that needs running workloads (images, SQL, ingress traffic, live pod logs, Harbor or
+BuildKit) carries `[RequiresDataPlane]`, which adds the `Requires=DataPlane` trait and fails the
+scenario at once in stub mode. Stub runs exclude that trait; lab runs include it. Capability skips
+are not used: a scenario either works in both modes or carries the attribute.
+
+```bash
+dotnet test tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj --filter "Requires!=DataPlane"   # stub
+POLE_E2E_KUBERNETES=lab dotnet test tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj          # lab
+```
+
+The `pr` gate profile runs the stub lane and the `full` profile the lab lane; see
+[gate profiles](testing.md#gate-profiles-and-concurrency).
 
 Fixture API requests renew registered users' bearer tokens before expiry, including after host
 suspension. Renewal uses the same Keycloak account and rejects a changed subject or stale token.
@@ -214,22 +239,18 @@ and install frontend dependencies once:
 npm ci --prefix src/api/frontend
 ```
 
-Start and verify the reusable full lab, then run either the whole backend suite or only E2E:
+Stub mode needs nothing more. For lab mode, start and verify the reusable full lab first:
 
 ```bash
 ./infrastructure/kubernetes-lab/lab.sh up
 ./infrastructure/kubernetes-lab/lab.sh verify
-dotnet test
-
-# focused alternative
-dotnet test tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj
+POLE_E2E_KUBERNETES=lab dotnet test tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj
 ```
 
 No E2E settings file, lab-selection variables, Harbor secrets, local `buildctl`, or host browser
-installation is required. The fixture discovers `.tmp/kubernetes-lab/state.json`, uses its
-`default` target and pinned `buildctl`, and starts a pinned Playwright browser in a disposable
-container. The environment variables `POLE_K8S_LAB_STATE` and `POLE_K8S_LAB_TARGET` remain optional
-overrides.
+installation is required. The fixture starts a pinned Playwright browser in a disposable container.
+In lab mode it discovers `.tmp/kubernetes-lab/state.json` and uses its `default` target and pinned
+`buildctl`; `POLE_K8S_LAB_STATE` and `POLE_K8S_LAB_TARGET` remain optional overrides.
 
 The fixture creates a unique Keycloak bootstrap user, test users, a direct-grant client, temporary
 RSA material, and a dynamic frontend origin. It removes those resources and disposes the AppHost
@@ -369,9 +390,9 @@ must not be added together as wall time.
 ## CI
 
 The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab and the complete
-backend test set, including Kubernetes and Aspire E2E, on GitHub-hosted Ubuntu every night at
-00:23 UTC on `master` and on manual `workflow_dispatch`. Pull requests and pushes to `master` run the
-PR profile selected from their diff, without the lab. A full run
+backend test set, including Kubernetes and Aspire E2E on the lab, on GitHub-hosted Ubuntu every night
+at 00:23 UTC on `master` and on manual `workflow_dispatch`. Pull requests and pushes to `master` run the
+PR profile selected from their diff, without the lab; it runs E2E on stub clusters. A full run
 removes the unused preinstalled Android SDK to retain enough disk for the nested clusters, restores
 and builds once, then runs the shared `quality_gate.py backend --results-directory` executor with
 coverage and a fresh results directory. The complete local gate uses that same project inventory,

@@ -89,7 +89,7 @@ class EvidenceTests(unittest.TestCase):
         projects = ["tests/A.Tests.csproj", "tests/A.Tests.Integration.csproj",
                     "tests/A.Tests.Kubernetes.csproj", "tests/A.Tests.E2E.csproj"]
         with patch.object(gate, "test_projects", return_value=projects):
-            self.assertEqual(projects[:2], gate.selected_projects("pr"))
+            self.assertEqual([projects[0], projects[1], projects[3]], gate.selected_projects("pr"))
             self.assertEqual(projects, gate.selected_projects("full"))
 
     def test_parallelism_config_validates_and_overrides_defaults(self):
@@ -336,6 +336,72 @@ class EvidenceTests(unittest.TestCase):
                 (output / "test.cobertura.xml").write_text('<coverage><packages><package name="Product" /></packages></coverage>')
 
         return projects, calls, execute
+
+    def e2e_fixture(self, executed=("Pole.E2E.Journey.Stub_scenario",)):
+        projects, calls, execute = self.backend_fixture(names=("Pole.Tests.E2E",))
+        listings = {"backend-0-list": ["Pole.E2E.Journey.Stub_scenario", "Pole.E2E.Journey.Lab_scenario(case: 1)",
+                                       "Pole.E2E.Journey.Lab_scenario(case: 2)"],
+                    "backend-0-list-excluded": ["Pole.E2E.Journey.Lab_scenario(case: 1)", "Pole.E2E.Journey.Lab_scenario(case: 2)"]}
+
+        def lanes(name, command, directory, steps, environment=None):
+            if name in listings:
+                calls.append((name, command, environment))
+                lines = ["Test run for Pole.Tests.E2E.dll", "The following Tests are available:", *("    " + test for test in listings[name])]
+                (directory / f"{name}.log").write_text("\n".join(lines) + "\n")
+                return
+            execute(name, command, directory, steps, environment)
+            if name == "backend-0":
+                report = Path(command[command.index("--results-directory") + 1]) / "results.trx"
+                methods = "".join(f'<UnitTest><TestMethod codeBase="/bin/Pole.Tests.E2E.dll" className="{test.rsplit(".", 1)[0]}" name="{test.rsplit(".", 1)[1]}" /></UnitTest>'
+                                  for test in executed)
+                report.write_text(re.sub("<TestDefinitions>.*</TestDefinitions>", f"<TestDefinitions>{methods}</TestDefinitions>", report.read_text()))
+
+        return projects, calls, lanes
+
+    def test_pr_runs_e2e_on_stub_clusters_without_exactly_the_data_plane_scenarios(self):
+        projects, calls, execute = self.e2e_fixture()
+        output = self.root / "output"
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"):
+            gate.run_backend(output, profile="pr")
+        self.assertEqual(["backend-0-list", "backend-0-list-excluded", "backend-0"], [name for name, _, _ in calls])
+        self.assertTrue(all(environment["POLE_E2E_KUBERNETES"] == "stub" for _, _, environment in calls))
+        self.assertEqual(["--filter", "Requires=DataPlane"], calls[1][1][-2:])
+        run = calls[2][1]
+        self.assertEqual("Requires!=DataPlane", run[run.index("--filter") + 1])
+        manifest = json.loads((output / "backend-manifest.json").read_text())
+        self.assertEqual({"mode": "stub", "filter": "Requires!=DataPlane", "listed": 2,
+                          "excluded": ["Pole.E2E.Journey.Lab_scenario"]}, manifest["e2e"])
+        with patch.object(gate, "test_projects", return_value=projects):
+            gate.check_backend_reports(output, self.root, "pr")
+            with self.assertRaisesRegex(gate.GateError, "lab cluster mode"):
+                gate.check_backend_reports(output, self.root, "full")
+
+    def test_stub_e2e_run_must_execute_every_scenario_it_does_not_exclude(self):
+        for executed in ((), ("Pole.E2E.Journey.Stub_scenario", "Pole.E2E.Journey.Lab_scenario")):
+            with self.subTest(executed=executed):
+                self.directory = tempfile.TemporaryDirectory()
+                self.addCleanup(self.directory.cleanup)
+                self.root = Path(self.directory.name)
+                projects, _, execute = self.e2e_fixture(executed or ("Pole.E2E.Journey.Other",))
+                with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                        patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"), \
+                        self.assertRaisesRegex(gate.GateError, "exactly the unexcluded scenarios"):
+                    gate.run_backend(self.root / "output", profile="pr")
+
+    def test_full_runs_every_e2e_scenario_on_the_lab(self):
+        projects, calls, execute = self.e2e_fixture()
+        output = self.root / "output"
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"):
+            gate.run_backend(output, profile="full")
+        self.assertEqual(["backend-0"], [name for name, _, _ in calls])
+        self.assertEqual("lab", calls[0][2]["POLE_E2E_KUBERNETES"])
+        self.assertNotIn("--filter", calls[0][1])
+        self.assertEqual({"mode": "lab"}, json.loads((output / "backend-manifest.json").read_text())["e2e"])
+        with patch.object(gate, "test_projects", return_value=projects), \
+                self.assertRaisesRegex(gate.GateError, "stub cluster mode"):
+            gate.check_backend_reports(output, self.root, "pr")
 
     def test_backend_lane_runs_every_project_sequentially_with_the_same_collector(self):
         projects, calls, execute = self.backend_fixture()
