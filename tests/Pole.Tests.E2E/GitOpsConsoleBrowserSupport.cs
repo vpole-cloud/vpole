@@ -48,11 +48,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
 
     private static async Task RefreshConsoleSourceAsync(IPage page, string source)
     {
-        var response = await page.RunAndWaitForResponseAsync(
+        // The page aborts an in-flight read when a newer one starts, even after its headers arrived, and
+        // an aborted response never finishes. Wait for a read that completed instead.
+        var request = await page.RunAndWaitForRequestFinishedAsync(
             () => ConsoleButton(ConsoleSource(page, source), "Refresh source").ClickAsync(),
-            item => item.Request.Method == "GET" && new Uri(item.Url).AbsolutePath.TrimEnd('/') == $"{Root}/{source}");
-        Assert.Equal(200, response.Status);
-        await response.FinishedAsync();
+            new PageRunAndWaitForRequestFinishedOptions
+            {
+                Predicate = item => item.Method == "GET" &&
+                    new Uri(item.Url).AbsolutePath.TrimEnd('/') == $"{Root}/{source}",
+            });
+        Assert.Equal(200, (await request.ResponseAsync())?.Status);
     }
 
     private static async Task<IResponse> ConsoleCommandAsync(
