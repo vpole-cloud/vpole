@@ -5,9 +5,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using k8s;
+using k8s.Models;
 using Pole.Features.DeploymentTargets.Application.Common;
+using Pole.Features.DeploymentTargets.Application.Connections;
 using Pole.Features.DeploymentTargets.Application.Validation;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Testing.Kubernetes;
 using Xunit;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
@@ -45,6 +48,25 @@ public sealed class DeploymentTargetProbeTests
             new DeploymentTargetNetworkPolicyCapabilities(true, true, true, true, true),
             observation.Capabilities.NetworkPolicyCapabilities);
         Assert.Equal(["get", "create", "update", "patch", "delete"], handler.ReviewedNetworkPolicyVerbs);
+    }
+
+    [Fact]
+    public async Task ProbeAsync_AcceptsAFakeClusterReachedThroughTheStrictKubeconfigClient()
+    {
+        var api = new FakeKubernetesApi().AddNamespace("kube-system");
+        await using var server = await FakeKubernetesServer.StartAsync(api);
+        var credential = Assert.IsType<CanonicalKubeconfigCredential>(
+            KubeconfigCanonicalizer.Canonicalize(server.Kubeconfig("fake"), null, CancellationToken.None).Value);
+        using var kubernetes = (IDisposable)Assert.IsAssignableFrom<IKubernetes>(
+            KubernetesClientSecurity.CreateForCandidate(credential, CancellationToken.None).Value);
+
+        var observation = await CreateProbe(ObservedAt).InvokeAsync((IKubernetes)kubernetes, connectionVersion: 1);
+
+        Assert.True(observation.IsUsable, $"{observation.Health.FailureCode}: {observation.Health.FailureMessage}");
+        Assert.Equal(
+            $"kubernetes:kube-system:{api.Get<V1Namespace>(null, "kube-system")!.Metadata.Uid}",
+            observation.ClusterIdentity);
+        Assert.True(observation.Capabilities.NetworkPolicyCapabilities.CanManage);
     }
 
     [Fact]

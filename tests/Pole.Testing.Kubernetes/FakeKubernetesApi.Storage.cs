@@ -14,10 +14,12 @@ public sealed partial class FakeKubernetesApi
     private const string Json = "application/json";
     private readonly List<StoredEvent> _events = [];
     private readonly List<FakeKubernetesWatch> _watches = [];
+    private readonly List<FakeKubernetesLogStream> _followedLogs = [];
     // History starts at the first version, so a watch from an older one is expired as on a real cluster.
     private const long FirstResourceVersion = 1000;
     private long _compactedBefore = FirstResourceVersion;
     private long _resourceVersion = FirstResourceVersion;
+    private int _allocatedAddresses;
 
     /// <summary>Sends a bookmark with the current resource version to watches that allow bookmarks.</summary>
     public void SendBookmarks()
@@ -46,6 +48,9 @@ public sealed partial class FakeKubernetesApi
             foreach (var watch in _watches)
                 watch.Complete();
             _watches.Clear();
+            foreach (var log in _followedLogs)
+                log.End();
+            _followedLogs.Clear();
         }
     }
 
@@ -75,8 +80,14 @@ public sealed partial class FakeKubernetesApi
 
     private FakeKubernetesResponse Dispatch(FakeKubernetesRequest request)
     {
+        if (request is { Method: "GET", Path: "/version" or "/version/" })
+            return new FakeKubernetesResponse(HttpStatusCode.OK, Json, ServerVersion().ToJsonString(), null);
         if (request.Route is not { } route)
             return Error(HttpStatusCode.NotFound, "NotFound", "the server could not find the requested resource");
+        if (route.Type is { BuiltIn: true, Plural: "selfsubjectaccessreviews" })
+            return request.Verb == "create" && route.Name is null
+                ? Review(request)
+                : Error(HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "the server does not allow this method on the requested resource");
         if (route.Type.Namespaced && route.Namespace is null && request.Verb is not ("list" or "watch"))
             return Error(HttpStatusCode.NotFound, "NotFound", "the server could not find the requested resource");
         return (request.Verb, route.Subresource) switch
@@ -84,7 +95,7 @@ public sealed partial class FakeKubernetesApi
             ("get", null) => Read(route),
             ("get", "status") when route.Type.HasStatus => Read(route),
             ("get", "scale") when route.Type.HasScale => ReadScale(route),
-            ("get", "log") when route.Type.Plural == "pods" => ReadLog(route),
+            ("get", "log") when route.Type.Plural == "pods" => ReadLog(route, request),
             ("list", null) => List(route, request),
             ("watch", null) => Watch(route, request),
             ("create", null) when route.Name is null => Create(route, request),
@@ -97,6 +108,26 @@ public sealed partial class FakeKubernetesApi
             ("deletecollection", null) => DeleteCollection(route, request),
             _ => Error(HttpStatusCode.NotFound, "NotFound", "the server could not find the requested resource"),
         };
+    }
+
+    private static JsonObject ServerVersion() => new()
+    {
+        ["major"] = "1",
+        ["minor"] = "35",
+        ["gitVersion"] = "v1.35.0-fake",
+        ["platform"] = "linux/amd64",
+    };
+
+    /// <summary>Answers an access review: the fake does not authorize, so every action is allowed.</summary>
+    private static FakeKubernetesResponse Review(FakeKubernetesRequest request)
+    {
+        if (ParseObject(request) is not { } review)
+            return Error(HttpStatusCode.BadRequest, "BadRequest", "the request body must be a JSON object");
+        review["apiVersion"] = "authorization.k8s.io/v1";
+        review["kind"] = "SelfSubjectAccessReview";
+        review["metadata"] = new JsonObject { ["creationTimestamp"] = null };
+        review["status"] = new JsonObject { ["allowed"] = true };
+        return Ok(HttpStatusCode.Created, review);
     }
 
     private FakeKubernetesResponse Read(FakeKubernetesRoute route) =>
@@ -132,13 +163,45 @@ public sealed partial class FakeKubernetesApi
         return new FakeKubernetesResponse(HttpStatusCode.OK, Json, scale.ToJsonString(), null);
     }
 
-    private FakeKubernetesResponse ReadLog(FakeKubernetesRoute route) => !_objects.ContainsKey(Key(route))
-        ? NotFound(route)
-        : new FakeKubernetesResponse(
-            HttpStatusCode.OK,
-            "text/plain",
-            _podLogs.GetValueOrDefault((route.Namespace!, route.Name!), ""),
-            null);
+    /// <summary>
+    /// Returns the pod's log, honoring <c>tailLines</c> and <c>timestamps</c> as the kubelet does; with
+    /// <c>follow</c> the stream stays open until the client leaves or the pod is gone.
+    /// </summary>
+    private FakeKubernetesResponse ReadLog(FakeKubernetesRoute route, FakeKubernetesRequest request)
+    {
+        if (!_objects.TryGetValue(Key(route), out var pod))
+            return NotFound(route);
+        var text = _podLogs.GetValueOrDefault((route.Namespace!, route.Name!), "");
+        IEnumerable<string> lines = text.Split('\n');
+        if (lines.LastOrDefault() == "")
+            lines = lines.SkipLast(1);
+        if (int.TryParse(request.QueryValue("tailLines"), CultureInfo.InvariantCulture, out var tail))
+            lines = lines.TakeLast(tail);
+        if (request.QueryValue("timestamps") == "true")
+        {
+            var started = DateTime.Parse(
+                (pod["status"]?["startTime"] ?? pod["metadata"]?["creationTimestamp"])?.GetValue<string>() ?? Timestamp(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+            var stamp = started.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'00Z'", CultureInfo.InvariantCulture);
+            lines = lines.Select(line => $"{stamp} {line}");
+        }
+
+        var body = string.Concat(lines.Select(line => line + "\n"));
+        if (request.QueryValue("follow") != "true")
+            return new FakeKubernetesResponse(HttpStatusCode.OK, "text/plain", body, null);
+        var followed = new FakeKubernetesLogStream(
+            route.Namespace!,
+            route.Name!,
+            Encoding.UTF8.GetBytes(body),
+            stream =>
+            {
+                lock (_lock)
+                    _followedLogs.Remove(stream);
+            });
+        _followedLogs.Add(followed);
+        return new FakeKubernetesResponse(HttpStatusCode.OK, "text/plain", null, followed);
+    }
 
     private FakeKubernetesResponse List(FakeKubernetesRoute route, FakeKubernetesRequest request)
     {
@@ -477,6 +540,8 @@ public sealed partial class FakeKubernetesApi
             next = (JsonObject)candidate.DeepClone();
             if (scope == CommitScope.Main && type.HasStatus)
                 next["status"] = existing["status"]?.DeepClone();
+            if (scope == CommitScope.Main && type is { BuiltIn: true, Plural: "services" })
+                KeepAllocatedAddresses(existing, next);
         }
 
         if (next["status"] is null)
@@ -521,6 +586,9 @@ public sealed partial class FakeKubernetesApi
     private void Remove(FakeKubernetesResourceType type, ObjectKey key, JsonObject item)
     {
         _objects.Remove(key);
+        if (type is { BuiltIn: true, Plural: "pods" })
+            foreach (var log in _followedLogs.Where(log => log.Namespace == key.Namespace && log.Pod == key.Name))
+                log.End();
         var deleted = (JsonObject)item.DeepClone();
         Metadata(deleted)["resourceVersion"] = Version(++_resourceVersion);
         Publish(type, "DELETED", deleted, null);
@@ -540,10 +608,36 @@ public sealed partial class FakeKubernetesApi
     }
 
     /// <summary>The API server defaults that production code observes.</summary>
-    private static void ApplyDefaults(FakeKubernetesResourceType type, JsonObject item)
+    private void ApplyDefaults(FakeKubernetesResourceType type, JsonObject item)
     {
         if (type is { BuiltIn: true, Plural: "secrets" })
             item["type"] ??= "Opaque";
+        if (type is { BuiltIn: true, Plural: "services" } && item["spec"] is JsonObject spec)
+        {
+            spec["type"] ??= "ClusterIP";
+            if (spec["type"]?.GetValue<string>() == "ExternalName" ||
+                spec["clusterIP"]?.GetValue<string>() is { Length: > 0 })
+                return;
+            var address = $"10.43.{_allocatedAddresses / 250}.{_allocatedAddresses % 250 + 1}";
+            _allocatedAddresses++;
+            spec["clusterIP"] = address;
+            spec["clusterIPs"] = new JsonArray(address);
+        }
+    }
+
+    /// <summary>
+    /// An update that leaves the cluster IP empty keeps the allocated one, as the API server's service
+    /// storage does.
+    /// </summary>
+    private static void KeepAllocatedAddresses(JsonObject existing, JsonObject next)
+    {
+        if (existing["spec"] is not JsonObject current || next["spec"] is not JsonObject spec)
+            return;
+        if (spec["clusterIP"]?.GetValue<string>() is not { Length: > 0 } && current["clusterIP"] is { } address)
+        {
+            spec["clusterIP"] = address.DeepClone();
+            spec["clusterIPs"] = current["clusterIPs"]?.DeepClone();
+        }
     }
 
     private bool Terminating(string ns) =>

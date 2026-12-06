@@ -26,7 +26,7 @@ public sealed partial class PoleE2EFixture
 
     public async Task<FunctionSdkTestImage> CreateGitOpsFunctionImageAsync(CancellationToken ct)
     {
-        var image = await FunctionSdkTestImage.CreateAsync(_lab, Identity, ct);
+        var image = await FunctionSdkTestImage.CreateAsync(Lab, Identity, ct);
         _gitOpsImages.Add(image);
         return image;
     }
@@ -129,7 +129,7 @@ public sealed partial class PoleE2EFixture
                     .CountDocumentsAsync(filter, cancellationToken: ct));
             var placement = await GitOpsPlacementAsync(ids[kind], ct);
             var ns = await GitOpsNamespaceAsync(placement, ct);
-            var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+            var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                 ns,
                 labelSelector: $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}",
                 cancellationToken: ct);
@@ -144,7 +144,7 @@ public sealed partial class PoleE2EFixture
     {
         var placement = await GitOpsPlacementAsync(clusterId, ct);
         var ns = await GitOpsNamespaceAsync(placement, ct);
-        VerifyOwnedNamespace(await _kubernetes.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
+        VerifyOwnedNamespace(await KubernetesClient.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
         var name = $"pg-{clusterId}";
         string? secretName = null;
         await TestWait.UntilAsync(
@@ -152,7 +152,7 @@ public sealed partial class PoleE2EFixture
             {
                 try
                 {
-                    var cluster = await _kubernetes.CustomObjects.GetNamespacedCustomObjectAsync<JsonElement>(
+                    var cluster = await KubernetesClient.CustomObjects.GetNamespacedCustomObjectAsync<JsonElement>(
                         "postgresql.cnpg.io",
                         "v1",
                         ns,
@@ -166,7 +166,7 @@ public sealed partial class PoleE2EFixture
                     if (!cluster.TryGetProperty("status", out var status) ||
                         !status.TryGetProperty("currentPrimary", out var primary))
                         return false;
-                    var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+                    var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                         ns,
                         labelSelector: $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}",
                         cancellationToken: phase);
@@ -194,7 +194,7 @@ public sealed partial class PoleE2EFixture
             TimeSpan.FromSeconds(2));
 
         Assert.False(string.IsNullOrEmpty(secretName));
-        var secret = await _kubernetes.CoreV1.ReadNamespacedSecretAsync(secretName, ns, cancellationToken: ct);
+        var secret = await KubernetesClient.CoreV1.ReadNamespacedSecretAsync(secretName, ns, cancellationToken: ct);
         Assert.Equal("postgres", Encoding.UTF8.GetString(secret.Data["username"]));
         Assert.True(
             CryptographicOperations.FixedTimeEquals(
@@ -211,7 +211,7 @@ public sealed partial class PoleE2EFixture
     {
         using var process = new Process
         {
-            StartInfo = new ProcessStartInfo(_kubernetesTarget.KubectlPath)
+            StartInfo = new ProcessStartInfo(KubernetesTarget.KubectlPath)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -220,7 +220,7 @@ public sealed partial class PoleE2EFixture
                 RedirectStandardError = true,
             },
         };
-        foreach (var argument in _kubernetesTarget.KubectlSelectionArguments)
+        foreach (var argument in KubernetesTarget.KubectlSelectionArguments)
             process.StartInfo.ArgumentList.Add(argument);
         foreach (var argument in new[]
                  {
@@ -296,7 +296,7 @@ public sealed partial class PoleE2EFixture
         // with UID preconditions. Successful lifecycle scenarios use the production reviewed deletion flow.
         var selector = $"{TestRunIdentity.OwnerLabel}={TestRunIdentity.Owner}," +
             $"{TestRunIdentity.WorktreeLabel}={Identity.WorktreeId},{TestRunIdentity.RunLabel}={Identity.RunId}";
-        var namespaces = await _kubernetes.CoreV1.ListNamespaceAsync(labelSelector: selector, cancellationToken: ct);
+        var namespaces = await KubernetesClient.CoreV1.ListNamespaceAsync(labelSelector: selector, cancellationToken: ct);
         await using var cleanup = new TestResourceScope("GitOps fixture namespaces", timings: _timings);
         foreach (var ns in namespaces.Items)
             cleanup.Defer(
@@ -310,7 +310,7 @@ public sealed partial class PoleE2EFixture
                     VerifyOwnedNamespace(current, ns.Metadata.Uid);
                     try
                     {
-                        await _kubernetes.CoreV1.DeleteNamespaceAsync(
+                        await KubernetesClient.CoreV1.DeleteNamespaceAsync(
                             ns.Metadata.Name,
                             body: new V1DeleteOptions { Preconditions = new V1Preconditions { Uid = ns.Metadata.Uid } },
                             cancellationToken: token);

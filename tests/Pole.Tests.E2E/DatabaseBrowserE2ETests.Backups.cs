@@ -15,6 +15,7 @@ namespace Pole.Tests.E2E;
 public sealed partial class DatabaseBrowserE2ETests
 {
     [Fact]
+    [RequiresDataPlane]
     public async Task Tenant_can_restore_an_older_copy_and_a_selected_time_after_deleting_the_source()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(45));

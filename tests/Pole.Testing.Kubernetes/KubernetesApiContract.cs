@@ -17,8 +17,9 @@ namespace Pole.Testing.Kubernetes;
 /// <remarks>
 /// Derived classes supply a client and an empty namespace for each test. The fake runs these scenarios
 /// in every pull request and the lab runs them nightly, so a divergence fails a run instead of hiding.
-/// Scenarios use only the client and resources without controllers in the lab: Secrets and the
-/// ServiceMonitor custom resource, which no operator reconciles there.
+/// Scenarios use only the client and resources whose controllers do not change what they check:
+/// Secrets, ConfigMaps, Services, ServiceAccounts and the ServiceMonitor custom resource, which no
+/// operator reconciles in the lab.
 /// </remarks>
 public abstract class KubernetesApiContract
 {
@@ -196,13 +197,7 @@ public abstract class KubernetesApiContract
         await Client.CoreV1.CreateNamespacedConfigMapAsync(
             new V1ConfigMap { Metadata = new V1ObjectMeta { Name = "settings" } },
             Namespace);
-        await Client.CoreV1.CreateNamespacedServiceAsync(
-            new V1Service
-            {
-                Metadata = new V1ObjectMeta { Name = "web" },
-                Spec = new V1ServiceSpec { Ports = [new V1ServicePort { Port = 80 }] },
-            },
-            Namespace);
+        await Client.CoreV1.CreateNamespacedServiceAsync(Service("web"), Namespace);
         await Client.CoreV1.CreateNamespacedServiceAccountAsync(
             new V1ServiceAccount { Metadata = new V1ObjectMeta { Name = "worker" } },
             Namespace);
@@ -214,6 +209,43 @@ public abstract class KubernetesApiContract
         Assert.Equal(("Status", "Success"), (configMap.Kind, configMap.Status));
         Assert.Equal("web", service.Metadata.Name);
         Assert.Equal("worker", account.Metadata.Name);
+    }
+
+    [Fact]
+    public async Task A_service_gets_a_cluster_ip_that_a_replace_without_one_keeps()
+    {
+        var created = await Client.CoreV1.CreateNamespacedServiceAsync(Service("web"), Namespace);
+        var resubmitted = Service("web");
+        resubmitted.Metadata.Labels = new Dictionary<string, string> { ["tier"] = "web" };
+
+        var replaced = await Client.CoreV1.ReplaceNamespacedServiceAsync(resubmitted, "web", Namespace);
+
+        Assert.Equal("ClusterIP", created.Spec.Type);
+        Assert.False(string.IsNullOrEmpty(created.Spec.ClusterIP));
+        Assert.Equal([created.Spec.ClusterIP], created.Spec.ClusterIPs);
+        Assert.Equal(created.Spec.ClusterIP, replaced.Spec.ClusterIP);
+        Assert.Equal(created.Spec.ClusterIPs, replaced.Spec.ClusterIPs);
+        Assert.Equal("web", replaced.Metadata.Labels["tier"]);
+    }
+
+    [Fact]
+    public async Task The_server_reports_its_version_and_answers_access_reviews_without_storing_them()
+    {
+        var version = await Client.Version.GetCodeAsync();
+        var review = await Client.AuthorizationV1.CreateSelfSubjectAccessReviewAsync(
+            new V1SelfSubjectAccessReview
+            {
+                Spec = new V1SelfSubjectAccessReviewSpec
+                {
+                    ResourceAttributes = new V1ResourceAttributes { Resource = "namespaces", Verb = "get" },
+                },
+            });
+
+        Assert.StartsWith("v1.", version.GitVersion, StringComparison.Ordinal);
+        Assert.False(string.IsNullOrEmpty(version.Major));
+        Assert.True(review.Status.Allowed);
+        Assert.Equal("namespaces", review.Spec.ResourceAttributes.Resource);
+        Assert.Null(review.Metadata?.Uid);
     }
 
     [Fact]
@@ -395,6 +427,12 @@ public abstract class KubernetesApiContract
             ["selector"] = new Dictionary<string, object?>
                 { ["matchLabels"] = new Dictionary<string, string> { ["app"] = name } },
         },
+    };
+
+    private static V1Service Service(string name) => new()
+    {
+        Metadata = new V1ObjectMeta { Name = name },
+        Spec = new V1ServiceSpec { Ports = [new V1ServicePort { Port = 80 }] },
     };
 
     private static V1Secret Secret(string name, string? ns = null) => new()

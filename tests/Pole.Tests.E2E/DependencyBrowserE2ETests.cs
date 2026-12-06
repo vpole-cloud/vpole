@@ -18,7 +18,8 @@ public sealed class DependencyBrowserE2ETests(
 {
     private readonly TestTimings _timings = new(typeof(DependencyBrowserE2ETests));
 
-    [SourceBuildFact]
+    [Fact]
+    [RequiresDataPlane]
     public async Task
         Application_dependencies_restore_partial_steps_and_allow_real_SQL_and_Redis_only_after_network_declarations()
     {

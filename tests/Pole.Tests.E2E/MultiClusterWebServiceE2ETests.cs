@@ -26,7 +26,7 @@ public sealed class MultiClusterWebServiceE2ETests(
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
     private readonly TestTimings _timings = new(typeof(MultiClusterWebServiceE2ETests));
 
-    [KubernetesFact("multi-cluster", "monitoring")]
+    [Fact]
     public async Task Two_target_reconciliation_isolates_failure_and_retries_only_failed_target()
     {
         using var caseTiming = _timings.Measure("e2e.case");
@@ -37,9 +37,9 @@ public sealed class MultiClusterWebServiceE2ETests(
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         var cancellationToken = timeout.Token;
         var lab = fixture.LabState;
-        Assert.Equal("full", lab.Profile);
         var labA = lab.GetRequiredTarget("workload-a");
         var labB = lab.GetRequiredTarget("workload-b");
+        Assert.True(labA.HasCapability("multi-cluster") && labB.HasCapability("multi-cluster"));
         using var clientA = new KubernetesClient(labA.CreateConfiguration());
         using var clientB = new KubernetesClient(labB.CreateConfiguration());
         var resources = new TestResourceScope("multi-cluster WebService E2E", timings: _timings);

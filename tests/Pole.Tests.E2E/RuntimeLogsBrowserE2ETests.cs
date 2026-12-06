@@ -21,7 +21,8 @@ public sealed class RuntimeLogsBrowserE2ETests(
 {
     private readonly TestTimings _timings = new(typeof(RuntimeLogsBrowserE2ETests));
 
-    [KubernetesFact("multi-cluster")]
+    [Fact]
+    [RequiresDataPlane]
     public async Task Runtime_logs_select_owned_containers_stop_on_replacement_and_isolate_transport_outage()
     {
         using var caseTiming = _timings.Measure("e2e.case");

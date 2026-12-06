@@ -118,6 +118,21 @@ public sealed class KubernetesLabState
                 $"Kubernetes lab target '{key.Trim()}' does not exist in profile '{Profile}'.");
     }
 
+    /// <summary>
+    /// Describes targets that are not a lab instance, such as fake clusters served in the test process,
+    /// with the same shape as a loaded lab.
+    /// </summary>
+    public static KubernetesLabState Create(
+        string profile,
+        IReadOnlyList<KubernetesLabTarget> targets,
+        KubernetesLabRuntime runtime,
+        KubernetesLabRegistry registry)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profile);
+        ArgumentNullException.ThrowIfNull(targets);
+        return new KubernetesLabState("", $"{profile}-{Guid.NewGuid():N}", profile, runtime, registry, null, null, targets);
+    }
+
     public static KubernetesLabState Load(string statePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(statePath);

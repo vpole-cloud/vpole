@@ -25,7 +25,7 @@ public sealed partial class PoleE2EFixture
         {
             var placement = await GitOpsPlacementAsync(ids[kind], ct);
             var ns = await GitOpsNamespaceAsync(placement, ct);
-            VerifyOwnedNamespace(await _kubernetes.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
+            VerifyOwnedNamespace(await KubernetesClient.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
             namespaces.Add(ns);
         }
 
@@ -34,11 +34,11 @@ public sealed partial class PoleE2EFixture
         var policies = 0;
         foreach (var ns in namespaces)
         {
-            claims += (await _kubernetes.CoreV1.ListNamespacedPersistentVolumeClaimAsync(ns, cancellationToken: ct))
+            claims += (await KubernetesClient.CoreV1.ListNamespacedPersistentVolumeClaimAsync(ns, cancellationToken: ct))
                 .Items.Count;
-            ingresses += (await _kubernetes.NetworkingV1.ListNamespacedIngressAsync(ns, cancellationToken: ct)).Items
+            ingresses += (await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(ns, cancellationToken: ct)).Items
                 .Count;
-            policies += (await _kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(ns, cancellationToken: ct))
+            policies += (await KubernetesClient.NetworkingV1.ListNamespacedNetworkPolicyAsync(ns, cancellationToken: ct))
                 .Items.Count;
         }
 

@@ -75,6 +75,13 @@ public sealed record FakeKubernetesResourceType(
         yield return Type("rbac.authorization.k8s.io", "v1", "rolebindings", "RoleBinding", status: false);
         yield return Type("rbac.authorization.k8s.io", "v1", "clusterroles", "ClusterRole", namespaced: false, status: false);
         yield return Type(
+            "authorization.k8s.io",
+            "v1",
+            "selfsubjectaccessreviews",
+            "SelfSubjectAccessReview",
+            namespaced: false,
+            status: false);
+        yield return Type(
             "rbac.authorization.k8s.io",
             "v1",
             "clusterrolebindings",

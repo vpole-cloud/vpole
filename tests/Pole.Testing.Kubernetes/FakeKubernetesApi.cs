@@ -19,8 +19,9 @@ namespace Pole.Testing.Kubernetes;
 /// <para>
 /// The fake stores objects and applies the server rules that production code depends on: server-owned
 /// metadata, optimistic concurrency, delete preconditions, finalizers, status and scale
-/// subresources, selectors, pagination and watches. No controller runs: workload readiness, namespace
-/// finalization and other cluster behavior happen only when a test calls the matching method.
+/// subresources, selectors, pagination and watches. No controller runs unless a host calls
+/// <see cref="SimulateControllers"/>: in unit tests workload readiness, namespace finalization and other
+/// cluster behavior happen only when a test calls the matching method.
 /// </para>
 /// <para>
 /// Creating an object requires its namespace, as on a real cluster: call <see cref="AddNamespace"/>
@@ -294,7 +295,11 @@ public sealed partial class FakeKubernetesApi
 
         FakeKubernetesResponse response;
         lock (_lock)
+        {
             response = request.Answer(Handle(request));
+            ReconcileAfter(request, response);
+        }
+
         while (Take(request, FakeKubernetesGatePoint.AfterHandling) is { } after)
             await after.Gate!.PassAsync(cancellationToken);
         return response;
