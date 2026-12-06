@@ -93,7 +93,7 @@ public sealed partial class FakeKubernetesApi
     {
         var gate = new FakeKubernetesGate();
         lock (_lock)
-            _interceptions.Add(new Interception(match, point, 1, null, gate));
+            _interceptions.Add(new Interception(match, point, 1, null, gate, null));
         return gate;
     }
 
@@ -120,7 +120,20 @@ public sealed partial class FakeKubernetesApi
     {
         var response = new FakeKubernetesResponse(status, Json, body, null);
         lock (_lock)
-            _interceptions.Add(new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, response, null));
+            _interceptions.Add(new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, response, null, null));
+    }
+
+    /// <summary>
+    /// Fails matching requests in transport, as an unreachable API server would; state does not change.
+    /// </summary>
+    public void Disconnect(Func<FakeKubernetesRequest, bool>? match = null, int times = int.MaxValue)
+    {
+        var failure = new HttpRequestException(
+            HttpRequestError.ConnectionError,
+            "Connection refused (fake-kubernetes.test:80)");
+        lock (_lock)
+            _interceptions.Add(
+                new Interception(match ?? (_ => true), FakeKubernetesGatePoint.BeforeHandling, times, null, null, failure));
     }
 
     /// <summary>Sets the text returned for the pod's log subresource.</summary>
@@ -206,6 +219,22 @@ public sealed partial class FakeKubernetesApi
         }
     }
 
+    /// <summary>Changes a stored object of a registered type as a controller or another actor would.</summary>
+    /// <returns>The stored object, or <see langword="null"/> when removing its last finalizer deleted it.</returns>
+    public JsonObject? Modify(string apiVersion, string plural, string? ns, string name, Action<JsonObject> change)
+    {
+        lock (_lock)
+        {
+            var type = Type(apiVersion, plural);
+            var key = Key(type, ns, name);
+            var existing = _objects.GetValueOrDefault(key) ??
+                throw new InvalidOperationException($"{type.Kind} '{name}' does not exist in the fake.");
+            var candidate = (JsonObject)existing.DeepClone();
+            change(candidate);
+            return Commit(type, key, existing, candidate, CommitScope.Everything)?.DeepClone().AsObject();
+        }
+    }
+
     /// <summary>
     /// Deletes a stored object as another actor would. Finalizers and namespace termination still apply.
     /// </summary>
@@ -256,6 +285,8 @@ public sealed partial class FakeKubernetesApi
         // Interceptions apply in registration order until one of them answers the request.
         while (Take(request, FakeKubernetesGatePoint.BeforeHandling) is { } before)
         {
+            if (before.Failure is { } failure)
+                throw failure;
             if (before.Response is { } injected)
                 return request.Answer(injected);
             await before.Gate!.PassAsync(cancellationToken);
@@ -398,7 +429,8 @@ public sealed partial class FakeKubernetesApi
         FakeKubernetesGatePoint Point,
         int Remaining,
         FakeKubernetesResponse? Response,
-        FakeKubernetesGate? Gate
+        FakeKubernetesGate? Gate,
+        Exception? Failure
     );
 
     private sealed class Handler(

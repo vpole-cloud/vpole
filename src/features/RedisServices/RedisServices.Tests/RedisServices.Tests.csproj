@@ -25,6 +25,7 @@
         <ProjectReference Include="..\..\Quotas\Quotas.Contracts\Quotas.Contracts.csproj"/>
         <ProjectReference Include="..\..\Quotas\Quotas.Application\Quotas.Application.csproj"/>
         <ProjectReference Include="..\..\ResourceDeployments\ResourceDeployments.Contracts\ResourceDeployments.Contracts.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
     </ItemGroup>
 
 </Project>

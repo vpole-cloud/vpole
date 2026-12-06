@@ -191,6 +191,32 @@ public abstract class KubernetesApiContract
     }
 
     [Fact]
+    public async Task Immediate_delete_returns_a_status_or_the_object_depending_on_the_resource()
+    {
+        await Client.CoreV1.CreateNamespacedConfigMapAsync(
+            new V1ConfigMap { Metadata = new V1ObjectMeta { Name = "settings" } },
+            Namespace);
+        await Client.CoreV1.CreateNamespacedServiceAsync(
+            new V1Service
+            {
+                Metadata = new V1ObjectMeta { Name = "web" },
+                Spec = new V1ServiceSpec { Ports = [new V1ServicePort { Port = 80 }] },
+            },
+            Namespace);
+        await Client.CoreV1.CreateNamespacedServiceAccountAsync(
+            new V1ServiceAccount { Metadata = new V1ObjectMeta { Name = "worker" } },
+            Namespace);
+
+        var configMap = await Client.CoreV1.DeleteNamespacedConfigMapAsync("settings", Namespace);
+        var service = await Client.CoreV1.DeleteNamespacedServiceAsync("web", Namespace);
+        var account = await Client.CoreV1.DeleteNamespacedServiceAccountAsync("worker", Namespace);
+
+        Assert.Equal(("Status", "Success"), (configMap.Kind, configMap.Status));
+        Assert.Equal("web", service.Metadata.Name);
+        Assert.Equal("worker", account.Metadata.Name);
+    }
+
+    [Fact]
     public async Task List_applies_label_and_field_selectors_and_pages_with_continue()
     {
         foreach (var (name, tier) in new[] { ("a", "web"), ("b", "db"), ("c", null), ("d", "web") })

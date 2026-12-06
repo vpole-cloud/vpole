@@ -30,6 +30,12 @@ public sealed record FakeKubernetesResourceType(
 
     internal bool HasScale => BuiltIn && Plural is "deployments" or "statefulsets" or "replicasets";
 
+    /// <summary>
+    /// Whether a delete that removes the object at once returns it; other built-in types return a Status.
+    /// </summary>
+    internal bool ReturnsDeletedObject => !BuiltIn || Plural is "pods" or "services" or "serviceaccounts"
+        or "persistentvolumeclaims" or "persistentvolumes" or "storageclasses";
+
     internal static IEnumerable<FakeKubernetesResourceType> BuiltIns()
     {
         static FakeKubernetesResourceType Type(

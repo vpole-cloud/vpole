@@ -27,8 +27,9 @@ public sealed class RedisKubernetesTests(
 ) : KubernetesIntegrationTestBase(fixture)
 {
     [KubernetesFact]
-    public async Task Lifecycle_creates_a_ready_instance_updates_compute_and_deletes_resources()
+    public async Task Apply_creates_an_instance_that_becomes_ready_and_answers_ping()
     {
+        // Reapply, compute updates and deletion are covered against the fake in RedisKubernetesApplyTests.
         var (redis, storage, compute) = BuildTestRedis("redis-k8s");
         var redisInKubernetes = redis.ToKubernetes(
             NamespaceName,
@@ -44,83 +45,23 @@ public sealed class RedisKubernetesTests(
                 redis.Id,
                 "deployment-44"));
 
-        await RedisKubernetesResourceManager.CreateAsync(Kubernetes, redisInKubernetes);
-
-        var statefulSet = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(redis.Name, NamespaceName);
-        var service = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(
-            RedisInKubernetes.BuildServiceName(redis.Name),
-            NamespaceName);
-
+        var outcome = await RedisKubernetesResourceManager.ApplyAsync(
+            Kubernetes,
+            redisInKubernetes,
+            RedisResourceDeploymentMetadata.Create("deployment-44", "cell-44", "target-44", 1, DateTime.UtcNow));
+        Assert.IsType<RedisKubernetesApplied>(outcome.Value);
         await WaitForStatefulSetReadyAsync(redis.Name);
 
-        TimeSpan pong;
-        await using (var portForward = await KubernetesPortForwardSession.StartAsync(
-                         Target,
-                         NamespaceName,
-                         $"service/{RedisInKubernetes.BuildServiceName(redis.Name)}",
-                         remotePort: 6379))
-        await using (var connection = await ConnectionMultiplexer.ConnectAsync(
-                         $"127.0.0.1:{portForward.LocalPort},connectTimeout=15000,syncTimeout=15000,abortConnect=false"))
-        {
-            pong = await connection.GetDatabase().PingAsync();
-        }
+        await using var portForward = await KubernetesPortForwardSession.StartAsync(
+            Target,
+            NamespaceName,
+            $"service/{RedisInKubernetes.BuildServiceName(redis.Name)}",
+            remotePort: 6379);
+        await using var connection = await ConnectionMultiplexer.ConnectAsync(
+            $"127.0.0.1:{portForward.LocalPort},connectTimeout=15000,syncTimeout=15000,abortConnect=false");
+        var pong = await connection.GetDatabase().PingAsync();
 
-        Assert.Equal("redis:8-alpine", statefulSet.Spec.Template.Spec.Containers.Single().Image);
-        Assert.Equal("None", service.Spec.ClusterIP);
-        Assert.Equal("redis", service.Spec.Ports.Single().Name);
         Assert.True(pong > TimeSpan.Zero);
-
-        var updatedCompute = compute with
-        {
-            ComputeProfileRevision = compute.ComputeProfileRevision + 1,
-            Requests = new ResourceDeploymentComputeResourceValues(1000, 256),
-            Limits = new ResourceDeploymentComputeResourceValues(2000, 512),
-        };
-
-        await RedisKubernetesResourceManager.ReplaceAsync(
-            Kubernetes,
-            redis.ToKubernetes(
-                NamespaceName,
-                storage,
-                updatedCompute,
-                new WorkloadIdentityLabels(
-                    redis.TenantId,
-                    redis.ResourceGroupId,
-                    "scope-44",
-                    "cell-44",
-                    "target-44",
-                    "Redis",
-                    redis.Id,
-                    "deployment-44")));
-
-        var updatedStatefulSet = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(redis.Name, NamespaceName);
-        var updatedService = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(
-            RedisInKubernetes.BuildServiceName(redis.Name),
-            NamespaceName);
-        var container = updatedStatefulSet.Spec.Template.Spec.Containers.Single();
-
-        Assert.Equal("1", container.Resources.Requests["cpu"].ToString());
-        Assert.Equal("256Mi", container.Resources.Requests["memory"].ToString());
-        Assert.Equal("2", container.Resources.Limits["cpu"].ToString());
-        Assert.Equal("512Mi", container.Resources.Limits["memory"].ToString());
-        Assert.Equal(NamespaceName, updatedService.Metadata.NamespaceProperty);
-
-        await RedisKubernetesResourceManager.DeleteAsync(Kubernetes, redis.Name, NamespaceName);
-
-        await Task.WhenAll(
-            AssertResourceDeletedAsync(
-                $"StatefulSet/{redis.Name}",
-                () => Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(redis.Name, NamespaceName)),
-            AssertResourceDeletedAsync(
-                $"PersistentVolumeClaim/redis-data-{redis.Name}-0",
-                () => Kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
-                    $"redis-data-{redis.Name}-0",
-                    NamespaceName)),
-            AssertResourceDeletedAsync(
-                $"Service/{RedisInKubernetes.BuildServiceName(redis.Name)}",
-                () => Kubernetes.CoreV1.ReadNamespacedServiceAsync(
-                    RedisInKubernetes.BuildServiceName(redis.Name),
-                    NamespaceName)));
     }
 
     [KubernetesFact]

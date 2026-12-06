@@ -400,6 +400,22 @@ public sealed class FakeKubernetesApiTests
         },
     };
 
+    [Fact]
+    public async Task Disconnect_fails_in_transport_without_changing_state()
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Ns);
+        using var client = api.CreateClient();
+        api.Disconnect(request => request.Verb == "create", times: 1);
+
+        var failure = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.CoreV1.CreateNamespacedSecretAsync(Secret("db"), Ns));
+        await client.CoreV1.CreateNamespacedSecretAsync(Secret("db"), Ns);
+
+        Assert.Equal(HttpRequestError.ConnectionError, failure.HttpRequestError);
+        Assert.Null(api.Requests[0].ResponseStatus);
+        Assert.Single(api.List<V1Secret>(Ns));
+    }
+
     private static JsonElement Cluster(string name, int instances = 1) => JsonSerializer.SerializeToElement(
         new
         {

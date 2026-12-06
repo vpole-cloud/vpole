@@ -45,6 +45,64 @@ public sealed class SecretProjectionTargetTests
     }
 
     [Fact]
+    public async Task Rotation_drift_and_recreation_are_repaired_and_revocation_deletes_the_projection()
+    {
+        using var fixture = new Fixture();
+        fixture.Secret = SecretFactory.CreateManaged(
+            "secret",
+            "tenant",
+            "group",
+            "scope",
+            "credentials",
+            "test",
+            ["username", "password"],
+            fixture.Binding,
+            KubernetesSecretType.BasicAuthentication,
+            DateTime.UtcNow);
+
+        async Task Apply(string password) => Assert.IsType<SecretProjectionTargetSucceeded>(
+            (await fixture.Target.ApplyAsync(
+                fixture.Projection,
+                _ => Task.FromResult<SecretProjectionManifestOutcome>(
+                    SecretProjectionManifest.Create(
+                        fixture.Projection,
+                        fixture.Binding,
+                        new Dictionary<string, string> { ["username"] = "user", ["password"] = password })),
+                default)).Value);
+
+        await Apply("initial");
+        var initial = fixture.Current!;
+        fixture.Secret = fixture.Secret.Rotate(["username", "password"], DateTime.UtcNow);
+        await Apply("rotated");
+        var rotated = fixture.Current!;
+        // Values drift under unchanged metadata, so only a full write repairs them.
+        fixture.Modify(secret => secret.Data["password"] = "drifted"u8.ToArray());
+        await Apply("rotated");
+        var dataRepaired = fixture.Current!;
+        fixture.Modify(secret => secret.Metadata.Annotations["pole.io/secret-revision"] = "999999999");
+        await Apply("rotated");
+        var repaired = fixture.Current!;
+        fixture.Api.Delete<V1Secret>(repaired.Metadata.NamespaceProperty, repaired.Metadata.Name);
+        await Apply("rotated");
+        var recreated = fixture.Current!;
+        var revision = fixture.Secret.Revision.ToString();
+        fixture.Secret = fixture.Secret.Detach(fixture.Binding.Id, DateTime.UtcNow);
+        var revoked = await fixture.Target.DeleteAsync(fixture.Projection, default);
+
+        Assert.Equal("kubernetes.io/basic-auth", initial.Type);
+        Assert.Equal("initial", Encoding.UTF8.GetString(initial.Data["password"]));
+        Assert.Equal(initial.Metadata.Uid, rotated.Metadata.Uid);
+        Assert.Equal("rotated", Encoding.UTF8.GetString(rotated.Data["password"]));
+        Assert.Equal("rotated", Encoding.UTF8.GetString(dataRepaired.Data["password"]));
+        Assert.Equal("rotated", Encoding.UTF8.GetString(repaired.Data["password"]));
+        Assert.Equal(revision, repaired.Metadata.Annotations["pole.io/secret-revision"]);
+        Assert.NotEqual(initial.Metadata.Uid, recreated.Metadata.Uid);
+        Assert.Equal("rotated", Encoding.UTF8.GetString(recreated.Data["password"]));
+        Assert.IsType<SecretProjectionTargetSucceeded>(revoked.Value);
+        Assert.Null(fixture.Current);
+    }
+
+    [Fact]
     public async Task Cleanup_preserves_current_binding_and_revoked_delete_uses_uid_and_resource_version()
     {
         using var fixture = new Fixture();

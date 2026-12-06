@@ -391,9 +391,9 @@ public sealed partial class FakeKubernetesApi
                 preconditions?["resourceVersion"]?.GetValue<string>()) is { } conflict)
             return conflict;
         var result = RequestDeletion(route.Type, key, existing);
-        // Built-in objects removed at once are reported with a Status; pending deletions, pods and
-        // custom resources return the object.
-        if (_objects.ContainsKey(key) || !route.Type.BuiltIn || route.Type.Plural == "pods")
+        // A pending deletion returns the object; an immediate one returns a Status unless the type
+        // reports the deleted object, as the API server's REST storage does per resource.
+        if (_objects.ContainsKey(key) || route.Type.ReturnsDeletedObject)
             return Ok(HttpStatusCode.OK, result);
         var success = new JsonObject
         {
