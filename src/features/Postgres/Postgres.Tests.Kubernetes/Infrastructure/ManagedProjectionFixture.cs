@@ -129,12 +129,6 @@ internal sealed class ManagedProjectionFixture : IDisposable
         _applied = true;
     }
 
-    public async Task ReleaseAsync()
-    {
-        _authority = null;
-        Assert.IsType<SecretProjectionTargetSucceeded>((await Target.DeleteAsync(Projection, default)).Value);
-    }
-
     private static string Id() => ObjectId.GenerateNewId().ToString();
 
     private sealed class SingleTargetProvider(

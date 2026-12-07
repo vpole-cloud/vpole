@@ -24,6 +24,7 @@
     <ItemGroup>
         <ProjectReference Include="..\..\src\api\Pole.AppHost\Pole.AppHost.csproj"/>
         <ProjectReference Include="..\..\src\api\Pole.Testing\Pole.Testing.csproj"/>
+        <ProjectReference Include="..\Pole.Testing.Kubernetes\Pole.Testing.Kubernetes.csproj"/>
         <ProjectReference Include="..\Pole.Tests.E2E.GitHubStub\Pole.Tests.E2E.GitHubStub.csproj"/>
     </ItemGroup>
 

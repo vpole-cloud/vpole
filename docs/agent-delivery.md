@@ -142,7 +142,7 @@ selected lanes. Unknown or unproven changes retain behavioral verification.
 
 The default `python3 scripts/quality_gate.py run --profile pr` selects these obligations; mixed
 changes take their union. `--profile full` explicitly forces every lane, including Kubernetes and
-Aspire E2E, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
+Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
 PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
 Unselected jobs are **not required**, not passed tests. The stable `Required verification` CI job rejects failed, cancelled, missing or
 skipped selected jobs. Configure branch protection to require that aggregate check.
@@ -170,9 +170,11 @@ Complete generated evidence requires the requested mode and exactly three distin
 checker validates its project inventory before building; local receipt admission and the CI job
 validate the produced report independently. Formatting-only reports cannot satisfy complete mode.
 
-Every **selected** suite runs without filters and must have zero failures/skips. Missing prerequisites,
-expected failures and baseline failures block the selected lane. The `pr` behavioral profile proves
-Fast, Services and frontend; it does not prove live Kubernetes/E2E behavior.
+Every **selected** suite runs without filters and must have zero failures/skips. The only filter is
+the gate's E2E stub lane, which excludes `Requires=DataPlane` scenarios and verifies that it ran every
+other listed test method. Missing prerequisites, expected failures and baseline failures block the
+selected lane. The `pr` behavioral profile proves Fast, Services, E2E on stub clusters and frontend;
+it does not prove live Kubernetes behavior or data-plane E2E scenarios.
 
 Both profiles discover projects from Pole.slnx and run restore/build once, followed by bounded
 concurrent project execution with coverage. Local defaults are Fast 4, Services 2, Kubernetes 1,

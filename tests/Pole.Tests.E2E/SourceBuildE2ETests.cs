@@ -26,7 +26,8 @@ public sealed class SourceBuildE2ETests(
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
     private readonly TestTimings _timings = new(typeof(SourceBuildE2ETests));
 
-    [SourceBuildFact]
+    [Fact]
+    [RequiresDataPlane]
     public async Task Browser_git_creation_and_global_search_reach_the_same_source_built_resource()
     {
         using var caseTiming = _timings.Measure("e2e.case");
@@ -552,7 +553,8 @@ public sealed class SourceBuildE2ETests(
         Assert.True(string.IsNullOrEmpty(overflow), $"The {viewport}/{section}/{theme} page overflows: {overflow}.");
     }
 
-    [SourceBuildFact]
+    [Fact]
+    [RequiresDataPlane]
     public async Task Source_build_uses_the_exact_repository_commit_pushes_an_artifact_and_records_release_provenance()
     {
         using var caseTiming = _timings.Measure("e2e.case");

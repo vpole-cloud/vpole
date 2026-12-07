@@ -35,16 +35,14 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     private readonly string _githubClientSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private readonly string _keycloakAdminPassword = $"E2e-{Guid.NewGuid():N}-1!";
     private readonly TcpListener _keycloakPortReservation = ReserveTcpPort();
-    private readonly IKubernetes _kubernetes;
+    private IKubernetes? _kubernetesClient;
     private readonly string _kubernetesNamespacePrefix;
     private readonly Dictionary<string, RecordedNamespace> _kubernetesNamespaces = new(StringComparer.Ordinal);
-    private readonly KubernetesLabTarget _kubernetesTarget;
-    private readonly SelectedKubernetesLab _lab;
-    private readonly KubernetesLabServices _labServices;
+    private E2eKubernetes? _clusters;
+    private SelectedKubernetesLab? _selection;
     private readonly string _mongoPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private readonly string _rabbitMqPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private readonly List<TcpListener> _realtimeReplicaPortReservations = [];
-    private readonly KubernetesLabTarget _serviceTarget;
     private readonly CancellationTokenSource _shutdown = new(TimeSpan.FromMinutes(10));
     private readonly string _stubControlKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private readonly TestTimings _timings = new(typeof(PoleE2EFixture), fixture: true);
@@ -63,14 +61,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     public PoleE2EFixture()
     {
-        _lab = KubernetesLabSelection.RequireSelection();
-        _kubernetesTarget = _lab.Target;
-        _labServices = _lab.State.Services ?? throw new InvalidOperationException(
-            "The Aspire E2E suite requires a full Kubernetes lab with Harbor and BuildKit services.");
-        if (_labServices.Harbor.TargetKey != _labServices.BuildKit.TargetKey)
-            throw new InvalidOperationException("Harbor and BuildKit must belong to the same Kubernetes lab target.");
-        _serviceTarget = _lab.State.GetRequiredTarget(_labServices.Harbor.TargetKey);
-        _kubernetes = new Kubernetes(_kubernetesTarget.CreateConfiguration());
         // RuntimeCellNamespaceNameGenerator appends stable tenant/scope identities. Keep the
         // worktree at the front so recovery can also identify PVC-backed PVs after a namespace
         // has already disappeared.
@@ -95,7 +85,27 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     public string PlatformAdminAccessToken { get; private set; } = null!;
 
-    public KubernetesLabState LabState => _lab.State;
+    /// <summary>
+    /// The clusters of this run, described as a lab in either mode; tests do not depend on the mode.
+    /// </summary>
+    public KubernetesLabState LabState => Lab.State;
+
+    /// <summary>Whether this run deploys to stub clusters or to the lab; recorded with the run's evidence.</summary>
+    public E2eKubernetesMode KubernetesMode => _clusters?.Mode ?? E2eKubernetes.ResolveMode();
+
+    private SelectedKubernetesLab Lab =>
+        _selection ?? throw new InvalidOperationException("The E2E Kubernetes targets are not initialized.");
+
+    private KubernetesLabTarget KubernetesTarget => Lab.Target;
+
+    private IKubernetes KubernetesClient =>
+        _kubernetesClient ?? throw new InvalidOperationException("The E2E Kubernetes client is not initialized.");
+
+    /// <summary>The lab's Harbor and BuildKit; only lab runs have them.</summary>
+    private KubernetesLabServices LabServices => Lab.State.Services ?? throw new InvalidOperationException(
+        $"This scenario needs the lab's Harbor and BuildKit; run it with {E2eKubernetes.ModeEnvironmentVariable}=lab.");
+
+    private KubernetesLabTarget ServiceTarget => Lab.State.GetRequiredTarget(LabServices.Harbor.TargetKey);
     public TestRunIdentity Identity { get; } = TestRunIdentity.Create();
 
     private Uri HarborBaseAddress =>
@@ -208,8 +218,16 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             "fixture.e2e.cleanup.kubernetes-client.dispose",
             () =>
             {
-                _kubernetes.Dispose();
+                _kubernetesClient?.Dispose();
                 return Task.CompletedTask;
+            });
+        await AttemptAsync(
+            "stop stub clusters",
+            "fixture.e2e.cleanup.kubernetes-stub.stop",
+            async () =>
+            {
+                if (_clusters is not null)
+                    await _clusters.DisposeAsync();
             });
         await AttemptAsync(
             "dispose API client",
@@ -250,10 +268,18 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     private async Task InitializeCoreAsync()
     {
-        await StartLabServiceAccessAsync(_shutdown.Token);
-        using var credentialsTiming = _timings.Measure("fixture.e2e.credentials.prepare");
         _scratchDirectory = Path.Combine(Path.GetTempPath(), "pole-e2e", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_scratchDirectory);
+        using (_timings.Measure("fixture.e2e.kubernetes.start"))
+        {
+            _clusters = await E2eKubernetes.StartAsync(_scratchDirectory, _shutdown.Token);
+            _selection = _clusters.Selection;
+            _kubernetesClient = new Kubernetes(KubernetesTarget.CreateConfiguration());
+        }
+
+        if (_clusters.Mode == E2eKubernetesMode.Lab)
+            await StartLabServiceAccessAsync(_shutdown.Token);
+        using var credentialsTiming = _timings.Measure("fixture.e2e.credentials.prepare");
         var privateKeyPath = Path.Combine(_scratchDirectory, "github-app-private-key.pem");
         using (var rsa = RSA.Create(2048))
         {
@@ -286,7 +312,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 _kubernetesNamespacePrefix,
                 KeycloakPort,
                 _keycloakAdminPassword,
-                _harborCredentials!.Password,
+                _harborCredentials?.Password ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
                 _githubClientSecret,
                 _mongoPassword,
                 _rabbitMqPassword),
@@ -798,10 +824,10 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         var localPort = _stoppedBuildKitLocalPort ??
             throw new InvalidOperationException("BuildKit access has not been stopped.");
         _buildKitPortForward = await KubernetesPortForwardSession.StartAsync(
-            _serviceTarget,
-            _labServices.BuildKit.Namespace,
-            $"service/{_labServices.BuildKit.Service}",
-            _labServices.BuildKit.Port,
+            ServiceTarget,
+            LabServices.BuildKit.Namespace,
+            $"service/{LabServices.BuildKit.Service}",
+            LabServices.BuildKit.Port,
             cancellationToken,
             localPort);
         _stoppedBuildKitLocalPort = null;
@@ -903,11 +929,14 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             return;
         VerifyOwnedNamespace(existing, recorded.Uid);
 
-        var exitCode = await RunKubectlAsync(
-            ["wait", "--for=delete", $"namespace/{recorded.Name}", "--timeout=2m"],
+        await OwnedTestNamespace.WaitForRequestedDeletionAsync(
+            KubernetesClient,
+            recorded.Name,
+            recorded.Uid,
+            Identity,
+            $"on target '{KubernetesTarget.Key}'",
+            TimeSpan.FromMinutes(2),
             cancellationToken);
-        if (exitCode != 0)
-            throw new TimeoutException($"Kubernetes namespace '{recorded.Name}' was not deleted.");
     }
 
     public async Task WaitForNamespaceCreationAsync(
@@ -953,29 +982,48 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     }
 
 
-    public Task<JsonElement> GetWebServiceDeploymentAsync(
+    public async Task<JsonElement> GetWebServiceDeploymentAsync(
         string resourceGroupId,
         string webServiceName,
-        CancellationToken cancellationToken) => ReadKubectlJsonAsync(
-        ["get", "deployment", webServiceName, "--namespace", GetNamespaceName(resourceGroupId), "--output=json"],
-        cancellationToken);
+        CancellationToken cancellationToken) => ToJson(
+        await KubernetesClient.AppsV1.ReadNamespacedDeploymentAsync(
+            webServiceName,
+            GetNamespaceName(resourceGroupId),
+            cancellationToken: cancellationToken));
 
-    public Task<JsonElement> GetWebServiceConfigMapAsync(
+    public async Task<JsonElement> GetWebServiceConfigMapAsync(
         string resourceGroupId,
         string webServiceName,
-        CancellationToken cancellationToken) => ReadKubectlJsonAsync(
-        [
-            "get", "configmap", $"{webServiceName}-config", "--namespace", GetNamespaceName(resourceGroupId),
-            "--output=json",
-        ],
-        cancellationToken);
+        CancellationToken cancellationToken) => ToJson(
+        await KubernetesClient.CoreV1.ReadNamespacedConfigMapAsync(
+            $"{webServiceName}-config",
+            GetNamespaceName(resourceGroupId),
+            cancellationToken: cancellationToken));
 
     public async Task<bool> KubernetesSecretExistsAsync(
         string resourceGroupId,
         string secretName,
-        CancellationToken cancellationToken) => await RunKubectlAsync(
-        ["get", "secret", secretName, "--namespace", GetNamespaceName(resourceGroupId)],
-        cancellationToken) == 0;
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await KubernetesClient.CoreV1.ReadNamespacedSecretAsync(
+                secretName,
+                GetNamespaceName(resourceGroupId),
+                cancellationToken: cancellationToken);
+            return true;
+        }
+        catch (HttpOperationException exception) when (exception.Response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+    }
+
+    private static JsonElement ToJson<T>(T item)
+    {
+        using var document = JsonDocument.Parse(KubernetesJson.Serialize(item));
+        return document.RootElement.Clone();
+    }
 
     public async Task<string> CreateOwnedStorageObservationClassAsync(
         TestResourceScope resources,
@@ -993,7 +1041,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         if (!target.GetProperty("isDefault").GetBoolean() || !target.GetProperty("enabled").GetBoolean())
             throw new InvalidOperationException("Native observation fixtures require their enabled bootstrap target.");
 
-        var created = await _kubernetes.StorageV1.CreateStorageClassAsync(
+        var created = await KubernetesClient.StorageV1.CreateStorageClassAsync(
             new V1StorageClass
             {
                 Metadata = new V1ObjectMeta
@@ -1022,7 +1070,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 V1StorageClass current;
                 try
                 {
-                    current = await _kubernetes.StorageV1.ReadStorageClassAsync(name, cancellationToken: cleanup);
+                    current = await KubernetesClient.StorageV1.ReadStorageClassAsync(name, cancellationToken: cleanup);
                 }
                 catch (HttpOperationException exception) when
                     (exception.Response?.StatusCode == HttpStatusCode.NotFound)
@@ -1034,7 +1082,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                         current.Metadata.Labels?.TryGetValue(pair.Key, out var value) != true || value != pair.Value))
                     throw new InvalidOperationException(
                         "The observation StorageClass no longer matches exact test ownership.");
-                await _kubernetes.StorageV1.DeleteStorageClassAsync(
+                await KubernetesClient.StorageV1.DeleteStorageClassAsync(
                     name,
                     body: new V1DeleteOptions { Preconditions = new V1Preconditions { Uid = uid } },
                     cancellationToken: cleanup);
@@ -1066,7 +1114,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             = (await OwnedObservationPodsAsync(context, cancellationToken))
             .SingleOrDefault(item => item.Uid == podUid) ??
             throw new InvalidOperationException("The requested pod is not owned by the current test workload.");
-        await _kubernetes.CoreV1.DeleteNamespacedPodAsync(
+        await KubernetesClient.CoreV1.DeleteNamespacedPodAsync(
             pod.Name,
             context.Namespace,
             body: new V1DeleteOptions { GracePeriodSeconds = 0, Preconditions = new V1Preconditions { Uid = pod.Uid } },
@@ -1101,7 +1149,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             ? owned
             : throw new InvalidOperationException(
                 "No fixture-owned namespace was recorded for the requested workload.");
-        var nativeNamespace = await _kubernetes.CoreV1.ReadNamespaceAsync(recorded.Name, cancellationToken: ct);
+        var nativeNamespace = await KubernetesClient.CoreV1.ReadNamespaceAsync(recorded.Name, cancellationToken: ct);
         VerifyOwnedNamespace(nativeNamespace, recorded.Uid);
         // Namespace discovery remains an authenticated API read, independently of native labels.
         using var cellsRequest = CreateAuthenticatedRequest(
@@ -1141,16 +1189,16 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         CancellationToken ct)
     {
         VerifyOwnedNamespace(
-            await _kubernetes.CoreV1.ReadNamespaceAsync(context.Namespace, cancellationToken: ct),
+            await KubernetesClient.CoreV1.ReadNamespaceAsync(context.Namespace, cancellationToken: ct),
             context.NamespaceUid);
-        var controller = await _kubernetes.AppsV1.ReadNamespacedDeploymentAsync(
+        var controller = await KubernetesClient.AppsV1.ReadNamespacedDeploymentAsync(
             context.Name,
             context.Namespace,
             cancellationToken: ct);
         if (!Owns(controller.Metadata))
             throw new InvalidOperationException("The native controller no longer matches the test identity.");
         var selector = string.Join(',', context.Identity.ToDictionary().Select(pair => $"{pair.Key}={pair.Value}"));
-        var replicas = await _kubernetes.AppsV1.ListNamespacedReplicaSetAsync(
+        var replicas = await KubernetesClient.AppsV1.ListNamespacedReplicaSetAsync(
             context.Namespace,
             labelSelector: selector,
             limit: 100,
@@ -1162,7 +1210,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 owner.Controller == true && owner.Kind == "Deployment" && owner.Uid == controller.Metadata.Uid) == true)
             .Select(replica => replica.Metadata.Uid)
             .ToHashSet(StringComparer.Ordinal);
-        var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+        var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
             context.Namespace,
             labelSelector: selector,
             limit: 100,
@@ -1181,7 +1229,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             .OrderBy(pod => pod.Name, StringComparer.Ordinal)
             .ToArray();
         if (!await KubernetesWorkloadObservation.MatchesDeploymentBindingAsync(
-                _kubernetes,
+                KubernetesClient,
                 context.Name,
                 context.Namespace,
                 context.Identity,
@@ -1204,7 +1252,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             {
                 try
                 {
-                    var deployment = await _kubernetes.AppsV1.ReadNamespacedDeploymentAsync(
+                    var deployment = await KubernetesClient.AppsV1.ReadNamespacedDeploymentAsync(
                         name,
                         GetNamespaceName(groupId),
                         cancellationToken: phase);
@@ -1239,7 +1287,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         CancellationToken ct)
     {
         await using var forward = await KubernetesPortForwardSession.StartAsync(
-            _kubernetesTarget,
+            KubernetesTarget,
             GetNamespaceName(groupId),
             $"deployment/{name}",
             8080,
@@ -1392,7 +1440,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     {
         try
         {
-            return await _kubernetes.CoreV1.ReadNamespaceAsync(namespaceName, cancellationToken: cancellationToken);
+            return await KubernetesClient.CoreV1.ReadNamespaceAsync(namespaceName, cancellationToken: cancellationToken);
         }
         catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
         {
@@ -1422,18 +1470,20 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     private async Task StartLabServiceAccessAsync(CancellationToken cancellationToken)
     {
         using var timing = _timings.Measure("fixture.e2e.lab-service-access");
-        if (!string.Equals(_lab.State.Profile, "full", StringComparison.Ordinal))
+        if (!string.Equals(Lab.State.Profile, "full", StringComparison.Ordinal))
             throw new InvalidOperationException(
-                $"The Aspire E2E suite requires Kubernetes lab profile 'full', but '{_lab.State.Profile}' is active.");
+                $"The Aspire E2E suite requires Kubernetes lab profile 'full', but '{Lab.State.Profile}' is active.");
+        if (LabServices.Harbor.TargetKey != LabServices.BuildKit.TargetKey)
+            throw new InvalidOperationException("Harbor and BuildKit must belong to the same Kubernetes lab target.");
 
-        _harborCredentials = await ReadHarborCredentialsAsync(_labServices.Harbor.CredentialsPath, cancellationToken);
+        _harborCredentials = await ReadHarborCredentialsAsync(LabServices.Harbor.CredentialsPath, cancellationToken);
         using (_timings.Measure("fixture.e2e.harbor.forward.start"))
         {
             _harborPortForward = await KubernetesPortForwardSession.StartAsync(
-                _serviceTarget,
-                _labServices.Harbor.Namespace,
-                $"service/{_labServices.Harbor.Service}",
-                _labServices.Harbor.Port,
+                ServiceTarget,
+                LabServices.Harbor.Namespace,
+                $"service/{LabServices.Harbor.Service}",
+                LabServices.Harbor.Port,
                 cancellationToken);
         }
 
@@ -1442,10 +1492,10 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             using (_timings.Measure("fixture.e2e.buildkit.forward.start"))
             {
                 _buildKitPortForward = await KubernetesPortForwardSession.StartAsync(
-                    _serviceTarget,
-                    _labServices.BuildKit.Namespace,
-                    $"service/{_labServices.BuildKit.Service}",
-                    _labServices.BuildKit.Port,
+                    ServiceTarget,
+                    LabServices.BuildKit.Namespace,
+                    $"service/{LabServices.BuildKit.Service}",
+                    LabServices.BuildKit.Port,
                     cancellationToken);
             }
         }
@@ -1461,26 +1511,27 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         IResourceBuilder<ProjectResource> api,
         IResourceBuilder<ParameterResource> harborAdminPassword)
     {
+        foreach (var (key, value) in Identity.NamespaceLabels)
+            api.WithEnvironment($"kubernetes__AdditionalNamespaceLabels__{key}", value);
+        if (Lab.State.Services is null)
+            return;
         api.WithEnvironment("Harbor__Enabled", "true")
             .WithEnvironment("Harbor__BaseUrl", HarborBaseAddress.ToString())
-            .WithEnvironment("Harbor__RegistryHost", _labServices.Harbor.RegistryHost)
+            .WithEnvironment("Harbor__RegistryHost", LabServices.Harbor.RegistryHost)
             .WithEnvironment("Harbor__Username", _harborCredentials!.Username)
             .WithEnvironment("Harbor__Password", harborAdminPassword)
             .WithEnvironment("Harbor__RobotDurationDays", "-1")
             .WithEnvironment("BuildKit__Enabled", "true")
             .WithEnvironment("BuildKit__Address", BuildKitAddress)
-            .WithEnvironment("BuildKit__BuildctlPath", _lab.State.BuildctlPath!)
+            .WithEnvironment("BuildKit__BuildctlPath", Lab.State.BuildctlPath!)
             .WithEnvironment("BuildKit__TimeoutMinutes", "30");
-
-        foreach (var (key, value) in Identity.NamespaceLabels)
-            api.WithEnvironment($"kubernetes__AdditionalNamespaceLabels__{key}", value);
     }
 
     private void ConfigureLabDeploymentTarget(IResourceBuilder<ProjectResource> api)
     {
         api.WithEnvironment("DeploymentTargets__Bootstrap__Mode", "Kubeconfig")
-            .WithEnvironment("DeploymentTargets__Bootstrap__KubeconfigPath", _kubernetesTarget.KubeconfigPath)
-            .WithEnvironment("DeploymentTargets__Bootstrap__KubeconfigContext", _kubernetesTarget.Context)
+            .WithEnvironment("DeploymentTargets__Bootstrap__KubeconfigPath", KubernetesTarget.KubeconfigPath)
+            .WithEnvironment("DeploymentTargets__Bootstrap__KubeconfigContext", KubernetesTarget.Context)
             .WithEnvironment(
                 "DeploymentTargets__Bootstrap__WorkloadConfiguration__Ingress__IngressClassName",
                 "traefik")
@@ -1489,7 +1540,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 "pole-lab")
             .WithEnvironment(
                 "DeploymentTargets__Bootstrap__WorkloadConfiguration__Ingress__PublicBaseDomain",
-                _kubernetesTarget.PublicBaseDomain)
+                KubernetesTarget.PublicBaseDomain)
             .WithEnvironment(
                 $"DeploymentTargets__Bootstrap__WorkloadConfiguration__NetworkSources__Pods__{DeploymentTargetNetworkSourcesDto.PublicIngressName}__Namespace",
                 "kube-system")
@@ -1909,14 +1960,14 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     private async Task<bool> IsBuildKitReadyAsync(CancellationToken cancellationToken)
     {
-        if (_buildKitPortForward is null || string.IsNullOrWhiteSpace(_lab.State.BuildctlPath))
+        if (_buildKitPortForward is null || string.IsNullOrWhiteSpace(Lab.State.BuildctlPath))
             return false;
 
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = _lab.State.BuildctlPath,
+                FileName = Lab.State.BuildctlPath,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -2008,7 +2059,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     private async Task<int> RunKubectlAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
-        var target = _kubernetesTarget;
+        var target = KubernetesTarget;
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo(target.KubectlPath)
@@ -2035,7 +2086,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken)
     {
-        var target = _kubernetesTarget;
+        var target = KubernetesTarget;
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo(target.KubectlPath)

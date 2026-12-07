@@ -63,7 +63,8 @@ Use the `pole-test-runner` skill for focused development checks. Before opening 
 `python3 scripts/quality_gate.py run --profile pr`: it selects verification from the complete PR diff.
 Docs/proven formatting require structural evidence; template changes require generated-code evidence;
 behavioral/uncertain changes retain full PR suites. Use `--profile full` for broad/infrastructure work
-and manual CI. Every selected test must pass without filters/skips. Missing selected infrastructure
+and manual CI. Every selected test must pass without filters/skips; the gate's verified E2E stub
+lane, which excludes `Requires=DataPlane` scenarios, is the only filter. Missing selected infrastructure
 and baseline failures block publication. See [agent delivery](docs/agent-delivery.md) for criteria,
 proof/reuse limits, canonical implementations and evidence commands.
 

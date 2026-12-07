@@ -26,7 +26,7 @@ public sealed partial class PoleE2EFixture
 
     public async Task<BackupTestStorage> CreateBackupTestStorageAsync(TestResourceScope scope, CancellationToken ct)
     {
-        var ns = await _kubernetes.CoreV1.CreateNamespaceAsync(
+        var ns = await KubernetesClient.CoreV1.CreateNamespaceAsync(
             new V1Namespace
             {
                 Metadata = new V1ObjectMeta
@@ -41,18 +41,18 @@ public sealed partial class PoleE2EFixture
             "remove isolated Barman test object storage",
             async cleanup =>
             {
-                var existing = await _kubernetes.CoreV1.ReadNamespaceAsync(name, cancellationToken: cleanup);
+                var existing = await KubernetesClient.CoreV1.ReadNamespaceAsync(name, cancellationToken: cleanup);
                 if (existing.Metadata.Uid != ns.Metadata.Uid || Identity.NamespaceLabels.Any(pair =>
                         !existing.Metadata.Labels.TryGetValue(pair.Key, out var value) || value != pair.Value))
                     throw new InvalidOperationException("S3 fixture namespace ownership changed.");
-                await _kubernetes.CoreV1.DeleteNamespaceAsync(
+                await KubernetesClient.CoreV1.DeleteNamespaceAsync(
                     name,
                     body: new V1DeleteOptions { Preconditions = new V1Preconditions { Uid = ns.Metadata.Uid } },
                     cancellationToken: cleanup);
             });
         var access = Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        await _kubernetes.CoreV1.CreateNamespacedSecretAsync(
+        await KubernetesClient.CoreV1.CreateNamespacedSecretAsync(
             new V1Secret
             {
                 Metadata = new V1ObjectMeta { Name = "archive-access" },
@@ -60,7 +60,7 @@ public sealed partial class PoleE2EFixture
             },
             name,
             cancellationToken: ct);
-        await _kubernetes.CoreV1.CreateNamespacedPodAsync(
+        await KubernetesClient.CoreV1.CreateNamespacedPodAsync(
             new V1Pod
             {
                 Metadata = new V1ObjectMeta { Name = "s3", Labels = new Dictionary<string, string> { ["app"] = "s3" } },
@@ -87,7 +87,7 @@ public sealed partial class PoleE2EFixture
             },
             name,
             cancellationToken: ct);
-        var service = await _kubernetes.CoreV1.CreateNamespacedServiceAsync(
+        var service = await KubernetesClient.CoreV1.CreateNamespacedServiceAsync(
             new V1Service
             {
                 Metadata = new V1ObjectMeta { Name = "s3" },
@@ -102,13 +102,13 @@ public sealed partial class PoleE2EFixture
         var port = service.Spec.Ports.Single().NodePort!.Value;
         await TestWait.UntilAsync(
             async token =>
-                (await _kubernetes.CoreV1.ReadNamespacedPodAsync("s3", name, cancellationToken: token)).Status.Phase ==
+                (await KubernetesClient.CoreV1.ReadNamespacedPodAsync("s3", name, cancellationToken: token)).Status.Phase ==
                 "Running",
             TimeSpan.FromMinutes(3),
             "S3 test pod did not start.",
             ct);
         var forward = await KubernetesPortForwardSession.StartAsync(
-            _kubernetesTarget,
+            KubernetesTarget,
             name,
             "service/s3",
             9000,
@@ -176,7 +176,7 @@ public sealed partial class PoleE2EFixture
                 if (cluster.ValueKind == JsonValueKind.Undefined)
                     return false;
                 var clusterUid = cluster.GetProperty("metadata").GetProperty("uid").GetString();
-                var jobs = await _kubernetes.BatchV1.ListNamespacedJobAsync(
+                var jobs = await KubernetesClient.BatchV1.ListNamespacedJobAsync(
                     ns,
                     labelSelector: "cnpg.io/cluster=" + name + ",cnpg.io/jobRole=full-recovery",
                     cancellationToken: token);
@@ -186,7 +186,7 @@ public sealed partial class PoleE2EFixture
                     return false;
                 if (!rejectedJobs.Contains(job.Metadata.Uid))
                 {
-                    var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+                    var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                         ns,
                         labelSelector: "batch.kubernetes.io/controller-uid=" + job.Metadata.Uid,
                         cancellationToken: token);
@@ -194,7 +194,7 @@ public sealed partial class PoleE2EFixture
                                  p.Status.Phase == "Failed" && p.Metadata.OwnerReferences?.Any(owner =>
                                      owner.Kind == "Job" && owner.Uid == job.Metadata.Uid) == true))
                     {
-                        using var logs = await _kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+                        using var logs = await KubernetesClient.CoreV1.ReadNamespacedPodLogAsync(
                             pod.Metadata.Name,
                             ns,
                             container: pod.Spec.Containers.Single().Name,
@@ -207,6 +207,7 @@ public sealed partial class PoleE2EFixture
                             continue;
 
                         rejectedJobs.Add(job.Metadata.Uid);
+                        await ExpediteRejectedRecoveryJobAsync(ns, job, token);
                         break;
                     }
                 }
@@ -214,10 +215,34 @@ public sealed partial class PoleE2EFixture
                 return rejectedJobs.Contains(job.Metadata.Uid) && job.Status?.Conditions?.Any(condition =>
                     condition.Status == "True" && condition.Type is "Failed" or "FailureTarget") == true;
             },
-            TimeSpan.FromMinutes(15),
-            "The native recovery Job did not finish its default retry lifecycle after PostgreSQL rejected the target.",
+            TimeSpan.FromMinutes(5),
+            "The native recovery Job did not fail after PostgreSQL rejected the target.",
             ct,
             TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>
+    /// Ends the remaining retries of a recovery Job whose pod PostgreSQL already rejected.
+    /// </summary>
+    /// <remarks>
+    /// CloudNativePG leaves the Job at the default backoff limit, so the retries, which fail the same
+    /// way, add about twelve minutes. Pole observes only the terminal Job condition, not its reason.
+    /// The UID test guards against replacing a Job that was recreated since it was listed.
+    /// </remarks>
+    private async Task ExpediteRejectedRecoveryJobAsync(string ns, V1Job job, CancellationToken ct)
+    {
+        if (job.Status?.Conditions?.Any(condition =>
+                condition.Status == "True" && condition.Type is "Failed" or "FailureTarget") == true)
+            return;
+        var patch = new V1Patch(
+            $$"""
+              [
+                {"op":"test","path":"/metadata/uid","value":"{{job.Metadata.Uid}}"},
+                {"op":"add","path":"/spec/activeDeadlineSeconds","value":1}
+              ]
+              """,
+            V1Patch.PatchType.JsonPatch);
+        await KubernetesClient.BatchV1.PatchNamespacedJobAsync(patch, job.Metadata.Name, ns, cancellationToken: ct);
     }
 
     public async Task WaitForBackupCredentialVersionAsync(
@@ -311,12 +336,12 @@ public sealed partial class PoleE2EFixture
         };
         var evidence = new List<string> { backup.GetProperty("status").GetRawText() };
         var primary = cluster.GetProperty("status").GetProperty("currentPrimary").GetString()!;
-        var pod = await _kubernetes.CoreV1.ReadNamespacedPodAsync(primary, ns, cancellationToken: ct);
+        var pod = await KubernetesClient.CoreV1.ReadNamespacedPodAsync(primary, ns, cancellationToken: ct);
         var statuses = (pod.Status.ContainerStatuses ?? []).Concat(pod.Status.InitContainerStatuses ?? []).ToArray();
         var sidecar = statuses.FirstOrDefault(status => status.Name == "plugin-barman-cloud");
         foreach (var container in statuses.Where(status => status.Name is "postgres" or "plugin-barman-cloud"))
         {
-            using var stream = await _kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+            using var stream = await KubernetesClient.CoreV1.ReadNamespacedPodLogAsync(
                 primary,
                 ns,
                 container: container.Name,
@@ -368,7 +393,7 @@ public sealed partial class PoleE2EFixture
                             c.GetProperty("status").GetString() == "True"))
                     return false;
 
-                var pod = await _kubernetes.CoreV1.ReadNamespacedPodAsync(name, ns, cancellationToken: token);
+                var pod = await KubernetesClient.CoreV1.ReadNamespacedPodAsync(name, ns, cancellationToken: token);
                 if (pod.Status.PodIP is not { Length: > 0 } address)
                     return false;
                 if (await VerifyPostgresLoginAsync(new PostgresLoginProbe(ns, name, address, password), token) !=
@@ -384,13 +409,13 @@ public sealed partial class PoleE2EFixture
             TimeSpan.FromSeconds(2));
         using var process = new Process
         {
-            StartInfo = new ProcessStartInfo(_kubernetesTarget.KubectlPath)
+            StartInfo = new ProcessStartInfo(KubernetesTarget.KubectlPath)
             {
                 UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
                 RedirectStandardError = true,
             },
         };
-        foreach (var arg in _kubernetesTarget.KubectlSelectionArguments.Concat(
+        foreach (var arg in KubernetesTarget.KubectlSelectionArguments.Concat(
                      new[]
                      {
                          "exec", "-i", "-n", ns, primary, "-c", "postgres", "--", "sh", "-c",

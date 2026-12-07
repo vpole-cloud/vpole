@@ -36,6 +36,7 @@ fixture.e2e.cleanup.gitops.namespace fixture.e2e.cleanup.gitops.namespaces
 fixture.e2e.cleanup.harbor.forward.dispose fixture.e2e.cleanup.harbor.project.delete
 fixture.e2e.cleanup.keycloak.direct-client.delete fixture.e2e.cleanup.keycloak.ui-client.restore
 fixture.e2e.cleanup.keycloak.user.delete fixture.e2e.cleanup.kubernetes-client.dispose
+fixture.e2e.cleanup.kubernetes-stub.stop fixture.e2e.kubernetes.start
 fixture.e2e.cleanup.port-reservations fixture.e2e.cleanup.scratch.remove
 fixture.e2e.cleanup.startup-budget.dispose fixture.e2e.cleanup.startup.cancel
 fixture.e2e.credentials.prepare fixture.e2e.default-tenant.ready fixture.e2e.dispose
@@ -50,6 +51,7 @@ fixture.e2e.users.prepare
 cleanup.action cleanup.compute.delete cleanup.group.concurrent cleanup.group.delete-and-wait
 cleanup.group.sequence cleanup.namespace.wait-deleted cleanup.redis.healthy cleanup.redis.relay
 cleanup.storage.disable cleanup.target.delete cleanup.total cleanup.transport.restore
+e2e.backup.restores e2e.backup.unreachable-recovery
 e2e.browser.acquire e2e.browser.container.dispose e2e.browser.context.dispose e2e.browser.dispose e2e.browser.setup
 e2e.cleanup.DeleteAdminResourceAsync e2e.cleanup.DeleteAsync e2e.cleanup.DeleteComputeProfileAsync
 e2e.cleanup.DeleteDatabaseAsync e2e.cleanup.DeleteGroupAsync e2e.cleanup.DeleteIfPresentAsync
@@ -75,7 +77,7 @@ e2e.readiness.WaitForReleaseAsync e2e.readiness.WaitForReleaseOutcomeAsync
 e2e.readiness.WaitForRuntimeCellsAsync e2e.readiness.public-service
 e2e.source-build.infrastructure.ready e2e.web-service.ready e2e.workloads.ready
 kubernetes.namespace.create kubernetes.namespace.delete-request kubernetes.namespace.dispose
-kubernetes.namespace.wait-deleted kubernetes.peer.dispose kubernetes.pod.create-and-ready
+kubernetes.namespace.expedite-pods kubernetes.namespace.wait-deleted kubernetes.peer.dispose kubernetes.pod.create-and-ready
 kubernetes.policy.scenario kubernetes.traffic.allow kubernetes.traffic.deny test.body""".split())
 MONGO_COMMANDS = frozenset("""aggregate abortTransaction buildInfo collMod commitTransaction
 count create createIndexes delete distinct drop dropDatabase dropIndexes endSessions find

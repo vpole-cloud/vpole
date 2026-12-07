@@ -15,6 +15,7 @@ namespace Pole.Tests.E2E;
 public sealed partial class DatabaseBrowserE2ETests
 {
     [Fact]
+    [RequiresDataPlane]
     public async Task Tenant_can_restore_an_older_copy_and_a_selected_time_after_deleting_the_source()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(45));
@@ -161,50 +162,8 @@ public sealed partial class DatabaseBrowserE2ETests
                 catalog.EnumerateArray(),
                 item => item.GetProperty("backupId").GetString() == second.GetProperty("backupId").GetString());
 
-            foreach (var useTime in new[] { false, true })
-            {
-                var operation = await BackupApiAsync(
-                    HttpMethod.Post,
-                    $"/api/v1/backups/archives/{archiveId}/restores",
-                    new
-                    {
-                        idempotencyKey = Guid.NewGuid().ToString("N"),
-                        name = useTime ? "at-selected-time" : "at-first-backup",
-                        backupId = useTime ? null : firstId, targetTime = useTime ? targetTime : null, confirmed = true,
-                        storageGiB = useTime ? 2 : (int?)null,
-                    },
-                    ct);
-                var clone = operation.GetProperty("newResourceId").GetString()!;
-                Assert.NotEqual(id, clone);
-                resources.Defer(
-                    "delete restored PostgreSQL cluster",
-                    token => DeleteDatabaseAsync("postgres", clone, token));
-                await WaitForBackupOperationAsync(operation, ct);
-                var restored = await BackupApiAsync(HttpMethod.Get, $"/api/v1/postgres/{clone}", null, ct);
-                Assert.Equal(useTime ? 2 : 1, restored.GetProperty("spec").GetProperty("storage").GetInt32());
-                var credential = await BackupApiAsync(
-                    HttpMethod.Get,
-                    $"/api/v1/postgres/{clone}/connection-string",
-                    null,
-                    ct);
-                var connection = new DbConnectionStringBuilder
-                    { ConnectionString = credential.GetProperty("connectionString").GetString()! };
-                var fresh = (string)connection["Password"];
-                Assert.True(
-                    fresh.Length > 0 && fresh != password,
-                    "Recovery must issue a fresh administrator credential.");
-                var rows = await fixture.BackupSqlAsync(
-                    group,
-                    clone,
-                    fresh,
-                    "user_data",
-                    "SELECT string_agg(id::text, ',' ORDER BY id) FROM markers;",
-                    ct);
-                Assert.Equal(useTime ? "1,2" : "1", rows);
-                await DeleteDatabaseAsync("postgres", clone, ct);
-            }
-
             // The catalog contains eligible base copies, but the deleted source cannot have WAL reaching this time.
+            // The rejected recovery runs alongside the valid restores to keep its retry lifecycle off the critical path.
             var unreachable = DateTimeOffset.UtcNow.ToString(
                 "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'",
                 CultureInfo.InvariantCulture);
@@ -221,10 +180,75 @@ public sealed partial class DatabaseBrowserE2ETests
             resources.Defer(
                 "delete failed recovery cluster",
                 token => DeleteDatabaseAsync("postgres", incomplete, token));
-            await fixture.WaitForUnreachableRecoveryFailureAsync(group, incomplete, ct);
-            var failed = await WaitForBackupOperationAsync(impossible, ct, expectedState: "Failed");
+            using var rejectionWait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var rejection = WaitForUnreachableRecoveryAsync(group, incomplete, impossible, rejectionWait.Token);
+            try
+            {
+                using var restoresTiming = _timings.Measure("e2e.backup.restores");
+                foreach (var useTime in new[] { false, true })
+                {
+                    var operation = await BackupApiAsync(
+                        HttpMethod.Post,
+                        $"/api/v1/backups/archives/{archiveId}/restores",
+                        new
+                        {
+                            idempotencyKey = Guid.NewGuid().ToString("N"),
+                            name = useTime ? "at-selected-time" : "at-first-backup",
+                            backupId = useTime ? null : firstId, targetTime = useTime ? targetTime : null, confirmed = true,
+                            storageGiB = useTime ? 2 : (int?)null,
+                        },
+                        ct);
+                    var clone = operation.GetProperty("newResourceId").GetString()!;
+                    Assert.NotEqual(id, clone);
+                    resources.Defer(
+                        "delete restored PostgreSQL cluster",
+                        token => DeleteDatabaseAsync("postgres", clone, token));
+                    await WaitForBackupOperationAsync(operation, ct);
+                    var restored = await BackupApiAsync(HttpMethod.Get, $"/api/v1/postgres/{clone}", null, ct);
+                    Assert.Equal(useTime ? 2 : 1, restored.GetProperty("spec").GetProperty("storage").GetInt32());
+                    var credential = await BackupApiAsync(
+                        HttpMethod.Get,
+                        $"/api/v1/postgres/{clone}/connection-string",
+                        null,
+                        ct);
+                    var connection = new DbConnectionStringBuilder
+                        { ConnectionString = credential.GetProperty("connectionString").GetString()! };
+                    var fresh = (string)connection["Password"];
+                    Assert.True(
+                        fresh.Length > 0 && fresh != password,
+                        "Recovery must issue a fresh administrator credential.");
+                    var rows = await fixture.BackupSqlAsync(
+                        group,
+                        clone,
+                        fresh,
+                        "user_data",
+                        "SELECT string_agg(id::text, ',' ORDER BY id) FROM markers;",
+                        ct);
+                    Assert.Equal(useTime ? "1,2" : "1", rows);
+                    await DeleteDatabaseAsync("postgres", clone, ct);
+                }
+            }
+            catch
+            {
+                await rejectionWait.CancelAsync();
+                await ((Task)rejection).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
+            var failed = await rejection;
             Assert.Equal("restore-recovery-failed", failed.GetProperty("failureCode").GetString());
         });
+    }
+
+    private async Task<JsonElement> WaitForUnreachableRecoveryAsync(
+        string group,
+        string resourceId,
+        JsonElement operation,
+        CancellationToken ct)
+    {
+        using var timing = _timings.Measure("e2e.backup.unreachable-recovery");
+        await fixture.WaitForUnreachableRecoveryFailureAsync(group, resourceId, ct);
+        return await WaitForBackupOperationAsync(operation, ct, expectedState: "Failed");
     }
 
     private async Task VerifyArchiveCredentialRotationAsync(
@@ -339,7 +363,7 @@ public sealed partial class DatabaseBrowserE2ETests
 
                 return true;
             },
-            TimeSpan.FromMinutes(expectedState == "Failed" ? 20 : 10),
+            TimeSpan.FromMinutes(10),
             "Backup operation did not finish.",
             ct,
             TimeSpan.FromSeconds(2));

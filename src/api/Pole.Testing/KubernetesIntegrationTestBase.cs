@@ -1,11 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using k8s;
-using k8s.Autorest;
 using k8s.Models;
 using Xunit;
 
@@ -57,56 +55,14 @@ public abstract class KubernetesIntegrationTestBase(
             string.IsNullOrWhiteSpace(_runId))
             return;
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        V1Namespace existing;
-        try
-        {
-            existing = await Kubernetes.CoreV1.ReadNamespaceAsync(NamespaceName, cancellationToken: timeout.Token);
-        }
-        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
-        {
-            return;
-        }
-
-        if (!string.Equals(existing.Metadata.Uid, _namespaceUid, StringComparison.Ordinal) ||
-            existing.Metadata.Labels is null ||
-            !existing.Metadata.Labels.TryGetValue(NamespaceOwnerLabel, out var owner) ||
-            !string.Equals(owner, NamespaceOwner, StringComparison.Ordinal) ||
-            !existing.Metadata.Labels.TryGetValue(NamespaceWorktreeLabel, out var worktreeId) ||
-            !string.Equals(worktreeId, fixture.Identity.WorktreeId, StringComparison.Ordinal) ||
-            !existing.Metadata.Labels.TryGetValue(NamespaceRunLabel, out var runId) ||
-            !string.Equals(runId, _runId, StringComparison.Ordinal))
-            throw new InvalidOperationException(
-                $"Refusing to delete namespace '{NamespaceName}' on target '{Target.Key}' because its UID or ownership labels changed.");
-
-        using (Timings.Measure("kubernetes.namespace.delete-request"))
-        {
-            await Kubernetes.CoreV1.DeleteNamespaceAsync(NamespaceName, cancellationToken: timeout.Token);
-        }
-
-        using var deletionTiming = Timings.Measure("kubernetes.namespace.wait-deleted");
-        try
-        {
-            while (true)
-            {
-                try
-                {
-                    await Kubernetes.CoreV1.ReadNamespaceAsync(NamespaceName, cancellationToken: timeout.Token);
-                }
-                catch (HttpOperationException exception) when
-                    (exception.Response?.StatusCode == HttpStatusCode.NotFound)
-                {
-                    return;
-                }
-
-                await Task.Delay(TimeSpan.FromSeconds(1), timeout.Token);
-            }
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                $"Namespace '{NamespaceName}' on target '{Target.Key}' was not deleted within three minutes.");
-        }
+        if (await OwnedTestNamespace.RequestDeletionAsync(
+                Kubernetes,
+                NamespaceName,
+                _namespaceUid,
+                fixture.Identity,
+                $"on target '{Target.Key}'",
+                Timings))
+            fixture.TrackNamespaceDeletion(NamespaceName, _namespaceUid);
     }
 
     protected async Task<TimeoutException> CreateTimeoutExceptionAsync(string message, Exception? innerException = null)

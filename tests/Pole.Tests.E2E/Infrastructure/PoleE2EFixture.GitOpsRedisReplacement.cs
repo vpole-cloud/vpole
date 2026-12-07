@@ -58,7 +58,7 @@ public sealed partial class PoleE2EFixture
 
                 VerifyOwnedNamespace(nativeNamespace);
                 AssertNativeLabels(nativeNamespace.Metadata, namespaceLabels);
-                var controllers = await _kubernetes.AppsV1.ListNamespacedStatefulSetAsync(
+                var controllers = await KubernetesClient.AppsV1.ListNamespacedStatefulSetAsync(
                     ns,
                     labelSelector: selector,
                     cancellationToken: token);
@@ -71,7 +71,7 @@ public sealed partial class PoleE2EFixture
                     status.CurrentRevision != status.UpdateRevision)
                     return false;
 
-                var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+                var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                     ns,
                     labelSelector: selector,
                     cancellationToken: token);
@@ -86,7 +86,7 @@ public sealed partial class PoleE2EFixture
 
                 var claimName = Assert.Single(pod.Spec.Volumes, volume => volume.PersistentVolumeClaim is not null)
                     .PersistentVolumeClaim.ClaimName;
-                var claim = await _kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
+                var claim = await KubernetesClient.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
                     claimName,
                     ns,
                     cancellationToken: token);
@@ -122,18 +122,18 @@ public sealed partial class PoleE2EFixture
         Assert.NotEqual(before.Pod.Uid, after.Pod.Uid);
         Assert.NotEqual(before.PersistentVolumeClaim.Uid, after.PersistentVolumeClaim.Uid);
         VerifyOwnedNamespace(
-            await _kubernetes.CoreV1.ReadNamespaceAsync(before.Namespace.Name, cancellationToken: ct),
+            await KubernetesClient.CoreV1.ReadNamespaceAsync(before.Namespace.Name, cancellationToken: ct),
             before.Namespace.Uid);
         await TestWait.UntilAsync(
             async token =>
             {
-                var controllers = await _kubernetes.AppsV1.ListNamespacedStatefulSetAsync(
+                var controllers = await KubernetesClient.AppsV1.ListNamespacedStatefulSetAsync(
                     before.Namespace.Name,
                     cancellationToken: token);
-                var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+                var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                     before.Namespace.Name,
                     cancellationToken: token);
-                var claims = await _kubernetes.CoreV1.ListNamespacedPersistentVolumeClaimAsync(
+                var claims = await KubernetesClient.CoreV1.ListNamespacedPersistentVolumeClaimAsync(
                     before.Namespace.Name,
                     cancellationToken: token);
                 return controllers.Items.All(item => item.Metadata.Uid != before.StatefulSet.Uid) &&
@@ -255,7 +255,7 @@ public sealed partial class PoleE2EFixture
             {
                 try
                 {
-                    var current = await _kubernetes.CoreV1.ReadNamespaceAsync(
+                    var current = await KubernetesClient.CoreV1.ReadNamespaceAsync(
                         native.Namespace.Name,
                         cancellationToken: token);
                     VerifyOwnedNamespace(current, native.Namespace.Uid);

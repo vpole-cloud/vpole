@@ -17,7 +17,8 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
     private const string MixedSecret = "gitops-mixed-auth";
     private const string MixedProfile = "gitops-mixed-profile";
 
-    [SourceBuildFact]
+    [Fact]
+    [RequiresDataPlane]
     public async Task MixedRepositoryWaitsForSecretsRepairsDriftAndThenPerformsNoOp()
     {
         using var caseTiming = _timings.Measure("e2e.case");

@@ -116,6 +116,41 @@ infrastructure lanes are explicit before implementation.
 
 For infrastructure-aware features, normal handler and mediator tests should prefer small fakes or in-memory adapters for external systems. The real infrastructure path should then be covered separately by manifest tests and a small number of live cluster tests.
 
+### Kubernetes test levels
+
+Prove Kubernetes behavior at the cheapest level that can show it:
+
+| Level             | Proves                                                                                                                                       | Where                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| T0 fake API       | What Pole sends and how it reacts to API answers: apply, replace, conflicts, ownership, cleanup, status reads, watches, multi-target routing | feature `*.Tests` with `FakeKubernetesApi` from `tests/Pole.Testing.Kubernetes` |
+| T1 manifests      | Object shape: names, labels, selectors, ports, env, storage, TLS, ingress                                                                    | `Layer=Manifest` tests, no cluster                                              |
+| T2 live lab       | What only real controllers and nodes do: scheduling, images, storage provisioning, NetworkPolicy traffic, ingress traffic, controller timing | `*.Tests.Kubernetes` against the lab                                            |
+| T3 E2E on stub    | Full product flows through the UI and API on fake clusters                                                                                   | `Pole.Tests.E2E`, `POLE_E2E_KUBERNETES=stub` (default)                          |
+| T4 E2E on the lab | The same scenarios with running workloads, Harbor and BuildKit                                                                               | `Pole.Tests.E2E`, `POLE_E2E_KUBERNETES=lab`                                     |
+
+`FakeKubernetesApi` keeps objects in memory and answers the client like the API server: resource
+versions, preconditions, merge and JSON patches, the scale subresource, label and field selectors,
+paged lists, watches, finalizers, delete-collection and namespace deletion. It does not implement
+server-side apply or strategic merge patches and answers them with 415. It is not a hand-written
+response list, so a test states the cluster it starts from and observes what Pole left behind.
+`KubernetesApiContract` pins that behavior; it runs against the fake in
+`tests/Pole.Testing.Tests/FakeKubernetesApiContractTests.cs` and against the lab in
+`tests/Pole.Tests.Kubernetes/KubernetesApiContractTests.cs`. Add a scenario there before a test
+depends on new fake behavior. Watch bookmarks and pod logs depend on server timing or running pods,
+so the contract does not check them; behavior that depends on them needs T2 or T4 evidence. `src/features/WebServices/WebServices.Tests/WebServiceKubernetesApplyTests.cs`
+is the canonical T0 example. New tests use the fake instead of a feature-owned `DelegatingHandler`;
+existing hand-written handlers migrate when their tests change.
+
+Controllers do not run unless a host asks for them. Unit tests set workload status explicitly, so the
+state under test is visible in the test. `SimulateControllers` makes the fake create ReplicaSets and
+pods for Deployments, pods and claims for StatefulSets, bind claims, collect garbage by owner and
+finish namespace deletion; it also models container readiness and logs. Only the E2E stub host
+enables it; `tests/Pole.Testing.Tests/FakeKubernetesControllerTests.cs` checks it with Pole's own
+workload observation.
+
+`FakeKubernetesServer` serves a fake over HTTPS with its own certificate authority and token, so a
+separate process reaches it through an ordinary kubeconfig that passes Pole's strict validation.
+
 ## Requirements
 
 Before running the integration suite:
@@ -165,9 +200,11 @@ Before opening a PR, run `python3 scripts/quality_gate.py run --profile pr` on t
 The complete PR diff selects structural-only, generated-template or behavioral lanes under
 [the verification criteria](agent-delivery.md#local-and-ci-gate-profiles). Docs and proven formatting
 do not require backend/frontend suites. Templates are validated through generated code. Behavioral
-changes retain the complete Fast/Services/frontend profile. `--profile full` forces fresh Kubernetes
-and E2E verification for broad/infrastructure changes and manual CI. Selected tests must all pass
-without filters or skips; unselected lanes are not claimed as passed.
+changes retain the complete Fast/Services/stub-E2E/frontend profile. `--profile full` forces fresh
+Kubernetes and lab E2E verification for broad/infrastructure changes and manual CI. Selected tests
+must all pass without skips or filters. The one filter is the gate's own E2E stub lane: it excludes
+`Requires=DataPlane` scenarios and proves that it ran every other listed test method (theory cases
+count with their method). Unselected lanes are not claimed as passed.
 
 The receipt can retain successful behavioral results across a later committed docs/proven-formatting
 delta with the same base, while recording both source identities and fresh structural checks. Other
@@ -414,6 +451,13 @@ Use a concurrent cleanup group only for independent resources such as same-run n
 different lab targets.
 Kubernetes cleanup must retain the namespace UID and ownership-label checks; do not register deletion
 of shared operators, volumes, ingress controllers, or other lab infrastructure.
+`OwnedTestNamespace` implements that contract: it deletes with a UID precondition and then deletes the
+remaining pods without a grace period, because a terminating namespace admits no new pods. Tests that
+verify graceful pod shutdown must observe it before disposal. The namespace controller needs about
+20 seconds per namespace on the lab's `default` target regardless of content, and several deletions
+take about as long as one, so `KubernetesIntegrationTestBase` only requests deletion and
+`KubernetesClusterFixture` waits for every requested namespace concurrently when the collection ends.
+A namespace that is not deleted in time fails the collection cleanup and therefore the test run.
 
 ## Deterministic E2E contracts
 
@@ -506,8 +550,15 @@ Infrastructure-free tests of CI configuration, lab state parsing and cleanup hel
 `tests/Pole.Testing.Tests`. They run in Fast on every PR.
 
 `python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff.
-When behavioral suites are required it runs Fast and Services plus frontend. `--profile full`
-forces all groups, including Kubernetes and E2E. CI uses the same classification; manual
+When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend.
+`--profile full` forces all groups, including Kubernetes, and runs E2E on the lab.
+
+The gate sets `POLE_E2E_KUBERNETES` for the E2E project. In `pr` it lists the scenarios, lists those
+with `Requires=DataPlane`, runs the suite with `--filter Requires!=DataPlane`, and fails unless the
+run executed exactly the listed scenarios minus the excluded ones. In `full` it runs every scenario
+with `lab`. The backend manifest and receipt record the mode, filter and excluded scenarios, and
+`check-backend-reports` rejects evidence whose mode does not match its profile, so a stub run never
+stands in for a lab run. CI uses the same classification; manual
 workflow_dispatch and the nightly schedule (00:23 UTC on `master`) force full. Pushes do not cancel
 a nightly run.
 Plain `dotnet test` still discovers all .NET projects in Pole.slnx.

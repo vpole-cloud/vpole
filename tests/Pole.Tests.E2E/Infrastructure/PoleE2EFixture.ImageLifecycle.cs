@@ -22,34 +22,34 @@ public sealed partial class PoleE2EFixture
         await TestWait.UntilAsync(
             async probe =>
             {
-                var currentNamespace = await _kubernetes.CoreV1.ReadNamespaceAsync(
+                var currentNamespace = await KubernetesClient.CoreV1.ReadNamespaceAsync(
                     recorded.Name,
                     cancellationToken: probe);
                 VerifyOwnedNamespace(currentNamespace, recorded.Uid);
-                var deployments = await _kubernetes.AppsV1.ListNamespacedDeploymentAsync(
+                var deployments = await KubernetesClient.AppsV1.ListNamespacedDeploymentAsync(
                     recorded.Name,
                     labelSelector: selector,
                     cancellationToken: probe);
                 if (deployments.Items.Any(item => item.Metadata.Uid != expectedDeploymentUid))
                     throw new InvalidOperationException(
                         "The image service acquired an unexpected native deployment identity during deletion.");
-                var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
+                var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                     recorded.Name,
                     labelSelector: selector,
                     cancellationToken: probe);
-                var services = await _kubernetes.CoreV1.ListNamespacedServiceAsync(
+                var services = await KubernetesClient.CoreV1.ListNamespacedServiceAsync(
                     recorded.Name,
                     labelSelector: selector,
                     cancellationToken: probe);
-                var configMaps = await _kubernetes.CoreV1.ListNamespacedConfigMapAsync(
+                var configMaps = await KubernetesClient.CoreV1.ListNamespacedConfigMapAsync(
                     recorded.Name,
                     labelSelector: selector,
                     cancellationToken: probe);
-                var ingresses = await _kubernetes.NetworkingV1.ListNamespacedIngressAsync(
+                var ingresses = await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(
                     recorded.Name,
                     labelSelector: selector,
                     cancellationToken: probe);
-                var autoscalers = await _kubernetes.AutoscalingV2.ListNamespacedHorizontalPodAutoscalerAsync(
+                var autoscalers = await KubernetesClient.AutoscalingV2.ListNamespacedHorizontalPodAutoscalerAsync(
                     recorded.Name,
                     labelSelector: selector,
                     cancellationToken: probe);

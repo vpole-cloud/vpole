@@ -5,7 +5,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using k8s;
+using k8s.Models;
 using Pole.Features.ContainerRegistries.Contracts;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceConnections.Contracts;
@@ -56,10 +56,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             },
         };
         var reader = new RecordingReader(webService);
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -85,7 +83,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         var result = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(
             await subject.ApplyAsync(CreateContext(includeIngress: true)));
         Assert.Equal(pending ? "SecretProjectionPending" : "SecretConfigurationUnavailable", result.FailureCode);
-        Assert.Empty(handler.Requests);
+        Assert.Empty(api.Requests);
     }
 
     private static Task<ResolveResourceConnectionReferencesOutcome> EmptyConnectionReferences(
@@ -105,10 +103,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     public async Task Apply_RejectsInvalidPublicIngressTargetPort(string targetPort, string protocol)
     {
         var reader = new RecordingReader(CreateWebService(targetPort, protocol));
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -123,7 +119,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var failure = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("PublicIngressTargetPortUnavailable", failure.FailureCode);
-        Assert.Empty(handler.Requests);
+        Assert.Empty(api.Requests);
     }
 
     [Fact]
@@ -141,13 +137,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             return Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied());
         }
 
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressReadResponse = CurrentIngressJson(),
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -177,25 +168,19 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal([8080], policyRequests[0].AllowedTcpPorts.Select(port => port.Value));
         Assert.Equal([8089], policyRequests[1].AllowedTcpPorts.Select(port => port.Value));
         Assert.Equal([(TenantId, ResourceId, DeploymentId, 1L, 1L)], reader.ApplyRequests);
-        Assert.Equal(7, handler.Requests.Count);
+        Assert.Equal(7, api.Requests.Count);
         Assert.Equal(
             2,
-            handler.Requests.Count(request =>
-                request.Method == HttpMethod.Get && request.Path.Contains(
-                    "/horizontalpodautoscalers/",
-                    StringComparison.Ordinal)));
+            api.Requests.Count(request => request.Is("get", "horizontalpodautoscalers")));
         Assert.DoesNotContain(
-            handler.Requests,
-            request => request.Method == HttpMethod.Delete && request.Path.Contains(
-                "/horizontalpodautoscalers/",
-                StringComparison.Ordinal));
+            api.Requests,
+            request => request.Is("delete", "horizontalpodautoscalers"));
         Assert.All(
-            handler.Requests,
+            api.Requests,
             request => Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal));
 
         using var ingress = JsonDocument.Parse(
-            Assert.Single(handler.Requests, request => request.Path.EndsWith("/ingresses", StringComparison.Ordinal))
-                .Body);
+            Assert.Single(api.Requests, request => request.Is("create", "ingresses")).Body!);
         var root = ingress.RootElement;
         Assert.Equal(KubernetesNamespace, root.GetProperty("metadata").GetProperty("namespace").GetString());
         Assert.Equal("nginx-private", root.GetProperty("spec").GetProperty("ingressClassName").GetString());
@@ -207,8 +192,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 .GetString());
 
         using var deployment = JsonDocument.Parse(
-            Assert.Single(handler.Requests, request => request.Path.EndsWith("/deployments", StringComparison.Ordinal))
-                .Body);
+            Assert.Single(api.Requests, request => request.Is("create", "deployments")).Body!);
         var annotations = deployment.RootElement
             .GetProperty("spec")
             .GetProperty("template")
@@ -232,10 +216,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     public async Task Apply_PublicServiceWithoutResolvedIngress_FailsBeforeKubernetes()
     {
         var reader = new RecordingReader(CreateWebService());
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -253,7 +235,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.False(failed.Retryable);
         Assert.Equal([(TenantId, ResourceId, DeploymentId, 1L, 1L)], reader.ApplyRequests);
         Assert.Empty(reader.DeleteRequests);
-        Assert.Empty(handler.Requests);
+        Assert.Empty(api.Requests);
     }
 
     [Fact]
@@ -274,13 +256,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         }
 
         var reader = new RecordingReader(webService);
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressReadResponse = CurrentIngressJson(),
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        SeedOwnedIngress(api);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -298,10 +276,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal(2, policyRequests.Count);
         Assert.All(policyRequests, request => Assert.Empty(request.AllowedTcpPorts));
         Assert.Contains(
-            handler.Requests,
-            request => request.Method == HttpMethod.Delete && request.Path.EndsWith(
-                $"/ingresses/{WebServiceInKubernetes.BuildIngressName(webService.Name)}",
-                StringComparison.Ordinal));
+            api.Requests,
+            request => request.Is("delete", "ingresses", WebServiceInKubernetes.BuildIngressName(webService.Name)));
     }
 
     [Fact]
@@ -312,13 +288,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             Exposure = WebServiceExposure.Create(),
         };
         var reader = new RecordingReader(webService) { CurrentGeneration = 2 };
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressReadResponse = CurrentIngressJson(),
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        SeedOwnedIngress(api);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -334,20 +306,16 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
         Assert.True(failed.Retryable);
-        Assert.Empty(handler.Requests);
+        Assert.Empty(api.Requests);
     }
 
     [Fact]
     public async Task Apply_PublicSupersededGenerationDoesNotCreateIngress()
     {
         var reader = new RecordingReader(CreateWebService()) { CurrentGeneration = 2 };
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressReadResponse = CurrentIngressJson(),
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        SeedOwnedIngress(api);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -362,7 +330,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.DoesNotContain(
-            handler.Requests,
+            api.Requests,
             request => request.Path.EndsWith("/ingresses", StringComparison.Ordinal));
     }
 
@@ -370,38 +338,10 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     public async Task Apply_PublicGenerationSupersededDuringIngressReadDoesNotReplaceIngress()
     {
         var reader = new RecordingReader(CreateWebService());
-        var ingressLabels = new WorkloadIdentityLabels(
-            TenantId,
-            ResourceGroupId,
-            IsolationScopeId,
-            RuntimeCellId,
-            TargetId,
-            "WebService",
-            ResourceId,
-            DeploymentId).ToDictionary();
-        var ingressJson = JsonSerializer.Serialize(
-            new
-            {
-                metadata = new
-                {
-                    uid = "ingress-uid",
-                    resourceVersion = "7",
-                    labels = ingressLabels,
-                    annotations = new Dictionary<string, string>
-                    {
-                        ["pole.server/deploymentGeneration"] = "1",
-                    },
-                },
-            });
-        using var handler = new RecordingKubernetesHandler
-        {
-            ConflictIngressCreate = true,
-            BlockIngressRead = true,
-            IngressReadResponse = ingressJson,
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        SeedOwnedIngress(api);
+        var read = api.Gate(request => request.Is("get", "ingresses", "api-ing"));
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -413,17 +353,14 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
-        await handler.IngressReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await read.Reached.WaitAsync(TimeSpan.FromSeconds(5));
         reader.CurrentGeneration = 2;
-        handler.ContinueIngressRead.TrySetResult();
+        read.Release();
         var result = await applyTask;
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        Assert.DoesNotContain(
-            handler.Requests,
-            request => request.Method == HttpMethod.Put &&
-                request.Path.EndsWith("/ingresses/api-ing", StringComparison.Ordinal));
+        Assert.DoesNotContain(api.Requests, request => request.Is("update", "ingresses", "api-ing"));
     }
 
     [Theory]
@@ -432,18 +369,13 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     public async Task Apply_PublicGenerationSupersededAfterIngressWriteDeletesOnlyReturnedIdentity(bool replace)
     {
         var reader = new RecordingReader(CreateWebService());
-        using var handler = new RecordingKubernetesHandler
-        {
-            ConflictIngressCreate = replace,
-            IngressReadResponse = CurrentIngressJson(),
-            IngressWriteResponse = CurrentIngressJson(resourceVersion: "8"),
-            BlockIngressWriteResponse = true,
-            CurrentIngressUid = "ingress-uid",
-            CurrentIngressResourceVersion = "8",
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        if (replace)
+            SeedOwnedIngress(api);
+        var write = api.Gate(
+            request => request.Is(replace ? "update" : "create", "ingresses"),
+            FakeKubernetesGatePoint.AfterHandling);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -455,20 +387,18 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
-        await handler.IngressWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
+        var written = api.Get<V1Ingress>(KubernetesNamespace, "api-ing")!;
         reader.CurrentGeneration = 2;
-        handler.ContinueIngressWrite.TrySetResult();
+        write.Release();
         var result = await applyTask;
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        var deletion = Assert.Single(
-            handler.Requests,
-            request => request.Method == HttpMethod.Delete &&
-                request.Path.EndsWith("/ingresses/api-ing", StringComparison.Ordinal));
-        AssertIngressDeletePreconditions(deletion, "ingress-uid", "8");
-        Assert.True(handler.IngressDeleted);
-        Assert.Equal(HttpStatusCode.OK, handler.IngressDeleteResponseStatus);
+        var deletion = Assert.Single(api.Requests, request => request.Is("delete", "ingresses", "api-ing"));
+        AssertIngressDeletePreconditions(deletion, written.Metadata.Uid, written.Metadata.ResourceVersion);
+        Assert.Equal(HttpStatusCode.OK, deletion.ResponseStatus);
+        Assert.Null(api.Get<V1Ingress>(KubernetesNamespace, "api-ing"));
     }
 
     [Theory]
@@ -477,17 +407,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     public async Task Apply_PublicStaleWriteDoesNotDeleteChangedOrRemovedIngress(bool removedBeforeCompensation)
     {
         var reader = new RecordingReader(CreateWebService());
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressWriteResponse = CurrentIngressJson(resourceVersion: "8"),
-            BlockIngressWriteResponse = true,
-            IngressMissingOnDelete = removedBeforeCompensation,
-            CurrentIngressUid = "ingress-uid",
-            CurrentIngressResourceVersion = "9",
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        var write = api.Gate(request => request.Is("create", "ingresses"), FakeKubernetesGatePoint.AfterHandling);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -499,36 +421,42 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
-        await handler.IngressWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
+        var written = api.Get<V1Ingress>(KubernetesNamespace, "api-ing")!;
         reader.CurrentGeneration = 2;
-        handler.ContinueIngressWrite.TrySetResult();
+        // The next generation changes or removes the ingress before the stale write is compensated.
+        if (removedBeforeCompensation)
+            api.Delete<V1Ingress>(KubernetesNamespace, "api-ing");
+        else
+            api.Modify<V1Ingress>(
+                KubernetesNamespace,
+                "api-ing",
+                ingress => ingress.Metadata.Annotations["pole.server/deploymentGeneration"] = "2");
+        write.Release();
         var result = await applyTask;
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        var deletion = Assert.Single(
-            handler.Requests,
-            request => request.Method == HttpMethod.Delete &&
-                request.Path.EndsWith("/ingresses/api-ing", StringComparison.Ordinal));
-        AssertIngressDeletePreconditions(deletion, "ingress-uid", "8");
-        Assert.False(handler.IngressDeleted);
+        var deletion = Assert.Single(api.Requests, request => request.Is("delete", "ingresses", "api-ing"));
+        AssertIngressDeletePreconditions(deletion, written.Metadata.Uid, written.Metadata.ResourceVersion);
         Assert.Equal(
             removedBeforeCompensation ? HttpStatusCode.NotFound : HttpStatusCode.Conflict,
-            handler.IngressDeleteResponseStatus);
+            deletion.ResponseStatus);
+        Assert.Equal(!removedBeforeCompensation, api.Get<V1Ingress>(KubernetesNamespace, "api-ing") is not null);
     }
 
     [Fact]
     public async Task Apply_PublicStaleWriteWithoutReturnedIdentityNeverDeletesIngress()
     {
         var reader = new RecordingReader(CreateWebService());
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressWriteResponse = JsonSerializer.Serialize(new { metadata = new { name = "api-ing" } }),
-            BlockIngressWriteResponse = true,
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        var write = api.Gate(request => request.Is("create", "ingresses"));
+        // A real API server always returns the identity; this guards the compensation against a response without it.
+        api.Respond(
+            request => request.Is("create", "ingresses"),
+            HttpStatusCode.Created,
+            JsonSerializer.Serialize(new { metadata = new { name = "api-ing" } }));
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -540,17 +468,14 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
-        await handler.IngressWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
         reader.CurrentGeneration = 2;
-        handler.ContinueIngressWrite.TrySetResult();
+        write.Release();
         var result = await applyTask;
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        Assert.DoesNotContain(
-            handler.Requests,
-            request => request.Method == HttpMethod.Delete &&
-                request.Path.EndsWith("/ingresses/api-ing", StringComparison.Ordinal));
+        Assert.DoesNotContain(api.Requests, request => request.Is("delete", "ingresses", "api-ing"));
     }
 
     [Fact]
@@ -571,13 +496,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         }
 
         var reader = new RecordingReader(webService);
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressReadResponse = CurrentIngressJson(),
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        SeedOwnedIngress(api);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -594,7 +515,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal("PublicIngressSourceUnavailable", failed.FailureCode);
         Assert.Equal(2, policyRequests.Count);
         Assert.Equal("web-http01", policyRequests[1].Purpose);
-        Assert.Empty(handler.Requests);
+        Assert.Empty(api.Requests);
     }
 
     [Fact]
@@ -619,13 +540,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         }
 
         var reader = new RecordingReader(webService);
-        using var handler = new RecordingKubernetesHandler
-        {
-            IngressReadResponse = CurrentIngressJson(),
-        };
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        SeedOwnedIngress(api);
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -643,20 +560,16 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal(2, policyRequests.Count);
         Assert.All(policyRequests, request => Assert.Empty(request.AllowedTcpPorts));
         Assert.Contains(
-            handler.Requests,
-            request => request.Method == HttpMethod.Delete && request.Path.EndsWith(
-                $"/ingresses/{WebServiceInKubernetes.BuildIngressName(webService.Name)}",
-                StringComparison.Ordinal));
+            api.Requests,
+            request => request.Is("delete", "ingresses", WebServiceInKubernetes.BuildIngressName(webService.Name)));
     }
 
     [Fact]
     public async Task Delete_UsesOnlyTheContextClientAndPersistedNamespace()
     {
         var reader = new RecordingReader(CreateWebService());
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -671,15 +584,15 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var succeeded = Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
         Assert.Empty(succeeded.Endpoints);
-        Assert.Equal(7, handler.Requests.Count);
-        var autoscalerRead = Assert.Single(handler.Requests, request => request.Method == HttpMethod.Get);
+        Assert.Equal(7, api.Requests.Count);
+        var autoscalerRead = Assert.Single(api.Requests, request => request.Verb == "get");
         Assert.Contains("/horizontalpodautoscalers/", autoscalerRead.Path, StringComparison.Ordinal);
         Assert.Equal([(TenantId, ResourceId)], reader.DeleteRequests);
         Assert.All(
-            handler.Requests,
+            api.Requests,
             request =>
             {
-                Assert.Equal(request == autoscalerRead ? HttpMethod.Get : HttpMethod.Delete, request.Method);
+                Assert.Equal(request == autoscalerRead ? "get" : "delete", request.Verb);
                 Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal);
             });
     }
@@ -701,10 +614,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         }
 
         var reader = new RecordingReader(CreateWebService());
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -739,10 +650,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                     : new ResourceIngressPolicyApplied());
         }
 
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
             reader.LoadById,
@@ -760,7 +669,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.True(failed.Retryable);
         Assert.Equal(["web-public", "web-http01"], policyRequests.Select(request => request.Purpose));
         Assert.All(policyRequests, request => Assert.Empty(request.AllowedTcpPorts));
-        Assert.Empty(handler.Requests);
+        Assert.Empty(api.Requests);
         Assert.Empty(reader.DeleteRequests);
     }
 
@@ -822,27 +731,29 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             });
 
     private static void AssertIngressDeletePreconditions(
-        RecordedRequest request,
+        FakeKubernetesRequest request,
         string uid,
         string resourceVersion)
     {
-        using var body = JsonDocument.Parse(request.Body);
-        var preconditions = body.RootElement.GetProperty("preconditions");
-        Assert.Equal(uid, preconditions.GetProperty("uid").GetString());
-        Assert.Equal(resourceVersion, preconditions.GetProperty("resourceVersion").GetString());
+        var preconditions = request.Json!["preconditions"]!;
+        Assert.Equal(uid, preconditions["uid"]!.GetValue<string>());
+        Assert.Equal(resourceVersion, preconditions["resourceVersion"]!.GetValue<string>());
     }
 
-    private static string CurrentIngressJson(string uid = "ingress-uid", string resourceVersion = "7") =>
-        JsonSerializer.Serialize(
-            new
+    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
+        .AddNamespace(KubernetesNamespace)
+        .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor");
+
+    /// <summary>Stores the ingress an earlier apply of deployment generation 1 created.</summary>
+    private static V1Ingress SeedOwnedIngress(FakeKubernetesApi api) => api.Seed(
+        new V1Ingress
+        {
+            Metadata = new V1ObjectMeta
             {
-                metadata = new
-                {
-                    name = "api-ing",
-                    @namespace = KubernetesNamespace,
-                    uid,
-                    resourceVersion,
-                    labels = new WorkloadIdentityLabels(
+                Name = "api-ing",
+                NamespaceProperty = KubernetesNamespace,
+                Labels = new Dictionary<string, string>(
+                    new WorkloadIdentityLabels(
                         TenantId,
                         ResourceGroupId,
                         IsolationScopeId,
@@ -850,13 +761,10 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                         TargetId,
                         "WebService",
                         ResourceId,
-                        DeploymentId).ToDictionary(),
-                    annotations = new Dictionary<string, string>
-                    {
-                        ["pole.server/deploymentGeneration"] = "1",
-                    },
-                },
-            });
+                        DeploymentId).ToDictionary()),
+                Annotations = new Dictionary<string, string> { ["pole.server/deploymentGeneration"] = "1" },
+            },
+        });
 
     private static Task<ResolveRuntimeRegistryAccessOutcome> UnexpectedRegistryAccess(
         string tenantId,
@@ -944,135 +852,4 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                     "EnforcementNotEstablished",
                     null)));
     }
-
-    private sealed class RecordingKubernetesHandler : DelegatingHandler
-    {
-        public List<RecordedRequest> Requests { get; } = [];
-        public bool ConflictIngressCreate { get; init; }
-        public bool BlockIngressRead { get; init; }
-        public bool BlockIngressWriteResponse { get; init; }
-        public string? IngressReadResponse { get; init; }
-        public string? IngressWriteResponse { get; init; }
-        public bool IngressMissingOnDelete { get; init; }
-        public string? CurrentIngressUid { get; set; }
-        public string? CurrentIngressResourceVersion { get; set; }
-        public bool IngressDeleted { get; private set; }
-
-        public HttpStatusCode? IngressDeleteResponseStatus { get; private set; }
-
-        public TaskCompletionSource IngressReadStarted { get; } = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource ContinueIngressRead { get; } = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource IngressWriteStarted { get; } = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TaskCompletionSource ContinueIngressWrite { get; } = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            var body = request.Content is null ? "{}" : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add(new RecordedRequest(request.Method, request.RequestUri!.AbsolutePath, body));
-            if (ConflictIngressCreate && request.Method == HttpMethod.Post &&
-                request.RequestUri.AbsolutePath.EndsWith("/ingresses", StringComparison.Ordinal))
-                return new HttpResponseMessage(HttpStatusCode.Conflict)
-                {
-                    RequestMessage = request,
-                    Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-                };
-            var ingressWrite
-                = (request.Method == HttpMethod.Post &&
-                    request.RequestUri.AbsolutePath.EndsWith("/ingresses", StringComparison.Ordinal)) ||
-                (request.Method == HttpMethod.Put && request.RequestUri.AbsolutePath.EndsWith(
-                    "/ingresses/api-ing",
-                    StringComparison.Ordinal));
-            if (ingressWrite && IngressWriteResponse is not null)
-            {
-                IngressWriteStarted.TrySetResult();
-                if (BlockIngressWriteResponse)
-                    await ContinueIngressWrite.Task.WaitAsync(cancellationToken);
-                return new HttpResponseMessage(
-                    request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.OK)
-                {
-                    RequestMessage = request,
-                    Content = new StringContent(IngressWriteResponse, Encoding.UTF8, "application/json"),
-                };
-            }
-
-            if (request.Method == HttpMethod.Get && request.RequestUri.AbsolutePath.EndsWith(
-                    "/ingresses/api-ing",
-                    StringComparison.Ordinal))
-            {
-                IngressReadStarted.TrySetResult();
-                if (BlockIngressRead)
-                    await ContinueIngressRead.Task.WaitAsync(cancellationToken);
-                if (IngressDeleted || IngressReadResponse is null)
-                    return new HttpResponseMessage(HttpStatusCode.NotFound)
-                    {
-                        RequestMessage = request,
-                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-                    };
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    RequestMessage = request,
-                    Content = new StringContent(IngressReadResponse ?? "{}", Encoding.UTF8, "application/json"),
-                };
-            }
-
-            if (request.Method == HttpMethod.Delete &&
-                request.RequestUri.AbsolutePath.EndsWith("/ingresses/api-ing", StringComparison.Ordinal))
-            {
-                if (IngressMissingOnDelete)
-                {
-                    IngressDeleteResponseStatus = HttpStatusCode.NotFound;
-                    return new HttpResponseMessage(HttpStatusCode.NotFound)
-                    {
-                        RequestMessage = request,
-                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-                    };
-                }
-
-                if (CurrentIngressUid is not null && CurrentIngressResourceVersion is not null)
-                {
-                    using var deletion = JsonDocument.Parse(body);
-                    var preconditions = deletion.RootElement.GetProperty("preconditions");
-                    if (preconditions.GetProperty("uid").GetString() != CurrentIngressUid ||
-                        preconditions.GetProperty("resourceVersion").GetString() != CurrentIngressResourceVersion)
-                    {
-                        IngressDeleteResponseStatus = HttpStatusCode.Conflict;
-                        return new HttpResponseMessage(HttpStatusCode.Conflict)
-                        {
-                            RequestMessage = request,
-                            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-                        };
-                    }
-                }
-
-                IngressDeleted = true;
-                IngressDeleteResponseStatus = HttpStatusCode.OK;
-            }
-
-            var absentOptionalResourceRead = request.Method == HttpMethod.Get &&
-                (request.RequestUri!.AbsolutePath.Contains("/ingresses/", StringComparison.Ordinal) ||
-                    request.RequestUri.AbsolutePath.Contains("/horizontalpodautoscalers/", StringComparison.Ordinal));
-            return new HttpResponseMessage(
-                absentOptionalResourceRead ? HttpStatusCode.NotFound :
-                request.Method == HttpMethod.Delete ? HttpStatusCode.OK : HttpStatusCode.Created)
-            {
-                RequestMessage = request,
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            };
-        }
-    }
-
-    private sealed record RecordedRequest(
-        HttpMethod Method,
-        string Path,
-        string Body
-    );
 }

@@ -17,13 +17,13 @@ public sealed partial class PoleE2EFixture
         var ns = await GitOpsNamespaceAsync(placement, ct);
         var selector = $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}";
         Assert.Empty(
-            (await _kubernetes.AppsV1.ListNamespacedDeploymentAsync(ns, labelSelector: selector, cancellationToken: ct))
+            (await KubernetesClient.AppsV1.ListNamespacedDeploymentAsync(ns, labelSelector: selector, cancellationToken: ct))
             .Items);
         Assert.Empty(
-            (await _kubernetes.CoreV1.ListNamespacedPodAsync(ns, labelSelector: selector, cancellationToken: ct))
+            (await KubernetesClient.CoreV1.ListNamespacedPodAsync(ns, labelSelector: selector, cancellationToken: ct))
             .Items);
         Assert.Empty(
-            (await _kubernetes.NetworkingV1.ListNamespacedIngressAsync(
+            (await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(
                 ns,
                 labelSelector: selector,
                 cancellationToken: ct)).Items);
@@ -88,7 +88,7 @@ public sealed partial class PoleE2EFixture
         await TestWait.UntilAsync(
             async token =>
             {
-                var deployments = await _kubernetes.AppsV1.ListNamespacedDeploymentAsync(
+                var deployments = await KubernetesClient.AppsV1.ListNamespacedDeploymentAsync(
                     ns,
                     labelSelector: selector,
                     cancellationToken: token);
@@ -104,7 +104,7 @@ public sealed partial class PoleE2EFixture
                     item => item.Name == "CACHE_HOST" &&
                         item.Value == $"mixed-redis-svc.{redisNamespace}.svc.cluster.local");
                 Assert.Contains(container.Env, item => item.Name == "CACHE_PORT" && item.Value == "6379");
-                var ingresses = await _kubernetes.NetworkingV1.ListNamespacedIngressAsync(
+                var ingresses = await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(
                     ns,
                     labelSelector: selector,
                     cancellationToken: token);

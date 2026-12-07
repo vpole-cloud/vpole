@@ -17,7 +17,6 @@ using Pole.Features.WebServices.Domain;
 using Pole.Testing;
 using Pole.Tests.Kubernetes.Infrastructure;
 using Xunit;
-using Xunit.Sdk;
 
 namespace Pole.Tests.Kubernetes.WebServices;
 
@@ -29,65 +28,9 @@ public sealed class WebServiceKubernetesTests(
     KubernetesClusterFixture fixture
 ) : KubernetesIntegrationTestBase(fixture)
 {
-    private const string SourceBuildWebServiceId = "507f1f77bcf86cd799439021";
     private const string WebServiceId = "507f1f77bcf86cd799439022";
     private const string ResourceGroupId = "507f1f77bcf86cd799439023";
     private const string IsolationScopeId = "507f1f77bcf86cd799439024";
-
-    [KubernetesFact("monitoring")]
-    public async Task ApplyAsync_CreatesWebServiceResourcesWithReleaseMetadata()
-    {
-        var webService = BuildSourceBuildE2eWebService();
-        var result = await WebServiceKubernetesResourceManager.ApplyAsync(
-            Kubernetes,
-            ToKubernetes(webService),
-            WebServiceResourceDeploymentMetadata.Create(
-                "release-k8s",
-                "deployment-44",
-                "cell-44",
-                "target-44",
-                1,
-                1,
-                DateTime.UtcNow));
-
-        AssertResultSucceeded(result);
-
-        var deployment = await Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(webService.Name, NamespaceName);
-        Assert.Equal("release-k8s", deployment.Spec.Template.Metadata.Annotations["pole.server/releaseId"]);
-    }
-
-    private WebService BuildSourceBuildE2eWebService()
-    {
-        var spec = new WebServiceSpec(
-            new ImageInfo("docker.io", "library/nginx", "1.27", SecretName: null),
-            Config: new WebServiceConfig
-            {
-                EnvironmentVariables = ImmutableDictionary<string, string>.Empty,
-                PortMappings = [new PortMapping(80, "8080", "TCP", "http")],
-                ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty,
-                SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
-            },
-            Autoscaling: null,
-            Probes: new ProbeSpec(
-                new ProbeConfig("/", "8080"),
-                new ProbeConfig("/", "8080"),
-                new ProbeConfig("/", "8080")));
-
-        return WebServiceFactory.Create(
-            name: "source-build-e2e",
-            tenantId: TestPlatformDefaults.TenantId,
-            resourceGroupId: ResourceGroupId,
-            isolationScopeId: IsolationScopeId,
-            spec: spec,
-            exposure: WebServiceExposure.Create(WebServiceExposureMode.Public),
-            options: WebServiceFactory.DefaultOptions with { Id = SourceBuildWebServiceId });
-    }
-
-    private static void AssertResultSucceeded(WebServiceKubernetesApplyOutcome result)
-    {
-        if (result is WebServiceKubernetesApplyFailed failure)
-            throw new XunitException($"Kubernetes deployment apply failed: {failure.Message}");
-    }
 
     [KubernetesFact("monitoring")]
     public async Task Lifecycle_creates_a_reachable_web_service_and_deletes_its_resources()

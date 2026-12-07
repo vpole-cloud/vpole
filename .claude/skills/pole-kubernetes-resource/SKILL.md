@@ -39,9 +39,11 @@ Use this skill when a feature creates, updates, deletes, or validates Kubernetes
 ## Testing
 
 - Add manifest tests for object kind, name, namespace, labels, selectors, ports, env/config, secret references, storage, TLS, and ingress class.
-- Add live Kubernetes tests for behavior that manifests cannot prove, including traffic enforcement. NetworkPolicy traffic tests need an initial successful connection and ordinary source pods; API acceptance, port-forward, and node-local traffic do not establish pod-to-pod isolation.
+- Test what Pole sends and how it reacts to the API (apply, replace, conflicts, ownership, cleanup, status reads, multi-target routing) in the feature's `*.Tests` with `FakeKubernetesApi`, as in `src/features/WebServices/WebServices.Tests/WebServiceKubernetesApplyTests.cs`. Set workload status explicitly; do not enable controller simulation in unit tests. If the test needs API behavior the fake lacks, add it with a `KubernetesApiContract` scenario that also passes on the lab. Do not add a feature-owned Kubernetes `DelegatingHandler`.
+- Add live Kubernetes tests only for behavior that neither manifests nor the fake API can prove: scheduling, images, storage provisioning, controller timing and traffic enforcement. NetworkPolicy traffic tests need an initial successful connection and ordinary source pods; API acceptance, port-forward, and node-local traffic do not establish pod-to-pod isolation.
 - Use `KubernetesIntegrationTestBase` and `KubernetesFactAttribute` patterns for cluster tests.
 - Do not require Kubernetes for ordinary handler tests; use fakes for infrastructure-facing collaborators where possible.
+- E2E scenarios must work on both fake clusters and the lab. Mark a scenario that needs running workloads with `[RequiresDataPlane]` instead of skipping it.
 
 ## Validation
 
