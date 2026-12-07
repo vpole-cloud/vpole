@@ -4,6 +4,7 @@
 import { test as base, type Page } from '@playwright/test'
 import type { UiTestIdentity, UiTestState } from '../../src/test/uiTestKeycloak'
 import { FakePoleApi } from './fakePoleApi'
+import { OpenApiContract } from './openApiContract'
 import { browserEndpointVariable, consoleUrlVariable } from './globalSetup'
 
 const required = (name: string) => {
@@ -12,10 +13,17 @@ const required = (name: string) => {
   return value
 }
 
-export const test = base.extend<{
-  api: FakePoleApi
-  signIn: (identity: UiTestIdentity) => Promise<void>
-}>({
+export const test = base.extend<
+  { api: FakePoleApi; signIn: (identity: UiTestIdentity) => Promise<void> },
+  { contract: OpenApiContract }
+>({
+  // One parsed document and compiled schema cache per worker.
+  contract: [
+    async ({}, use) => {
+      await use(new OpenApiContract())
+    },
+    { scope: 'worker' },
+  ],
   // The browser runs in the pinned container that global setup started.
   browser: [
     async ({ playwright }, use) => {
@@ -28,8 +36,8 @@ export const test = base.extend<{
   baseURL: async ({}, use) => {
     await use(required(consoleUrlVariable))
   },
-  api: async ({ page }, use) => {
-    const api = new FakePoleApi()
+  api: async ({ page, contract }, use) => {
+    const api = new FakePoleApi(contract)
     await api.attach(page)
     await use(api)
     api.verify()

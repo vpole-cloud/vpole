@@ -144,6 +144,10 @@ jobs:
       - name: Build backend
         run: dotnet build Pole.slnx --no-restore --disable-build-servers --nologo -maxcpucount:2 -nodeReuse:false
 
+      # UI tests validate their fake API against this snapshot of the server's OpenAPI document.
+      - name: Check the OpenAPI snapshot
+        run: python3 scripts/openapi_snapshot.py --check
+
       - name: Restore .NET tools
         run: dotnet tool restore
 

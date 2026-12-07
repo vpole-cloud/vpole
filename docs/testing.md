@@ -170,6 +170,16 @@ what the console shows and what it sent. Any request the test did not declare fa
 request is recorded, so tests assert `Authorization` and `X-Pole-Tenant-ID` directly.
 `npm run build` rejects a production bundle that contains the ui-test sign-in.
 
+The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exchange against
+`ui-tests/openapi.json`, the server's OpenAPI document: a request to an operation the server lacks, a
+request body it would not accept, or a fake response it could not send (a missing required field, an
+unknown enum value or an extra property) fails the test. `python3 scripts/openapi_snapshot.py --write`
+regenerates the document from `Pole.Server` at build time without any infrastructure; the gate and CI
+run `--check` and fail when the committed snapshot is stale. Endpoints must declare their success
+response (`Produces<T>()`, `Produces(204)` or typed results) so it can be checked; the operations that
+predate this rule are listed in `scripts/openapi_undeclared_operations.txt`. The check fails on a new
+undeclared operation and on an entry that has become declared, so the list only shrinks.
+
 `ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
 than CSS, and assert layout invariants such as fitting a phone screen
 (`ui-tests/support/layout.ts`) instead of screenshots, which wait for the console redesign. Keep

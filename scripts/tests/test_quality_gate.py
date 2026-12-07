@@ -489,6 +489,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("resource-audit", names)
         self.assertIn("frontend-tests", names)
         self.assertIn("frontend-ui-tests", names)
+        self.assertIn("openapi-snapshot", names)
 
     def test_failed_backend_command_retains_failure_manifest_and_headroom(self):
         projects, calls, execute = self.backend_fixture(fail_second=True)

@@ -532,6 +532,7 @@ def run_full(base, profile="full", config=None):
         execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
         execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
         execute("dotnet-tools-restore", ["dotnet", "tool", "restore"], directory, steps)
+        execute("openapi-snapshot", [sys.executable, "scripts/openapi_snapshot.py", "--check"], directory, steps)
         diff_base = git("merge-base", receipt["base_sha"], "HEAD")
         execute("documents", [sys.executable, "scripts/check_change_documents.py", "--base", diff_base], directory, steps)
         execute("format", [sys.executable, "scripts/format_changed.py", "--base", diff_base, "--check"], directory, steps)

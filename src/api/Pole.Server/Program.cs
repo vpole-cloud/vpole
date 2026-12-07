@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Reflection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Events;
 using Pole.Features.ComputeProfiles.Application.Bootstrap;
@@ -93,12 +94,22 @@ builder.Services.AddCors(options =>
             .WithExposedHeaders(TraceHeaders.CorrelationId, TraceHeaders.TraceId));
 });
 
+// Build-time OpenAPI generation (scripts/openapi_snapshot.py) runs this entry point through app.Run() to
+// read the endpoint graph. It needs the real service registrations, which shape parameter binding, but
+// no infrastructure: hosted services such as the message bus and Orleans stay off.
+var generatingOpenApiDocument = Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
+if (generatingOpenApiDocument)
+    builder.Services.RemoveAll<IHostedService>();
+
 var app = builder.Build();
 
-await app.Services.InitializePolePlatformAsync();
-app.Services.ValidateBackupProviders();
-await app.Services.GetRequiredService<BootstrapDeploymentTargets>()();
-await app.Services.GetRequiredService<BootstrapComputeProfiles>()();
+if (!generatingOpenApiDocument)
+{
+    await app.Services.InitializePolePlatformAsync();
+    app.Services.ValidateBackupProviders();
+    await app.Services.GetRequiredService<BootstrapDeploymentTargets>()();
+    await app.Services.GetRequiredService<BootstrapComputeProfiles>()();
+}
 
 var functionGatewayOptions = app.Services.GetRequiredService<FunctionGatewayOptions>();
 app.MapWhen(
@@ -129,18 +140,21 @@ app.UseRealtimeOriginGuard();
 app.UseCors("frontend-dev");
 app.UsePoleTenantPipeline();
 
-app.InitializeHangfireJobStorage();
-app.MapDevelopmentHangfireDashboard();
-app.Services
-    .ScheduleBackupRecurringJobs()
-    .ScheduleGitOpsRecurringJobs()
-    .ScheduleOutboxRecurringJobs()
-    .ScheduleSourceBuildRecurringJobs()
-    .ScheduleResourceGroupRecurringJobs()
-    .ScheduleResourceDeploymentRecurringJobs()
-    .ScheduleResourceConnectionRecurringJobs()
-    .ScheduleSecretProjectionRecurringJobs()
-    .ScheduleContainerRegistryRecurringJobs();
+if (!generatingOpenApiDocument)
+{
+    app.InitializeHangfireJobStorage();
+    app.MapDevelopmentHangfireDashboard();
+    app.Services
+        .ScheduleBackupRecurringJobs()
+        .ScheduleGitOpsRecurringJobs()
+        .ScheduleOutboxRecurringJobs()
+        .ScheduleSourceBuildRecurringJobs()
+        .ScheduleResourceGroupRecurringJobs()
+        .ScheduleResourceDeploymentRecurringJobs()
+        .ScheduleResourceConnectionRecurringJobs()
+        .ScheduleSecretProjectionRecurringJobs()
+        .ScheduleContainerRegistryRecurringJobs();
+}
 
 app.MapPoleCliDiscovery(configuration);
 

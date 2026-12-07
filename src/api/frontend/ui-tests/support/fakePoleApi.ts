@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page, Route } from '@playwright/test'
+import type { OpenApiContract } from './openApiContract'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -38,6 +39,13 @@ export class FakePoleApi {
   private readonly handlers: Handler[] = []
   private readonly recorded: RecordedRequest[] = []
   private readonly unexpected: string[] = []
+  private readonly violations: string[] = []
+  private readonly contract?: OpenApiContract
+
+  /** @param contract checks every request and fake response against the server's OpenAPI document. */
+  constructor(contract?: OpenApiContract) {
+    this.contract = contract
+  }
 
   /** The requests received so far, in arrival order. */
   get requests(): readonly RecordedRequest[] {
@@ -98,12 +106,18 @@ export class FakePoleApi {
     )
   }
 
-  /** Fails when the console sent a request the test did not expect. */
+  /**
+   * Fails when the console sent a request the test did not expect, or when a request or fake
+   * response does not match the server's OpenAPI document.
+   */
   verify() {
-    if (this.unexpected.length)
-      throw new Error(
-        `The console sent requests this test did not expect:\n${this.unexpected.join('\n')}`,
-      )
+    const problems = [
+      ...(this.unexpected.length
+        ? [`The console sent requests this test did not expect:\n${this.unexpected.join('\n')}`]
+        : []),
+      ...this.violations,
+    ]
+    if (problems.length) throw new Error(problems.join('\n'))
   }
 
   private async handle(route: Route) {
@@ -134,9 +148,17 @@ export class FakePoleApi {
       return
     }
     handler.remaining--
+    if (this.contract)
+      this.violations.push(
+        ...this.contract.checkRequest(recorded.method, recorded.path, recorded.body),
+      )
     const response = await handler.respond(recorded)
     if (response.delayMs) await new Promise((done) => setTimeout(done, response.delayMs))
     const status = response.status ?? 200
+    if (this.contract)
+      this.violations.push(
+        ...this.contract.checkResponse(recorded.method, recorded.path, status, response.body),
+      )
     await route.fulfill({
       status,
       headers: { 'Content-Type': 'application/json', ...response.headers },

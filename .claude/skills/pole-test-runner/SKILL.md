@@ -21,7 +21,7 @@ Inspect the changed files, nearest tests, and the verified commands in `AGENTS.m
 - Frontend logic: run Vitest. Rendered console behavior (navigation, UI states, tenant scoping, layout): run `npm run test:ui`, which needs podman or docker for the browser container. TypeScript and production bundling: run the build. React and lint rules: run lint.
 - Documentation, skills and proven formatting use the structural publication lane; executable assets, fixtures and unproven changes retain behavioral verification. Templates are checked through generated code. Follow the complete-diff criteria in `docs/agent-delivery.md`.
 
-An in-memory or standalone database is not evidence for Mongo transaction, replica-set, race, or concurrency behavior. A mocked HTTP boundary, including `FakePoleApi` in UI tests, is not evidence for route binding or authentication middleware. A generated manifest is not evidence that a live cluster accepts or reconciles it.
+An in-memory or standalone database is not evidence for Mongo transaction, replica-set, race, or concurrency behavior. A mocked HTTP boundary, including `FakePoleApi` in UI tests, is not evidence for route binding or authentication middleware. Its OpenAPI check proves only that the fake matches the documented shape. A generated manifest is not evidence that a live cluster accepts or reconciles it.
 
 ## Execution
 
