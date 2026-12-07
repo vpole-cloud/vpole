@@ -82,7 +82,7 @@ builder.Services
     .AddPostgresFeature(configuration)
     .AddServiceMigrations()
     .AddHangfireWithMongo(configuration)
-    .AddOpenApi();
+    .AddOpenApi(options => options.AddSchemaTransformer<FSharpOptionSchemaTransformer>());
 builder.Services.AddCors(options =>
 {
     var frontendOrigin = configuration["Cors:FrontendOrigin"] ?? "http://localhost:5173";

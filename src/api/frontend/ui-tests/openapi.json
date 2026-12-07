@@ -11492,13 +11492,34 @@
           }
         }
       },
+      "FSharpOptionOfGitResourceStatus": {
+        "required": ["sourceId", "sourceUrl", "blocker", "pendingRemoval", "configurationApplied"],
+        "type": ["null", "object"],
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "blocker": {
+            "type": ["null", "string"]
+          },
+          "pendingRemoval": {
+            "type": "boolean"
+          },
+          "configurationApplied": {
+            "type": "boolean"
+          }
+        }
+      },
       "FSharpOptionOfint": {
         "pattern": "^-?(?:0|[1-9]\\d*)$",
-        "type": ["integer", "string"]
+        "type": ["null", "integer", "string"]
       },
       "FSharpOptionOfPlacementRequest": {
         "required": ["isolationScopeId", "deploymentTargetId"],
-        "type": "object",
+        "type": ["null", "object"],
         "properties": {
           "isolationScopeId": {
             "type": ["null", "string"]
@@ -11510,7 +11531,7 @@
       },
       "FSharpOptionOfSearchOperationalStatusDto": {
         "required": ["status", "failureCode"],
-        "type": "object",
+        "type": ["null", "object"],
         "properties": {
           "status": {
             "type": ["null", "string"]
@@ -11521,7 +11542,7 @@
         }
       },
       "FSharpOptionOfstring": {
-        "type": "string"
+        "type": ["null", "string"]
       },
       "FunctionAppDesiredState": {
         "enum": ["Enabled", "Suspended", "Deleting", "Prepared"]
@@ -13951,7 +13972,7 @@
             "$ref": "#/components/schemas/PlacementSummaryDto"
           },
           "gitOps": {
-            "$ref": "#/components/schemas/GitResourceStatus"
+            "$ref": "#/components/schemas/FSharpOptionOfGitResourceStatus"
           }
         }
       },
