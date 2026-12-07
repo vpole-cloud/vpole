@@ -113,3 +113,22 @@ export async function expectScrollableTableWithSingleLineCells(region: Locator, 
   expect(result.cells).toBeGreaterThan(0)
   expect(result.wrapped, 'Cells must stay on one line.').toEqual([])
 }
+
+/** After a resize, the selected resource section tab is scrolled into its tab strip, not cut off. */
+export async function expectSelectedSectionVisible(page: Page) {
+  const tab = page
+    .getByRole('main')
+    .getByTestId('section-tabs')
+    .getByRole('tab', { selected: true })
+    .filter({ visible: true })
+  await expect(tab).toHaveCount(1)
+  await expect
+    .poll(() =>
+      tab.evaluate((element) => {
+        const bounds = element.getBoundingClientRect()
+        const list = element.closest('[role=tablist]')!.getBoundingClientRect()
+        return bounds.left >= list.left - 1 && bounds.right <= list.right + 1
+      }),
+    )
+    .toBe(true)
+}

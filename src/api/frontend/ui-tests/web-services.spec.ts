@@ -4,8 +4,15 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
-import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { resourceGroup, serviceWorkspace, webService } from './support/resources'
+import {
+  desktop,
+  expectFitsViewport,
+  expectSelectedSectionVisible,
+  expectReadableText,
+  mobile,
+  useTheme,
+} from './support/layout'
+import { resourceGroup, serviceRelease, serviceWorkspace, webService } from './support/resources'
 import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
 
 const services = '/api/v1/web-services'
@@ -191,6 +198,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     string,
     { url: string; heading: string; open?: (page: Page) => Promise<void> }
   > = {
+    'tenant overview': { url: '/', heading: 'Control plane' },
     catalog: { url: catalog, heading: 'Web services' },
     'new service': {
       url: catalog,
@@ -222,6 +230,20 @@ test.describe('every web service and resource group screen fits desktop and phon
       heading: 'Service configuration',
     },
     builds: { url: catalog + resource('builds').replace('?', '&'), heading: 'Source builds' },
+    dependencies: {
+      url: catalog + resource('dependencies').replace('?', '&'),
+      heading: 'Application dependencies',
+    },
+    domains: {
+      url: catalog + resource('domains').replace('?', '&'),
+      heading: 'Domains and hostnames',
+    },
+    releases: { url: catalog + resource('releases').replace('?', '&'), heading: 'Releases' },
+    operations: {
+      url: catalog + resource('operations').replace('?', '&'),
+      heading: 'Operations and health',
+    },
+    'group operations': { url: groupResource('operations'), heading: 'Operations and health' },
     groups: { url: '/?view=resource-groups', heading: 'Environment boundaries' },
     'group resources': { url: groupResource('resources'), heading: 'Group resources' },
     'group configuration': { url: groupResource('configuration'), heading: 'Edit resource group' },
@@ -247,6 +269,206 @@ test.describe('every web service and resource group screen fits desktop and phon
           await page.setViewportSize(viewport)
           await expectFitsViewport(page)
           await expectReadableText(page.getByRole('main'))
+          if (screen.url.includes('section=')) await expectSelectedSectionVisible(page)
+        }
+      })
+})
+
+test.describe('web service operation, release and dependency states fit desktop and phone', () => {
+  const group = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
+  const secret = {
+    id: 'secret-db',
+    tenantId: alpha.id,
+    resourceGroupId: group.id,
+    isolationScopeId: group.defaultIsolationScopeId,
+    name: 'payments-database-credentials-for-the-europe-west-cluster',
+    purpose: 'Generic',
+    keyNames: ['DATABASE_PASSWORD'],
+    currentVersion: 1,
+    revision: 1,
+    lifecycle: 'Active',
+    createdAtUtc: '2026-11-01T09:00:00Z',
+    updatedAtUtc: '2026-11-01T09:00:00Z',
+    missingValueKeys: [],
+  }
+  const service = webService('svc', group, {
+    name: 'payments-gateway',
+    activeRevision: 4,
+    spec: {
+      ...checkout.spec,
+      config: {
+        ...checkout.spec.config,
+        secretEnvironmentReferences: {
+          PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION: {
+            secretId: secret.id,
+            key: 'DATABASE_PASSWORD',
+          },
+        },
+      },
+    },
+  })
+  const [placement] = service.deployments
+  const section = (name: string) =>
+    `${catalog}&resource=${service.id}&tenant=${alpha.id}&section=${name}`
+
+  const states: Record<
+    string,
+    {
+      section: string
+      ready: string
+      arrange?: (api: FakePoleApi) => void
+      act?: (page: Page) => Promise<void>
+    }
+  > = {
+    'workload not ready': {
+      section: 'operations',
+      ready: 'Not ready',
+      arrange: (api) =>
+        api.json('GET', `/api/v1/resource-deployments/${placement.deploymentId}/observation`, {
+          deploymentId: placement.deploymentId,
+          deploymentRevision: placement.deploymentRevision,
+          desiredGeneration: placement.desiredGeneration,
+          checkedAtUtc: '2026-11-01T09:00:00Z',
+          observationVersion: 2,
+          observation: {
+            kind: 'Observed',
+            ready: false,
+            rolloutCurrent: true,
+            desiredReplicas: 2,
+            currentReplicas: 2,
+            updatedReplicas: 2,
+            readyReplicas: 0,
+            availableReplicas: 0,
+            podsTruncated: false,
+            pods: [0, 1].map((index) => ({
+              name: `payments-gateway-7d9f8c6b5-${'x'.repeat(20)}${index}`,
+              phase: 'Running',
+              ready: false,
+              currentGeneration: true,
+              restartCount: 12,
+              reasons: ['CrashLoopBackOff', 'ReadinessProbeFailedWithAVeryLongReasonCode'],
+            })),
+            events: [
+              { reason: 'Unhealthy', count: 48, lastSeenAtUtc: '2026-11-01T09:00:00Z' },
+              { reason: 'BackOffRestartingFailedContainer', count: 12, lastSeenAtUtc: null },
+            ],
+            eventsUnavailableReason: null,
+          },
+        }),
+      act: (page) => page.getByText('Pods and warnings').first().click(),
+    },
+    'stale operations': {
+      section: 'operations',
+      ready: 'Previous operation state is stale.',
+      act: async (page) => {
+        await expect(page.getByTestId(/^operation-row-/).filter({ visible: true })).toHaveCount(1)
+        await page.route('**/api/v1/resource-deployments/operations?*', (route) =>
+          route.abort('failed'),
+        )
+        await page.getByRole('button', { name: 'Refresh operations' }).click()
+      },
+    },
+    'release history': {
+      section: 'releases',
+      ready: 'Revision 4 · Rollback',
+      arrange: (api) =>
+        api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
+          body: {
+            activeRevision: 4,
+            releases: pageOf(request, [
+              serviceRelease(service, {
+                id: 'release-4',
+                resourceRevision: 4,
+                action: 'Rollback',
+                outcome: 'Pending',
+                completedAtUtc: null,
+              }),
+              serviceRelease(service, {
+                id: 'release-3',
+                resourceRevision: 3,
+                action: 'Redeploy',
+                outcome: 'Failed',
+                failureMessage:
+                  'The deployment target rejected the workload because its image pull secret is missing. '.repeat(
+                    2,
+                  ),
+              }),
+              serviceRelease(service, { id: 'release-1', resourceRevision: 1 }),
+            ]),
+          },
+        })),
+    },
+    'failed dependency': {
+      section: 'dependencies',
+      ready: 'payments-database-connection-for-the-primary-region',
+      arrange: (api) => {
+        api.json('GET', '/api/v1/secrets', { items: [secret], nextCursor: null })
+        api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
+          {
+            binding: {
+              id: 'binding-1',
+              consumerType: 'pole/web-service',
+              consumerId: service.id,
+              usage: 'Environment',
+              allDeployments: true,
+              deploymentIds: [],
+              keyMappings: {
+                DATABASE_PASSWORD: 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION',
+              },
+            },
+            affectedDeploymentIds: [placement.deploymentId],
+          },
+        ])
+        api.on('GET', '/api/v1/resource-connections', (request) => ({
+          body: pageOf(request, [
+            {
+              id: 'connection-1',
+              name: 'payments-database-connection-for-the-primary-region',
+              sourceResourceType: 'pole/web-service',
+              sourceResourceId: service.id,
+              destinationResourceType: 'pole/postgres',
+              destinationResourceId: 'postgres-payments',
+              endpointId: 'primary',
+              status: 'Active',
+              generation: 2,
+              targets: [
+                {
+                  targetId: 'target-1',
+                  phase: 'Apply',
+                  status: 'Failed',
+                  host: 'postgres-payments.' + 'group-apps-default.'.repeat(3) + 'svc',
+                  port: 5432,
+                  failureCode: 'NetworkPolicyMissingForTheDestinationNamespace',
+                },
+              ],
+              gitOps: null,
+            },
+          ]),
+        }))
+      },
+    },
+  }
+
+  for (const theme of ['light', 'dark'] as const)
+    for (const [name, state] of Object.entries(states))
+      test(`${name} in the ${theme} theme`, async ({ page, api }) => {
+        await useTheme(page, theme)
+        memberOf(api, alpha)
+        serviceWorkspace(api, group, [service])
+        state.arrange?.(api)
+
+        await page.goto(section(state.section))
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: 'payments-gateway' }).first(),
+        ).toBeVisible()
+        await state.act?.(page)
+        await expect(page.getByRole('main').getByText(state.ready).first()).toBeVisible()
+
+        for (const viewport of [desktop, mobile]) {
+          await page.setViewportSize(viewport)
+          await expectFitsViewport(page)
+          await expectReadableText(page.getByRole('main'))
+          await expectSelectedSectionVisible(page)
         }
       })
 })

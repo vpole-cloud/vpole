@@ -134,7 +134,6 @@ public sealed class ReleaseBrowserE2ETests(
                         AriaRole.Heading,
                         new LocatorGetByRoleOptions { Name = "Revision 3 · Redeploy", Exact = true }))
                 .ToBeVisibleAsync();
-            await CaptureAsync(page, "pending");
             await SetTargetEnabledAsync(targetId, true, ct);
             targetRestorationRequired = false;
             await WaitForReleaseAsync(id, 3, "Succeeded", ct);
@@ -182,7 +181,6 @@ public sealed class ReleaseBrowserE2ETests(
             var rollback = content.Locator("[aria-label='Release revision 4']");
             await Assertions.Expect(rollback.GetByTestId("release-status"))
                 .ToHaveTextAsync("Succeeded", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await CaptureAsync(page, "rollback");
             var restored = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, ct);
             Assert.Equal(4, restored.GetProperty("activeRevision").GetInt64());
             Assert.Equal(
@@ -200,7 +198,6 @@ public sealed class ReleaseBrowserE2ETests(
             await page.GotoAsync(Url(id, "operations"));
             await Assertions.Expect(content.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await CaptureAsync(page, "ready");
         });
     }
 
@@ -386,42 +383,5 @@ public sealed class ReleaseBrowserE2ETests(
         using var timing = _timings.Measure("e2e.cleanup.DeleteGroupAsync");
         await DeleteAsync($"/api/v1/resource-groups/{id}", ct);
         await fixture.WaitForNamespaceDeletionAsync(id, ct);
-    }
-
-    private static async Task CaptureAsync(IPage page, string section)
-    {
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-releases"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-                var selectedSection = page.Locator(
-                    "#app-content [data-testid='section-tabs'] [role=tab][aria-selected=true]:visible");
-                if (await selectedSection.CountAsync() > 0)
-                    Assert.True(
-                        await selectedSection.EvaluateAsync<bool>(
-                            "tab => { const bounds = tab.getBoundingClientRect(); const list = tab.closest('[role=tablist]').getBoundingClientRect(); return bounds.left >= list.left - 1 && bounds.right <= list.right + 1; }"),
-                        "The active resource section must remain visible after viewport resizing.");
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"releases-{viewport}-{section}-{theme}.png"), FullPage = true,
-                        Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    "The release workspace overflows its viewport.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
     }
 }

@@ -4,7 +4,7 @@
 // Resources as the server sends them: every field its DTO requires, so fake answers pass the contract.
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
 import type { ResourceGroup, WebService } from '../../src/types'
-import type { FakePoleApi } from './fakePoleApi'
+import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 import { page } from './world'
 
 const created = '2026-11-01T09:00:00Z'
@@ -140,7 +140,7 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
       displayName: service.name,
       availability: 'Available',
       endpoints: [],
-      topology: { status: 'Ready', reasonCode: null },
+      topology: { status: 'Eligible', reasonCode: null },
     })
     for (const deployment of service.deployments)
       api.json('GET', `/api/v1/resource-deployments/${deployment.deploymentId}/observation`, {
@@ -165,9 +165,137 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
         },
       })
   }
+  const placements = services.flatMap((service) =>
+    service.deployments.map((placement) => ({ service, placement })),
+  )
+  const operations = (request: RecordedRequest) => {
+    const items = placements
+      .filter(
+        ({ service }) =>
+          service.id === (request.query.get('resourceId') ?? service.id) &&
+          service.resourceGroupId ===
+            (request.query.get('resourceGroupId') ?? service.resourceGroupId),
+      )
+      .map(({ service, placement }) => ({
+        deployment: {
+          id: placement.deploymentId,
+          resourceType: 'pole/web-service',
+          resourceId: service.id,
+          resourceGroupId: service.resourceGroupId,
+          placement,
+          createdAtUtc: created,
+          updatedAtUtc: created,
+        },
+        resourceDisplayName: service.name,
+        phase: 'Applied',
+        attemptCount: 1,
+        sinceUtc: created,
+        retryable: false,
+        retryNotBeforeUtc: null,
+        operationGeneration: placement.desiredGeneration,
+        targetDisplayName: 'Primary cluster',
+      }))
+    return {
+      body: {
+        ...page(request, items),
+        counts: { waiting: 0, accepted: 0, running: 0, applied: items.length, failed: 0 },
+        checkedAtUtc: created,
+      },
+    }
+  }
+  api.on('GET', '/api/v1/resource-deployments/operations', operations)
+  api.on('GET', '/api/v1/resource-connections', (request) => ({ body: page(request) }))
+  api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
+  const zone = {
+    id: 'zone-1',
+    tenantId: 'tenant-a',
+    deploymentTargetId: 'target-1',
+    label: 'Customer domains',
+    domain: 'apps.' + 'customer-'.repeat(4) + 'example.com',
+    kind: 'Delegated',
+    revision: 1,
+    createdAtUtc: created,
+    updatedAtUtc: created,
+    technicalName: null,
+    gitOps: null,
+  }
+  api.json('GET', '/api/v1/domain-zones', [zone])
+  for (const { service, placement } of placements) {
+    api.json(
+      'GET',
+      `/api/v1/web-services/${service.id}/deployments/${placement.deploymentId}/hostnames`,
+      [
+        {
+          id: `${service.id}-hostname`,
+          tenantId: zone.tenantId,
+          tenantDomainZoneId: zone.id,
+          deploymentTargetId: placement.deploymentTargetId,
+          resourceType: 'pole/web-service',
+          resourceId: service.id,
+          resourceDeploymentId: placement.deploymentId,
+          relativeName: service.name,
+          hostname: `${service.name}.${zone.domain}`,
+          kind: 'Custom',
+          createdAtUtc: created,
+          technicalName: null,
+          gitOps: null,
+        },
+      ],
+    )
+    api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
+      body: {
+        activeRevision: service.activeRevision,
+        releases: page(request, [serviceRelease(service)]),
+      },
+    }))
+  }
   api.json('GET', '/api/v1/compute-profiles/available', [])
   api.json('GET', '/api/v1/deployment-targets/available', [])
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.json('GET', '/api/v1/source-repositories', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
+}
+
+/** One release of `service` to its first placement; `changes` vary the action and outcome. */
+export const serviceRelease = (service: Service, changes: Record<string, unknown> = {}) => {
+  const placement = service.deployments[0]
+  return {
+    id: `${service.id}-release-1`,
+    resourceRevision: service.activeRevision,
+    action: 'Deploy',
+    outcome: 'Succeeded',
+    actorUserId: 'user-ada',
+    actorEmail: 'ada@example.com',
+    requestedAtUtc: created,
+    completedAtUtc: created,
+    failureMessage: null,
+    traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+    correlationId: null,
+    provenance: {
+      source: 'Manual',
+      commitSha: null,
+      buildUrl: null,
+      imageDigest: 'sha256:' + 'e'.repeat(64),
+      previousImageTag: null,
+      newImageTag: service.spec.image?.tag ?? 'stable',
+      actorType: 'User',
+      deploymentTokenId: null,
+      deploymentTokenName: null,
+    },
+    deployments: [
+      {
+        resourceDeploymentId: placement.deploymentId,
+        deploymentTargetId: placement.deploymentTargetId,
+        resourceRevision: service.activeRevision,
+        deploymentGeneration: placement.desiredGeneration,
+        operation: 'Apply',
+        outcome: 'Succeeded',
+        completedAtUtc: created,
+        failureCode: null,
+        failureMessage: null,
+      },
+    ],
+    spec: service.spec,
+    ...changes,
+  }
 }

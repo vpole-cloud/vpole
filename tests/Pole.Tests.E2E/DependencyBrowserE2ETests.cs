@@ -266,7 +266,7 @@ public sealed class DependencyBrowserE2ETests(
                 (await content.GetByLabel("Environment name")
                     .EvaluateAllAsync<string[]>("elements => elements.map(element => element.value)")).Order(
                     StringComparer.Ordinal));
-            await CaptureAsync(page, "secret-configured-network-missing", appId);
+            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Dependencies");
 
             await WaitProbeAsync(groupId, appName, "ConnectionRejected", "ConnectionRejected", ct);
 
@@ -346,7 +346,7 @@ public sealed class DependencyBrowserE2ETests(
             await WaitProbeAsync(groupId, appName, "Succeeded", "Succeeded", ct);
             await ReloadDependenciesAsync(page, appId);
             await Assertions.Expect(content.GetByLabel("Environment name")).ToHaveCountAsync(8);
-            await CaptureAsync(page, "connected-logical-references", appId);
+            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Dependencies");
             await content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Disconnect network access", Exact = true })
@@ -686,40 +686,6 @@ public sealed class DependencyBrowserE2ETests(
                 new Uri(response.Url).AbsolutePath.TrimEnd('/') == "/api/v1/resource-connections");
         Assert.Equal(202, response.Status);
         return Text((await response.JsonAsync())!.Value, "id");
-    }
-
-    private static async Task CaptureAsync(
-        IPage page,
-        string section,
-        string resourceId)
-    {
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, "Application dependencies", "Dependencies");
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-dependencies"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"dependencies-{viewport}-{section}-{theme}.png"),
-                        FullPage = true, Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    "The dependency workspace overflows its viewport.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
     }
 
     private static object Probe() => new

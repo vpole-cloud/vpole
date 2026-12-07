@@ -125,7 +125,8 @@ export class FakePoleApi {
     const text = request.postData()
     const recorded: RecordedRequest = {
       method: request.method(),
-      path: url.pathname,
+      // ASP.NET routes ignore a trailing slash, so `/api/v1/secrets/` is `/api/v1/secrets`.
+      path: url.pathname.replace(/(.)\/$/, '$1'),
       query: url.searchParams,
       headers: await request.allHeaders(),
       body: text ? parse(text) : undefined,
