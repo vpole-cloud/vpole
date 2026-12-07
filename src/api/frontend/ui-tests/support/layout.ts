@@ -70,3 +70,46 @@ export async function expectReadableText(root: Locator) {
   })
   expect(failures, 'Text must reach a 4.5:1 contrast ratio against its background.').toEqual([])
 }
+
+export const desktop = { width: 1440, height: 900 }
+
+/** Every line box of each element's text lies within the viewport, so nothing is clipped. */
+export async function expectTextInsideViewport(elements: Locator) {
+  await expect(elements.first()).toBeVisible()
+  const clipped = await elements.evaluateAll((nodes) =>
+    nodes
+      .filter((node) => {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        return [...range.getClientRects()].some(
+          (rect) => rect.left < -1 || rect.right > document.documentElement.clientWidth + 1,
+        )
+      })
+      .map((node) => node.textContent ?? ''),
+  )
+  expect(clipped, 'Text must not extend beyond the viewport.').toEqual([])
+}
+
+/**
+ * A wide table may scroll inside its own region on a phone, but each cell in `column` stays on one
+ * line so rows remain scannable.
+ */
+export async function expectScrollableTableWithSingleLineCells(region: Locator, column = 1) {
+  const result = await region.evaluate((element, index) => {
+    const cells = [...element.querySelectorAll(`tbody td:nth-child(${index})`)]
+    return {
+      scrolls: element.scrollWidth > element.clientWidth,
+      cells: cells.length,
+      wrapped: cells
+        .filter((cell) => {
+          const range = document.createRange()
+          range.selectNodeContents(cell)
+          return range.getClientRects().length !== 1
+        })
+        .map((cell) => cell.textContent ?? ''),
+    }
+  }, column)
+  expect(result.scrolls, 'The table must scroll within its region.').toBe(true)
+  expect(result.cells).toBeGreaterThan(0)
+  expect(result.wrapped, 'Cells must stay on one line.').toEqual([])
+}

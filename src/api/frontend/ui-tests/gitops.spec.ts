@@ -1,11 +1,21 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { gitOpsSourceFixture } from '../src/modules/gitops/testFixtures'
+import { previewFixture } from '../src/modules/gitops/previewFixtures'
+import { gitOpsRunFixture, gitOpsSourceFixture } from '../src/modules/gitops/testFixtures'
 import type { GitOpsSource } from '../src/modules/gitops/types'
 import { expect, test } from './support/fixtures'
+import type { Page } from '@playwright/test'
 import type { FakePoleApi } from './support/fakePoleApi'
-import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import {
+  desktop,
+  expectFitsViewport,
+  expectReadableText,
+  expectScrollableTableWithSingleLineCells,
+  expectTextInsideViewport,
+  mobile,
+  useTheme,
+} from './support/layout'
 import { ada, alpha, beta, gitOpsPage, memberOf, noResourceGroups } from './support/world'
 
 const sources = '/api/v1/gitops/sources'
@@ -282,4 +292,122 @@ test.describe('a source', () => {
     await expect(page.getByText('Preview history unavailable.')).toBeVisible()
     await expect(page.getByText('Loading preview history…')).toHaveCount(0)
   })
+})
+
+test.describe('every GitOps screen fits desktop and phone and stays readable', () => {
+  const long = source('source-long', {
+    status: 'ConfigurationApplied',
+    repository: {
+      ...gitOpsSourceFixture.repository,
+      displayUrl: `https://github.com/${'platform-engineering-'.repeat(3)}org/${'deployment-manifests-'.repeat(3)}repo`,
+      branch: 'release/'.repeat(6) + 'candidate',
+      manifestDirectory: 'clusters/'.repeat(6) + 'production',
+    },
+    synchronization: {
+      ...gitOpsSourceFixture.synchronization,
+      observedCommit: 'a'.repeat(40),
+      attemptedCommit: 'b'.repeat(40),
+      fullyAppliedCommit: 'c'.repeat(40),
+    },
+  })
+  const sourcePath = `${sources}/${long.id}`
+  const resource = (section: string, extra = '') =>
+    `/?view=gitops&resource=${long.id}&tenant=${alpha.id}&section=${section}${extra}`
+  const preview = { ...previewFixture(6), id: 'preview-long' }
+  const screens: Record<
+    string,
+    {
+      url: string
+      /** Text that shows the screen has its data. */
+      ready: string
+      check?: (page: Page, phone: boolean) => Promise<void>
+    }
+  > = {
+    catalog: { url: '/?view=gitops', ready: applied.repository.displayUrl },
+    overview: {
+      url: resource('overview'),
+      ready: 'Source overview',
+      // Full commit hashes wrap instead of running off a phone screen.
+      check: (page) =>
+        expectTextInsideViewport(
+          page.getByRole('main').locator('dl dd code').filter({ visible: true }),
+        ),
+    },
+    resources: { url: resource('resources'), ready: 'This source owns no resources.' },
+    runs: { url: resource('runs'), ready: 'd'.repeat(40) },
+    settings: { url: resource('settings'), ready: 'Save settings' },
+    preview: {
+      url: resource('previews', `&selectionSource=${long.id}&preview=${preview.id}`),
+      ready: 'resource-5',
+      check: async (page, phone) => {
+        if (phone)
+          await expectScrollableTableWithSingleLineCells(
+            page.getByRole('region', { name: 'Lifecycle plan actions' }),
+          )
+      },
+    },
+  }
+
+  const world = (api: FakePoleApi) => {
+    memberOf(api, alpha)
+    listing(api, [long, applied])
+    api.json('GET', sourcePath, long)
+    api.on('GET', `${sourcePath}/resources`, (request) => ({
+      body: { ...gitOpsPage(request), inventoryRevision: 0 },
+    }))
+    api.on('GET', `${sourcePath}/runs`, (request) => ({
+      body: gitOpsPage(request, [
+        { ...gitOpsRunFixture, sourceId: long.id, commit: 'd'.repeat(40) },
+      ]),
+    }))
+    api.on('GET', `${sourcePath}/previews`, (request) => ({ body: gitOpsPage(request, [preview]) }))
+    api.json('GET', `${sourcePath}/previews/${preview.id}`, preview)
+  }
+
+  for (const theme of ['light', 'dark'] as const)
+    for (const [name, screen] of Object.entries(screens))
+      test(`${name} in the ${theme} theme`, async ({ page, api }) => {
+        await useTheme(page, theme)
+        world(api)
+
+        await page.goto(screen.url)
+        await expect(page.getByRole('main').getByText(screen.ready).first()).toBeVisible()
+
+        for (const viewport of [desktop, mobile]) {
+          await page.setViewportSize(viewport)
+          await expectFitsViewport(page)
+          await expectReadableText(page.getByRole('main'))
+          await screen.check?.(page, viewport === mobile)
+        }
+      })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`the new source form in the ${theme} theme`, async ({ page, api }) => {
+      await useTheme(page, theme)
+      world(api)
+      api.json('GET', '/api/v1/git-provider-connections', [
+        {
+          id: 'connection',
+          technicalName: 'acme-github',
+          provider: 'GitHub',
+          accountLogin: 'acme-platform-engineering-organisation',
+          accountType: 'Organization',
+          repositorySelection: 'Selected',
+          createdAtUtc: '2026-11-01T09:00:00Z',
+          updatedAtUtc: '2026-11-01T09:00:00Z',
+        },
+      ])
+
+      await page.goto('/?view=gitops')
+      await page.getByRole('button', { name: 'New source' }).click()
+      await expect
+        .poll(() => api.requestsTo('GET', '/api/v1/git-provider-connections').length)
+        .toBe(1)
+
+      for (const viewport of [desktop, mobile]) {
+        await page.setViewportSize(viewport)
+        await expectFitsViewport(page)
+        await expectReadableText(page.getByRole('main'))
+      }
+    })
 })
