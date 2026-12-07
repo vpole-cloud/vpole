@@ -4,6 +4,8 @@
 // Resources as the server sends them: every field its DTO requires, so fake answers pass the contract.
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
 import type { ResourceGroup, WebService } from '../../src/types'
+import type { FakePoleApi } from './fakePoleApi'
+import { page } from './world'
 
 const created = '2026-11-01T09:00:00Z'
 
@@ -91,3 +93,81 @@ export const webService = (
   ],
   ...changes,
 })
+
+type Group = ReturnType<typeof resourceGroup>
+type Service = ReturnType<typeof webService>
+
+/**
+ * Everything the web service and resource group workspaces read for one healthy service: its
+ * group, deployment observation, endpoints and (empty) source builds.
+ */
+export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Service[]) => {
+  api.on('GET', '/api/v1/resource-groups', (request) => ({ body: page(request, [group]) }))
+  api.json('GET', `/api/v1/resource-groups/${group.id}`, group)
+  api.json('GET', `/api/v1/resource-groups/${group.id}/isolation-scopes`, [
+    {
+      id: `${group.id}-default`,
+      resourceGroupId: group.id,
+      name: 'default',
+      isDefault: true,
+      lifecycle: 'active',
+      revision: 1,
+      createdAtUtc: created,
+      updatedAtUtc: created,
+      gitOps: null,
+    },
+  ])
+  api.on('GET', `/api/v1/resource-groups/${group.id}/resources`, (request) => ({
+    body: page(
+      request,
+      services.map((service) => ({
+        registrationId: `registration-${service.id}`,
+        resourceId: service.id,
+        resourceTypeId: 'pole/web-service',
+        displayName: service.name,
+        owningPluginId: null,
+        createdAtUtc: created,
+        updatedAtUtc: created,
+      })),
+    ),
+  }))
+  api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request, services) }))
+  for (const service of services) {
+    api.json('GET', `/api/v1/web-services/${service.id}`, service)
+    api.json('GET', '/api/v1/resource-connections/endpoints', {
+      resourceType: 'pole/web-service',
+      resourceId: service.id,
+      displayName: service.name,
+      availability: 'Available',
+      endpoints: [],
+      topology: { status: 'Ready', reasonCode: null },
+    })
+    for (const deployment of service.deployments)
+      api.json('GET', `/api/v1/resource-deployments/${deployment.deploymentId}/observation`, {
+        deploymentId: deployment.deploymentId,
+        deploymentRevision: deployment.deploymentRevision,
+        desiredGeneration: deployment.desiredGeneration,
+        checkedAtUtc: created,
+        observationVersion: 1,
+        observation: {
+          kind: 'Observed',
+          ready: true,
+          rolloutCurrent: true,
+          desiredReplicas: 1,
+          currentReplicas: 1,
+          updatedReplicas: 1,
+          readyReplicas: 1,
+          availableReplicas: 1,
+          podsTruncated: false,
+          pods: [],
+          events: [],
+          eventsUnavailableReason: null,
+        },
+      })
+  }
+  api.json('GET', '/api/v1/compute-profiles/available', [])
+  api.json('GET', '/api/v1/deployment-targets/available', [])
+  api.json('GET', '/api/v1/source-build-configurations', [])
+  api.json('GET', '/api/v1/source-repositories', [])
+  api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
+}

@@ -57,6 +57,16 @@ test('requests carry the headers and query parameters the server reads', () => {
   ).toEqual([expect.stringContaining("query parameter 'page'")])
 })
 
+test('boolean query parameters are read as the server binds them', () => {
+  const targets = { method: 'GET', path: '/api/v1/deployment-targets/available', headers }
+  const query = (value: string) =>
+    new URLSearchParams(`resourceType=pole%2Fweb-service&requiresPublicIngress=${value}`)
+  expect(contract.checkRequest({ ...targets, query: query('false') })).toEqual([])
+  expect(contract.checkRequest({ ...targets, query: query('maybe') })).toEqual([
+    expect.stringContaining("query parameter 'requiresPublicIngress'"),
+  ])
+})
+
 test('path templates match concrete paths and literal segments win', () => {
   expect(contract.operation('GET', '/api/v1/resource-groups/group-1')?.template).toBe(
     '/api/v1/resource-groups/{Id}',

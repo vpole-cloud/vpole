@@ -111,14 +111,20 @@ export class OpenApiContract {
         )
         continue
       }
-      const values = query.getAll(name)
       const schemaType = (parameter.schema as JsonObject | undefined)?.type
-      const isArray =
-        schemaType === 'array' || (Array.isArray(schemaType) && schemaType.includes('array'))
+      const types = Array.isArray(schemaType) ? schemaType : [schemaType]
+      // Query values are text; the server binds `true`/`false` to booleans.
+      const values = query
+        .getAll(name)
+        .map((value) =>
+          types.includes('boolean') && !types.includes('string') && /^(true|false)$/i.test(value)
+            ? value.toLowerCase() === 'true'
+            : value,
+        )
       problems.push(
         ...this.check(
           `${parameter.pointer}/schema`,
-          isArray ? values : values[0],
+          types.includes('array') ? values : values[0],
           `query parameter '${name}' of the ${subject}`,
         ),
       )
