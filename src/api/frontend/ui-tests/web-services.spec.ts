@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page } from '@playwright/test'
+import type { Tenant } from '../src/types'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import {
@@ -202,7 +203,13 @@ test.describe('every web service and resource group screen fits desktop and phon
     `/?view=resource-groups&resource=${group.id}&tenant=${alpha.id}&section=${section}`
   const screens: Record<
     string,
-    { url: string; heading: string; open?: (page: Page) => Promise<void> }
+    {
+      url: string
+      heading: string
+      /** The member's tenant role; an owner by default. */
+      member?: Tenant
+      open?: (page: Page) => Promise<void>
+    }
   > = {
     'tenant overview': { url: '/', heading: 'Control plane' },
     catalog: { url: catalog, heading: 'Web services' },
@@ -250,6 +257,16 @@ test.describe('every web service and resource group screen fits desktop and phon
       heading: 'Operations and health',
     },
     'group operations': { url: groupResource('operations'), heading: 'Operations and health' },
+    'overview as a viewer': {
+      url: catalog + resource('overview').replace('?', '&'),
+      heading: 'Service overview',
+      member: { ...alpha, role: 'Viewer' },
+    },
+    'operations as a viewer': {
+      url: catalog + resource('operations').replace('?', '&'),
+      heading: 'Operations and health',
+      member: { ...alpha, role: 'Viewer' },
+    },
     groups: { url: '/?view=resource-groups', heading: 'Environment boundaries' },
     'group resources': { url: groupResource('resources'), heading: 'Group resources' },
     'group configuration': { url: groupResource('configuration'), heading: 'Edit resource group' },
@@ -259,7 +276,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     for (const [name, screen] of Object.entries(screens))
       test(`${name} in the ${theme} theme`, async ({ page, api }) => {
         await useTheme(page, theme)
-        memberOf(api, alpha)
+        memberOf(api, screen.member ?? alpha)
         serviceWorkspace(api, group, [long, checkout])
 
         await page.goto(screen.url)
