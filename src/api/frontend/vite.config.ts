@@ -6,22 +6,29 @@ import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 
-const keycloakModule = fileURLToPath(new URL('./src/auth/keycloak.ts', import.meta.url))
-const uiTestKeycloakModule = fileURLToPath(new URL('./src/test/uiTestKeycloak.ts', import.meta.url))
+const source = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+const uiTestRealtime = source('./src/test/uiTestRealtime.ts')
+/** Modules the ui-test build replaces; no other mode sees the replacements. */
+const uiTestModules = new Map([
+  // Signs in through a fake identity instead of Keycloak.
+  [source('./src/auth/keycloak.ts'), source('./src/test/uiTestKeycloak.ts')],
+  // A realtime hub each test may enable and drive.
+  [source('./src/realtime/connection.ts'), uiTestRealtime],
+  [source('./src/realtime/enabled.ts'), uiTestRealtime],
+])
 
-/** The ui-test build signs in through a fake identity instead of Keycloak; no other mode sees it. */
-const uiTestAuth = (): Plugin => ({
-  name: 'pole-ui-test-auth',
+const uiTestReplacements = (): Plugin => ({
+  name: 'pole-ui-test-modules',
   enforce: 'pre',
   async resolveId(source, importer, options) {
     const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
-    return resolved?.id === keycloakModule ? uiTestKeycloakModule : null
+    return (resolved && uiTestModules.get(resolved.id)) ?? null
   },
 })
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), ...(mode === 'ui-test' ? [uiTestAuth()] : [])],
+  plugins: [react(), ...(mode === 'ui-test' ? [uiTestReplacements()] : [])],
   test: {
     setupFiles: ['./src/test/setup.ts'],
     // Playwright owns ui-tests; see playwright.config.ts.

@@ -1,8 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test as base, type Page } from '@playwright/test'
-import type { UiTestIdentity, UiTestState } from '../../src/test/uiTestKeycloak'
+import { test as base, expect, type Page } from '@playwright/test'
+import type { UiTestIdentity } from '../../src/test/uiTestKeycloak'
+import type { RealtimeChange, RealtimeSubscription } from '../../src/realtime/types'
+// Declares the window global through which tests drive the fake hub.
+import type {} from '../../src/test/uiTestRealtime'
 import { FakePoleApi } from './fakePoleApi'
 import { OpenApiContract } from './openApiContract'
 import { browserEndpointVariable, consoleUrlVariable } from './globalSetup'
@@ -13,8 +16,27 @@ const required = (name: string) => {
   return value
 }
 
+/** The realtime hub as the server drives it; see `src/test/uiTestRealtime.ts`. */
+export interface FakeRealtime {
+  /** Connects the console to the fake hub when it next loads; realtime is off otherwise. */
+  enable(): Promise<void>
+  /** The subscriptions the console holds now. */
+  subscriptions(): Promise<RealtimeSubscription[]>
+  change(change: Omit<RealtimeChange, 'version'>): Promise<void>
+  /** Drops and restores the connection, as a network interruption would. */
+  reconnect(): Promise<void>
+  revokeAccess(tenantId?: string): Promise<void>
+}
+
+// Init scripts merge into one state object, so signing in and enabling realtime compose in any order.
+const mergeTestState = async (page: Page, state: object) => {
+  await page.addInitScript((value) => {
+    window.__POLE_UI_TEST__ = { ...window.__POLE_UI_TEST__, ...value }
+  }, state)
+}
+
 export const test = base.extend<
-  { api: FakePoleApi; signIn: (identity: UiTestIdentity) => Promise<void> },
+  { api: FakePoleApi; signIn: (identity: UiTestIdentity) => Promise<void>; realtime: FakeRealtime },
   { contract: OpenApiContract }
 >({
   // One parsed document and compiled schema cache per worker.
@@ -43,13 +65,45 @@ export const test = base.extend<
     api.verify()
   },
   signIn: async ({ page }, use) => {
-    await use(async (identity) => {
-      await page.addInitScript(
-        (state: UiTestState) => {
-          window.__POLE_UI_TEST__ = state
-        },
-        { identity },
-      )
+    await use((identity) => mergeTestState(page, { identity }))
+  },
+  realtime: async ({ page, api }, use) => {
+    // Events reach the console only once it has connected.
+    const connected = () =>
+      expect
+        .poll(() => page.evaluate(() => window.__POLE_UI_TEST_REALTIME__?.connected ?? false), {
+          message: 'The console must connect to the realtime hub.',
+        })
+        .toBe(true)
+    await use({
+      enable: async () => {
+        await mergeTestState(page, { realtime: true })
+        // A realistic lifetime: the console schedules renewal shortly before expiry.
+        api.on('POST', '/api/v1/realtime/session', () => ({
+          body: { expiresAtUtc: new Date(Date.now() + 60 * 60 * 1000).toISOString() },
+        }))
+        api.on('DELETE', '/api/v1/realtime/session', () => ({ status: 204 }))
+      },
+      subscriptions: () =>
+        page.evaluate(() => window.__POLE_UI_TEST_REALTIME__?.subscriptions ?? []),
+      change: async (change) => {
+        await connected()
+        await page.evaluate((value) => window.__POLE_UI_TEST_REALTIME__!.change(value), change)
+      },
+      reconnect: async () => {
+        await connected()
+        await page.evaluate(() => {
+          window.__POLE_UI_TEST_REALTIME__!.reconnecting()
+          window.__POLE_UI_TEST_REALTIME__!.reconnected()
+        })
+      },
+      revokeAccess: async (tenantId) => {
+        await connected()
+        await page.evaluate(
+          (value) => window.__POLE_UI_TEST_REALTIME__!.revokeAccess(value),
+          tenantId,
+        )
+      },
     })
   },
 })

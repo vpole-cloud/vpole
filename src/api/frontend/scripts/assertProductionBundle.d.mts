@@ -2,3 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export declare const uiTestAuthMarker: string
+export declare const uiTestMarkers: string[]

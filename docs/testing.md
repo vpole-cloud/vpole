@@ -168,7 +168,11 @@ of Keycloak and sends API requests to its own origin, where `FakePoleApi`
 (`ui-tests/support/fakePoleApi.ts`) answers them. A test states what the API answers, then checks
 what the console shows and what it sent. Any request the test did not declare fails it, and every
 request is recorded, so tests assert `Authorization` and `X-Pole-Tenant-ID` directly.
-`npm run build` rejects a production bundle that contains the ui-test sign-in.
+Realtime is off unless a test calls `realtime.enable()`; the ui-test build then connects to a fake
+hub (`src/test/uiTestRealtime.ts`) that the test drives as the server would, sending changes,
+interrupting the connection or revoking access, and inspecting the console's subscriptions.
+`ui-tests/realtime.spec.ts` is the example. `npm run build` rejects a production bundle that contains
+the ui-test sign-in or realtime hub.
 
 The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exchange against
 `ui-tests/openapi.json`, the server's OpenAPI document: a request to an operation the server lacks, a

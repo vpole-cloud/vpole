@@ -18,6 +18,8 @@ export interface UiTestIdentity {
 export interface UiTestState {
   identity?: UiTestIdentity
   authCalls?: string[]
+  /** Connects the fake realtime hub in `uiTestRealtime.ts`. */
+  realtime?: boolean
 }
 
 declare global {
