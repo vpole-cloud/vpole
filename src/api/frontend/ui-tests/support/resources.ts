@@ -257,42 +257,13 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   )
   api.on('GET', '/api/v1/resource-connections', (request) => ({ body: page(request) }))
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
-  const zone = {
-    id: 'zone-1',
-    tenantId: 'tenant-a',
-    deploymentTargetId: 'target-1',
-    label: 'Customer domains',
-    domain: 'apps.' + 'customer-'.repeat(4) + 'example.com',
-    kind: 'Delegated',
-    revision: 1,
-    createdAtUtc: created,
-    updatedAtUtc: created,
-    technicalName: null,
-    gitOps: null,
-  }
-  api.json('GET', '/api/v1/domain-zones', [zone])
+  api.json('GET', '/api/v1/domain-zones', [domainZone])
   for (const service of services) {
     const [placement] = service.deployments
     api.json(
       'GET',
       `/api/v1/web-services/${service.id}/deployments/${placement.deploymentId}/hostnames`,
-      [
-        {
-          id: `${service.id}-hostname`,
-          tenantId: zone.tenantId,
-          tenantDomainZoneId: zone.id,
-          deploymentTargetId: placement.deploymentTargetId,
-          resourceType: 'pole/web-service',
-          resourceId: service.id,
-          resourceDeploymentId: placement.deploymentId,
-          relativeName: service.name,
-          hostname: `${service.name}.${zone.domain}`,
-          kind: 'Custom',
-          createdAtUtc: created,
-          technicalName: null,
-          gitOps: null,
-        },
-      ],
+      [{ ...hostnameBinding(service, placement), gitOps: null }],
     )
     api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
       body: {
@@ -379,6 +350,39 @@ export const redisService = (id: string, group: Group, changes: Record<string, u
   lifecycle: 'Active',
   gitOps: null,
   ...changes,
+})
+
+export const domainZone = {
+  id: 'zone-1',
+  tenantId: 'tenant-a',
+  deploymentTargetId: 'target-1',
+  label: 'Customer domains',
+  domain: 'apps.' + 'customer-'.repeat(4) + 'example.com',
+  kind: 'Delegated',
+  revision: 1,
+  createdAtUtc: created,
+  updatedAtUtc: created,
+  technicalName: null,
+  gitOps: null,
+}
+
+/** A hostname a web service placement claims in `domainZone`. */
+export const hostnameBinding = (
+  service: { id: string; name: string },
+  deployment: { deploymentId: string; deploymentTargetId: string },
+) => ({
+  id: `${service.id}-hostname`,
+  tenantId: domainZone.tenantId,
+  tenantDomainZoneId: domainZone.id,
+  deploymentTargetId: deployment.deploymentTargetId,
+  resourceType: 'pole/web-service',
+  resourceId: service.id,
+  resourceDeploymentId: deployment.deploymentId,
+  relativeName: service.name,
+  hostname: `${service.name}.${domainZone.domain}`,
+  kind: 'Custom',
+  createdAtUtc: created,
+  technicalName: null,
 })
 
 export const storageProfile = {
