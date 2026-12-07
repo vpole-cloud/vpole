@@ -190,12 +190,23 @@ function closeObjects(value: unknown): unknown {
   const result = Object.fromEntries(
     Object.entries(value).map(([key, child]) => [key, closeObjects(child)]),
   ) as JsonObject
+  const types = Array.isArray(result.type) ? result.type : [result.type]
   if (
-    result.type === 'object' &&
+    types.includes('object') &&
     result.properties &&
     typeof result.properties === 'object' &&
     !('additionalProperties' in result)
   )
     result.additionalProperties = false
+  // ASP.NET wraps a nullable reference as `oneOf: [{ type: null }, { $ref }]`, and a nullable enum
+  // also lists null among its values, so null would match both branches and fail `oneOf`. The
+  // wrapper means "null or the schema".
+  if (
+    Array.isArray(result.oneOf) &&
+    result.oneOf.some((branch) => (branch as JsonObject | null)?.type === 'null')
+  ) {
+    result.anyOf = result.oneOf
+    delete result.oneOf
+  }
   return result
 }

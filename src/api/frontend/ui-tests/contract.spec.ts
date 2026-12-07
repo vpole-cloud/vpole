@@ -7,6 +7,7 @@ import { FakePoleApi } from './support/fakePoleApi'
 import { test as fixtures } from './support/fixtures'
 import { OpenApiContract } from './support/openApiContract'
 import { ada } from './support/world'
+import { placement } from './support/resources'
 
 const contract = new OpenApiContract()
 const headers = { 'x-pole-tenant-id': 'tenant-a' }
@@ -55,6 +56,68 @@ test('requests carry the headers and query parameters the server reads', () => {
   expect(
     contract.checkRequest({ ...sources, headers, query: new URLSearchParams('page=two') }),
   ).toEqual([expect.stringContaining("query parameter 'page'")])
+})
+
+test('a nullable enum accepts null and its values but nothing else', () => {
+  const jobs = (phase: unknown) => ({
+    items: [
+      {
+        id: 'build-1',
+        configurationId: 'config-1',
+        sourceRepositoryId: 'source-1',
+        webServiceId: 'svc',
+        branch: 'main',
+        commitSha: 'c'.repeat(40),
+        recipe: { dockerfile: 'FROM scratch' },
+        state: {
+          status: 'Succeeded',
+          phase,
+          startedAtUtc: '2026-11-01T09:00:00Z',
+          completedAtUtc: null,
+          imageReference: null,
+          imageDigest: null,
+          releaseId: null,
+          failureCode: null,
+          failureMessage: null,
+        },
+        createdAtUtc: '2026-11-01T09:00:00Z',
+        updatedAtUtc: '2026-11-01T09:00:00Z',
+      },
+    ],
+    totalCount: 1,
+    pageNumber: 1,
+    pageSize: 20,
+  })
+  const check = (phase: unknown) =>
+    contract.checkResponse('GET', '/api/v1/source-build-jobs', 200, jobs(phase))
+  expect(check(null)).toEqual([])
+  expect(check('Building')).toEqual([])
+  expect(check('Sleeping')).not.toEqual([])
+})
+
+test('an F# option object rejects properties the server does not send', () => {
+  const cluster = (gitOps: unknown) => ({
+    id: 'pg',
+    name: 'pg',
+    groupId: 'group',
+    revision: 1,
+    lifecycle: 'Active',
+    spec: { instances: 1, storage: 10, storageProfileId: 'standard', version: 17 },
+    placement: placement('pg', { defaultIsolationScopeId: 'group-default' }),
+    gitOps,
+  })
+  const check = (gitOps: unknown) =>
+    contract.checkResponse('GET', '/api/v1/postgres/pg', 200, cluster(gitOps))
+  expect(check(null)).toEqual([])
+  const status = {
+    sourceId: 's',
+    sourceUrl: 'https://example.com/repo.git',
+    blocker: null,
+    pendingRemoval: false,
+    configurationApplied: true,
+  }
+  expect(check(status)).toEqual([])
+  expect(check({ ...status, extra: true })).not.toEqual([])
 })
 
 test('boolean query parameters are read as the server binds them', () => {

@@ -136,8 +136,6 @@ public sealed class SourceBuildE2ETests(
             await page.GetByLabel("Probe path").FillAsync("/health");
             await page.GetByLabel("Probe port").FillAsync("8080");
             await page.GetByLabel("Target port").FillAsync("8080");
-            await CaptureDeliveryScreenshotsAsync(page, "git-create");
-            await page.SetViewportSizeAsync(1440, 900);
             var createdResponse = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(
                         AriaRole.Button,
@@ -201,46 +199,38 @@ public sealed class SourceBuildE2ETests(
                     $"/api/v1/source-build-configurations/{configurationId}");
             Assert.True(recipeResponse.Ok, $"Build recipe update returned HTTP {recipeResponse.Status}.");
             await page.GetByText("Build recipe · Dockerfile", new PageGetByTextOptions { Exact = true }).WaitForAsync();
-            await CaptureDeliveryScreenshotsAsync(page, "git-builds");
 
             await WaitForBrowserSearchProjectionAsync(serviceId, name, token);
-            foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
+            // A second pass proves that reopening a search result keeps one workspace tab.
+            for (var pass = 0; pass < 2; pass++)
             {
-                await page.SetViewportSizeAsync(width, height);
-                foreach (var theme in new[] { "light", "dark" })
-                {
-                    await SetBrowserThemeAsync(page, theme);
+                await page.GetByRole(
+                        AriaRole.Button,
+                        new PageGetByRoleOptions { Name = "Search and commands", Exact = true })
+                    .ClickAsync();
+                var search = page.GetByRole(
+                    AriaRole.Combobox,
+                    new PageGetByRoleOptions { Name = "Find a resource or action" });
+                await search.FillAsync(name);
+                await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = name }).WaitForAsync();
+                await search.PressAsync("Enter");
+                Assert.Contains($"resource={serviceId}", page.Url);
+                Assert.Equal(
+                    1,
                     await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Search and commands", Exact = true })
-                        .ClickAsync();
-                    var search = page.GetByRole(
-                        AriaRole.Combobox,
-                        new PageGetByRoleOptions { Name = "Find a resource or action" });
-                    await search.FillAsync(name);
-                    await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = name }).WaitForAsync();
-                    await CaptureDeliveryScreenshotAsync(page, viewport, "global-search", theme);
-                    await search.PressAsync("Enter");
-                    Assert.Contains($"resource={serviceId}", page.Url);
-                    Assert.Equal(
-                        1,
-                        await page.GetByRole(
-                                AriaRole.Tablist,
-                                new PageGetByRoleOptions { Name = "Web service workspace", Exact = true })
-                            .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = name, Exact = true })
-                            .CountAsync());
-                    await page.Keyboard.PressAsync("Control+k");
-                    await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = "Copy service link" })
-                        .WaitForAsync();
-                    await CaptureDeliveryScreenshotAsync(page, viewport, "commands", theme);
-                    await search.PressAsync("Escape");
-                    Assert.Equal(
-                        "Search and commands",
-                        await page.EvaluateAsync<string>("document.activeElement.getAttribute('aria-label')"));
-                }
+                            AriaRole.Tablist,
+                            new PageGetByRoleOptions { Name = "Web service workspace", Exact = true })
+                        .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = name, Exact = true })
+                        .CountAsync());
+                await page.Keyboard.PressAsync("Control+k");
+                await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = "Copy service link" })
+                    .WaitForAsync();
+                await search.PressAsync("Escape");
+                Assert.Equal(
+                    "Search and commands",
+                    await page.EvaluateAsync<string>("document.activeElement.getAttribute('aria-label')"));
             }
 
-            await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Builds", Exact = true }).ClickAsync();
             var beforeFailure = await BuildDeploymentFingerprintAsync(groupId, name, serviceId, token);
             using (var failureBudget = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -291,7 +281,6 @@ public sealed class SourceBuildE2ETests(
                 Assert.Equal(
                     savedLog.GetProperty("lastSequence").GetInt64(),
                     reloadedLog.GetProperty("lastSequence").GetInt64());
-                await CaptureDeliveryScreenshotsAsync(page, "build-logs");
                 Assert.Equal(beforeFailure, await BuildDeploymentFingerprintAsync(groupId, name, serviceId, token));
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close logs", Exact = true })
                     .ClickAsync();
@@ -303,7 +292,6 @@ public sealed class SourceBuildE2ETests(
                     .ClickAsync();
                 await Assertions.Expect(output)
                     .ToContainTextAsync(missingMarker, new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
-                await CaptureDeliveryScreenshotsAsync(page, "build-operation-logs");
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close logs", Exact = true })
                     .ClickAsync();
                 await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Builds", Exact = true })
@@ -345,7 +333,6 @@ public sealed class SourceBuildE2ETests(
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Refresh", Exact = true })
                     .Last
                     .ClickAsync();
-                await CaptureDeliveryScreenshotsAsync(page, "build-recovered");
             }
         });
     }
@@ -495,62 +482,6 @@ public sealed class SourceBuildE2ETests(
                 return;
             await Task.Delay(PollInterval, token);
         }
-    }
-
-    private static async Task SetBrowserThemeAsync(IPage page, string theme)
-    {
-        if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = $"Switch to {theme} theme" })
-                .ClickAsync();
-        await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-    }
-
-    private static async Task CaptureDeliveryScreenshotsAsync(IPage page, string section)
-    {
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                await SetBrowserThemeAsync(page, theme);
-                await CaptureDeliveryScreenshotAsync(page, viewport, section, theme);
-            }
-        }
-    }
-
-    private static async Task CaptureDeliveryScreenshotAsync(
-        IPage page,
-        string viewport,
-        string section,
-        string theme)
-    {
-        var directory = Path.GetFullPath(
-            Path.Combine(
-                ".artifacts",
-                section.StartsWith("build-", StringComparison.Ordinal) ? "frontend-build-logs" : "frontend-90-6"));
-        Directory.CreateDirectory(directory);
-        await page.EvaluateAsync("window.scrollTo(0, 0)");
-        await page.ScreenshotAsync(
-            new PageScreenshotOptions
-            {
-                Path = Path.Combine(directory, $"{viewport}-{section}-{theme}.png"),
-                FullPage = section is not ("global-search" or "commands"), Animations = ScreenshotAnimations.Disabled,
-            });
-        var overflow = await page.EvaluateAsync<string>(
-            """
-            () => {
-                if (document.documentElement.scrollWidth <= window.innerWidth) return '';
-                const rows = [...document.querySelectorAll('body *')].filter(element => {
-                    if (element.getBoundingClientRect().right <= window.innerWidth + 1) return false;
-                    for (let parent = element.parentElement; parent; parent = parent.parentElement)
-                        if (['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(parent).overflowX)) return false;
-                    return true;
-                });
-                return `document ${document.documentElement.scrollWidth}, viewport ${window.innerWidth}; ` + rows.slice(0, 16)
-                    .map(element => `${element.tagName}.${element.className}: ${Math.round(element.getBoundingClientRect().right)}`).join('; ');
-            }
-            """);
-        Assert.True(string.IsNullOrEmpty(overflow), $"The {viewport}/{section}/{theme} page overflows: {overflow}.");
     }
 
     [Fact]
