@@ -73,7 +73,8 @@ public static class RevokeTenantInvitationEndpoint
                         InvitationUnavailable error => InvitationHttpProblems.Unavailable(error),
                     });
                 })
-            .WithName("RevokeTenantInvitation");
+            .WithName("RevokeTenantInvitation")
+            .Produces<InvitationDto>();
         return app;
     }
 }

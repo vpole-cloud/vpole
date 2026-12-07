@@ -59,7 +59,8 @@ public static class GetBackupOperationEndpoint
                     BackupOperationDto item => Results.Ok(item),
                     BackupOperationMissing error => MapOperationMissing(error)
                 }))
-            .WithName("Backups.GetBackupOperation");
+            .WithName("Backups.GetBackupOperation")
+            .Produces<BackupOperationDto>();
         return endpoints;
     }
 }

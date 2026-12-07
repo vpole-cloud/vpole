@@ -93,7 +93,8 @@ public static class GetResourceDeploymentRuntimeLogsEndpoint
                         RuntimeLogsUnavailable unavailable => Results.Conflict(unavailable),
                         ResourceDeploymentNotFound => Results.NotFound(),
                     }))
-            .WithName("GetResourceDeploymentRuntimeLogs");
+            .WithName("GetResourceDeploymentRuntimeLogs")
+            .Produces<RuntimeLogFrame>(StatusCodes.Status200OK, "application/x-ndjson");
         return app;
     }
 }

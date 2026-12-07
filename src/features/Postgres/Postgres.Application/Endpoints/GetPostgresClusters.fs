@@ -102,6 +102,7 @@ type GetPostgresClusters =
         endpoints
             .MapMethod<GetPostgresClusters>("/", nameof GetPostgresClusters.Handle, EndpointHttpMethod.Get)
             .WithName("GetPostgresClusters")
+            .Produces<PaginatedResponse<PostgresClusterDto>>()
         |> ignore
 
         endpoints

@@ -71,7 +71,8 @@ public static class DeleteSecretEndpoint
                     SecretBindingsRemain error => MapBindingsRemain(error),
                     SecretReferenceRejected error => MapReferenceRejected(error),
                 }))
-            .WithName("DeleteSecret");
+            .WithName("DeleteSecret")
+            .Produces(StatusCodes.Status204NoContent);
 
         return app;
     }

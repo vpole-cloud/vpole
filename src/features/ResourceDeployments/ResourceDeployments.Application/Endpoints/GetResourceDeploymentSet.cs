@@ -59,7 +59,8 @@ public static class GetResourceDeploymentSetEndpoint
                     {
                         PlacementSummaryDto[] placements => Results.Ok(placements),
                     }))
-            .WithName("GetResourceDeploymentSet");
+            .WithName("GetResourceDeploymentSet")
+            .Produces<PlacementSummaryDto[]>();
         return app;
     }
 }

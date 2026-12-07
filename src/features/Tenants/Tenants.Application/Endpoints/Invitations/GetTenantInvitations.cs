@@ -59,7 +59,8 @@ public static class GetTenantInvitationsEndpoint
                         InvitationForbidden error => InvitationHttpProblems.Forbidden(error),
                     });
                 })
-            .WithName("GetTenantInvitations");
+            .WithName("GetTenantInvitations")
+            .Produces<IReadOnlyList<InvitationDto>>();
         return app;
     }
 }

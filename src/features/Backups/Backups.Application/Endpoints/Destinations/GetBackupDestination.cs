@@ -54,7 +54,8 @@ public static class GetBackupDestinationEndpoint
                     BackupDestinationDto item => Results.Ok(item),
                     BackupDestinationMissing error => MapDestinationMissing(error)
                 }))
-            .WithName("Backups.GetBackupDestination");
+            .WithName("Backups.GetBackupDestination")
+            .Produces<BackupDestinationDto>();
         return endpoints;
     }
 }

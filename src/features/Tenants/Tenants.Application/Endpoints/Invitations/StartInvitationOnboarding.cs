@@ -57,7 +57,8 @@ public static class StartInvitationOnboardingEndpoint
                 })
             .WithoutTenantContext()
             .AllowAnonymous()
-            .WithName("StartInvitationOnboarding");
+            .WithName("StartInvitationOnboarding")
+            .Produces<InvitationOnboardingDto>();
         return app;
     }
 }

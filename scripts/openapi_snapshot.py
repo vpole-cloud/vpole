@@ -6,7 +6,7 @@
 The console's UI tests validate their fake API against the snapshot, so a stale snapshot would let the
 fake drift from the server. `--check` (the default) regenerates the document and fails on any
 difference; `--write` updates the snapshot. Both also require every operation to declare its success
-response, apart from the exact allowlist of operations that predate the rule.
+response, so the fake's answers can be checked against it.
 """
 
 import argparse
@@ -22,7 +22,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "src/api/Pole.Server"
 SNAPSHOT = ROOT / "src/api/frontend/ui-tests/openapi.json"
-UNDECLARED = ROOT / "scripts/openapi_undeclared_operations.txt"
 PRETTIER = ROOT / "src/api/frontend/node_modules/.bin/prettier"
 METHODS = ("get", "post", "put", "patch", "delete")
 NO_CONTENT = {"201", "202", "204"}
@@ -76,30 +75,19 @@ def undeclared_operations(document):
             if method not in METHODS:
                 continue
             responses = operation.get("responses", {})
-            success = [code for code in responses if code.startswith("2")]
-            if not any(responses[code].get("content") or code in NO_CONTENT for code in success):
+            success = [code for code in responses if code[0] in "23"]
+            # A typed body, a body-less status such as 204, or a redirect counts as declared.
+            if not any(responses[code].get("content") or code in NO_CONTENT or code.startswith("3")
+                       for code in success):
                 undeclared.add(f"{method.upper()} {path}")
     return undeclared
 
 
-def read_allowlist(path=UNDECLARED):
-    lines = (line.strip() for line in path.read_text().splitlines())
-    return {line for line in lines if line and not line.startswith("#")}
-
-
-def check_declarations(document, allowlist):
-    undeclared = undeclared_operations(document)
-    new = sorted(undeclared - allowlist)
-    stale = sorted(allowlist - undeclared)
-    problems = []
-    if new:
-        problems.append("Declare the success response (Produces<T>, Produces(204) or typed results) of:\n  "
-                        + "\n  ".join(new))
-    if stale:
-        problems.append(f"Remove from {UNDECLARED.relative_to(ROOT)} the operations that now declare it:\n  "
-                        + "\n  ".join(stale))
-    if problems:
-        raise SnapshotError("\n".join(problems))
+def check_declarations(document):
+    undeclared = sorted(undeclared_operations(document))
+    if undeclared:
+        raise SnapshotError("Declare the success response (Produces<T>(), Produces(204) or typed results) of:\n  "
+                            + "\n  ".join(undeclared))
 
 
 def main(argv=None):
@@ -110,7 +98,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         generated = generate()
-        check_declarations(json.loads(generated), read_allowlist())
+        check_declarations(json.loads(generated))
         if args.write:
             SNAPSHOT.write_text(generated)
             print(f"Updated {SNAPSHOT.relative_to(ROOT)}.")

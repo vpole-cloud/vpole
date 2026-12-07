@@ -128,7 +128,8 @@ public static class CreateRealtimeSessionEndpoint
                             }),
                     });
                 })
-            .WithoutTenantContext();
+            .WithoutTenantContext()
+            .Produces<RealtimeSessionCreated>();
         if (enabled)
             endpoint.RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme).RequireAuthenticatedUser());

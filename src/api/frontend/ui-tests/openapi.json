@@ -68,8 +68,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "302": {
+            "description": "Found"
           }
         }
       }
@@ -95,8 +95,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "302": {
+            "description": "Found"
           }
         }
       }
@@ -106,8 +106,8 @@
         "tags": ["ReceiveGitHubWebhook"],
         "operationId": "ReceiveGitHubWebhook",
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted"
           }
         }
       }
@@ -117,7 +117,14 @@
         "tags": ["Pole.Server"],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeSessionCreated"
+                }
+              }
+            }
           }
         }
       }
@@ -1069,8 +1076,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMetadata"
+                }
+              }
+            }
           }
         }
       },
@@ -1105,7 +1119,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretPage"
+                }
+              }
+            }
           }
         }
       }
@@ -1134,7 +1155,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMetadata"
+                }
+              }
+            }
           }
         }
       },
@@ -1160,8 +1188,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1200,7 +1228,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMetadata"
+                }
+              }
+            }
           }
         }
       }
@@ -1239,7 +1274,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMetadata"
+                }
+              }
+            }
           }
         }
       }
@@ -1276,7 +1318,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretMetadata"
+                }
+              }
+            }
           }
         }
       }
@@ -1305,7 +1354,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecretUsage"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1334,7 +1393,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecretProjectionStatusDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -3933,7 +4002,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationAcceptedDto"
+                }
+              }
+            }
           }
         }
       }
@@ -3954,7 +4030,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPreviewDto"
+                }
+              }
+            }
           }
         }
       }
@@ -3975,7 +4058,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationOnboardingDto"
+                }
+              }
+            }
           }
         }
       }
@@ -4093,8 +4183,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
           }
         }
       },
@@ -4113,7 +4210,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4152,7 +4259,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -4191,7 +4305,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -4230,7 +4351,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -4428,7 +4556,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlacementSummaryDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4490,7 +4628,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeploymentOperationsPage"
+                }
+              }
+            }
           }
         }
       }
@@ -4519,7 +4664,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeploymentObservationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -4548,7 +4700,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeploymentDiagnosticsDto"
+                }
+              }
+            }
           }
         }
       }
@@ -4629,7 +4788,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeLogFrame"
+                }
+              }
+            }
           }
         }
       }
@@ -6368,7 +6534,14 @@
         ],
         "responses": {
           "202": {
-            "description": "Accepted"
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteWebServiceResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -7166,7 +7339,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDestinationDto"
+                }
+              }
+            }
           }
         }
       },
@@ -7203,7 +7383,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDestinationDto"
+                }
+              }
+            }
           }
         }
       },
@@ -7239,8 +7426,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -7269,7 +7456,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupPolicyDto"
+                }
+              }
+            }
           }
         }
       },
@@ -7306,7 +7500,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupPolicyDto"
+                }
+              }
+            }
           }
         }
       },
@@ -7342,8 +7543,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -7372,7 +7573,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOperationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -7402,8 +7610,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDestinationDto"
+                }
+              }
+            }
           }
         }
       },
@@ -7422,7 +7637,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackupDestinationDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -7452,8 +7677,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupPolicyDto"
+                }
+              }
+            }
           }
         }
       },
@@ -7472,7 +7704,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackupPolicyDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -7493,7 +7735,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackupArchiveDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -7530,7 +7782,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOperationPage"
+                }
+              }
+            }
           }
         }
       }
@@ -7559,7 +7818,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackupCatalogEntry"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -7597,8 +7866,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOperationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -7636,8 +7912,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOperationDto"
+                }
+              }
+            }
           }
         }
       }
@@ -7673,8 +7956,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -8189,7 +8472,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponseOfPostgresClusterDto"
+                }
+              }
+            }
           }
         }
       }
@@ -8200,7 +8490,14 @@
         "operationId": "GetSupportedPostgresVersions",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSupportedPostgresVersionsResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -8228,7 +8525,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostgresClusterDto"
+                }
+              }
+            }
           }
         }
       },
@@ -8375,7 +8679,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetPostgresClusterConnectionStringResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -8653,6 +8964,290 @@
           },
           "networkPolicy": {
             "$ref": "#/components/schemas/DeploymentTargetNetworkPolicyDto"
+          }
+        }
+      },
+      "BackupArchiveDto": {
+        "required": [
+          "id",
+          "resourceType",
+          "resourceId",
+          "resourceName",
+          "destinationId",
+          "serverName",
+          "active",
+          "createdAt",
+          "supportsPointInTimeRecovery",
+          "storageGiB"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "resourceName": {
+            "type": "string"
+          },
+          "destinationId": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "supportsPointInTimeRecovery": {
+            "type": "boolean"
+          },
+          "storageGiB": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "BackupCatalogEntry": {
+        "required": ["backupId", "completedAt"],
+        "type": "object",
+        "properties": {
+          "backupId": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BackupDestinationDto": {
+        "required": [
+          "id",
+          "name",
+          "resourceGroupId",
+          "isolationScopeId",
+          "endpoint",
+          "bucket",
+          "prefix",
+          "credentialSecretId",
+          "accessKeyIdKey",
+          "secretAccessKeyKey",
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "isolationScopeId": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "credentialSecretId": {
+            "type": "string"
+          },
+          "accessKeyIdKey": {
+            "type": "string"
+          },
+          "secretAccessKeyKey": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
+          }
+        }
+      },
+      "BackupOperationDto": {
+        "required": [
+          "id",
+          "policyId",
+          "archiveId",
+          "kind",
+          "state",
+          "createdAt",
+          "updatedAt",
+          "failureCode",
+          "newResourceId",
+          "backupId",
+          "targetTime"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "policyId": {
+            "type": "string"
+          },
+          "archiveId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failureCode": {
+            "type": ["null", "string"]
+          },
+          "newResourceId": {
+            "type": ["null", "string"]
+          },
+          "backupId": {
+            "type": ["null", "string"]
+          },
+          "targetTime": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
+      "BackupOperationPage": {
+        "required": ["items", "nextCursor"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupOperationDto"
+            }
+          },
+          "nextCursor": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "BackupPolicyDto": {
+        "required": [
+          "id",
+          "name",
+          "resourceType",
+          "resourceId",
+          "destinationId",
+          "schedule",
+          "suspended",
+          "retentionDays",
+          "revision",
+          "appliedRevision",
+          "archiveId",
+          "failureCode",
+          "deleting",
+          "nextScheduledAt",
+          "lastSuccessfulBackupAt",
+          "walArchivingStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "destinationId": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "retentionDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "appliedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "archiveId": {
+            "type": "string"
+          },
+          "failureCode": {
+            "type": ["null", "string"]
+          },
+          "deleting": {
+            "type": "boolean"
+          },
+          "nextScheduledAt": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "lastSuccessfulBackupAt": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "walArchivingStatus": {
+            "type": ["null", "string"]
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
           }
         }
       },
@@ -10227,6 +10822,21 @@
           }
         }
       },
+      "DeleteWebServiceResponse": {
+        "required": ["id", "deployments"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacementSummaryDto"
+            }
+          }
+        }
+      },
       "DeploymentTargetCapabilitiesDto": {
         "required": ["isKnown", "observedAtUtc", "kubernetesVersion", "namespace", "networkPolicy"],
         "type": "object",
@@ -10692,6 +11302,96 @@
           },
           "networkSources": {
             "$ref": "#/components/schemas/DeploymentTargetNetworkSourcesRequestBody"
+          }
+        }
+      },
+      "DiagnosticWorkloadContainer": {
+        "required": ["name", "kind", "previousAvailable"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "previousAvailable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DiagnosticWorkloadEvent": {
+        "required": ["objectKind", "objectName", "reason", "count", "lastSeenAtUtc"],
+        "type": "object",
+        "properties": {
+          "objectKind": {
+            "type": "string"
+          },
+          "objectName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "lastSeenAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
+      "DiagnosticWorkloadInstance": {
+        "required": [
+          "uid",
+          "name",
+          "phase",
+          "ready",
+          "currentGeneration",
+          "restartCount",
+          "reasons",
+          "containers",
+          "containersTruncated"
+        ],
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "currentGeneration": {
+            "type": "boolean"
+          },
+          "restartCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "containers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticWorkloadContainer"
+            }
+          },
+          "containersTruncated": {
+            "type": "boolean"
           }
         }
       },
@@ -11777,6 +12477,31 @@
           }
         }
       },
+      "GetPostgresClusterConnectionStringResponse": {
+        "required": ["connectionString"],
+        "type": "object",
+        "properties": {
+          "connectionString": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "GetSupportedPostgresVersionsResponse": {
+        "required": ["from", "to"],
+        "type": "object",
+        "properties": {
+          "from": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "to": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
       "GitLifecycleAction": {
         "enum": ["Adopt", "Remove", "Replace", "Detach", "Apply", "Retain"]
       },
@@ -11943,6 +12668,91 @@
           },
           "tag": {
             "type": "string"
+          }
+        }
+      },
+      "InvitationAcceptedDto": {
+        "required": ["tenantId", "defaultTenantId"],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "defaultTenantId": {
+            "type": "string"
+          }
+        }
+      },
+      "InvitationDeliveryStatus": {
+        "enum": ["Pending", "Sent", "Failed"]
+      },
+      "InvitationDto": {
+        "required": [
+          "id",
+          "tenantId",
+          "email",
+          "role",
+          "revision",
+          "expiresAtUtc",
+          "status",
+          "deliveryStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TenantRole"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TenantInvitationStatus"
+          },
+          "deliveryStatus": {
+            "$ref": "#/components/schemas/InvitationDeliveryStatus"
+          }
+        }
+      },
+      "InvitationOnboardingDto": {
+        "required": ["setupEmailSent"],
+        "type": "object",
+        "properties": {
+          "setupEmailSent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "InvitationPreviewDto": {
+        "required": ["tenantName", "email", "role", "expiresAtUtc"],
+        "type": "object",
+        "properties": {
+          "tenantName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TenantRole"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -12490,6 +13300,53 @@
           "OperatorAttestedUnsupported"
         ]
       },
+      "ObservedWorkloadEvent": {
+        "required": ["reason", "count", "lastSeenAtUtc"],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "lastSeenAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
+      "ObservedWorkloadPod": {
+        "required": ["name", "phase", "ready", "currentGeneration", "restartCount", "reasons"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "currentGeneration": {
+            "type": "boolean"
+          },
+          "restartCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "PaginatedResponseOfFunctionAppDto": {
         "required": ["items", "totalCount", "pageNumber", "pageSize"],
         "type": "object",
@@ -12498,6 +13355,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FunctionAppDto"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "totalPages": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PaginatedResponseOfPostgresClusterDto": {
+        "required": ["items", "totalCount", "pageNumber", "pageSize"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostgresClusterDto"
             }
           },
           "totalCount": {
@@ -13530,6 +14425,16 @@
           }
         }
       },
+      "RealtimeSessionCreated": {
+        "required": ["expiresAtUtc"],
+        "type": "object",
+        "properties": {
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RedeployWebServiceResponse": {
         "required": ["id", "resourceRevision", "releaseId", "deployments"],
         "type": "object",
@@ -14506,6 +15411,55 @@
       "ResourceDeploymentDesiredOperation": {
         "enum": ["Apply", "Delete"]
       },
+      "ResourceDeploymentDiagnosticsDto": {
+        "required": [
+          "deploymentId",
+          "resourceType",
+          "resourceId",
+          "targetId",
+          "deploymentRevision",
+          "desiredGeneration",
+          "checkedAtUtc",
+          "diagnostics"
+        ],
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "deploymentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "desiredGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "checkedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "diagnostics": {
+            "$ref": "#/components/schemas/WorkloadDiagnostics"
+          },
+          "observationVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
       "ResourceDeploymentDto": {
         "required": [
           "id",
@@ -14599,6 +15553,155 @@
           },
           "lastCheckedAtUtc": {
             "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
+      "ResourceDeploymentObservationDto": {
+        "required": [
+          "deploymentId",
+          "deploymentRevision",
+          "desiredGeneration",
+          "checkedAtUtc",
+          "observation"
+        ],
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string"
+          },
+          "deploymentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "desiredGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "checkedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/WorkloadObservation"
+          },
+          "observationVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "ResourceDeploymentOperationCounts": {
+        "required": ["waiting", "accepted", "running", "applied", "failed"],
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "accepted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "running": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "applied": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "ResourceDeploymentOperationDto": {
+        "required": [
+          "deployment",
+          "resourceDisplayName",
+          "phase",
+          "attemptCount",
+          "sinceUtc",
+          "retryable",
+          "retryNotBeforeUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "deployment": {
+            "$ref": "#/components/schemas/ResourceDeploymentDto"
+          },
+          "resourceDisplayName": {
+            "type": ["null", "string"]
+          },
+          "phase": {
+            "type": "string"
+          },
+          "attemptCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "sinceUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retryNotBeforeUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "operationGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "targetDisplayName": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "ResourceDeploymentOperationsPage": {
+        "required": ["items", "totalCount", "pageNumber", "pageSize", "counts", "checkedAtUtc"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceDeploymentOperationDto"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ResourceDeploymentOperationCounts"
+          },
+          "checkedAtUtc": {
+            "type": "string",
             "format": "date-time"
           }
         }
@@ -15007,6 +16110,26 @@
           }
         }
       },
+      "RuntimeLogFrame": {
+        "required": ["kind", "text", "reason", "outputBytes"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": ["null", "string"]
+          },
+          "reason": {
+            "type": ["null", "string"]
+          },
+          "outputBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
       "SearchHitDto": {
         "required": [
           "resourceTypeId",
@@ -15042,6 +16165,57 @@
           }
         }
       },
+      "SecretBindingDto": {
+        "required": [
+          "id",
+          "consumerType",
+          "consumerId",
+          "usage",
+          "allDeployments",
+          "deploymentIds",
+          "keyMappings"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "consumerType": {
+            "type": "string"
+          },
+          "consumerId": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "string"
+          },
+          "allDeployments": {
+            "type": "boolean"
+          },
+          "deploymentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keyMappings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
+          }
+        }
+      },
       "SecretEnvironmentReferenceDto": {
         "required": ["secretId", "key"],
         "type": "object",
@@ -15051,6 +16225,186 @@
           },
           "key": {
             "type": "string"
+          }
+        }
+      },
+      "SecretManagedOwnerMetadata": {
+        "required": ["resourceType", "resourceId", "bindingId"],
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "bindingId": {
+            "type": "string"
+          }
+        }
+      },
+      "SecretMetadata": {
+        "required": [
+          "id",
+          "tenantId",
+          "resourceGroupId",
+          "isolationScopeId",
+          "name",
+          "purpose",
+          "keyNames",
+          "currentVersion",
+          "revision",
+          "lifecycle",
+          "createdAtUtc",
+          "updatedAtUtc",
+          "missingValueKeys"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "isolationScopeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "keyNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currentVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "missingValueKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
+          },
+          "managedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SecretManagedOwnerMetadata"
+              }
+            ]
+          }
+        }
+      },
+      "SecretPage": {
+        "required": ["items", "nextCursor"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretMetadata"
+            }
+          },
+          "nextCursor": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "SecretProjectionStatusDto": {
+        "required": [
+          "resourceDeploymentId",
+          "bindingId",
+          "deploymentTargetId",
+          "desiredVersion",
+          "appliedVersion",
+          "health",
+          "lastAttemptAtUtc",
+          "failureCode"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceDeploymentId": {
+            "type": "string"
+          },
+          "bindingId": {
+            "type": "string"
+          },
+          "deploymentTargetId": {
+            "type": "string"
+          },
+          "desiredVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "appliedVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int64"
+          },
+          "health": {
+            "type": "string"
+          },
+          "lastAttemptAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "failureCode": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "SecretUsage": {
+        "required": ["binding", "affectedDeploymentIds"],
+        "type": "object",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/SecretBindingDto"
+          },
+          "affectedDeploymentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -15726,6 +17080,9 @@
             "type": "boolean"
           }
         }
+      },
+      "TenantInvitationStatus": {
+        "enum": ["Pending", "Revoked", "Accepted"]
       },
       "TenantMemberDto": {
         "required": ["id", "tenantId", "userId", "email", "role", "isDefault"],
@@ -16948,6 +18305,178 @@
                 "$ref": "#/components/schemas/WebServiceImageAuthorityDto"
               }
             ]
+          }
+        }
+      },
+      "WorkloadDiagnostics": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkloadDiagnosticsAvailableWorkloadDiagnostics"
+          },
+          {
+            "$ref": "#/components/schemas/WorkloadDiagnosticsUnavailableWorkloadDiagnostics"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Available": "#/components/schemas/WorkloadDiagnosticsAvailableWorkloadDiagnostics",
+            "Unavailable": "#/components/schemas/WorkloadDiagnosticsUnavailableWorkloadDiagnostics"
+          }
+        }
+      },
+      "WorkloadDiagnosticsAvailableWorkloadDiagnostics": {
+        "required": [
+          "instances",
+          "instancesTruncated",
+          "events",
+          "eventsTruncated",
+          "eventsUnavailableReason"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Available"],
+            "type": "string"
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticWorkloadInstance"
+            }
+          },
+          "instancesTruncated": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticWorkloadEvent"
+            }
+          },
+          "eventsTruncated": {
+            "type": "boolean"
+          },
+          "eventsUnavailableReason": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WorkloadDiagnosticsUnavailableWorkloadDiagnostics": {
+        "required": ["reason"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Unavailable"],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkloadObservation": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkloadObservationObservedWorkload"
+          },
+          {
+            "$ref": "#/components/schemas/WorkloadObservationUnavailableWorkloadObservation"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Observed": "#/components/schemas/WorkloadObservationObservedWorkload",
+            "Unavailable": "#/components/schemas/WorkloadObservationUnavailableWorkloadObservation"
+          }
+        }
+      },
+      "WorkloadObservationObservedWorkload": {
+        "required": [
+          "ready",
+          "rolloutCurrent",
+          "desiredReplicas",
+          "currentReplicas",
+          "updatedReplicas",
+          "readyReplicas",
+          "availableReplicas",
+          "podsTruncated",
+          "pods",
+          "events",
+          "eventsUnavailableReason"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Observed"],
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "rolloutCurrent": {
+            "type": "boolean"
+          },
+          "desiredReplicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "currentReplicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "updatedReplicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "readyReplicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "availableReplicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "podsTruncated": {
+            "type": "boolean"
+          },
+          "pods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObservedWorkloadPod"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObservedWorkloadEvent"
+            }
+          },
+          "eventsUnavailableReason": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WorkloadObservationUnavailableWorkloadObservation": {
+        "required": ["reason"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Unavailable"],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       }

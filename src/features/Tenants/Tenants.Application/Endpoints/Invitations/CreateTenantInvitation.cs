@@ -89,7 +89,8 @@ public static class CreateTenantInvitationEndpoint
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })
-            .WithName("CreateTenantInvitation");
+            .WithName("CreateTenantInvitation")
+            .Produces<InvitationDto>(StatusCodes.Status201Created);
         return app;
     }
 }

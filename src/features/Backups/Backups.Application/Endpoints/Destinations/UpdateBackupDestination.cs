@@ -135,7 +135,8 @@ public static class UpdateBackupDestinationEndpoint
                     BackupDestinationIdentityImmutable error => MapDestinationIdentityImmutable(error),
                     BackupDestinationGitOwned error => MapDestinationGitOwned(error),
                 }))
-            .WithName("Backups.UpdateBackupDestination");
+            .WithName("Backups.UpdateBackupDestination")
+            .Produces<BackupDestinationDto>();
         return endpoints;
     }
 }

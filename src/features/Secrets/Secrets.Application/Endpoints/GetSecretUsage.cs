@@ -99,7 +99,8 @@ public static class GetSecretUsageEndpoint
                     SecretUsage[] usage => Results.Ok(usage),
                     SecretMissing error => MapMissing(error),
                 }))
-            .WithName("GetSecretUsage");
+            .WithName("GetSecretUsage")
+            .Produces<SecretUsage[]>();
 
         return app;
     }

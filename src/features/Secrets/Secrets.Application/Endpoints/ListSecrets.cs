@@ -76,7 +76,8 @@ public static class ListSecretsEndpoint
                 {
                     SecretPage page => Results.Ok(page),
                 }))
-            .WithName("ListSecrets");
+            .WithName("ListSecrets")
+            .Produces<SecretPage>();
 
         return app;
     }

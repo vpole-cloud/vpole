@@ -138,8 +138,8 @@ export class OpenApiContract {
   }
 
   /**
-   * Problems with a fake response. Undeclared responses (see
-   * `scripts/openapi_undeclared_operations.txt`) cannot be checked yet and pass.
+   * Problems with a fake response. Error responses the server does not describe, such as most
+   * problem details, are not checked.
    */
   checkResponse(method: string, path: string, status: number, body: unknown): string[] {
     const operation = this.operation(method, path)

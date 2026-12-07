@@ -83,7 +83,8 @@ public static class ListBackupCatalogEndpoint
                     BackupCatalogUnreadable error => MapCatalogUnreadable(error),
                     BackupCatalogTimeout error => MapCatalogTimeout(error),
                 }))
-            .WithName("Backups.ListBackupCatalog");
+            .WithName("Backups.ListBackupCatalog")
+            .Produces<BackupCatalogEntry[]>();
         return endpoints;
     }
 }

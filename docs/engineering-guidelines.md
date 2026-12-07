@@ -165,6 +165,7 @@ Keep each Minimal API endpoint with its application boundary in one file: the ro
 - Organize related endpoint files in subfolders under `Endpoints` when that improves discovery.
 - Keep only narrowly shared DTOs, helpers, or mapping extensions outside the endpoint file.
 - Do not separate a route mapping into an aggregator file merely to group several handlers; use one endpoint file per route instead.
+- Declare the success response on the mapping (`.Produces<T>()`, `.Produces<T>(StatusCodes.Status201Created)`, `.Produces(StatusCodes.Status204NoContent)`) so the OpenAPI document describes it; `scripts/openapi_snapshot.py` rejects an endpoint that does not, and refresh its snapshot with `--write` after changing a route, request or response.
 
 ## Prefer existing solutions
 

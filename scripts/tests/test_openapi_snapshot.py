@@ -1,9 +1,7 @@
 # Copyright (C) 2026 Victor Shnaider and vPole contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-import tempfile
 import unittest
-from pathlib import Path
 
 import openapi_snapshot as snapshot
 
@@ -15,6 +13,7 @@ class OpenApiSnapshotTests(unittest.TestCase):
             ("get", "/typed"): typed,
             ("delete", "/no-content"): {"204": {"description": "No Content"}},
             ("post", "/accepted"): {"202": {"description": "Accepted"}, "400": {"description": "Bad"}},
+            ("get", "/redirect"): {"302": {"description": "Found"}},
             ("get", "/untyped"): {"200": {"description": "OK"}},
             ("put", "/errors-only"): {"404": {"description": "Not Found"}},
         }
@@ -25,19 +24,12 @@ class OpenApiSnapshotTests(unittest.TestCase):
 
         self.assertEqual({"GET /untyped", "PUT /errors-only"}, snapshot.undeclared_operations(doc))
 
-    def test_declarations_must_match_the_allowlist_exactly(self):
-        doc = {"paths": {"/a": {"get": {"responses": {"200": {"description": "OK"}}}}}}
-        snapshot.check_declarations(doc, {"GET /a"})
+    def test_every_operation_must_declare_its_success_response(self):
+        declared = {"paths": {"/a": {"get": {"responses": {"204": {"description": "No Content"}}}}}}
+        snapshot.check_declarations(declared)
+        undeclared = {"paths": {"/a": {"get": {"responses": {"200": {"description": "OK"}}}}}}
         with self.assertRaisesRegex(snapshot.SnapshotError, "Declare the success response.*\n  GET /a"):
-            snapshot.check_declarations(doc, set())
-        with self.assertRaisesRegex(snapshot.SnapshotError, "now declare it:\n  GET /b"):
-            snapshot.check_declarations(doc, {"GET /a", "GET /b"})
-
-    def test_allowlist_ignores_comments_and_blank_lines(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "allowlist.txt"
-            path.write_text("# header\n\nGET /a\n  DELETE /b  \n")
-            self.assertEqual({"GET /a", "DELETE /b"}, snapshot.read_allowlist(path))
+            snapshot.check_declarations(undeclared)
 
 
 if __name__ == "__main__":

@@ -98,7 +98,8 @@ public static class UpdateTenantInvitationEndpoint
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })
-            .WithName("UpdateTenantInvitation");
+            .WithName("UpdateTenantInvitation")
+            .Produces<InvitationDto>();
         return app;
     }
 }

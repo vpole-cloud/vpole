@@ -65,7 +65,8 @@ public static class GetResourceDeploymentDiagnosticsEndpoint
                     ResourceDeploymentDiagnosticsDto value => Results.Ok(value),
                     ResourceDeploymentNotFound => Results.NotFound(),
                 }))
-            .WithName("GetResourceDeploymentDiagnostics");
+            .WithName("GetResourceDeploymentDiagnostics")
+            .Produces<ResourceDeploymentDiagnosticsDto>();
         return app;
     }
 }

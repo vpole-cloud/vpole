@@ -70,7 +70,8 @@ public static class DeleteBackupPolicyEndpoint
                     BackupPolicyRevisionConflict error => MapPolicyRevisionConflict(error),
                     BackupPolicyGitOwned error => MapPolicyGitOwned(error),
                 }))
-            .WithName("Backups.DeleteBackupPolicy");
+            .WithName("Backups.DeleteBackupPolicy")
+            .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
 }

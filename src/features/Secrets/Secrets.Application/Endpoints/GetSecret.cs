@@ -65,7 +65,8 @@ public static class GetSecretEndpoint
                     SecretMetadata metadata => Results.Ok(metadata),
                     SecretMissing error => MapMissing(error),
                 }))
-            .WithName("GetSecret");
+            .WithName("GetSecret")
+            .Produces<SecretMetadata>();
 
         return app;
     }

@@ -54,7 +54,8 @@ public static class GetBackupPolicyEndpoint
                     BackupPolicyDto item => Results.Ok(item),
                     BackupPolicyMissing error => MapPolicyMissing(error)
                 }))
-            .WithName("Backups.GetBackupPolicy");
+            .WithName("Backups.GetBackupPolicy")
+            .Produces<BackupPolicyDto>();
         return endpoints;
     }
 }

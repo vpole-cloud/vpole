@@ -175,10 +175,9 @@ The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exch
 request body it would not accept, or a fake response it could not send (a missing required field, an
 unknown enum value or an extra property) fails the test. `python3 scripts/openapi_snapshot.py --write`
 regenerates the document from `Pole.Server` at build time without any infrastructure; the gate and CI
-run `--check` and fail when the committed snapshot is stale. Endpoints must declare their success
-response (`Produces<T>()`, `Produces(204)` or typed results) so it can be checked; the operations that
-predate this rule are listed in `scripts/openapi_undeclared_operations.txt`. The check fails on a new
-undeclared operation and on an entry that has become declared, so the list only shrinks.
+run `--check` and fail when the committed snapshot is stale. Every endpoint must declare its success
+response (`Produces<T>()`, `Produces(204)`, a redirect status or typed results), and the check fails
+on one that does not, because an undeclared body cannot be checked.
 
 `ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
 than CSS, and assert layout invariants such as fitting a phone screen

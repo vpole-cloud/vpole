@@ -164,7 +164,8 @@ public static class RestoreBackupEndpoint
                     BackupAdministrationRequired error => MapAdministrationRequired(error),
                     BackupRestoreSelectionInvalid error => MapRestoreSelectionInvalid(error),
                 }))
-            .WithName("Backups.RestoreBackup");
+            .WithName("Backups.RestoreBackup")
+            .Produces<BackupOperationDto>(StatusCodes.Status202Accepted);
         return endpoints;
     }
 }

@@ -130,7 +130,8 @@ internal static class ReceiveGitHubWebhook
     internal static void MapEndpoint(IEndpointRouteBuilder app) => app
         .MapPost("/api/v1/integrations/github/webhook", HandleAsync)
         .AllowAnonymous()
-        .WithName("ReceiveGitHubWebhook");
+        .WithName("ReceiveGitHubWebhook")
+        .Produces(StatusCodes.Status202Accepted);
 
     private static async Task<IResult> HandleAsync(
         HttpContext context,

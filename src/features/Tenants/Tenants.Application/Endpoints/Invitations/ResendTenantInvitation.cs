@@ -75,7 +75,8 @@ public static class ResendTenantInvitationEndpoint
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })
-            .WithName("ResendTenantInvitation");
+            .WithName("ResendTenantInvitation")
+            .Produces<InvitationDto>();
         return app;
     }
 }

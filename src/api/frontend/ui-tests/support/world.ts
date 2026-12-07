@@ -36,6 +36,12 @@ export const noResourceGroups = (api: FakePoleApi) =>
 /** The overview's inventory requests, answered with empty pages. */
 export const emptyOverview = (api: FakePoleApi) => {
   noResourceGroups(api)
-  for (const path of ['/api/v1/resource-deployments/operations', '/api/v1/web-services'])
-    api.on('GET', path, (request) => ({ body: page(request) }))
+  api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request) }))
+  api.on('GET', '/api/v1/resource-deployments/operations', (request) => ({
+    body: {
+      ...page(request),
+      counts: { waiting: 0, accepted: 0, running: 0, applied: 0, failed: 0 },
+      checkedAtUtc: '2026-11-01T09:00:00Z',
+    },
+  }))
 }
