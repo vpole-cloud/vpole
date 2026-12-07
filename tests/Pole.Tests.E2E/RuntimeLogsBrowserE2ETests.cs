@@ -310,7 +310,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
             await StartReadAsync(page, Text(firstPlacement, "deploymentId"), uid, "log-a", false, journal, ct);
             await Assertions.Expect(page.GetByLabel("Runtime log output")).ToContainTextAsync(markerA);
             Assert.DoesNotContain(markerB, await page.GetByLabel("Runtime log output").InnerTextAsync());
-            await CaptureAsync(page, "recent");
             await page.GetByLabel("Container", new PageGetByLabelOptions { Exact = true }).SelectOptionAsync("log-b");
             var followed = await StartReadAsync(
                 page,
@@ -400,7 +399,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 null,
                 ct);
             Assert.Equal("Available", Text(independent.GetProperty("diagnostics"), "kind"));
-            await CaptureAsync(page, "outage");
             relay.Resume();
             await page.GetByRole(
                     AriaRole.Button,
@@ -418,7 +416,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 journal,
                 ct);
             await Assertions.Expect(page.GetByLabel("Runtime log output")).ToContainTextAsync(markerA);
-            await CaptureAsync(page, "reconnected");
             journal.Record(TestPhase.BodyCompleted);
 
             object StorageBody(bool enabled, long revision)
@@ -650,7 +647,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
         }
         catch (TimeoutException exception)
         {
-            await CaptureAsync(page, "discovery-failure");
             throw new InvalidOperationException(
                 $"Runtime viewer discovery: {await page.GetByTestId($"runtime-log-viewer-{deploymentId}").InnerTextAsync()}",
                 exception);
@@ -720,33 +716,4 @@ public sealed class RuntimeLogsBrowserE2ETests(
     }
 
     private static string Text(JsonElement value, string name) => value.GetProperty(name).GetString()!;
-
-    private static async Task CaptureAsync(IPage page, string stage)
-    {
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-runtime-logs"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"runtime-{viewport}-{stage}-{theme}.png"), FullPage = true,
-                        Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    "Runtime diagnostics overflow the viewport.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
-    }
 }

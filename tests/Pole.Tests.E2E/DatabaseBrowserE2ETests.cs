@@ -72,7 +72,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                     AriaRole.Heading,
                     new LocatorGetByRoleOptions { Name = "PostgreSQL databases", Exact = true })
                 .WaitForAsync();
-            await CaptureAsync(page, "postgres", "catalog", "catalog", "PostgreSQL databases");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "PostgreSQL databases");
             await content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "New PostgreSQL", Exact = true })
@@ -91,7 +91,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             catch
             {
                 // This is before entering credentials; the form contains metadata only.
-                await CaptureAsync(page, "postgres", "create-unavailable", "create", "Create PostgreSQL database");
+                await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create PostgreSQL database");
                 output.WriteLine("Creation form prerequisite messages: " + await content.InnerTextAsync());
                 throw;
             }
@@ -100,7 +100,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 await content.GetByLabel("Instances", new LocatorGetByLabelOptions { Exact = true }).IsEnabledAsync());
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
             // Capture before entering the administrator password.
-            await CaptureAsync(page, "postgres", "create", "create", "Create PostgreSQL database");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create PostgreSQL database");
             await content.GetByLabel("Database password", new LocatorGetByLabelOptions { Exact = true })
                 .FillAsync($"test-{Guid.NewGuid():N}");
             var accepted = await page.RunAndWaitForResponseAsync(
@@ -115,7 +115,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             await fixture.WaitForNamespaceCreationAsync(group, timeout.Token);
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
                 .WaitForAsync();
-            await CaptureAsync(page, "postgres", "overview-pending", id, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             await WaitForAppliedAsync("postgres", id, timeout.Token);
             await content.GetByRole(
                     AriaRole.Button,
@@ -123,7 +123,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .ClickAsync();
             await Assertions.Expect(content.GetByText("postgresql · TCP", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
-            await CaptureAsync(page, "postgres", "overview", id, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
                 .ClickAsync();
             Assert.True(
@@ -156,7 +156,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
                 .ClickAsync();
             Assert.Equal(profileId, await compute.InputValueAsync());
-            await CaptureAsync(page, "postgres", "configuration", id, "Database configuration");
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Database configuration");
             var updated = await page.RunAndWaitForResponseAsync(
                 () => content.GetByRole(
                         AriaRole.Button,
@@ -197,7 +197,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             await WaitForAppliedAsync("postgres", id, timeout.Token);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Credentials", Exact = true })
                 .ClickAsync();
-            await CaptureAsync(page, "postgres", "credentials", id, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             // The owner can rotate the administrator credential.
             Assert.Equal(1, await content.Locator("input[type=password]:visible").CountAsync());
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
@@ -252,7 +252,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                     AriaRole.Heading,
                     new LocatorGetByRoleOptions { Name = "Redis services", Exact = true })
                 .WaitForAsync();
-            await CaptureAsync(page, "redis", "catalog", "catalog", "Redis services");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "Redis services");
             await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Redis", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
@@ -265,7 +265,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 new LocatorGetByRoleOptions { Name = "Create Redis", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            await CaptureAsync(page, "redis", "create", "create", "Create Redis service");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create Redis service");
             var accepted = await page.RunAndWaitForResponseAsync(
                 () => create.ClickAsync(),
                 response => response.Request.Method == "POST" &&
@@ -285,7 +285,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .ClickAsync();
             await Assertions.Expect(content.GetByText("redis · TCP", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
-            await CaptureAsync(page, "redis", "overview", id, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
                 .ClickAsync();
             Assert.True(
@@ -297,7 +297,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
                 .ClickAsync();
             Assert.Contains("updated", await content.GetByLabel("Tags").InputValueAsync());
-            await CaptureAsync(page, "redis", "configuration", id, "Redis configuration");
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Redis configuration");
             var updated = await page.RunAndWaitForResponseAsync(
                 () => content.GetByRole(
                         AriaRole.Button,
@@ -534,41 +534,5 @@ public sealed partial class DatabaseBrowserE2ETests(
         using var response = await fixture.Api.SendAsync(request, token);
         Assert.True(response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound);
         await fixture.WaitForNamespaceDeletionAsync(id, token);
-    }
-
-    private async Task CaptureAsync(
-        IPage page,
-        string resource,
-        string section,
-        string resourceId,
-        string heading)
-    {
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, heading);
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-databases"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-                await page.EvaluateAsync("window.scrollTo(0, 0)");
-                var screenshot = Path.Combine(directory, $"{resource}-{viewport}-{section}-{theme}.png");
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                        { Path = screenshot, FullPage = true, Animations = ScreenshotAnimations.Disabled });
-                output.WriteLine($"Database screenshot: {screenshot}");
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    $"Database workspace overflow: {viewport}/{section}/{theme}.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
     }
 }

@@ -17,6 +17,8 @@ export interface RecordedRequest {
 export interface FakeResponse {
   status?: number
   body?: unknown
+  /** A body sent as is instead of JSON, such as an NDJSON log stream. */
+  text?: string
   headers?: Record<string, string>
   /** Holds the response, for example to observe a loading state. */
   delayMs?: number
@@ -28,6 +30,7 @@ interface Handler {
   method: HttpMethod
   path: string | RegExp
   respond: Responder
+  accepts?: (request: RecordedRequest) => boolean
   remaining: number
 }
 
@@ -67,6 +70,17 @@ export class FakePoleApi {
   }
 
   /** Answers matching requests with a JSON body. */
+  /** Like `on`, for the requests `accepts` picks, such as one resource ID in the query. */
+  onlyFor(
+    method: HttpMethod,
+    path: string | RegExp,
+    accepts: (request: RecordedRequest) => boolean,
+    respond: Responder,
+  ) {
+    this.handlers.push({ method, path, respond, accepts, remaining: Number.POSITIVE_INFINITY })
+    return this
+  }
+
   json(method: HttpMethod, path: string | RegExp, body: unknown, status = 200) {
     return this.on(method, path, () => ({ status, body }))
   }
@@ -136,7 +150,8 @@ export class FakePoleApi {
       (candidate) =>
         candidate.remaining > 0 &&
         candidate.method === recorded.method &&
-        matches(candidate.path, recorded.path),
+        matches(candidate.path, recorded.path) &&
+        (candidate.accepts?.(recorded) ?? true),
     )
     if (!handler) {
       this.unexpected.push(`${recorded.method} ${recorded.path}${url.search}`)
@@ -159,7 +174,7 @@ export class FakePoleApi {
     await route.fulfill({
       status,
       headers: { 'Content-Type': 'application/json', ...response.headers },
-      body: response.body === undefined ? '' : JSON.stringify(response.body),
+      body: response.text ?? (response.body === undefined ? '' : JSON.stringify(response.body)),
     })
   }
 }

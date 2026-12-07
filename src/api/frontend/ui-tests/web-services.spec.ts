@@ -12,7 +12,13 @@ import {
   mobile,
   useTheme,
 } from './support/layout'
-import { resourceGroup, serviceRelease, serviceWorkspace, webService } from './support/resources'
+import {
+  resourceGroup,
+  running,
+  serviceRelease,
+  serviceWorkspace,
+  webService,
+} from './support/resources'
 import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
 
 const services = '/api/v1/web-services'
@@ -403,6 +409,7 @@ test.describe('web service operation, release and dependency states fit desktop 
       ready: 'payments-database-connection-for-the-primary-region',
       arrange: (api) => {
         api.json('GET', '/api/v1/secrets', { items: [secret], nextCursor: null })
+        running(api, 'pole/postgresql', { id: 'postgres-payments', name: 'payments' }, group.id, [])
         api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
           {
             binding: {
@@ -426,7 +433,7 @@ test.describe('web service operation, release and dependency states fit desktop 
               name: 'payments-database-connection-for-the-primary-region',
               sourceResourceType: 'pole/web-service',
               sourceResourceId: service.id,
-              destinationResourceType: 'pole/postgres',
+              destinationResourceType: 'pole/postgresql',
               destinationResourceId: 'postgres-payments',
               endpointId: 'primary',
               status: 'Active',

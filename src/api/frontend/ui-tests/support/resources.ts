@@ -34,6 +34,42 @@ const probe = (port: string) => ({
   successThreshold: 1,
 })
 
+/** Where a resource runs: one applied deployment on the primary target. */
+export const placement = (
+  id: string,
+  group: { defaultIsolationScopeId: string },
+  changes: Record<string, unknown> = {},
+) => ({
+  deploymentId: `${id}-deployment`,
+  isolationScopeId: group.defaultIsolationScopeId,
+  runtimeCellId: 'cell-1',
+  deploymentTargetId: 'target-1',
+  desiredGeneration: 1,
+  observedGeneration: 1,
+  status: 'Applied',
+  failureCode: null,
+  compute: {
+    displayName: 'Small',
+    profile: { computeProfileId: 'small', computeProfileRevision: 1 },
+    requests: { cpuMillis: 100, memoryMi: 128 },
+    limits: { cpuMillis: 200, memoryMi: 256 },
+    extendedResources: [],
+  },
+  endpoints: [],
+  resourceRevision: 1,
+  fixedReplicas: 1,
+  ingress: null,
+  deploymentRevision: 1,
+  desiredOperation: 'Apply',
+  isolation: {
+    enforcement: 'Enforced',
+    readiness: 'Ready',
+    reason: '',
+    lastCheckedAtUtc: null,
+  },
+  ...changes,
+})
+
 export const webService = (
   id: string,
   group: { id: string; defaultIsolationScopeId: string },
@@ -60,39 +96,106 @@ export const webService = (
     },
     probes: { startup: probe('80'), liveness: probe('80'), readiness: probe('80') },
   },
-  deployments: [
-    {
-      deploymentId: `${id}-deployment`,
-      isolationScopeId: group.defaultIsolationScopeId,
-      runtimeCellId: 'cell-1',
-      deploymentTargetId: 'target-1',
-      desiredGeneration: 1,
-      observedGeneration: 1,
-      status: 'Applied',
-      failureCode: null,
-      compute: {
-        displayName: 'Small',
-        profile: { computeProfileId: 'small', computeProfileRevision: 1 },
-        requests: { cpuMillis: 100, memoryMi: 128 },
-        limits: { cpuMillis: 200, memoryMi: 256 },
-        extendedResources: [],
-      },
-      endpoints: [],
-      resourceRevision: 1,
-      fixedReplicas: 1,
-      ingress: null,
-      deploymentRevision: 1,
-      desiredOperation: 'Apply',
-      isolation: {
-        enforcement: 'Enforced',
-        readiness: 'Ready',
-        reason: '',
-        lastCheckedAtUtc: null,
-      },
-    },
-  ],
+  deployments: [placement(id, group)],
   ...changes,
 })
+
+/** An applied deployment operation, as the operations page lists it. */
+export const operation = (
+  resourceType: string,
+  resource: { id: string; name: string },
+  resourceGroupId: string,
+  deployment: { deploymentId: string; desiredGeneration: number },
+) => ({
+  deployment: {
+    id: deployment.deploymentId,
+    resourceType,
+    resourceId: resource.id,
+    resourceGroupId,
+    placement: deployment,
+    createdAtUtc: created,
+    updatedAtUtc: created,
+  },
+  resourceDisplayName: resource.name,
+  phase: 'Applied',
+  attemptCount: 1,
+  sinceUtc: created,
+  retryable: false,
+  retryNotBeforeUtc: null,
+  operationGeneration: deployment.desiredGeneration,
+  targetDisplayName: 'Primary cluster',
+})
+
+const operationsPage = (request: RecordedRequest, items: ReturnType<typeof operation>[]) => ({
+  body: {
+    ...page(request, items),
+    counts: { waiting: 0, accepted: 0, running: 0, applied: items.length, failed: 0 },
+    checkedAtUtc: created,
+  },
+})
+
+/**
+ * Healthy runtime state of a resource: its operations, connection endpoints and each placement's
+ * observation.
+ */
+export const running = (
+  api: FakePoleApi,
+  resourceType: string,
+  resource: { id: string; name: string },
+  resourceGroupId: string,
+  placements: (ReturnType<typeof placement> | WebService['deployments'][number])[],
+  endpoints: unknown[] = [],
+) => {
+  api.onlyFor(
+    'GET',
+    '/api/v1/resource-deployments/operations',
+    (request) => request.query.get('resourceId') === resource.id,
+    (request) =>
+      operationsPage(
+        request,
+        placements.map((deployment) =>
+          operation(resourceType, resource, resourceGroupId, deployment),
+        ),
+      ),
+  )
+  api.onlyFor(
+    'GET',
+    '/api/v1/resource-connections/endpoints',
+    (request) => request.query.get('resourceId') === resource.id,
+    () => ({
+      body: {
+        resourceType,
+        resourceId: resource.id,
+        displayName: resource.name,
+        availability: 'Available',
+        endpoints,
+        topology: { status: 'Eligible', reasonCode: null },
+      },
+    }),
+  )
+  for (const deployment of placements)
+    api.json('GET', `/api/v1/resource-deployments/${deployment.deploymentId}/observation`, {
+      deploymentId: deployment.deploymentId,
+      deploymentRevision: deployment.deploymentRevision,
+      desiredGeneration: deployment.desiredGeneration,
+      checkedAtUtc: created,
+      observationVersion: 1,
+      observation: {
+        kind: 'Observed',
+        ready: true,
+        rolloutCurrent: true,
+        desiredReplicas: 1,
+        currentReplicas: 1,
+        updatedReplicas: 1,
+        readyReplicas: 1,
+        availableReplicas: 1,
+        podsTruncated: false,
+        pods: [],
+        events: [],
+        eventsUnavailableReason: null,
+      },
+    })
+}
 
 type Group = ReturnType<typeof resourceGroup>
 type Service = ReturnType<typeof webService>
@@ -134,76 +237,24 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request, services) }))
   for (const service of services) {
     api.json('GET', `/api/v1/web-services/${service.id}`, service)
-    api.json('GET', '/api/v1/resource-connections/endpoints', {
-      resourceType: 'pole/web-service',
-      resourceId: service.id,
-      displayName: service.name,
-      availability: 'Available',
-      endpoints: [],
-      topology: { status: 'Eligible', reasonCode: null },
-    })
-    for (const deployment of service.deployments)
-      api.json('GET', `/api/v1/resource-deployments/${deployment.deploymentId}/observation`, {
-        deploymentId: deployment.deploymentId,
-        deploymentRevision: deployment.deploymentRevision,
-        desiredGeneration: deployment.desiredGeneration,
-        checkedAtUtc: created,
-        observationVersion: 1,
-        observation: {
-          kind: 'Observed',
-          ready: true,
-          rolloutCurrent: true,
-          desiredReplicas: 1,
-          currentReplicas: 1,
-          updatedReplicas: 1,
-          readyReplicas: 1,
-          availableReplicas: 1,
-          podsTruncated: false,
-          pods: [],
-          events: [],
-          eventsUnavailableReason: null,
-        },
-      })
+    running(api, 'pole/web-service', service, service.resourceGroupId, service.deployments)
   }
-  const placements = services.flatMap((service) =>
-    service.deployments.map((placement) => ({ service, placement })),
+  const items = services.flatMap((service) =>
+    service.deployments.map((deployment) =>
+      operation('pole/web-service', service, service.resourceGroupId, deployment),
+    ),
   )
-  const operations = (request: RecordedRequest) => {
-    const items = placements
-      .filter(
-        ({ service }) =>
-          service.id === (request.query.get('resourceId') ?? service.id) &&
-          service.resourceGroupId ===
-            (request.query.get('resourceGroupId') ?? service.resourceGroupId),
-      )
-      .map(({ service, placement }) => ({
-        deployment: {
-          id: placement.deploymentId,
-          resourceType: 'pole/web-service',
-          resourceId: service.id,
-          resourceGroupId: service.resourceGroupId,
-          placement,
-          createdAtUtc: created,
-          updatedAtUtc: created,
-        },
-        resourceDisplayName: service.name,
-        phase: 'Applied',
-        attemptCount: 1,
-        sinceUtc: created,
-        retryable: false,
-        retryNotBeforeUtc: null,
-        operationGeneration: placement.desiredGeneration,
-        targetDisplayName: 'Primary cluster',
-      }))
-    return {
-      body: {
-        ...page(request, items),
-        counts: { waiting: 0, accepted: 0, running: 0, applied: items.length, failed: 0 },
-        checkedAtUtc: created,
-      },
-    }
-  }
-  api.on('GET', '/api/v1/resource-deployments/operations', operations)
+  api.on('GET', '/api/v1/resource-deployments/operations', (request) =>
+    operationsPage(
+      request,
+      items.filter(
+        ({ deployment }) =>
+          deployment.resourceId === (request.query.get('resourceId') ?? deployment.resourceId) &&
+          deployment.resourceGroupId ===
+            (request.query.get('resourceGroupId') ?? deployment.resourceGroupId),
+      ),
+    ),
+  )
   api.on('GET', '/api/v1/resource-connections', (request) => ({ body: page(request) }))
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
   const zone = {
@@ -220,7 +271,8 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
     gitOps: null,
   }
   api.json('GET', '/api/v1/domain-zones', [zone])
-  for (const { service, placement } of placements) {
+  for (const service of services) {
+    const [placement] = service.deployments
     api.json(
       'GET',
       `/api/v1/web-services/${service.id}/deployments/${placement.deploymentId}/hostnames`,
@@ -298,4 +350,49 @@ export const serviceRelease = (service: Service, changes: Record<string, unknown
     spec: service.spec,
     ...changes,
   }
+}
+
+export const postgresCluster = (
+  id: string,
+  group: Group,
+  changes: Record<string, unknown> = {},
+) => ({
+  id,
+  name: id,
+  groupId: group.id,
+  revision: 1,
+  lifecycle: 'Active',
+  spec: { instances: 1, storage: 10, storageProfileId: 'standard', version: 17 },
+  placement: placement(id, group),
+  gitOps: null,
+  ...changes,
+})
+
+export const redisService = (id: string, group: Group, changes: Record<string, unknown> = {}) => ({
+  id,
+  name: id,
+  resourceGroupId: group.id,
+  spec: { storage: { sizeGb: 5, storageProfileId: 'standard' } },
+  tags: [] as string[],
+  placement: placement(id, group),
+  revision: 1,
+  lifecycle: 'Active',
+  gitOps: null,
+  ...changes,
+})
+
+export const storageProfile = {
+  id: 'standard',
+  technicalName: 'standard',
+  displayName: 'Standard SSD',
+  description: 'Replicated network storage for databases and caches.',
+  mediaType: 'Ssd',
+  performanceTier: 'Standard',
+  isEnabled: true,
+  isDefault: true,
+  targetMappings: [{ deploymentTargetId: 'target-1', storageClassName: 'standard-rwo' }],
+  allowedResourceTypes: ['pole/postgresql', 'pole/redis'],
+  tenantAccess: { mode: 'AllTenants', tenantIds: [] as string[] },
+  sizeLimits: { minSizeGb: 1, maxSizeGb: 500 },
+  revision: 1,
 }
