@@ -442,6 +442,9 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
                 excluded = listed_tests(directory / f"{name}-list-excluded.log")
                 if not listed or not excluded <= listed:
                     raise GateError(f"Could not list the E2E scenarios of {project}")
+                if not excluded:
+                    # Data-plane scenarios exist by design; an empty match means the trait or filter broke.
+                    raise GateError(f"The {lane['excluded']} filter matched no E2E scenarios of {project}")
                 command[3:3] = ["--filter", lane["filter"]]
                 evidence.update(filter=lane["filter"], listed=len(listed), excluded=sorted(excluded))
             execute(name, command, directory, steps, lane_environment)

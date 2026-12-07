@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
-using System.Text;
-using System.Text.Json.Nodes;
-using k8s;
 using k8s.Models;
+using Pole.Testing.Kubernetes;
 using Xunit;
 
 namespace Pole.Testing.Tests;
@@ -14,45 +12,58 @@ public sealed class OwnedTestNamespaceTests
 {
     private const string Name = "pole-worktree-run-k8s-abcdef";
     private const string Uid = "namespace-uid";
+    private const string Location = "on target 'default'";
     private static readonly TestRunIdentity Identity = new("worktree", "run");
+
+    private readonly FakeKubernetesApi _api = new();
 
     [Fact]
     public async Task Owned_namespace_is_deleted_with_uid_precondition_then_pods_are_expedited_before_waiting()
     {
-        var api = new NamespaceApi(Owned(), readsUntilGone: 2);
-        using var client = Client(api);
+        _api.Seed(Owned());
+        using var client = _api.CreateClient();
+        var expedited = _api.Gate(request => request.Is("deletecollection", "pods"), FakeKubernetesGatePoint.AfterHandling);
 
-        await OwnedTestNamespace.DeleteAsync(client, Name, Uid, Identity, "on target 'default'", TimeSpan.FromSeconds(30));
+        var deletion = OwnedTestNamespace.DeleteAsync(client, Name, Uid, Identity, Location, TimeSpan.FromSeconds(30));
+        await expedited.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.NotNull(_api.Get<V1Namespace>(null, Name)?.Metadata.DeletionTimestamp);
+        var poll = _api.Gate(request => request.Is("get", "namespaces", Name));
+        expedited.Release();
+        await poll.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        _api.CompleteNamespaceDeletion(Name);
+        poll.Release();
+        await deletion.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(
             [
-                $"GET /api/v1/namespaces/{Name}",
-                $"DELETE /api/v1/namespaces/{Name}",
-                $"DELETE /api/v1/namespaces/{Name}/pods",
-                $"GET /api/v1/namespaces/{Name}",
-                $"GET /api/v1/namespaces/{Name}",
+                $"get /api/v1/namespaces/{Name}",
+                $"delete /api/v1/namespaces/{Name}",
+                $"deletecollection /api/v1/namespaces/{Name}/pods",
+                $"get /api/v1/namespaces/{Name}",
             ],
-            api.Requests.Select(request => request.Line));
-        Assert.Equal(Uid, api.Requests[1].Body!["preconditions"]!["uid"]!.GetValue<string>());
-        Assert.Equal(0, api.Requests[2].Body!["gracePeriodSeconds"]!.GetValue<int>());
-        Assert.Contains("gracePeriodSeconds=0", api.Requests[2].Query, StringComparison.Ordinal);
+            _api.Requests.Select(request => request.ToString()));
+        Assert.Equal(Uid, _api.Requests[1].Json!["preconditions"]!["uid"]!.GetValue<string>());
+        Assert.Equal(0, _api.Requests[2].Json!["gracePeriodSeconds"]!.GetValue<int>());
+        Assert.Equal("0", _api.Requests[2].QueryValue("gracePeriodSeconds"));
+        Assert.Equal(HttpStatusCode.NotFound, _api.Requests[3].ResponseStatus);
     }
 
     [Fact]
     public async Task Requesting_deletion_does_not_wait_for_the_namespace_to_disappear()
     {
-        var api = new NamespaceApi(Owned(), readsUntilGone: int.MaxValue);
-        using var client = Client(api);
+        _api.Seed(Owned());
+        using var client = _api.CreateClient();
 
-        Assert.True(await OwnedTestNamespace.RequestDeletionAsync(client, Name, Uid, Identity, "on target 'default'"));
+        Assert.True(await OwnedTestNamespace.RequestDeletionAsync(client, Name, Uid, Identity, Location));
 
         Assert.Equal(
             [
-                $"GET /api/v1/namespaces/{Name}",
-                $"DELETE /api/v1/namespaces/{Name}",
-                $"DELETE /api/v1/namespaces/{Name}/pods",
+                $"get /api/v1/namespaces/{Name}",
+                $"delete /api/v1/namespaces/{Name}",
+                $"deletecollection /api/v1/namespaces/{Name}/pods",
             ],
-            api.Requests.Select(request => request.Line));
+            _api.Requests.Select(request => request.ToString()));
+        Assert.NotNull(_api.Get<V1Namespace>(null, Name)?.Metadata.DeletionTimestamp);
     }
 
     [Theory]
@@ -68,44 +79,44 @@ public sealed class OwnedTestNamespaceTests
         var existing = Owned();
         existing.Metadata.Uid = uid;
         existing.Metadata.Labels[label] = value;
-        var api = new NamespaceApi(existing, readsUntilGone: 0);
-        using var client = Client(api);
+        _api.Seed(existing);
+        using var client = _api.CreateClient();
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => OwnedTestNamespace.DeleteAsync(
             client,
             Name,
             Uid,
             Identity,
-            "on target 'default'",
+            Location,
             TimeSpan.FromSeconds(30)));
 
         Assert.Contains("Refusing to delete namespace", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(api.Requests, request => request.Method == HttpMethod.Delete);
+        Assert.DoesNotContain(_api.Requests, request => request.Method == "DELETE");
+        Assert.Null(_api.Get<V1Namespace>(null, Name)!.Metadata.DeletionTimestamp);
     }
 
     [Fact]
     public async Task Missing_namespace_needs_no_cleanup()
     {
-        var api = new NamespaceApi(existing: null, readsUntilGone: 0);
-        using var client = Client(api);
+        using var client = _api.CreateClient();
 
-        await OwnedTestNamespace.DeleteAsync(client, Name, Uid, Identity, "on target 'default'", TimeSpan.FromSeconds(30));
+        await OwnedTestNamespace.DeleteAsync(client, Name, Uid, Identity, Location, TimeSpan.FromSeconds(30));
 
-        Assert.Equal([$"GET /api/v1/namespaces/{Name}"], api.Requests.Select(request => request.Line));
+        Assert.Equal([$"get /api/v1/namespaces/{Name}"], _api.Requests.Select(request => request.ToString()));
     }
 
     [Fact]
     public async Task Namespace_that_never_disappears_times_out_with_its_location()
     {
-        var api = new NamespaceApi(Owned(), readsUntilGone: int.MaxValue);
-        using var client = Client(api);
+        _api.Seed(Owned());
+        using var client = _api.CreateClient();
 
         var error = await Assert.ThrowsAsync<TimeoutException>(() => OwnedTestNamespace.DeleteAsync(
             client,
             Name,
             Uid,
             Identity,
-            "on target 'default'",
+            Location,
             TimeSpan.FromSeconds(2)));
 
         Assert.Contains($"'{Name}' on target 'default' was not deleted within 2 seconds", error.Message, StringComparison.Ordinal);
@@ -114,26 +125,38 @@ public sealed class OwnedTestNamespaceTests
     [Fact]
     public async Task Requested_deletion_expedites_pods_once_and_only_after_the_namespace_is_terminating()
     {
-        var api = new NamespaceApi(Owned(), readsUntilGone: 2) { ReadsUntilTerminating = 2 };
-        using var client = Client(api);
+        _api.Seed(Owned());
+        using var client = _api.CreateClient();
+        var active = _api.Gate(request => request.Is("get", "namespaces", Name), FakeKubernetesGatePoint.AfterHandling);
 
-        await OwnedTestNamespace.WaitForRequestedDeletionAsync(
+        var waiting = OwnedTestNamespace.WaitForRequestedDeletionAsync(
             client,
             Name,
             Uid,
             Identity,
-            "on target 'default'",
+            Location,
             TimeSpan.FromSeconds(30));
+        await active.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        // The product under test requests the deletion after the first read saw an active namespace.
+        _api.Delete<V1Namespace>(null, Name);
+        var expedited = _api.Gate(request => request.Is("deletecollection", "pods"), FakeKubernetesGatePoint.AfterHandling);
+        active.Release();
+        await expedited.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        var poll = _api.Gate(request => request.Is("get", "namespaces", Name));
+        expedited.Release();
+        await poll.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        _api.CompleteNamespaceDeletion(Name);
+        poll.Release();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(
             [
-                $"GET /api/v1/namespaces/{Name}",
-                $"GET /api/v1/namespaces/{Name}",
-                $"DELETE /api/v1/namespaces/{Name}/pods",
-                $"GET /api/v1/namespaces/{Name}",
-                $"GET /api/v1/namespaces/{Name}",
+                $"get /api/v1/namespaces/{Name}",
+                $"get /api/v1/namespaces/{Name}",
+                $"deletecollection /api/v1/namespaces/{Name}/pods",
+                $"get /api/v1/namespaces/{Name}",
             ],
-            api.Requests.Select(request => request.Line));
+            _api.Requests.Select(request => request.ToString()));
     }
 
     [Fact]
@@ -141,19 +164,19 @@ public sealed class OwnedTestNamespaceTests
     {
         var existing = Owned();
         existing.Metadata.Labels[TestRunIdentity.RunLabel] = "other-run";
-        existing.Metadata.DeletionTimestamp = DateTime.UtcNow;
-        var api = new NamespaceApi(existing, readsUntilGone: int.MaxValue);
-        using var client = Client(api);
+        _api.Seed(existing);
+        _api.Delete<V1Namespace>(null, Name);
+        using var client = _api.CreateClient();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => OwnedTestNamespace.WaitForRequestedDeletionAsync(
             client,
             Name,
             Uid,
             Identity,
-            "on target 'default'",
+            Location,
             TimeSpan.FromSeconds(30)));
 
-        Assert.DoesNotContain(api.Requests, request => request.Method == HttpMethod.Delete);
+        Assert.DoesNotContain(_api.Requests, request => request.Method == "DELETE");
     }
 
     private static V1Namespace Owned() => new()
@@ -166,75 +189,6 @@ public sealed class OwnedTestNamespaceTests
             Uid = Uid,
             Labels = new Dictionary<string, string>(Identity.NamespaceLabels, StringComparer.Ordinal),
         },
+        Status = new V1NamespaceStatus { Phase = "Active" },
     };
-
-    private static k8s.Kubernetes Client(NamespaceApi api) =>
-        new(new KubernetesClientConfiguration { Host = "http://kubernetes.test" }, api);
-
-    private sealed record RecordedRequest(
-        HttpMethod Method,
-        string Path,
-        string Query,
-        JsonNode? Body
-    )
-    {
-        public string Line => $"{Method} {Path}";
-    }
-
-    private sealed class NamespaceApi(
-        V1Namespace? existing,
-        int readsUntilGone
-    ) : DelegatingHandler
-    {
-        private int _reads;
-        private int _readsAfterDelete;
-        private bool _deleted;
-
-        public List<RecordedRequest> Requests { get; } = [];
-
-        /// <summary>Simulates a deletion requested by the product on this read; zero disables it.</summary>
-        public int ReadsUntilTerminating { get; init; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            var body = request.Content is null
-                ? null
-                : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
-            Requests.Add(new RecordedRequest(request.Method, request.RequestUri!.AbsolutePath, request.RequestUri.Query, body));
-
-            if (request.Method == HttpMethod.Get)
-            {
-                if (existing is not null && !_deleted && ReadsUntilTerminating > 0 && ++_reads >= ReadsUntilTerminating)
-                {
-                    existing.Metadata.DeletionTimestamp = DateTime.UtcNow;
-                    _deleted = true;
-                    return Json(request, HttpStatusCode.OK, KubernetesJson.Serialize(existing));
-                }
-
-                if (existing is null || (_deleted && ++_readsAfterDelete >= readsUntilGone))
-                    return Json(request, HttpStatusCode.NotFound, """{"kind":"Status","apiVersion":"v1","code":404,"reason":"NotFound"}""");
-                return Json(request, HttpStatusCode.OK, KubernetesJson.Serialize(existing));
-            }
-
-            if (request.Method == HttpMethod.Delete && request.RequestUri.AbsolutePath.EndsWith("/pods", StringComparison.Ordinal))
-                return Json(request, HttpStatusCode.OK, """{"kind":"PodList","apiVersion":"v1","items":[]}""");
-
-            if (request.Method == HttpMethod.Delete)
-            {
-                _deleted = true;
-                return Json(request, HttpStatusCode.OK, KubernetesJson.Serialize(existing!));
-            }
-
-            return Json(request, HttpStatusCode.MethodNotAllowed, """{"kind":"Status","apiVersion":"v1","code":405}""");
-        }
-
-        private static HttpResponseMessage Json(HttpRequestMessage request, HttpStatusCode status, string body) =>
-            new(status)
-            {
-                RequestMessage = request,
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            };
-    }
 }

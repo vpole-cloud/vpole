@@ -18,8 +18,8 @@ namespace Pole.Testing.Kubernetes;
 /// Derived classes supply a client and an empty namespace for each test. The fake runs these scenarios
 /// in every pull request and the lab runs them nightly, so a divergence fails a run instead of hiding.
 /// Scenarios use only the client and resources whose controllers do not change what they check:
-/// Secrets, ConfigMaps, Services, ServiceAccounts and the ServiceMonitor custom resource, which no
-/// operator reconciles in the lab.
+/// Secrets, ConfigMaps, Services, ServiceAccounts, the ServiceMonitor custom resource, which no
+/// operator reconciles in the lab, and a Deployment whose pods cannot be scheduled.
 /// </remarks>
 public abstract class KubernetesApiContract
 {
@@ -371,6 +371,53 @@ public abstract class KubernetesApiContract
         Assert.Equal("Expired", expired.Status.Reason);
     }
 
+    [Fact]
+    public async Task Scale_reads_and_replaces_the_replica_count_with_resource_version_preconditions()
+    {
+        var created = await Client.AppsV1.CreateNamespacedDeploymentAsync(UnschedulableDeployment("web"), Namespace);
+
+        var read = await Client.AppsV1.ReadNamespacedDeploymentScaleAsync("web", Namespace);
+        var scaled = await Client.AppsV1.ReplaceNamespacedDeploymentScaleAsync(
+            new V1Scale { Metadata = new V1ObjectMeta { Name = "web" }, Spec = new V1ScaleSpec { Replicas = 2 } },
+            "web",
+            Namespace);
+        // The unconditional write above changed the spec, so the version the scale was read at is stale.
+        read.Spec.Replicas = 3;
+        var stale = await Rejected(() => Client.AppsV1.ReplaceNamespacedDeploymentScaleAsync(read, "web", Namespace));
+        var deployment = await Client.AppsV1.ReadNamespacedDeploymentAsync("web", Namespace);
+
+        Assert.Equal("web", scaled.Metadata.Name);
+        Assert.Equal(created.Metadata.Uid, scaled.Metadata.Uid);
+        Assert.Equal(2, scaled.Spec.Replicas);
+        AssertStatus(stale, HttpStatusCode.Conflict, "Conflict");
+        Assert.Equal(2, deployment.Spec.Replicas);
+        Assert.Equal(created.Metadata.Generation + 1, deployment.Metadata.Generation);
+    }
+
+    [Fact]
+    public async Task Delete_collection_removes_selected_objects_and_a_finalizer_holds_its_object()
+    {
+        foreach (var (name, tier, finalized) in new[] { ("a", "web", false), ("b", "db", false), ("c", "web", true) })
+        {
+            var secret = Secret(name);
+            secret.Metadata.Labels = new Dictionary<string, string> { ["tier"] = tier };
+            if (finalized)
+                secret.Metadata.Finalizers = ["pole.io/contract-test"];
+            await Client.CoreV1.CreateNamespacedSecretAsync(secret, Namespace);
+        }
+
+        await Client.CoreV1.DeleteCollectionNamespacedSecretAsync(Namespace, labelSelector: "tier=web");
+        var remaining = await Client.CoreV1.ListNamespacedSecretAsync(Namespace);
+        var held = await Client.CoreV1.ReadNamespacedSecretAsync("c", Namespace);
+        held.Metadata.Finalizers = [];
+        await Client.CoreV1.ReplaceNamespacedSecretAsync(held, "c", Namespace);
+        var released = await Client.CoreV1.ListNamespacedSecretAsync(Namespace);
+
+        Assert.Equal(["b", "c"], remaining.Items.Select(item => item.Metadata.Name).Order(StringComparer.Ordinal));
+        Assert.NotNull(held.Metadata.DeletionTimestamp);
+        Assert.Equal(["b"], released.Items.Select(item => item.Metadata.Name));
+    }
+
     private Task<JsonElement> CreateMonitorAsync(string name) => Element(
         Client.CustomObjects.CreateNamespacedCustomObjectAsync(
             Monitor(name),
@@ -433,6 +480,29 @@ public abstract class KubernetesApiContract
     {
         Metadata = new V1ObjectMeta { Name = name },
         Spec = new V1ServiceSpec { Ports = [new V1ServicePort { Port = 80 }] },
+    };
+
+    /// <summary>
+    /// A Deployment whose pods can never be scheduled, so the lab controller changes only its status and
+    /// annotations, never the replica count the scale scenario checks.
+    /// </summary>
+    private static V1Deployment UnschedulableDeployment(string name) => new()
+    {
+        Metadata = new V1ObjectMeta { Name = name },
+        Spec = new V1DeploymentSpec
+        {
+            Replicas = 0,
+            Selector = new V1LabelSelector { MatchLabels = new Dictionary<string, string> { ["app"] = name } },
+            Template = new V1PodTemplateSpec
+            {
+                Metadata = new V1ObjectMeta { Labels = new Dictionary<string, string> { ["app"] = name } },
+                Spec = new V1PodSpec
+                {
+                    NodeSelector = new Dictionary<string, string> { ["pole.io/contract-test"] = "unschedulable" },
+                    Containers = [new V1Container { Name = "app", Image = "registry.invalid/pole/contract:0" }],
+                },
+            },
+        },
     };
 
     private static V1Secret Secret(string name, string? ns = null) => new()

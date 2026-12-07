@@ -12,12 +12,15 @@ namespace Pole.Tests.Architecture;
 /// </summary>
 public sealed class KubernetesTestFakeTests
 {
-    private const string FakeOwner = "tests/Pole.Testing.Kubernetes/";
+    private const string FakeOwner = "tests/Pole.Testing.Kubernetes/FakeKubernetes";
+
+    /// <summary>Shared hand-written watch fakes that predate <c>FakeKubernetesApi</c>.</summary>
+    private static readonly string[] LegacyWatchFakes = ["NativeWatchTestHandler", "NativeWatchTestClient"];
 
     /// <summary>
-    /// Hand-written handlers that predate the shared fake. Remove an entry when its tests move to
-    /// <c>FakeKubernetesApi</c>; tests of transport behavior the fake cannot express, such as TLS or
-    /// connection faults, may keep theirs.
+    /// Sources that predate the shared fake and declare, wire or use a hand-written Kubernetes HTTP
+    /// handler. Remove an entry when its tests move to <c>FakeKubernetesApi</c>; tests of transport
+    /// behavior the fake cannot express, such as TLS or connection faults, may keep theirs.
     /// </summary>
     private static readonly IReadOnlySet<string> HandWrittenKubernetesFakes = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -31,12 +34,16 @@ public sealed class KubernetesTestFakeTests
         "src/features/WebServices/WebServices.Tests/WebServiceAutoscalingObservationTests.cs",
         "src/features/WebServices/WebServices.Tests/WebServiceAutoscalingTests.cs",
         "src/features/WebServices/WebServices.Tests/WebServiceNativeChangeSourceTests.cs",
-        "tests/Pole.Testing.Tests/OwnedTestNamespaceTests.cs",
+        "src/features/WebServices/WebServices.Tests/WebServiceNativeObservationTests.cs",
+        "tests/Pole.Testing.Kubernetes/NativeWatchTestClient.cs",
+        "tests/Pole.Testing.Kubernetes/NativeWatchTestHandler.cs",
         "tests/Pole.Tests.Integration/ComputeProfiles/ComputeProfileTargetMappingValidatorTests.cs",
         "tests/Pole.Tests.Integration/DeploymentTargets/DeploymentTargetBootstrapperTests.cs",
         "tests/Pole.Tests.Integration/DeploymentTargets/DeploymentTargetProbeTests.cs",
         "tests/Pole.Tests.Integration/DeploymentTargets/KubernetesClientProviderTests.cs",
         "tests/Pole.Tests.Integration/Observability/ObservationMetricsTests.cs",
+        "tests/Pole.Tests.Integration/Postgres/PostgresBackupHistoryTests.cs",
+        "tests/Pole.Tests.Integration/Postgres/PostgresCustomResourceWatchTests.cs",
         "tests/Pole.Tests.Integration/Postgres/PostgresNativeObservationTests.cs",
         "tests/Pole.Tests.Integration/RedisServices/RedisNativeObservationTests.cs",
         "tests/Pole.Tests.Integration/ResourceDeployments/KubernetesNativeWatchTests.cs",
@@ -44,7 +51,9 @@ public sealed class KubernetesTestFakeTests
         "tests/Pole.Tests.Integration/ResourceDeployments/KubernetesWorkloadObservationTests.cs",
         "tests/Pole.Tests.Integration/ResourceDeployments/ResourceIngressPolicyTests.cs",
         "tests/Pole.Tests.Integration/ResourceGroups/RuntimeCellNamespaceTests.cs",
+        "tests/Pole.Tests.Integration/StorageProfiles/StorageObservationApiTests.cs",
         "tests/Pole.Tests.Integration/StorageProfiles/StorageObservationMetricsTests.cs",
+        "tests/Pole.Tests.Integration/StorageProfiles/StorageObservationNativeTests.cs",
         "tests/Pole.Tests.Integration/StorageProfiles/StorageObservationOwnerTests.cs",
         "tests/Pole.Tests.Kubernetes/FunctionApps/FunctionSecretActivationKubernetesTests.cs",
     };
@@ -54,7 +63,7 @@ public sealed class KubernetesTestFakeTests
     {
         var declaring = ArchitectureSources.RepositoryCSharp()
             .Where(source => IsTestSource(source.RelativePath) && !source.RelativePath.StartsWith(FakeOwner, StringComparison.Ordinal))
-            .Where(source => UsesKubernetesClient(source.Root) && DeclaresHttpHandler(source.Root))
+            .Where(source => FakesKubernetesByHand(source.Root))
             .Select(source => source.RelativePath)
             .ToHashSet(StringComparer.Ordinal);
 
@@ -71,8 +80,36 @@ public sealed class KubernetesTestFakeTests
     {
         var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code).GetRoot();
 
-        Assert.Equal(expected, UsesKubernetesClient(root) && DeclaresHttpHandler(root));
+        Assert.Equal(expected, FakesKubernetesByHand(root));
     }
+
+    [Theory]
+    [InlineData("class T { k8s.Kubernetes C(Api api) => new(new KubernetesClientConfiguration(), api); }", true)]
+    [InlineData("class T { object C(object config, Api api) => new k8s.Kubernetes(config, api); }", true)]
+    [InlineData("class T { object C() => new Kubernetes(new KubernetesClientConfiguration()); }", false)]
+    [InlineData("class T { object C() => NativeWatchTestClient.Create(new NativeWatchTestHandler()); }", true)]
+    public void Detection_FindsAHandlerWiredIntoAClientOrALegacyWatchFake(string code, bool expected)
+    {
+        var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code).GetRoot();
+
+        Assert.Equal(expected, FakesKubernetesByHand(root));
+    }
+
+    private static bool FakesKubernetesByHand(Microsoft.CodeAnalysis.SyntaxNode root) =>
+        (UsesKubernetesClient(root) && DeclaresHttpHandler(root)) ||
+        WiresHandlerIntoClient(root) ||
+        root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => LegacyWatchFakes.Contains(name.Identifier.Text));
+
+    /// <summary>
+    /// Finds a client built with extra arguments, which are HTTP handlers, wherever the handler is declared.
+    /// </summary>
+    private static bool WiresHandlerIntoClient(Microsoft.CodeAnalysis.SyntaxNode root) => root.DescendantNodes()
+        .OfType<BaseObjectCreationExpressionSyntax>()
+        .Any(creation => creation.ArgumentList is { Arguments.Count: > 1 } arguments &&
+            ((creation is ObjectCreationExpressionSyntax explicitType &&
+              explicitType.Type.ToString().Split('.')[^1] == "Kubernetes") ||
+             arguments.Arguments.Any(argument => argument.Expression is ObjectCreationExpressionSyntax configuration &&
+                 configuration.Type.ToString().Split('.')[^1] == "KubernetesClientConfiguration")));
 
     private static bool IsTestSource(string path) => path.Split('/')[..^1].Any(segment =>
         segment.StartsWith("Pole.Tests", StringComparison.Ordinal) ||

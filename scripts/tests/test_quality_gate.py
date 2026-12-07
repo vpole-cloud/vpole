@@ -337,11 +337,12 @@ class EvidenceTests(unittest.TestCase):
 
         return projects, calls, execute
 
-    def e2e_fixture(self, executed=("Pole.E2E.Journey.Stub_scenario",)):
+    def e2e_fixture(self, executed=("Pole.E2E.Journey.Stub_scenario",),
+                    excluded=("Pole.E2E.Journey.Lab_scenario(case: 1)", "Pole.E2E.Journey.Lab_scenario(case: 2)")):
         projects, calls, execute = self.backend_fixture(names=("Pole.Tests.E2E",))
         listings = {"backend-0-list": ["Pole.E2E.Journey.Stub_scenario", "Pole.E2E.Journey.Lab_scenario(case: 1)",
                                        "Pole.E2E.Journey.Lab_scenario(case: 2)"],
-                    "backend-0-list-excluded": ["Pole.E2E.Journey.Lab_scenario(case: 1)", "Pole.E2E.Journey.Lab_scenario(case: 2)"]}
+                    "backend-0-list-excluded": list(excluded)}
 
         def lanes(name, command, directory, steps, environment=None):
             if name in listings:
@@ -388,6 +389,15 @@ class EvidenceTests(unittest.TestCase):
                         patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"), \
                         self.assertRaisesRegex(gate.GateError, "exactly the unexcluded scenarios"):
                     gate.run_backend(self.root / "output", profile="pr")
+
+    def test_stub_e2e_lane_fails_when_its_exclusion_filter_matches_nothing(self):
+        projects, calls, execute = self.e2e_fixture(executed=("Pole.E2E.Journey.Stub_scenario", "Pole.E2E.Journey.Lab_scenario"),
+                                                    excluded=())
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"), \
+                self.assertRaisesRegex(gate.GateError, "matched no E2E scenarios"):
+            gate.run_backend(self.root / "output", profile="pr")
+        self.assertNotIn("backend-0", [name for name, _, _ in calls])
 
     def test_full_runs_every_e2e_scenario_on_the_lab(self):
         projects, calls, execute = self.e2e_fixture()

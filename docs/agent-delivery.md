@@ -172,7 +172,7 @@ validate the produced report independently. Formatting-only reports cannot satis
 
 Every **selected** suite runs without filters and must have zero failures/skips. The only filter is
 the gate's E2E stub lane, which excludes `Requires=DataPlane` scenarios and verifies that it ran every
-other listed scenario. Missing prerequisites, expected failures and baseline failures block the
+other listed test method. Missing prerequisites, expected failures and baseline failures block the
 selected lane. The `pr` behavioral profile proves Fast, Services, E2E on stub clusters and frontend;
 it does not prove live Kubernetes behavior or data-plane E2E scenarios.
 

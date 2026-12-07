@@ -120,22 +120,24 @@ For infrastructure-aware features, normal handler and mediator tests should pref
 
 Prove Kubernetes behavior at the cheapest level that can show it:
 
-| Level | Proves | Where |
-|---|---|---|
-| T0 fake API | What Pole sends and how it reacts to API answers: apply, replace, conflicts, ownership, cleanup, status reads, watches, multi-target routing | feature `*.Tests` with `FakeKubernetesApi` from `tests/Pole.Testing.Kubernetes` |
-| T1 manifests | Object shape: names, labels, selectors, ports, env, storage, TLS, ingress | `Layer=Manifest` tests, no cluster |
-| T2 live lab | What only real controllers and nodes do: scheduling, images, storage provisioning, NetworkPolicy traffic, ingress traffic, controller timing | `*.Tests.Kubernetes` against the lab |
-| T3 E2E on stub | Full product flows through the UI and API on fake clusters | `Pole.Tests.E2E`, `POLE_E2E_KUBERNETES=stub` (default) |
-| T4 E2E on the lab | The same scenarios with running workloads, Harbor and BuildKit | `Pole.Tests.E2E`, `POLE_E2E_KUBERNETES=lab` |
+| Level             | Proves                                                                                                                                       | Where                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| T0 fake API       | What Pole sends and how it reacts to API answers: apply, replace, conflicts, ownership, cleanup, status reads, watches, multi-target routing | feature `*.Tests` with `FakeKubernetesApi` from `tests/Pole.Testing.Kubernetes` |
+| T1 manifests      | Object shape: names, labels, selectors, ports, env, storage, TLS, ingress                                                                    | `Layer=Manifest` tests, no cluster                                              |
+| T2 live lab       | What only real controllers and nodes do: scheduling, images, storage provisioning, NetworkPolicy traffic, ingress traffic, controller timing | `*.Tests.Kubernetes` against the lab                                            |
+| T3 E2E on stub    | Full product flows through the UI and API on fake clusters                                                                                   | `Pole.Tests.E2E`, `POLE_E2E_KUBERNETES=stub` (default)                          |
+| T4 E2E on the lab | The same scenarios with running workloads, Harbor and BuildKit                                                                               | `Pole.Tests.E2E`, `POLE_E2E_KUBERNETES=lab`                                     |
 
 `FakeKubernetesApi` keeps objects in memory and answers the client like the API server: resource
-versions, preconditions, server-side apply field ownership, label and field selectors, watches,
-finalizers and namespace deletion. It is not a hand-written response list, so a test states the
-cluster it starts from and observes what Pole left behind. Every API behavior the fake relies on has
-a scenario in `KubernetesApiContract`, which runs against the fake in
+versions, preconditions, merge and JSON patches, the scale subresource, label and field selectors,
+paged lists, watches, finalizers, delete-collection and namespace deletion. It does not implement
+server-side apply or strategic merge patches and answers them with 415. It is not a hand-written
+response list, so a test states the cluster it starts from and observes what Pole left behind.
+`KubernetesApiContract` pins that behavior; it runs against the fake in
 `tests/Pole.Testing.Tests/FakeKubernetesApiContractTests.cs` and against the lab in
-`tests/Pole.Tests.Kubernetes/KubernetesApiContractTests.cs`; add a scenario there before a test
-depends on new fake behavior. `src/features/WebServices/WebServices.Tests/WebServiceKubernetesApplyTests.cs`
+`tests/Pole.Tests.Kubernetes/KubernetesApiContractTests.cs`. Add a scenario there before a test
+depends on new fake behavior. Watch bookmarks and pod logs depend on server timing or running pods,
+so the contract does not check them; behavior that depends on them needs T2 or T4 evidence. `src/features/WebServices/WebServices.Tests/WebServiceKubernetesApplyTests.cs`
 is the canonical T0 example. New tests use the fake instead of a feature-owned `DelegatingHandler`;
 existing hand-written handlers migrate when their tests change.
 
@@ -201,8 +203,8 @@ do not require backend/frontend suites. Templates are validated through generate
 changes retain the complete Fast/Services/stub-E2E/frontend profile. `--profile full` forces fresh
 Kubernetes and lab E2E verification for broad/infrastructure changes and manual CI. Selected tests
 must all pass without skips or filters. The one filter is the gate's own E2E stub lane: it excludes
-`Requires=DataPlane` scenarios and proves that it ran every other listed scenario. Unselected lanes
-are not claimed as passed.
+`Requires=DataPlane` scenarios and proves that it ran every other listed test method (theory cases
+count with their method). Unselected lanes are not claimed as passed.
 
 The receipt can retain successful behavioral results across a later committed docs/proven-formatting
 delta with the same base, while recording both source identities and fresh structural checks. Other

@@ -110,8 +110,8 @@ jobs:
         with:
           fetch-depth: 0
 
+      # PR runs also pull the Aspire E2E images (Keycloak, Playwright, Mongo, RabbitMQ), not only full runs.
       - name: Reclaim runner disk space
-        if: needs.selection.outputs.full == 'true'
         run: |
           sudo rm -rf -- /usr/local/lib/android
           docker system prune --all --force
