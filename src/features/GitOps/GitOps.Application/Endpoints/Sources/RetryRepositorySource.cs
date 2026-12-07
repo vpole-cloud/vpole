@@ -108,6 +108,7 @@ public static class RetryRepositorySourceEndpoint
                     GitRetryNotAvailable value => RepositoryHttpMappings.Map(value),
                 }))
             .WithName("RetryGitRepositorySource")
+            .Produces<GitSourceScheduled>(StatusCodes.Status202Accepted)
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;
     }

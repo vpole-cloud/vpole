@@ -142,7 +142,8 @@ public static class ListAdoptionCandidatesEndpoint
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                     AdoptionCandidateSearchUnsupported unsupported => RepositoryHttpMappings.Map(unsupported),
                 }))
-            .WithName("ListAdoptionCandidates");
+            .WithName("ListAdoptionCandidates")
+            .Produces<AdoptionCandidatePage>();
         return app;
     }
 }

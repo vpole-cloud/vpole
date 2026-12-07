@@ -102,7 +102,8 @@ public static class ConfirmLifecyclePreviewEndpoint
                     GitPreviewStale stale => LifecycleHttpMappings.Map(stale),
                     GitPreviewReadFailed failed => LifecycleHttpMappings.Map(failed),
                 }))
-            .WithName("ConfirmGitLifecyclePreview");
+            .WithName("ConfirmGitLifecyclePreview")
+            .Produces<ConfirmLifecyclePreviewResponse>(StatusCodes.Status202Accepted);
         return app;
     }
 }

@@ -59,7 +59,8 @@ public static class GetRepositorySourceEndpoint
                     RepositorySourceView value => Results.Ok(value),
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                 }))
-            .WithName("GetRepositorySource");
+            .WithName("GetRepositorySource")
+            .Produces<RepositorySourceView>();
         return app;
     }
 }

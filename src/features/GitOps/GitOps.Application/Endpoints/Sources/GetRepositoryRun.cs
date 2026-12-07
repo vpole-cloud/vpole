@@ -62,7 +62,8 @@ public static class GetRepositoryRunEndpoint
                     RepositoryRunView value => Results.Ok(value),
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                 }))
-            .WithName("GetRepositoryRun");
+            .WithName("GetRepositoryRun")
+            .Produces<RepositoryRunView>();
         return app;
     }
 }

@@ -17,16 +17,25 @@ export const page = <T>(request: RecordedRequest, items: T[] = []): PaginatedRes
   pageSize: Number(request.query.get('pageSize') ?? 10),
 })
 
+/** A page of results shaped like the GitOps API's pages, which report whether more follow. */
+export const gitOpsPage = <T>(request: RecordedRequest, items: T[] = [], hasMore = false) => ({
+  items,
+  page: Number(request.query.get('page') ?? 1),
+  pageSize: Number(request.query.get('pageSize') ?? 50),
+  hasMore,
+})
+
 /** The tenants the signed-in user belongs to. */
 export const memberOf = (api: FakePoleApi, ...tenants: Tenant[]) =>
   api.json('GET', '/api/v1/tenants', tenants)
 
+/** The resource tree beside every workspace, answered with no resource groups. */
+export const noResourceGroups = (api: FakePoleApi) =>
+  api.on('GET', '/api/v1/resource-groups', (request) => ({ body: page(request) }))
+
 /** The overview's inventory requests, answered with empty pages. */
 export const emptyOverview = (api: FakePoleApi) => {
-  for (const path of [
-    '/api/v1/resource-groups',
-    '/api/v1/resource-deployments/operations',
-    '/api/v1/web-services',
-  ])
+  noResourceGroups(api)
+  for (const path of ['/api/v1/resource-deployments/operations', '/api/v1/web-services'])
     api.on('GET', path, (request) => ({ body: page(request) }))
 }

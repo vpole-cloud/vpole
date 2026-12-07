@@ -147,8 +147,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySourceView"
+                }
+              }
+            }
           }
         }
       },
@@ -187,7 +194,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySourcePage"
+                }
+              }
+            }
           }
         }
       }
@@ -216,7 +230,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySourceView"
+                }
+              }
+            }
           }
         }
       },
@@ -253,7 +274,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySourceView"
+                }
+              }
+            }
           }
         }
       },
@@ -289,8 +317,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -328,8 +356,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitSourceScheduled"
+                }
+              }
+            }
           }
         }
       }
@@ -367,8 +402,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitSourceScheduled"
+                }
+              }
+            }
           }
         }
       }
@@ -407,7 +449,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySourceView"
+                }
+              }
+            }
           }
         }
       }
@@ -446,7 +495,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySourceView"
+                }
+              }
+            }
           }
         }
       }
@@ -484,8 +540,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePreviewView"
+                }
+              }
+            }
           }
         }
       },
@@ -532,7 +595,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePreviewPage"
+                }
+              }
+            }
           }
         }
       }
@@ -578,8 +648,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmLifecyclePreviewResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -636,7 +713,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePreviewView"
+                }
+              }
+            }
           }
         }
       }
@@ -685,7 +769,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryRunPage"
+                }
+              }
+            }
           }
         }
       }
@@ -722,7 +813,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryRunView"
+                }
+              }
+            }
           }
         }
       }
@@ -779,7 +877,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryOperationPage"
+                }
+              }
+            }
           }
         }
       }
@@ -828,7 +933,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryResourcePage"
+                }
+              }
+            }
           }
         }
       }
@@ -920,7 +1032,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdoptionCandidatePage"
+                }
+              }
+            }
           }
         }
       }
@@ -8279,6 +8398,137 @@
           }
         }
       },
+      "AdoptionBindingView": {
+        "required": ["secret", "consumer", "usage", "targetScope"],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "$ref": "#/components/schemas/AdoptionNamedResourceView"
+          },
+          "consumer": {
+            "$ref": "#/components/schemas/AdoptionConsumerView"
+          },
+          "usage": {
+            "type": "string"
+          },
+          "targetScope": {
+            "$ref": "#/components/schemas/AdoptionTargetScopeView"
+          }
+        }
+      },
+      "AdoptionCandidatePage": {
+        "required": ["items", "page", "pageSize", "hasMore"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdoptionCandidateView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdoptionCandidateView": {
+        "required": [
+          "kind",
+          "name",
+          "resourceId",
+          "ownerSourceId",
+          "selectable",
+          "blocker",
+          "presence",
+          "binding"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": ["null", "string"]
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "ownerSourceId": {
+            "type": ["null", "string"]
+          },
+          "selectable": {
+            "type": "boolean"
+          },
+          "blocker": {
+            "type": ["null", "string"]
+          },
+          "presence": {
+            "$ref": "#/components/schemas/GitLifecyclePresence"
+          },
+          "binding": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AdoptionBindingView"
+              }
+            ]
+          }
+        }
+      },
+      "AdoptionConsumerView": {
+        "required": ["kind", "name", "resourceId"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        }
+      },
+      "AdoptionNamedResourceView": {
+        "required": ["name", "resourceId"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        }
+      },
+      "AdoptionTargetScopeView": {
+        "required": ["mode", "deploymentIds"],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "deploymentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "AnalyzeRepositoryRequestBody": {
         "required": ["branch"],
         "type": "object",
@@ -8969,6 +9219,15 @@
           }
         },
         "additionalProperties": false
+      },
+      "ConfirmLifecyclePreviewResponse": {
+        "required": ["runId"],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          }
+        }
       },
       "ConnectionEndpointMetadata": {
         "required": ["id", "displayName", "protocol", "transport", "port", "configuration"],
@@ -9899,6 +10158,9 @@
             }
           }
         }
+      },
+      "DeclarationPhase": {
+        "enum": ["Prepare", "Bind", "Configure", null]
       },
       "DeleteFunctionAppResponse": {
         "required": ["functionAppId"],
@@ -11515,6 +11777,15 @@
           }
         }
       },
+      "GitLifecycleAction": {
+        "enum": ["Adopt", "Remove", "Replace", "Detach", "Apply", "Retain"]
+      },
+      "GitLifecyclePresence": {
+        "enum": ["Active", "Deleting"]
+      },
+      "GitPlannedAction": {
+        "enum": ["Create", "Update", "NoOp", "Blocked", "Adopt", "Replace", "Remove", "Detach"]
+      },
       "GitPreviewRemovalDisposition": {
         "enum": ["Remove", "Retain"],
         "default": "Remove"
@@ -11561,8 +11832,10 @@
         }
       },
       "GitPrunePolicy": {
-        "enum": ["Retain", "Prune"],
-        "default": "Retain"
+        "enum": ["Retain", "Prune"]
+      },
+      "GitResourceMaterialization": {
+        "enum": ["Allocated", "Created"]
       },
       "GitResourceStatus": {
         "required": ["sourceId", "sourceUrl", "blocker", "pendingRemoval", "configurationApplied"],
@@ -11582,6 +11855,23 @@
           },
           "configurationApplied": {
             "type": "boolean"
+          }
+        }
+      },
+      "GitSourceActivity": {
+        "enum": ["Active", "Paused", "Detaching", "Detached", "Deleted"]
+      },
+      "GitSourceScheduled": {
+        "required": ["sourceId", "generation"],
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "generation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },
@@ -11870,6 +12160,301 @@
           },
           "resourceName": {
             "type": ["null", "string"]
+          }
+        }
+      },
+      "LifecyclePreviewActionPage": {
+        "required": ["items", "page", "pageSize", "hasMore", "total"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LifecyclePreviewActionView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "LifecyclePreviewActionView": {
+        "required": [
+          "id",
+          "resource",
+          "action",
+          "replacement",
+          "dependencies",
+          "changedFields",
+          "warnings"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/PreviewResourceView"
+          },
+          "action": {
+            "$ref": "#/components/schemas/GitLifecycleAction"
+          },
+          "replacement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PreviewResourceView"
+              }
+            ]
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LifecyclePreviewInputView": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LifecyclePreviewInputViewLifecycleInventoryPreviewInputView"
+          },
+          {
+            "$ref": "#/components/schemas/LifecyclePreviewInputViewLifecycleRepositoryPreviewInputView"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Inventory": "#/components/schemas/LifecyclePreviewInputViewLifecycleInventoryPreviewInputView",
+            "Repository": "#/components/schemas/LifecyclePreviewInputViewLifecycleRepositoryPreviewInputView"
+          }
+        }
+      },
+      "LifecyclePreviewInputViewLifecycleInventoryPreviewInputView": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Inventory"],
+            "type": "string"
+          }
+        }
+      },
+      "LifecyclePreviewInputViewLifecycleRepositoryPreviewInputView": {
+        "required": ["repository", "desiredHash"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Repository"],
+            "type": "string"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/LifecyclePreviewLocationView"
+          },
+          "desiredHash": {
+            "type": "string"
+          }
+        }
+      },
+      "LifecyclePreviewLocationView": {
+        "required": [
+          "provider",
+          "connectionId",
+          "externalRepositoryId",
+          "branch",
+          "manifestDirectory"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "externalRepositoryId": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "manifestDirectory": {
+            "type": "string"
+          }
+        }
+      },
+      "LifecyclePreviewPage": {
+        "required": ["items", "page", "pageSize", "hasMore"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LifecyclePreviewView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LifecyclePreviewSummaryView": {
+        "required": [
+          "apply",
+          "adopt",
+          "remove",
+          "replace",
+          "retain",
+          "detach",
+          "total",
+          "warnings"
+        ],
+        "type": "object",
+        "properties": {
+          "apply": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "adopt": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "remove": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "replace": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "retain": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "detach": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LifecyclePreviewView": {
+        "required": [
+          "id",
+          "revision",
+          "sourceRevision",
+          "inventoryRevision",
+          "intent",
+          "state",
+          "commit",
+          "createdAtUtc",
+          "runId",
+          "actions",
+          "input",
+          "summary"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "sourceRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "inventoryRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "intent": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "commit": {
+            "type": ["null", "string"]
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runId": {
+            "type": ["null", "string"]
+          },
+          "actions": {
+            "$ref": "#/components/schemas/LifecyclePreviewActionPage"
+          },
+          "input": {
+            "$ref": "#/components/schemas/LifecyclePreviewInputView"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LifecyclePreviewSummaryView"
           }
         }
       },
@@ -12569,6 +13154,21 @@
         },
         "additionalProperties": false
       },
+      "PreviewResourceView": {
+        "required": ["kind", "name", "resourceId"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        }
+      },
       "PrivateAccessGatewayAvailability": {
         "enum": [
           "NotRequired",
@@ -13084,6 +13684,647 @@
             "items": {
               "$ref": "#/components/schemas/SourceBuildPlanDto"
             }
+          }
+        }
+      },
+      "RepositoryInventorySummary": {
+        "required": ["owned", "pendingRemoval", "revision"],
+        "type": "object",
+        "properties": {
+          "owned": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pendingRemoval": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "RepositoryLifecycleAuthorization": {
+        "enum": ["AwaitingConfirmation", "UserConfirmed", "PrunePolicy"]
+      },
+      "RepositoryLifecycleOperationSummary": {
+        "required": [
+          "adopt",
+          "remove",
+          "replace",
+          "retain",
+          "detach",
+          "pendingCleanup",
+          "awaitingConfirmation"
+        ],
+        "type": "object",
+        "properties": {
+          "adopt": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "remove": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "replace": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "retain": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "detach": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pendingCleanup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "awaitingConfirmation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "RepositoryLifecycleOperationView": {
+        "required": [
+          "actionId",
+          "action",
+          "lastCompletedStep",
+          "replacementResourceId",
+          "replacementName",
+          "changedFields"
+        ],
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": "string"
+          },
+          "action": {
+            "$ref": "#/components/schemas/GitLifecycleAction"
+          },
+          "lastCompletedStep": {
+            "type": ["null", "string"]
+          },
+          "replacementResourceId": {
+            "type": ["null", "string"]
+          },
+          "replacementName": {
+            "type": ["null", "string"]
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RepositoryLocationView": {
+        "required": [
+          "provider",
+          "connectionId",
+          "externalRepositoryId",
+          "branch",
+          "manifestDirectory",
+          "displayUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "externalRepositoryId": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "manifestDirectory": {
+            "type": "string"
+          },
+          "displayUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "RepositoryOperationPage": {
+        "required": ["items", "page", "pageSize", "hasMore"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryOperationView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RepositoryOperationPlanView": {
+        "required": ["action", "revision", "evaluatedAtUtc", "changedFields"],
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/GitPlannedAction"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "evaluatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RepositoryOperationStatus": {
+        "enum": ["Pending", "Succeeded", "Blocked", "PendingCleanup", "AwaitingConfirmation"]
+      },
+      "RepositoryOperationSummary": {
+        "required": ["create", "update", "noOp", "blocked", "pending", "lifecycle"],
+        "type": "object",
+        "properties": {
+          "create": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "update": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "noOp": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "blocked": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pending": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "lifecycle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RepositoryLifecycleOperationSummary"
+              }
+            ]
+          }
+        }
+      },
+      "RepositoryOperationView": {
+        "required": [
+          "kind",
+          "name",
+          "resourceId",
+          "phase",
+          "status",
+          "blocker",
+          "changed",
+          "plan",
+          "lifecycle"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "phase": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeclarationPhase"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RepositoryOperationStatus"
+          },
+          "blocker": {
+            "type": ["null", "string"]
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RepositoryOperationPlanView"
+              }
+            ]
+          },
+          "lifecycle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RepositoryLifecycleOperationView"
+              }
+            ]
+          }
+        }
+      },
+      "RepositoryResourcePage": {
+        "required": ["items", "page", "pageSize", "hasMore", "inventoryRevision"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryResourceView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "inventoryRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "RepositoryResourceView": {
+        "required": [
+          "kind",
+          "name",
+          "resourceId",
+          "resourceTypeId",
+          "materialization",
+          "pendingRemoval",
+          "blocker",
+          "lastRunId"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "resourceTypeId": {
+            "type": ["null", "string"]
+          },
+          "materialization": {
+            "$ref": "#/components/schemas/GitResourceMaterialization"
+          },
+          "pendingRemoval": {
+            "type": "boolean"
+          },
+          "blocker": {
+            "type": ["null", "string"]
+          },
+          "lastRunId": {
+            "type": "string"
+          }
+        }
+      },
+      "RepositoryRunDiagnosticView": {
+        "required": ["code", "file", "document", "field"],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "file": {
+            "type": ["null", "string"]
+          },
+          "document": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
+          },
+          "field": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "RepositoryRunLifecycleView": {
+        "required": ["previewId", "authorization"],
+        "type": "object",
+        "properties": {
+          "previewId": {
+            "type": "string"
+          },
+          "authorization": {
+            "$ref": "#/components/schemas/RepositoryLifecycleAuthorization"
+          }
+        }
+      },
+      "RepositoryRunPage": {
+        "required": ["items", "page", "pageSize", "hasMore"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryRunView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RepositoryRunStatus": {
+        "enum": [
+          "Queued",
+          "Resolving",
+          "Fetching",
+          "Applying",
+          "WaitingRetry",
+          "PendingCleanup",
+          "ConfigurationApplied",
+          "AlreadyCurrent",
+          "Blocked",
+          "Failed",
+          "Superseded",
+          "LifecycleCompleted",
+          "AwaitingConfirmation"
+        ]
+      },
+      "RepositoryRunView": {
+        "required": [
+          "id",
+          "sourceId",
+          "configurationRevision",
+          "generation",
+          "commit",
+          "retryOfRunId",
+          "trigger",
+          "requestedByUserId",
+          "status",
+          "createdAtUtc",
+          "diagnostics",
+          "operations",
+          "lifecycle"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "configurationRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "generation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "commit": {
+            "type": ["null", "string"]
+          },
+          "retryOfRunId": {
+            "type": ["null", "string"]
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "requestedByUserId": {
+            "type": ["null", "string"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RepositoryRunStatus"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryRunDiagnosticView"
+            }
+          },
+          "operations": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RepositoryOperationSummary"
+              }
+            ]
+          },
+          "lifecycle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RepositoryRunLifecycleView"
+              }
+            ]
+          }
+        }
+      },
+      "RepositorySourcePage": {
+        "required": ["items", "page", "pageSize", "hasMore"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositorySourceView"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RepositorySourceView": {
+        "required": [
+          "id",
+          "revision",
+          "repository",
+          "pollIntervalSeconds",
+          "status",
+          "synchronization",
+          "inventory",
+          "latestRun",
+          "activity",
+          "prune"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/RepositoryLocationView"
+          },
+          "pollIntervalSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RepositoryRunStatus"
+          },
+          "synchronization": {
+            "$ref": "#/components/schemas/RepositorySynchronizationView"
+          },
+          "inventory": {
+            "$ref": "#/components/schemas/RepositoryInventorySummary"
+          },
+          "latestRun": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RepositoryRunView"
+              }
+            ]
+          },
+          "activity": {
+            "$ref": "#/components/schemas/GitSourceActivity"
+          },
+          "prune": {
+            "$ref": "#/components/schemas/GitPrunePolicy"
+          }
+        }
+      },
+      "RepositorySynchronizationView": {
+        "required": [
+          "requestedGeneration",
+          "completedGeneration",
+          "observedCommit",
+          "attemptedCommit",
+          "fullyAppliedCommit",
+          "currentRunId",
+          "latestRunId"
+        ],
+        "type": "object",
+        "properties": {
+          "requestedGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "completedGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "observedCommit": {
+            "type": ["null", "string"]
+          },
+          "attemptedCommit": {
+            "type": ["null", "string"]
+          },
+          "fullyAppliedCommit": {
+            "type": ["null", "string"]
+          },
+          "currentRunId": {
+            "type": ["null", "string"]
+          },
+          "latestRunId": {
+            "type": ["null", "string"]
           }
         }
       },

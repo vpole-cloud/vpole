@@ -9,6 +9,21 @@ const methods = ['get', 'post', 'put', 'patch', 'delete'] as const
 
 type JsonObject = Record<string, unknown>
 
+interface Parameter {
+  name: string
+  in: 'query' | 'header' | 'path' | 'cookie'
+  required?: boolean
+  schema?: unknown
+}
+
+export interface ContractRequest {
+  method: string
+  path: string
+  query?: URLSearchParams
+  headers?: Record<string, string>
+  body?: unknown
+}
+
 interface Operation {
   template: string
   method: string
@@ -62,21 +77,64 @@ export class OpenApiContract {
     )
   }
 
-  /** Problems with a request body the console sent; an operation the server lacks is one. */
-  checkRequest(method: string, path: string, body: unknown): string[] {
+  /**
+   * Problems with a request the console sent: an operation the server lacks, a missing required
+   * header such as `X-Pole-Tenant-ID`, a query parameter the server does not read or whose value it
+   * would reject, or a body it would not accept.
+   */
+  checkRequest(request: ContractRequest): string[] {
+    const { method, path } = request
     const operation = this.operation(method, path)
     if (!operation)
       return [`${method} ${path} is not an operation of the server's OpenAPI document`]
-    if (body === undefined) return []
+    const subject = `request to ${method} ${operation.template}`
+    const parameters = ((operation.operation.parameters ?? []) as Parameter[]).map(
+      (parameter, index) => ({ ...parameter, pointer: `${operation.pointer}/parameters/${index}` }),
+    )
+    const headers = new Map(
+      Object.entries(request.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
+    )
+    const problems = parameters
+      .filter((parameter) => parameter.in === 'header' && parameter.required)
+      .filter((parameter) => !headers.get(parameter.name.toLowerCase()))
+      .map((parameter) => `The ${subject} lacks the required header ${parameter.name}`)
+    const query = request.query ?? new URLSearchParams()
+    for (const name of new Set(query.keys())) {
+      // ASP.NET Core binds query parameters case-insensitively.
+      const parameter = parameters.find(
+        (candidate) =>
+          candidate.in === 'query' && candidate.name.toLowerCase() === name.toLowerCase(),
+      )
+      if (!parameter) {
+        problems.push(
+          `The ${subject} sends the query parameter '${name}', which the server ignores`,
+        )
+        continue
+      }
+      const values = query.getAll(name)
+      const schemaType = (parameter.schema as JsonObject | undefined)?.type
+      const isArray =
+        schemaType === 'array' || (Array.isArray(schemaType) && schemaType.includes('array'))
+      problems.push(
+        ...this.check(
+          `${parameter.pointer}/schema`,
+          isArray ? values : values[0],
+          `query parameter '${name}' of the ${subject}`,
+        ),
+      )
+    }
+    if (request.body === undefined) return problems
     const content = (operation.operation.requestBody as JsonObject | undefined)?.content as
       JsonObject | undefined
-    if (!content?.['application/json'])
-      return [`${method} ${operation.template} takes no JSON body`]
-    return this.check(
-      `${operation.pointer}/requestBody/content/application~1json/schema`,
-      body,
-      `request to ${method} ${operation.template}`,
-    )
+    if (!content?.['application/json']) return [...problems, `The ${subject} takes no JSON body`]
+    return [
+      ...problems,
+      ...this.check(
+        `${operation.pointer}/requestBody/content/application~1json/schema`,
+        request.body,
+        subject,
+      ),
+    ]
   }
 
   /**

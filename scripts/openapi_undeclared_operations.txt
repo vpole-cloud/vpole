@@ -4,7 +4,6 @@
 DELETE /api/v1/backups/archives/{Id}
 DELETE /api/v1/backups/destinations/{Id}
 DELETE /api/v1/backups/policies/{Id}
-DELETE /api/v1/gitops/sources/{Id}
 DELETE /api/v1/secrets/{Id}
 DELETE /api/v1/secrets/{Id}/bindings/{BindingId}
 GET /api/v1/backups/archives
@@ -15,15 +14,6 @@ GET /api/v1/backups/operations
 GET /api/v1/backups/operations/{Id}
 GET /api/v1/backups/policies
 GET /api/v1/backups/policies/{Id}
-GET /api/v1/gitops/sources
-GET /api/v1/gitops/sources/{Id}
-GET /api/v1/gitops/sources/{Id}/adoption-candidates
-GET /api/v1/gitops/sources/{Id}/previews
-GET /api/v1/gitops/sources/{Id}/previews/{PreviewId}
-GET /api/v1/gitops/sources/{Id}/resources
-GET /api/v1/gitops/sources/{Id}/runs
-GET /api/v1/gitops/sources/{Id}/runs/{RunId}
-GET /api/v1/gitops/sources/{Id}/runs/{RunId}/operations
 GET /api/v1/integrations/github/oauth-callback
 GET /api/v1/integrations/github/setup-complete
 GET /api/v1/postgres
@@ -44,13 +34,6 @@ POST /api/v1/backups/archives/{Id}/restores
 POST /api/v1/backups/destinations
 POST /api/v1/backups/policies
 POST /api/v1/backups/policies/{Id}/runs
-POST /api/v1/gitops/sources
-POST /api/v1/gitops/sources/{Id}/pause
-POST /api/v1/gitops/sources/{Id}/previews
-POST /api/v1/gitops/sources/{Id}/previews/{PreviewId}/confirm
-POST /api/v1/gitops/sources/{Id}/resume
-POST /api/v1/gitops/sources/{Id}/retry
-POST /api/v1/gitops/sources/{Id}/sync
 POST /api/v1/integrations/github/webhook
 POST /api/v1/realtime/session
 POST /api/v1/secrets
@@ -64,5 +47,4 @@ POST /api/v1/tenants/{TenantId}/invitations/{InvitationId}/resend
 POST /api/v1/tenants/{TenantId}/invitations/{InvitationId}/revoke
 PUT /api/v1/backups/destinations/{Id}
 PUT /api/v1/backups/policies/{Id}
-PUT /api/v1/gitops/sources/{Id}
 PUT /api/v1/tenants/{TenantId}/invitations/{InvitationId}

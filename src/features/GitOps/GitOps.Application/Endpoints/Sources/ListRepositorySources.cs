@@ -65,7 +65,8 @@ public static class ListRepositorySourcesEndpoint
                 {
                     RepositorySourcePage value => Results.Ok(value),
                 }))
-            .WithName("ListRepositorySources");
+            .WithName("ListRepositorySources")
+            .Produces<RepositorySourcePage>();
         return app;
     }
 }

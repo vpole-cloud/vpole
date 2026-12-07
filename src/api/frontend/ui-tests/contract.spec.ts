@@ -9,6 +9,7 @@ import { OpenApiContract } from './support/openApiContract'
 import { ada } from './support/world'
 
 const contract = new OpenApiContract()
+const headers = { 'x-pole-tenant-id': 'tenant-a' }
 const tenant = { id: 'tenant-a', name: 'Alpha', role: 'Owner', isDefault: true }
 
 test('a fake response must be one the server could send', () => {
@@ -25,11 +26,35 @@ test('a fake response must be one the server could send', () => {
 })
 
 test('the console may only call operations the server has', () => {
-  expect(contract.checkRequest('GET', '/api/v1/tenants', undefined)).toEqual([])
-  expect(contract.checkRequest('GET', '/api/v1/tenant-list', undefined)).toEqual([
+  expect(contract.checkRequest({ method: 'GET', path: '/api/v1/tenants', headers })).toEqual([])
+  expect(contract.checkRequest({ method: 'GET', path: '/api/v1/tenant-list', headers })).toEqual([
     "GET /api/v1/tenant-list is not an operation of the server's OpenAPI document",
   ])
-  expect(contract.checkRequest('PATCH', '/api/v1/tenants', undefined)).toHaveLength(1)
+  expect(contract.checkRequest({ method: 'PATCH', path: '/api/v1/tenants', headers })).toHaveLength(
+    1,
+  )
+})
+
+test('requests carry the headers and query parameters the server reads', () => {
+  const sources = { method: 'GET', path: '/api/v1/gitops/sources' }
+  expect(
+    contract.checkRequest({
+      ...sources,
+      headers,
+      query: new URLSearchParams('page=2&PAGESIZE=20'),
+    }),
+  ).toEqual([])
+  expect(contract.checkRequest({ ...sources, headers: {} })).toEqual([
+    'The request to GET /api/v1/gitops/sources lacks the required header X-Pole-Tenant-ID',
+  ])
+  expect(
+    contract.checkRequest({ ...sources, headers, query: new URLSearchParams('pageNumber=2') }),
+  ).toEqual([
+    "The request to GET /api/v1/gitops/sources sends the query parameter 'pageNumber', which the server ignores",
+  ])
+  expect(
+    contract.checkRequest({ ...sources, headers, query: new URLSearchParams('page=two') }),
+  ).toEqual([expect.stringContaining("query parameter 'page'")])
 })
 
 test('path templates match concrete paths and literal segments win', () => {

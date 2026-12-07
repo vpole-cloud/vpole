@@ -99,6 +99,7 @@ public static class SyncRepositorySourceEndpoint
                     GitSourceIdempotencyConflict value => RepositoryHttpMappings.Map(value),
                 }))
             .WithName("SyncGitRepositorySource")
+            .Produces<GitSourceScheduled>(StatusCodes.Status202Accepted)
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;
     }

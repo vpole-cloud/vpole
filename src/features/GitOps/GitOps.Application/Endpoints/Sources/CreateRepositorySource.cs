@@ -145,6 +145,7 @@ public static class CreateRepositorySourceEndpoint
                     RepositoryTemporarilyUnavailable unavailable => RepositoryHttpMappings.Map(unavailable),
                 }))
             .WithName("CreateGitRepositorySource")
+            .Produces<RepositorySourceView>(StatusCodes.Status201Created)
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;
     }

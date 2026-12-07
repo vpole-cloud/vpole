@@ -76,7 +76,8 @@ public static class GetLifecyclePreviewEndpoint
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                     GitPreviewNotFound missing => LifecycleHttpMappings.Map(missing),
                 }))
-            .WithName("GetGitLifecyclePreview");
+            .WithName("GetGitLifecyclePreview")
+            .Produces<LifecyclePreviewView>();
         return app;
     }
 }

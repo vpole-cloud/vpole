@@ -76,8 +76,7 @@ export class FakePoleApi {
     method: HttpMethod,
     path: string | RegExp,
     status: number,
-    detail: string,
-    errors?: Record<string, string[]>,
+    problem: { detail: string; code?: string; errors?: Record<string, string[]> },
     times?: number,
   ) {
     return this.on(
@@ -86,7 +85,7 @@ export class FakePoleApi {
       () => ({
         status,
         headers: { 'Content-Type': 'application/problem+json' },
-        body: { status, title: detail, detail, ...(errors ? { errors } : {}) },
+        body: { status, title: problem.detail, ...problem },
       }),
       times,
     )
@@ -148,10 +147,7 @@ export class FakePoleApi {
       return
     }
     handler.remaining--
-    if (this.contract)
-      this.violations.push(
-        ...this.contract.checkRequest(recorded.method, recorded.path, recorded.body),
-      )
+    if (this.contract) this.violations.push(...this.contract.checkRequest(recorded))
     const response = await handler.respond(recorded)
     if (response.delayMs) await new Promise((done) => setTimeout(done, response.delayMs))
     const status = response.status ?? 200

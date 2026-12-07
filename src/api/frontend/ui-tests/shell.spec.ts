@@ -64,7 +64,7 @@ test('a user without tenants is told how to get access', async ({ page, api, sig
 
 test('a failed tenant list shows the reason the API gave', async ({ page, api, signIn }) => {
   await signIn(ada)
-  api.problem('GET', '/api/v1/tenants', 503, 'Tenant directory is unavailable.')
+  api.problem('GET', '/api/v1/tenants', 503, { detail: 'Tenant directory is unavailable.' })
 
   await page.goto('/')
 
