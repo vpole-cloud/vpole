@@ -262,7 +262,7 @@ jobs:
     if: needs.selection.outputs.behavioral == 'true'
     name: Frontend
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -301,6 +301,23 @@ jobs:
 
       - name: Build
         run: npm run build --prefix src/api/frontend
+
+      # The browser runs in the pinned Playwright image; the runner's Docker hosts it.
+      - name: UI tests
+        env:
+          POLE_UI_CONTAINER_CLI: docker
+        run: npm run test:ui --prefix src/api/frontend
+
+      - name: Reject failed or skipped UI tests
+        run: python3 scripts/quality_gate.py check-frontend-ui-report --report src/api/frontend/test-results/ui-tests.junit.xml
+
+      - name: Upload UI test failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-ui-test-results
+          path: src/api/frontend/test-results
+          retention-days: 7
 
       - name: Upload frontend coverage report
         uses: actions/upload-artifact@v4

@@ -190,6 +190,20 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.check_backend_reports(self.root, self.root, "full")
 
+    def test_ui_tests_require_discovered_cases_without_failures_or_skips(self):
+        path = self.root / "ui.junit.xml"
+        path.write_text('<testsuites><testsuite tests="2" failures="0" errors="0" skipped="0"/>'
+                        '<testsuite tests="1" failures="0" errors="0" skipped="0"/></testsuites>')
+        self.assertEqual({"total": 3, "passed": 3}, gate.read_ui_junit(path))
+        for suite, message in (('tests="0" failures="0" errors="0" skipped="0"', "not discovered"),
+                               ('tests="2" failures="1" errors="0" skipped="0"', "failed"),
+                               ('tests="2" failures="0" errors="1" skipped="0"', "errored"),
+                               ('tests="2" failures="0" errors="0" skipped="1"', "skipped")):
+            with self.subTest(suite=suite):
+                path.write_text(f"<testsuites><testsuite {suite}/></testsuites>")
+                with self.assertRaisesRegex(gate.GateError, message):
+                    gate.read_ui_junit(path)
+
     def test_accepts_frontend_success(self):
         path = self.root / "frontend.json"
         path.write_text(json.dumps({"success": True, "numTotalTests": 3, "numPassedTests": 3}))
@@ -466,6 +480,7 @@ class EvidenceTests(unittest.TestCase):
                 patch.object(gate, "test_projects", return_value=["tests/A.csproj"]), patch.object(gate, "capture_headroom"), \
                 patch.object(gate, "execute") as execute, patch.object(gate, "format_command", return_value=None), \
                 patch.object(gate, "read_vitest", return_value={"total": 1, "passed": 1}), patch("builtins.print"), \
+                patch.object(gate, "read_ui_junit", return_value={"total": 1, "passed": 1}), \
                 patch.object(gate, "run_backend"), \
                 patch.object(gate, "load_template_report", return_value=complete_report()):
             gate.run_full("origin/master", "pr")
@@ -473,6 +488,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("lab-verify", names)
         self.assertNotIn("resource-audit", names)
         self.assertIn("frontend-tests", names)
+        self.assertIn("frontend-ui-tests", names)
 
     def test_failed_backend_command_retains_failure_manifest_and_headroom(self):
         projects, calls, execute = self.backend_fixture(fail_second=True)
@@ -517,6 +533,7 @@ class EvidenceTests(unittest.TestCase):
                 patch.object(gate, "execute", side_effect=emit_template_report) as execute, \
                 patch.object(gate, "format_command", return_value=None), \
                 patch.object(gate, "read_vitest", return_value={"total": 1, "passed": 1}), patch("builtins.print"), \
+                patch.object(gate, "read_ui_junit", return_value={"total": 1, "passed": 1}), \
                 patch.object(gate, "run_backend") as backend:
             gate.run_full("origin/master")
         backend.assert_called_once()

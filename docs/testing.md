@@ -151,6 +151,30 @@ workload observation.
 `FakeKubernetesServer` serves a fake over HTTPS with its own certificate authority and token, so a
 separate process reaches it through an ordinary kubeconfig that passes Pole's strict validation.
 
+### Frontend test levels
+
+Prove console behavior at the cheapest level that can show it:
+
+| Level      | Proves                                                                                        | Where                                          |
+| ---------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Vitest     | Hooks, models, API clients and components in jsdom                                            | `src/api/frontend/src/**/*.test.ts(x)`         |
+| UI tests   | The built console in a real browser: navigation, UI states, tenant scoping, layout on a phone | `src/api/frontend/ui-tests`, `npm run test:ui` |
+| Aspire E2E | Journeys that need the real backend, Keycloak and clusters                                    | `tests/Pole.Tests.E2E`                         |
+
+UI tests run the `ui-test` build of the console (`vite build --mode ui-test`) in the pinned Playwright
+browser container (`mcr.microsoft.com/playwright:v<version>-noble`, started with podman or docker; set
+`POLE_UI_CONTAINER_CLI` to choose). That build signs in through `src/test/uiTestKeycloak.ts` instead
+of Keycloak and sends API requests to its own origin, where `FakePoleApi`
+(`ui-tests/support/fakePoleApi.ts`) answers them. A test states what the API answers, then checks
+what the console shows and what it sent. Any request the test did not declare fails it, and every
+request is recorded, so tests assert `Authorization` and `X-Pole-Tenant-ID` directly.
+`npm run build` rejects a production bundle that contains the ui-test sign-in.
+
+`ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
+than CSS, and assert layout invariants such as fitting a phone screen
+(`ui-tests/support/layout.ts`) instead of screenshots, which wait for the console redesign. Keep
+presentation and UI-state checks here; Aspire E2E keeps the journeys that need real integration.
+
 ## Requirements
 
 Before running the integration suite:
@@ -550,7 +574,8 @@ Infrastructure-free tests of CI configuration, lab state parsing and cleanup hel
 `tests/Pole.Testing.Tests`. They run in Fast on every PR.
 
 `python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff.
-When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend.
+When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend
+(Vitest, UI tests, build and lint).
 `--profile full` forces all groups, including Kubernetes, and runs E2E on the lab.
 
 The gate sets `POLE_E2E_KUBERNETES` for the E2E project. In `pr` it lists the scenarios, lists those

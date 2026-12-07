@@ -10,7 +10,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage']),
+  globalIgnores(['dist', 'dist-ui-test', 'coverage', 'test-results', 'playwright-report']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -61,6 +61,15 @@ export default defineConfig([
           message: 'Route HTTP through api/transport; feature clients own endpoints.',
         },
       ],
+    },
+  },
+  {
+    // Playwright fixtures call `use` and take empty dependency patterns; they run in Node, not React.
+    files: ['ui-tests/**/*.ts', 'playwright.config.ts'],
+    languageOptions: { globals: globals.node },
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
+      'no-empty-pattern': 'off',
     },
   },
   prettier,
