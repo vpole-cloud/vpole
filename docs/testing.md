@@ -184,9 +184,12 @@ response (`Produces<T>()`, `Produces(204)`, a redirect status or typed results),
 on one that does not, because an undeclared body cannot be checked.
 
 `ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
-than CSS, and assert layout invariants such as fitting a phone screen
-(`ui-tests/support/layout.ts`) instead of screenshots, which wait for the console redesign. Keep
-presentation and UI-state checks here; Aspire E2E keeps the journeys that need real integration.
+than CSS, and assert layout invariants (`ui-tests/support/layout.ts`) instead of screenshots, which
+wait for the console redesign. Each module spec has a desktop and phone, light and dark matrix of its
+screens and notable states: the page fits the viewport, text reaches WCAG 4.5:1 contrast, the
+selected section tab stays visible, and long values wrap or scroll within their region. Keep
+presentation and UI-state checks here; Aspire E2E keeps the journeys that need real integration and
+no longer captures screenshots or switches viewports and themes.
 
 ## Requirements
 

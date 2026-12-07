@@ -294,6 +294,10 @@ Enable nullable reference types and fail the build on nullable compiler warnings
 - Express conditional guarantees with nullable-flow attributes, such as `[NotNullWhen(true)]` on a
   nullable `out` parameter when a successful `TryCreate` guarantees a value. Keep the annotation
   consistent with every return path instead of compensating with caller-side null suppression.
+- F# projects are nullability-oblivious, so the OpenAPI document cannot tell that an F# record
+  field holding a reference type may be null. Represent an optional F# DTO value as an `option`:
+  System.Text.Json writes `None` as `null`, and the server's schema transformer describes the
+  option as nullable.
 
 ## Validate configuration at startup
 
