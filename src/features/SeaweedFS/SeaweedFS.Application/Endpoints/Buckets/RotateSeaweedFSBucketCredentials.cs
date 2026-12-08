@@ -92,7 +92,8 @@ public static class RotateSeaweedFSBucketCredentialsEndpoint
                         "credentials-unavailable",
                         "Credential operation unavailable")
                 }))
-            .WithName("RotateSeaweedFSBucketCredentials");
+            .WithName("RotateSeaweedFSBucketCredentials")
+            .Produces<SeaweedFSBucketDto>();
         return app;
     }
 }

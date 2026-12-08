@@ -68,7 +68,8 @@ public static class GetSeaweedFSServiceEndpoint
                     SeaweedFSServiceDto dto => Results.Ok(dto),
                     SeaweedFSNotFound => SeaweedFSHttpMappings.Problem(404, "not-found", "SeaweedFS resource not found")
                 }))
-            .WithName("GetSeaweedFSService");
+            .WithName("GetSeaweedFSService")
+            .Produces<SeaweedFSServiceDto>();
         return app;
     }
 }

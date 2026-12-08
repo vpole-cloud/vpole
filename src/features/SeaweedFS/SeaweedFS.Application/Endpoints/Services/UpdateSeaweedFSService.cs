@@ -91,7 +91,8 @@ public static class UpdateSeaweedFSServiceEndpoint
                         error.Code,
                         "SeaweedFS resource changed or operation unavailable")
                 }))
-            .WithName("UpdateSeaweedFSService");
+            .WithName("UpdateSeaweedFSService")
+            .Produces<SeaweedFSServiceDto>();
         return app;
     }
 }

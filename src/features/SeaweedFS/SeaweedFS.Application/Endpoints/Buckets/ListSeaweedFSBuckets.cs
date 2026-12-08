@@ -67,7 +67,8 @@ public static class ListSeaweedFSBucketsEndpoint
                     SeaweedFSBucketList values => Results.Ok(values.Items),
                     SeaweedFSNotFound => SeaweedFSHttpMappings.Problem(404, "not-found", "SeaweedFS resource not found")
                 }))
-            .WithName("ListSeaweedFSBuckets");
+            .WithName("ListSeaweedFSBuckets")
+            .Produces<IReadOnlyList<SeaweedFSBucketDto>>();
         return app;
     }
 }

@@ -78,7 +78,8 @@ public static class DeleteSeaweedFSServiceEndpoint
                         error.Code,
                         "SeaweedFS resource changed or operation unavailable")
                 }))
-            .WithName("DeleteSeaweedFSService");
+            .WithName("DeleteSeaweedFSService")
+            .Produces<SeaweedFSServiceDto>();
         return app;
     }
 }

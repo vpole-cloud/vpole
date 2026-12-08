@@ -62,7 +62,8 @@ public static class GetSeaweedFSCapacityEndpoint
                     IMediator mediator, [AsParameters] GetSeaweedFSCapacityRequest request,
                     CancellationToken ct) =>
                 (await mediator.Send(request, ct)).ToHttpResult(value => Results.Ok(value)))
-            .WithName("GetSeaweedFSCapacity");
+            .WithName("GetSeaweedFSCapacity")
+            .Produces<GetSeaweedFSCapacityOutcome>();
         return app;
     }
 }

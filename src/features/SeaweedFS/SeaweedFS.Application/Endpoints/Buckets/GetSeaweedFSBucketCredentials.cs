@@ -118,7 +118,8 @@ public static class GetSeaweedFSBucketCredentialsEndpoint
                             "Credentials unavailable")
                     });
                 })
-            .WithName("GetSeaweedFSBucketCredentials");
+            .WithName("GetSeaweedFSBucketCredentials")
+            .Produces<SeaweedFSCredentialsDto>();
         return app;
     }
 }

@@ -91,7 +91,8 @@ public static class ListSeaweedFSEndpoint
                     IMediator mediator, [AsParameters] ListSeaweedFSRequest request,
                     CancellationToken ct) =>
                 (await mediator.Send(request, ct)).ToHttpResult(value => Results.Ok(value)))
-            .WithName("ListSeaweedFS");
+            .WithName("ListSeaweedFS")
+            .Produces<ListSeaweedFSOutcome>();
         return app;
     }
 }

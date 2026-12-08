@@ -133,7 +133,13 @@ test('an F# option object rejects properties the server does not send', () => {
     groupId: 'group',
     revision: 1,
     lifecycle: 'Active',
-    spec: { instances: 1, storage: 10, storageProfileId: 'standard', version: 17 },
+    spec: {
+      instances: 1,
+      storage: 10,
+      storageProfileId: 'standard',
+      version: 17,
+      replicationMode: 'Asynchronous',
+    },
     placement: placement('pg', { defaultIsolationScopeId: 'group-default' }),
     gitOps,
   })

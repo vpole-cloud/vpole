@@ -85,7 +85,8 @@ public static class RestoreSeaweedFSBucketEndpoint
                         error.Code,
                         "SeaweedFS resource changed or operation unavailable")
                 }))
-            .WithName("RestoreSeaweedFSBucket");
+            .WithName("RestoreSeaweedFSBucket")
+            .Produces<SeaweedFSBucketDto>();
         return app;
     }
 }

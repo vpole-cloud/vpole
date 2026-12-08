@@ -43,7 +43,8 @@ type GetPostgresManagedDatabaseCandidates =
     static member MapGetPostgresManagedDatabaseCandidatesEndpoint(endpoints: IEndpointRouteBuilder) =
         endpoints.MapMethod<GetPostgresManagedDatabaseCandidates>(
             "/managed-database-candidates", nameof GetPostgresManagedDatabaseCandidates.Handle, EndpointHttpMethod.Get)
-            .WithName("GetPostgresManagedDatabaseCandidates") |> ignore
+            .WithName("GetPostgresManagedDatabaseCandidates")
+            .Produces<PostgresManagedDatabaseCandidate array>() |> ignore
         endpoints
 
     static member Handle([<AsParameters>] request: GetPostgresManagedDatabaseCandidatesRequest,

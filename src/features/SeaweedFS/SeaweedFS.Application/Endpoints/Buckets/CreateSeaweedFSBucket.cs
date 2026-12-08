@@ -102,7 +102,8 @@ public static class CreateSeaweedFSBucketEndpoint
                         "credentials-unavailable",
                         "Credential operation unavailable")
                 }))
-            .WithName("CreateSeaweedFSBucket");
+            .WithName("CreateSeaweedFSBucket")
+            .Produces<SeaweedFSBucketDto>();
         return app;
     }
 }
