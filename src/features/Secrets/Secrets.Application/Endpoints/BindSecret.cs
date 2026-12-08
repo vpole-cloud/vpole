@@ -116,7 +116,8 @@ public static class BindSecretEndpoint
                     SecretUnknownKeys error => MapUnknownKeys(error),
                     SecretReferenceRejected error => MapReferenceRejected(error),
                 }))
-            .WithName("BindSecret");
+            .WithName("BindSecret")
+            .Produces<SecretMetadata>();
 
         return app;
     }

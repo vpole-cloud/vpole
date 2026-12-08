@@ -69,7 +69,8 @@ public static class ListBackupOperationsEndpoint
                 {
                     BackupOperationPage page => Results.Ok(page),
                 }))
-            .WithName("Backups.ListBackupOperations");
+            .WithName("Backups.ListBackupOperations")
+            .Produces<BackupOperationPage>();
         return endpoints;
     }
 }

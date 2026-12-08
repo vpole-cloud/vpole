@@ -78,7 +78,8 @@ public static class DeleteRepositorySourceEndpoint
                     GitSourceDetachRequired owned => RepositoryHttpMappings.Map(owned),
                     GitSourceBusy busy => RepositoryHttpMappings.Map(busy),
                 }))
-            .WithName("DeleteGitRepositorySource");
+            .WithName("DeleteGitRepositorySource")
+            .Produces(StatusCodes.Status204NoContent);
         return app;
     }
 }

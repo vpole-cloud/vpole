@@ -95,7 +95,8 @@ public static class RotateSecretEndpoint
                     SecretEncryptionFailed error => MapEncryptionFailed(error),
                     SecretManagedByProvider error => MapManagedByProvider(error),
                 }))
-            .WithName("RotateSecret");
+            .WithName("RotateSecret")
+            .Produces<SecretMetadata>();
 
         return app;
     }

@@ -247,6 +247,18 @@ def read_vitest(path):
     return {"total": total, "passed": total}
 
 
+def read_ui_junit(path):
+    """Playwright UI tests must discover at least one test and pass every one without skips."""
+    root = ET.parse(path).getroot()
+    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+    counts = {key: sum(int(suite.get(key, 0)) for suite in suites) for key in ("tests", "failures", "errors", "skipped")}
+    if counts["tests"] <= 0:
+        raise GateError("Frontend UI tests were not discovered")
+    if counts["failures"] or counts["errors"] or counts["skipped"]:
+        raise GateError("Frontend UI tests include failed, errored, or skipped cases")
+    return {"total": counts["tests"], "passed": counts["tests"]}
+
+
 def check_backend_reports(directory, root=ROOT, profile="full"):
     expected = set()
     for project in selected_projects(profile, root):
@@ -520,6 +532,7 @@ def run_full(base, profile="full", config=None):
         execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
         execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
         execute("dotnet-tools-restore", ["dotnet", "tool", "restore"], directory, steps)
+        execute("openapi-snapshot", [sys.executable, "scripts/openapi_snapshot.py", "--check"], directory, steps)
         diff_base = git("merge-base", receipt["base_sha"], "HEAD")
         execute("documents", [sys.executable, "scripts/check_change_documents.py", "--base", diff_base], directory, steps)
         execute("format", [sys.executable, "scripts/format_changed.py", "--base", diff_base, "--check"], directory, steps)
@@ -537,6 +550,10 @@ def run_full(base, profile="full", config=None):
         execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json", f"--outputFile={frontend_report}"], directory, steps)
         receipt["tests"]["frontend"] = read_vitest(frontend_report)
         execute("frontend-build", ["npm", "run", "build", "--prefix", "src/api/frontend"], directory, steps)
+        ui_report = directory / "frontend-ui.junit.xml"
+        execute("frontend-ui-tests", ["npm", "run", "test:ui", "--prefix", "src/api/frontend"], directory, steps,
+                {**os.environ, "PLAYWRIGHT_JUNIT_OUTPUT_FILE": str(ui_report)})
+        receipt["tests"]["frontend-ui"] = read_ui_junit(ui_report)
         execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
         if profile == "full":
             execute("resource-audit", ["bash", "infrastructure/kubernetes-lab/lab.sh", "audit-tests"], directory, steps)
@@ -682,6 +699,8 @@ def main():
     template.add_argument("--mode", choices=("complete", "format-only"), required=True)
     frontend = commands.add_parser("check-frontend-report")
     frontend.add_argument("--report", type=Path, required=True)
+    frontend_ui = commands.add_parser("check-frontend-ui-report")
+    frontend_ui.add_argument("--report", type=Path, required=True)
     coverage = commands.add_parser("coverage-settings")
     coverage.add_argument("--results-directory", type=Path, required=True)
     review = commands.add_parser("record-review")
@@ -746,6 +765,8 @@ def main():
             print(f"Validated generated {report['mode']} evidence for the current source.")
         elif args.command == "check-frontend-report":
             print(read_vitest(args.report))
+        elif args.command == "check-frontend-ui-report":
+            print(read_ui_junit(args.report))
         elif args.command == "record-review":
             receipt = require_current_receipt()
             summary = args.summary_file.read_text().strip()

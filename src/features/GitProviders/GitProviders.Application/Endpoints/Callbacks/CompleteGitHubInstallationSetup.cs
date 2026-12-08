@@ -15,7 +15,8 @@ internal static class CompleteGitHubInstallationSetup
     {
         app.MapGet("/api/v1/integrations/github/setup-complete", HandleAsync)
             .AllowAnonymous()
-            .WithName("CompleteGitHubInstallationSetup");
+            .WithName("CompleteGitHubInstallationSetup")
+            .Produces(StatusCodes.Status302Found);
         return app;
     }
 

@@ -107,7 +107,7 @@ public sealed class HealthBrowserE2ETests(
             await Assertions
                 .Expect(warnings.GetByText("Unhealthy", new LocatorGetByTextOptions { Exact = false }).First)
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-            await CaptureAsync(page, "not-ready", id, "Operations and health");
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
             var current = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, ct);
             var accepted = await SendAsync(
                 HttpMethod.Put,
@@ -138,7 +138,7 @@ public sealed class HealthBrowserE2ETests(
                 .ClickAsync();
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await CaptureAsync(page, "ready", id, "Operations and health");
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
             const string operationsRoute = "**/api/v1/resource-deployments/operations?*";
             await page.RouteAsync(operationsRoute, route => route.AbortAsync("failed"));
             await content.GetByRole(
@@ -157,7 +157,7 @@ public sealed class HealthBrowserE2ETests(
                         AriaRole.Button,
                         new LocatorGetByRoleOptions { Name = "Retry this apply", Exact = true })
                     .CountAsync());
-            await CaptureAsync(page, "stale-read", id, "Operations and health");
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
             await page.UnrouteAsync(operationsRoute);
             await content.GetByRole(
                     AriaRole.Button,
@@ -173,7 +173,7 @@ public sealed class HealthBrowserE2ETests(
             await page.GotoAsync(Url("resource-groups", groupId, "operations"));
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await CaptureAsync(page, "group", groupId, "Operations and health");
+            await BrowserWorkspaceReadiness.AssertAsync(page, groupId, "Operations and health");
 
             var peer = await SendAsync(
                 HttpMethod.Post,
@@ -198,7 +198,7 @@ public sealed class HealthBrowserE2ETests(
             await Assertions.Expect(content.GetByTestId($"health-target-{peerDeploymentId}")).ToBeVisibleAsync();
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await CaptureAsync(page, "tenant", "catalog", "Control plane");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "Control plane");
         });
     }
 
@@ -333,47 +333,5 @@ public sealed class HealthBrowserE2ETests(
         using var timing = _timings.Measure("e2e.cleanup.DeleteGroupAsync");
         await DeleteAsync($"/api/v1/resource-groups/{id}", ct);
         await fixture.WaitForNamespaceDeletionAsync(id, ct);
-    }
-
-    private static async Task CaptureAsync(
-        IPage page,
-        string section,
-        string resourceId,
-        string heading)
-    {
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, heading);
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-health"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-                var selectedSection = page.Locator(
-                    "#app-content [data-testid='section-tabs'] [role=tab][aria-selected=true]:visible");
-                if (await selectedSection.CountAsync() > 0)
-                    Assert.True(
-                        await selectedSection.EvaluateAsync<bool>(
-                            "tab => { const bounds = tab.getBoundingClientRect(); const list = tab.closest('[role=tablist]').getBoundingClientRect(); return bounds.left >= list.left - 1 && bounds.right <= list.right + 1; }"),
-                        "The active resource section must remain visible after viewport resizing.");
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"health-{viewport}-{section}-{theme}.png"), FullPage = true,
-                        Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    "The health workspace overflows its viewport.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
     }
 }

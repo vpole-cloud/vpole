@@ -81,6 +81,7 @@ type GetPostgresClusterById =
                 EndpointHttpMethod.Get
             )
             .WithName("GetPostgresClusterById")
+            .Produces<PostgresClusterDto>()
         |> ignore
 
         endpoints

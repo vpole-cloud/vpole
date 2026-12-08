@@ -18,10 +18,10 @@ Inspect the changed files, nearest tests, and the verified commands in `AGENTS.m
 - Kubernetes client behavior (apply, replace, conflicts, ownership, cleanup, status, watches, routing): run the owning `*.Tests` project with `FakeKubernetesApi`. Use a small live-cluster test only for what real controllers and nodes do; see the Kubernetes test levels in `docs/testing.md`.
 - Changed `FakeKubernetesApi` behavior: run `Pole.Testing.Tests`, and the lab contract (`Pole.Tests.Kubernetes --filter KubernetesApiContractTests`) when an API contract scenario changed.
 - Production DI, Keycloak, RabbitMQ, browser flows, or cross-service behavior: use Aspire E2E. It runs on fake clusters by default; data-plane scenarios (`Requires=DataPlane`) need `POLE_E2E_KUBERNETES=lab` and the lab.
-- Frontend logic: run Vitest. TypeScript and production bundling: run the build. React and lint rules: run lint.
+- Frontend logic: run Vitest. Rendered console behavior (navigation, UI states, tenant scoping, layout): run `npm run test:ui`, which needs podman or docker for the browser container. TypeScript and production bundling: run the build. React and lint rules: run lint.
 - Documentation, skills and proven formatting use the structural publication lane; executable assets, fixtures and unproven changes retain behavioral verification. Templates are checked through generated code. Follow the complete-diff criteria in `docs/agent-delivery.md`.
 
-An in-memory or standalone database is not evidence for Mongo transaction, replica-set, race, or concurrency behavior. A mocked HTTP boundary is not evidence for route binding or authentication middleware. A generated manifest is not evidence that a live cluster accepts or reconciles it.
+An in-memory or standalone database is not evidence for Mongo transaction, replica-set, race, or concurrency behavior. A mocked HTTP boundary, including `FakePoleApi` in UI tests, is not evidence for route binding or authentication middleware. Its OpenAPI check proves only that the fake matches the documented shape. A generated manifest is not evidence that a live cluster accepts or reconciles it.
 
 ## Execution
 

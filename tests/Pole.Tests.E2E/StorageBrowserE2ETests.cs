@@ -108,7 +108,6 @@ public sealed class StorageBrowserE2ETests(
             Assert.False(body.RootElement.TryGetProperty("storageClassNames", out _));
             await Assertions.Expect(page.GetByLabel("Description", new PageGetByLabelOptions { Exact = true }))
                 .ToHaveValueAsync("Verified against target inventory");
-            await CaptureAsync(page);
         });
     }
 
@@ -168,32 +167,4 @@ public sealed class StorageBrowserE2ETests(
     }
 
     private static string Text(JsonElement value, string key) => value.GetProperty(key).GetString()!;
-
-    private static async Task CaptureAsync(IPage page)
-    {
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-storage"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"storage-{viewport}-{theme}.png"), FullPage = true,
-                        Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    "Storage settings must fit its viewport.");
-            }
-        }
-    }
 }

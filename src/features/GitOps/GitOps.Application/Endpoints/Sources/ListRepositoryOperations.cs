@@ -72,7 +72,8 @@ public static class ListRepositoryOperationsEndpoint
                     RepositoryOperationPage value => Results.Ok(value),
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                 }))
-            .WithName("ListRepositoryOperations");
+            .WithName("ListRepositoryOperations")
+            .Produces<RepositoryOperationPage>();
         return app;
     }
 }

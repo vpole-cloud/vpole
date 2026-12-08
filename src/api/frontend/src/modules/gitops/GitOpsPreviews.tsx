@@ -50,6 +50,7 @@ export function GitOpsPreviews({
         <Button onClick={() => void history.refresh()}>Refresh preview history</Button>
       </div>
       {history.error && <Notice tone="error">{history.error}</Notice>}
+      {history.resource?.items.length === 0 && <EmptyState title="No lifecycle previews yet." />}
       {history.resource ? (
         <>
           <DataTable
@@ -82,7 +83,11 @@ export function GitOpsPreviews({
           <PageControls label="previews" page={page} value={history.resource} onPage={setPage} />
         </>
       ) : (
-        <EmptyState title="Loading preview history…" />
+        <EmptyState
+          title={
+            history.status === 'error' ? 'Preview history unavailable.' : 'Loading preview history…'
+          }
+        />
       )}
       {selected && (
         <PreviewReview

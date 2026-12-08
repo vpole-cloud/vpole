@@ -95,7 +95,8 @@ public static class CreateSecretEndpoint
                     SecretReferenceRejected error => MapReferenceRejected(error),
                     SecretEncryptionFailed error => MapEncryptionFailed(error),
                 }))
-            .WithName("CreateSecret");
+            .WithName("CreateSecret")
+            .Produces<SecretMetadata>(StatusCodes.Status201Created);
 
         return app;
     }

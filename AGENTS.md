@@ -49,12 +49,14 @@ Frontend commands run from `src/api/frontend`:
 
 ```bash
 npm test
+npm run test:ui
 npm run build
 npm run lint
 ```
 
-`npm test`, `npm run build`, and `npm run lint` are required when the selected behavioral gate
-includes frontend. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
+`npm run test:ui` runs the console in a real browser against a fake API and needs podman or docker for
+the pinned browser container. All four are required when the selected behavioral gate includes
+frontend. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
 `docs/agent-delivery.md`; never present unrelated historical results as current evidence.
 
 A Docker-compatible container runtime (Docker or a configured Podman socket) is required for `tests/Pole.Tests.Integration`. Aspire E2E and live Kubernetes checks require their documented services and cluster prerequisites. Read `docs/testing.md`, `docs/aspire-local-development.md`, and `docs/aspire-e2e-testing.md`; never claim these lanes passed when their prerequisites were unavailable.

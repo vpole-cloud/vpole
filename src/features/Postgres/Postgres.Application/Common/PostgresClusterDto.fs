@@ -21,7 +21,7 @@ type PostgresClusterDto =
       Lifecycle: string
       Spec: PostgresClusterSpecDto
       Placement: PlacementSummaryDto
-      GitOps: GitResourceStatus }
+      GitOps: GitResourceStatus option }
 
 [<RequireQualifiedAccess>]
 module PostgresClusterDto =
@@ -46,4 +46,4 @@ module PostgresClusterDto =
               StorageProfileId = cluster.Spec.StorageProfileId
               Version = cluster.Spec.Version }
           Placement = placement
-          GitOps = gitOps }
+          GitOps = Option.ofObj gitOps }

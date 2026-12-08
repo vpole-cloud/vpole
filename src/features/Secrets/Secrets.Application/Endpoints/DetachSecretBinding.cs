@@ -71,7 +71,8 @@ public static class DetachSecretBindingEndpoint
                     SecretGitOwned error => MapGitOwned(error),
                     SecretManagedByProvider error => MapManagedByProvider(error),
                 }))
-            .WithName("DetachSecretBinding");
+            .WithName("DetachSecretBinding")
+            .Produces<SecretMetadata>();
 
         return app;
     }

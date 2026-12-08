@@ -6,6 +6,8 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
         <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.AspNetCore.OpenApi.Generated</InterceptorsNamespaces>
+        <!-- scripts/openapi_snapshot.py generates the document on request; ordinary builds skip it. -->
+        <OpenApiGenerateDocuments Condition="'$(OpenApiGenerateDocuments)' == ''">false</OpenApiGenerateDocuments>
     </PropertyGroup>
 
     <ItemGroup>
@@ -16,6 +18,7 @@
         <PackageReference Include="Hangfire"/>
         <PackageReference Include="Hangfire.Mongo"/>
         <PackageReference Include="MassTransit.RabbitMQ"/>
+        <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all"/>
         <PackageReference Include="Microsoft.Orleans.Hosting.Kubernetes"/>
         <PackageReference Include="Newtonsoft.Json"/>
         <PackageReference Include="Orleans.Providers.MongoDB"/>

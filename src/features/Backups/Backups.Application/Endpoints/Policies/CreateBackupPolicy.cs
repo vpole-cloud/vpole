@@ -133,7 +133,8 @@ public static class CreateBackupPolicyEndpoint
                     BackupPolicyNameAlreadyExists error => MapPolicyNameExists(error),
                     BackupPolicySourceAlreadyBound error => MapPolicySourceBound(error),
                 }))
-            .WithName("Backups.CreateBackupPolicy");
+            .WithName("Backups.CreateBackupPolicy")
+            .Produces<BackupPolicyDto>(StatusCodes.Status201Created);
         return endpoints;
     }
 }

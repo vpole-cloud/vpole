@@ -15,7 +15,8 @@ internal static class CompleteGitHubOAuthVerification
     {
         app.MapGet("/api/v1/integrations/github/oauth-callback", HandleAsync)
             .AllowAnonymous()
-            .WithName("CompleteGitHubOAuthVerification");
+            .WithName("CompleteGitHubOAuthVerification")
+            .Produces(StatusCodes.Status302Found);
         return app;
     }
 

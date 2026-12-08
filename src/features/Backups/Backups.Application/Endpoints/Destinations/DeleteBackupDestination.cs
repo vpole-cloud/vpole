@@ -79,7 +79,8 @@ public static class DeleteBackupDestinationEndpoint
                     BackupDestinationRegistrationConflict error => MapDestinationRegistrationConflict(error),
                     BackupDestinationGitOwned error => MapDestinationGitOwned(error),
                 }))
-            .WithName("Backups.DeleteBackupDestination");
+            .WithName("Backups.DeleteBackupDestination")
+            .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
 }

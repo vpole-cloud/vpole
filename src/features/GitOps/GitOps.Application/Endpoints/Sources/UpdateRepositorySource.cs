@@ -102,6 +102,7 @@ public static class UpdateRepositorySourceEndpoint
                     GitSourceInactive inactive => RepositoryHttpMappings.Map(inactive),
                 }))
             .WithName("UpdateGitRepositorySource")
+            .Produces<RepositorySourceView>()
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;
     }

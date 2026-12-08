@@ -117,7 +117,8 @@ public static class AcceptTenantInvitationEndpoint
                 })
             .WithoutTenantContext()
             .RequireAuthorization()
-            .WithName("AcceptTenantInvitation");
+            .WithName("AcceptTenantInvitation")
+            .Produces<InvitationAcceptedDto>();
         return app;
     }
 }

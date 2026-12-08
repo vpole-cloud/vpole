@@ -48,7 +48,8 @@ public static class ListBackupPoliciesEndpoint
                 {
                     BackupPolicyDto[] value => Results.Ok(value)
                 }))
-            .WithName("Backups.ListBackupPolicies");
+            .WithName("Backups.ListBackupPolicies")
+            .Produces<BackupPolicyDto[]>();
         return endpoints;
     }
 }

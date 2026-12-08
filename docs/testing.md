@@ -151,6 +151,47 @@ workload observation.
 `FakeKubernetesServer` serves a fake over HTTPS with its own certificate authority and token, so a
 separate process reaches it through an ordinary kubeconfig that passes Pole's strict validation.
 
+### Frontend test levels
+
+Prove console behavior at the cheapest level that can show it:
+
+| Level      | Proves                                                                                        | Where                                          |
+| ---------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Vitest     | Hooks, models, API clients and components in jsdom                                            | `src/api/frontend/src/**/*.test.ts(x)`         |
+| UI tests   | The built console in a real browser: navigation, UI states, tenant scoping, layout on a phone | `src/api/frontend/ui-tests`, `npm run test:ui` |
+| Aspire E2E | Journeys that need the real backend, Keycloak and clusters                                    | `tests/Pole.Tests.E2E`                         |
+
+UI tests run the `ui-test` build of the console (`vite build --mode ui-test`) in the pinned Playwright
+browser container (`mcr.microsoft.com/playwright:v<version>-noble`, started with podman or docker; set
+`POLE_UI_CONTAINER_CLI` to choose). That build signs in through `src/test/uiTestKeycloak.ts` instead
+of Keycloak and sends API requests to its own origin, where `FakePoleApi`
+(`ui-tests/support/fakePoleApi.ts`) answers them. A test states what the API answers, then checks
+what the console shows and what it sent. Any request the test did not declare fails it, and every
+request is recorded, so tests assert `Authorization` and `X-Pole-Tenant-ID` directly.
+Realtime is off unless a test calls `realtime.enable()`; the ui-test build then connects to a fake
+hub (`src/test/uiTestRealtime.ts`) that the test drives as the server would, sending changes,
+interrupting the connection or revoking access, and inspecting the console's subscriptions.
+`ui-tests/realtime.spec.ts` is the example. `npm run build` rejects a production bundle that contains
+the ui-test sign-in or realtime hub.
+
+The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exchange against
+`ui-tests/openapi.json`, the server's OpenAPI document: a request to an operation the server lacks, a
+request body it would not accept, or a fake response it could not send (a missing required field, an
+unknown enum value or an extra property) fails the test. `python3 scripts/openapi_snapshot.py --write`
+regenerates the document from `Pole.Server` at build time without any infrastructure; the gate and CI
+run `--check` and fail when the committed snapshot is stale. Every endpoint must declare its success
+response (`Produces<T>()`, `Produces(204)`, a redirect status or typed results), and the check fails
+on one that does not, because an undeclared body cannot be checked.
+
+`ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
+than CSS, and assert layout invariants (`ui-tests/support/layout.ts`) instead of screenshots, which
+wait for the console redesign. Each module spec has a desktop and phone, light and dark matrix of its
+screens and notable states: the page fits the viewport, text reaches WCAG 4.5:1 contrast, the
+selected section tab stays visible, and long values wrap or scroll within their region. Keep
+presentation and UI-state checks here; Aspire E2E keeps the journeys that need real integration and
+no longer captures layout screenshots or switches themes. The browser smoke journey still runs at
+desktop and phone sizes to prove behavior, not layout.
+
 ## Requirements
 
 Before running the integration suite:
@@ -550,7 +591,8 @@ Infrastructure-free tests of CI configuration, lab state parsing and cleanup hel
 `tests/Pole.Testing.Tests`. They run in Fast on every PR.
 
 `python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff.
-When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend.
+When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend
+(Vitest, UI tests, build and lint).
 `--profile full` forces all groups, including Kubernetes, and runs E2E on the lab.
 
 The gate sets `POLE_E2E_KUBERNETES` for the E2E project. In `pr` it lists the scenarios, lists those

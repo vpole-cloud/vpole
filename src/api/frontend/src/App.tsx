@@ -12,6 +12,7 @@ import { useTenants } from './hooks/useTenants'
 import { readIntegrationNavigation } from './modules/platform/integrationsState'
 import { appRegistry } from './modules'
 import { RealtimeProvider } from './realtime/RealtimeProvider'
+import { realtimeEnabled } from './realtime/enabled'
 import { useRealtime } from './realtime/context'
 
 type RoleClaims = {
@@ -42,9 +43,7 @@ function App() {
         token={keycloak.authenticated ? keycloak.token : undefined}
         userId={keycloak.subject}
         platformAdminClaim={hasPlatformAdminClaim(keycloak.tokenParsed as RoleClaims | undefined)}
-        enabled={
-          Boolean(keycloak.authenticated) && import.meta.env.VITE_REALTIME_ENABLED !== 'false'
-        }
+        enabled={Boolean(keycloak.authenticated) && realtimeEnabled()}
       >
         {window.location.pathname === '/invitations' ? (
           <InvitationPage />

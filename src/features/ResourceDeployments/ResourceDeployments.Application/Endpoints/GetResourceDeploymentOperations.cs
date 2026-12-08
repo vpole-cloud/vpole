@@ -75,7 +75,8 @@ public static class GetResourceDeploymentOperationsEndpoint
                     {
                         ResourceDeploymentOperationsPage page => Results.Ok(page),
                     }))
-            .WithName("GetResourceDeploymentOperations");
+            .WithName("GetResourceDeploymentOperations")
+            .Produces<ResourceDeploymentOperationsPage>();
         return app;
     }
 }

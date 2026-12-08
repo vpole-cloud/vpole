@@ -7,15 +7,11 @@ using Microsoft.Playwright;
 using Pole.Testing;
 using Pole.Tests.E2E.Infrastructure;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Pole.Tests.E2E;
 
 [Collection(PoleE2ECollection.Name)]
-public sealed class PublicServiceBindingsJourney(
-    PoleE2EFixture fixture,
-    ITestOutputHelper output
-)
+public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
 {
     private readonly TestTimings _timings = new(typeof(PublicServiceBindingsJourney));
 
@@ -131,7 +127,7 @@ public sealed class PublicServiceBindingsJourney(
             var content = page.Locator("#app-content");
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Secrets", Exact = true })
                 .WaitForAsync();
-            await CaptureSecretAsync(page, "catalog", "catalog", "Secrets");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "Secrets");
             await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Secret", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
@@ -144,8 +140,7 @@ public sealed class PublicServiceBindingsJourney(
                 new LocatorGetByRoleOptions { Name = "Create Secret", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            // All screenshots are captured before values are entered, or after the sensitive form unmounts.
-            await CaptureSecretAsync(page, "create", "create", "Create Secret");
+            await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create Secret");
             var initialValue = $"test-{Guid.NewGuid():N}";
             await content.GetByLabel("Value 1").FillAsync(initialValue);
             var accepted = await page.RunAndWaitForResponseAsync(
@@ -163,8 +158,8 @@ public sealed class PublicServiceBindingsJourney(
             resources.Defer("detach and delete browser Secret", cleanup => CleanupSecretAsync(secret, cleanup));
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
                 .WaitForAsync();
-            await AssertCaptureExcludesCredentialsAsync(page, secret, [initialValue, browserToken], token);
-            await CaptureSecretAsync(page, "overview", secret, name);
+            await AssertPageExcludesCredentialsAsync(page, secret, [initialValue, browserToken], token);
+            await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Bindings", Exact = true })
                 .ClickAsync();
             await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add binding", Exact = true })
@@ -189,16 +184,16 @@ public sealed class PublicServiceBindingsJourney(
             await bind.ClickAsync();
             var deployment = await WaitForProjectionAsync(secret, 1, "Ready", token);
             Assert.True(await fixture.KubernetesSecretExistsAsync(group, $"pole-secret-{secret}-{deployment}", token));
-            await CaptureSecretAsync(page, "bindings", secret, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Projections", Exact = true })
                 .ClickAsync();
             await Assertions
                 .Expect(content.GetByText("Projected to target", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
-            await CaptureSecretAsync(page, "projections", secret, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Rotate values", Exact = true })
                 .ClickAsync();
-            await CaptureSecretAsync(page, "rotate", secret, name);
+            await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             var replacementValue = $"test-{Guid.NewGuid():N}";
             await content.GetByLabel("Value 1").FillAsync(replacementValue);
             await content.GetByRole(
@@ -212,7 +207,7 @@ public sealed class PublicServiceBindingsJourney(
             await Assertions.Expect(content.GetByLabel("Value 1")).ToHaveValueAsync("");
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Bindings", Exact = true })
                 .ClickAsync();
-            await AssertCaptureExcludesCredentialsAsync(
+            await AssertPageExcludesCredentialsAsync(
                 page,
                 secret,
                 [initialValue, replacementValue, browserToken],
@@ -243,7 +238,7 @@ public sealed class PublicServiceBindingsJourney(
         });
     }
 
-    private async Task AssertCaptureExcludesCredentialsAsync(
+    private async Task AssertPageExcludesCredentialsAsync(
         IPage page,
         string id,
         string[] values,
@@ -264,7 +259,7 @@ public sealed class PublicServiceBindingsJourney(
                 "Secret projection diagnostics must exclude controlled credential values.");
             Assert.True(
                 !browserState.Contains(value, StringComparison.Ordinal),
-                "Screenshot-bound DOM and workspace storage must exclude values after the sensitive form unmounts.");
+                "The page DOM and workspace storage must exclude values after the sensitive form unmounts.");
         }
     }
 
@@ -435,42 +430,6 @@ public sealed class PublicServiceBindingsJourney(
         await fixture.WaitForNamespaceDeletionAsync(group, token);
     }
 
-    private async Task CaptureSecretAsync(
-        IPage page,
-        string section,
-        string resourceId,
-        string heading)
-    {
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, heading);
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-secrets"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await page.EvaluateAsync("window.scrollTo(0, 0)");
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"secrets-{viewport}-{section}-{theme}.png"), FullPage = true,
-                        Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    $"Secret workspace overflow: {viewport}/{section}/{theme}.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
-        output.WriteLine($"Secret screenshots captured: {section}");
-    }
-
     private async Task VerifyDomainBindingsAsync(
         IPage page,
         TestResourceCleanupGroup domainCleanup,
@@ -511,7 +470,7 @@ public sealed class PublicServiceBindingsJourney(
         await Assertions.Expect(
                 content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true }))
             .ToBeEnabledAsync();
-        await CaptureDomainAsync(page, "reserve", "create", "Reserve a domain zone");
+        await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Reserve a domain zone");
         var reservation = await page.RunAndWaitForResponseAsync(
             () => content.GetByRole(
                     AriaRole.Button,
@@ -574,7 +533,7 @@ public sealed class PublicServiceBindingsJourney(
         await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "api." + domain, Exact = true })
             .WaitForAsync();
         await content.GetByText(aliasTechnicalName, new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
-        await CaptureDomainAsync(page, "service", appId, "Domains and hostnames");
+        await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Domains and hostnames");
         await page.GotoAsync(Url("domains", zoneId));
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = appName, Exact = true })
             .WaitForAsync();
@@ -585,7 +544,7 @@ public sealed class PublicServiceBindingsJourney(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Remove reservation", Exact = true }))
             .ToBeDisabledAsync();
-        await CaptureDomainAsync(page, "ownership", zoneId, domain);
+        await BrowserWorkspaceReadiness.AssertAsync(page, zoneId, domain);
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = appName, Exact = true })
             .ClickAsync();
         await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Change alias", Exact = true })
@@ -657,48 +616,5 @@ public sealed class PublicServiceBindingsJourney(
         Assert.True(
             response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound,
             $"Domain cleanup returned HTTP {(int)response.StatusCode}.");
-    }
-
-    private static async Task CaptureDomainAsync(
-        IPage page,
-        string section,
-        string resourceId,
-        string heading)
-    {
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, heading);
-        var directory = Path.GetFullPath(Path.Combine(".artifacts", "frontend-domains"));
-        Directory.CreateDirectory(directory);
-        foreach (var (viewport, width, height) in new[] { ("desktop", 1440, 900), ("mobile", 390, 844) })
-        {
-            await page.SetViewportSizeAsync(width, height);
-            foreach (var theme in new[] { "light", "dark" })
-            {
-                if (await page.Locator("html").GetAttributeAsync("data-theme") != theme)
-                    await page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = $"Switch to {theme} theme", Exact = true })
-                        .ClickAsync();
-                await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
-                var selectedSection = page.Locator(
-                    "#app-content [data-testid='section-tabs'] [role=tab][aria-selected=true]:visible");
-                if (await selectedSection.CountAsync() > 0)
-                    Assert.True(
-                        await selectedSection.EvaluateAsync<bool>(
-                            "tab => { const bounds = tab.getBoundingClientRect(); const list = tab.closest('[role=tablist]').getBoundingClientRect(); return bounds.left >= list.left - 1 && bounds.right <= list.right + 1; }"),
-                        "The active resource section must remain visible after viewport resizing.");
-                await page.ScreenshotAsync(
-                    new PageScreenshotOptions
-                    {
-                        Path = Path.Combine(directory, $"domains-{viewport}-{section}-{theme}.png"),
-                        FullPage = true,
-                        Animations = ScreenshotAnimations.Disabled,
-                    });
-                Assert.True(
-                    await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
-                    "The domain workspace overflows its viewport.");
-            }
-        }
-
-        await page.SetViewportSizeAsync(1440, 900);
     }
 }

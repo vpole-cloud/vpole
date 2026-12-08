@@ -48,7 +48,8 @@ public static class ListBackupDestinationsEndpoint
                 {
                     BackupDestinationDto[] value => Results.Ok(value)
                 }))
-            .WithName("Backups.ListBackupDestinations");
+            .WithName("Backups.ListBackupDestinations")
+            .Produces<BackupDestinationDto[]>();
         return endpoints;
     }
 }

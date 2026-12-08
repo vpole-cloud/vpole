@@ -63,7 +63,8 @@ public static class ListRepositoryRunsEndpoint
                     RepositoryRunPage value => Results.Ok(value),
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                 }))
-            .WithName("ListRepositoryRuns");
+            .WithName("ListRepositoryRuns")
+            .Produces<RepositoryRunPage>();
         return app;
     }
 }

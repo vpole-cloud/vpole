@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# UI tests
+dist-ui-test
+test-results
+playwright-report

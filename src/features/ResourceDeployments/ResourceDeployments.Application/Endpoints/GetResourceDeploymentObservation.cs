@@ -66,7 +66,8 @@ public static class GetResourceDeploymentObservationEndpoint
                         ResourceDeploymentObservationDto observation => Results.Ok(observation),
                         ResourceDeploymentNotFound => Results.NotFound(),
                     }))
-            .WithName("GetResourceDeploymentObservation");
+            .WithName("GetResourceDeploymentObservation")
+            .Produces<ResourceDeploymentObservationDto>();
         return app;
     }
 }

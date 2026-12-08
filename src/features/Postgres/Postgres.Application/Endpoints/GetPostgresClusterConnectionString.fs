@@ -128,6 +128,7 @@ type GetPostgresClusterConnectionString =
                 EndpointHttpMethod.Get
             )
             .WithName("GetPostgresClusterConnectionString")
+            .Produces<GetPostgresClusterConnectionStringResponse>()
         |> ignore
 
         endpoints

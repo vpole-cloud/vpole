@@ -88,6 +88,7 @@ public static class ResumeRepositorySourceEndpoint
                     GitSourceInactive inactive => RepositoryHttpMappings.Map(inactive),
                 }))
             .WithName("ResumeGitRepositorySource")
+            .Produces<RepositorySourceView>()
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;
     }

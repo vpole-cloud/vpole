@@ -61,7 +61,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await content.GetByLabel("Branch", new LocatorGetByLabelOptions { Exact = true }).SelectOptionAsync("main");
         await content.GetByLabel("Manifest directory").FillAsync("console");
         await content.GetByLabel("Polling interval (seconds)").FillAsync("86400");
-        await CaptureConsoleAsync(page, "create");
         var created = await ConsoleWriteAsync(page, ConsoleButton(content, "Create source"), Root);
         var source = created.GetProperty("id").GetString()!;
         await ConsoleSource(page, source).WaitForAsync();
@@ -88,7 +87,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var applied = await AppliedAsync(source, validCommit, ct);
         await RefreshConsoleSourceAsync(page, source);
         await Assertions.Expect(ConsoleSource(page, source)).ToContainTextAsync("ConfigurationApplied");
-        await CaptureConsoleAsync(page, "overview");
         var sourceTab = content.Locator($"#gitops-workspace-tab-{source}");
         await Assertions.Expect(sourceTab).ToHaveAttributeAsync("aria-selected", "true");
         await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "All GitOps sources", Exact = true })
@@ -112,7 +110,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var sourceHref = await catalogRow.GetByRole(AriaRole.Link).GetAttributeAsync("href");
         Assert.Contains("view=gitops", sourceHref, StringComparison.Ordinal);
         Assert.Contains("resource=" + source, sourceHref, StringComparison.Ordinal);
-        await CaptureConsoleAsync(page, "catalog");
         await catalogRow.GetByRole(AriaRole.Link).ClickAsync();
         await Assertions.Expect(sourceTab).ToHaveAttributeAsync("aria-selected", "true");
         Assert.Equal(1, await sourceTab.CountAsync());
@@ -129,7 +126,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await Assertions.Expect(row).ToContainTextAsync(name);
         await Assertions.Expect(row).ToContainTextAsync("Previously created");
         await Assertions.Expect(row).ToContainTextAsync("Git managed");
-        await CaptureConsoleAsync(page, "resources");
         await row.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = name, Exact = true }).ClickAsync();
         await content.GetByRole(
                 AriaRole.Link,
@@ -144,7 +140,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         Assert.Contains("run=" + run, page.Url, StringComparison.Ordinal);
         await page.ReloadAsync();
         await ConsoleSource(page, source).GetByTestId($"gitops-run-detail-{run}").WaitForAsync();
-        await CaptureConsoleAsync(page, "runs");
 
         await ConsoleSectionAsync(page, source, "Settings");
         var settings = ConsoleSource(page, source);
@@ -177,7 +172,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await Assertions.Expect(settings.GetByLabel("Polling interval (seconds)")).ToHaveValueAsync("82000");
         await Assertions.Expect(settings.GetByLabel("Prune policy")).ToHaveValueAsync("Retain");
         await Assertions.Expect(ConsoleButton(settings, "Save settings")).ToBeDisabledAsync();
-        await CaptureConsoleAsync(page, "settings");
         await ConsoleSectionAsync(page, source, "Overview");
         await ConsoleCommandAsync(page, source, "pause");
         await WaitAsync(source, item => item.GetProperty("activity").GetString() == "Paused", ct);

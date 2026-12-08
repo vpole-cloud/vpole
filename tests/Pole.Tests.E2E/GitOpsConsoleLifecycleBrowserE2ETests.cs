@@ -150,7 +150,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var removal = await BuildConsolePreviewAsync(page, source);
         Assert.NotEqual(previewId, removal.GetProperty("id").GetString());
         await workspace.GetByTestId($"gitops-preview-{removal.GetProperty("id").GetString()}").WaitForAsync();
-        await CaptureConsoleAsync(page, "protected-removal");
         await ConfirmConsolePreviewAsync(page, source, removal, assertAcknowledgmentReset: true);
         var removed = await LifecycleAppliedAsync(source, removalCommit, ct);
         Assert.Equal(1, removed.GetProperty("inventory").GetProperty("owned").GetInt64());

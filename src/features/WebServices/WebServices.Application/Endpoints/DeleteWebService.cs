@@ -42,7 +42,7 @@ public static class DeleteWebService
                     });
                 })
             .WithName("DeleteWebService")
-            .Produces(StatusCodes.Status202Accepted);
+            .Produces<DeleteWebServiceResponse>(StatusCodes.Status202Accepted);
 
         return app;
     }

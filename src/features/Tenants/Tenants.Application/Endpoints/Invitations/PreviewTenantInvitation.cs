@@ -56,7 +56,8 @@ public static class PreviewTenantInvitationEndpoint
                 })
             .WithoutTenantContext()
             .AllowAnonymous()
-            .WithName("PreviewTenantInvitation");
+            .WithName("PreviewTenantInvitation")
+            .Produces<InvitationPreviewDto>();
         return app;
     }
 }

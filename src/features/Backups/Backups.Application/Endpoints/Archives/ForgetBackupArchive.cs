@@ -75,7 +75,8 @@ public static class ForgetBackupArchiveEndpoint
                     ArchivePlacementConflict error => MapArchivePlacementConflict(error),
                     BackupAdministrationRequired error => MapAdministrationRequired(error)
                 }))
-            .WithName("Backups.ForgetBackupArchive");
+            .WithName("Backups.ForgetBackupArchive")
+            .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
 }

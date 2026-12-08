@@ -90,7 +90,8 @@ public static class GetSecretProjectionsEndpoint
                     SecretProjectionStatusDto[] projections => Results.Ok(projections),
                     SecretMissing missing => MapMissing(missing),
                 }))
-            .WithName("GetSecretProjections");
+            .WithName("GetSecretProjections")
+            .Produces<SecretProjectionStatusDto[]>();
         return app;
     }
 }

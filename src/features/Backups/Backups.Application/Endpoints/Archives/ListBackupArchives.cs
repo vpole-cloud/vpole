@@ -48,7 +48,8 @@ public static class ListBackupArchivesEndpoint
                 {
                     BackupArchiveDto[] value => Results.Ok(value)
                 }))
-            .WithName("Backups.ListBackupArchives");
+            .WithName("Backups.ListBackupArchives")
+            .Produces<BackupArchiveDto[]>();
         return endpoints;
     }
 }

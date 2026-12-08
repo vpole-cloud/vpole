@@ -42,6 +42,7 @@ type GetSupportedPostgresVersions =
                 EndpointHttpMethod.Get
             )
             .WithName("GetSupportedPostgresVersions")
+            .Produces<GetSupportedPostgresVersionsResponse>()
         |> ignore
 
         endpoints

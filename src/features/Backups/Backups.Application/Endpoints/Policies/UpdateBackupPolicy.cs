@@ -147,7 +147,8 @@ public static class UpdateBackupPolicyEndpoint
                     BackupPolicyStopping error => MapPolicyStopping(error),
                     BackupPolicyGitOwned error => MapPolicyGitOwned(error),
                 }))
-            .WithName("Backups.UpdateBackupPolicy");
+            .WithName("Backups.UpdateBackupPolicy")
+            .Produces<BackupPolicyDto>();
         return endpoints;
     }
 }

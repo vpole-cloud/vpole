@@ -35,6 +35,10 @@ API responses are sent through unchanged: the helper does not retry 401/403 resp
 unregistered tokens, or change tenant headers. Browser sessions exercise the application's own
 authentication flow. `E2eApiClientTests` covers an overnight clock gap and concurrent renewal.
 
+Layout, contrast and theme checks belong to the frontend UI tests
+([frontend test levels](testing.md#frontend-test-levels)); these journeys assert behavior and do
+not capture screenshots.
+
 The suite covers:
 
 - real Keycloak login, JWT validation, roles, and the platform-admin user policy;
@@ -42,8 +46,8 @@ The suite covers:
 - tenant isolation and GitHub App installation/OAuth flows against the local stub;
 - browser login, tenant selection, resource-group and image-service creation, observed Kubernetes
   replica availability, configuration updates, independent catalog/create/resource sections,
-  draft retention, tab keyboard controls, reload, confirmation-dialog focus, and light/dark
-  screenshots of each workspace section at desktop and mobile viewports;
+  draft retention, tab keyboard controls, reload and confirmation-dialog focus at desktop and
+  mobile viewports;
   resource-group metadata tabs, dirty-close confirmation, direct URLs/reload, and typed resource
   links from group contents and the paginated navigation tree;
 - multi-target Kubernetes placement and isolated target failure/retry;
@@ -53,17 +57,16 @@ The suite covers:
 - tenant-scoped global search and contextual commands, keyboard selection, focus restoration,
   and reuse of the existing resource tab after opening a search result.
 - PostgreSQL browser catalog/create/details/configuration, readable single-target placement,
-  CloudNativePG provisioning, compute update/reload and administrator credential UI without secret screenshots.
+  CloudNativePG provisioning, compute update/reload and administrator credential UI.
   The backup API journey creates two real Barman copies, reads the catalog after source deletion, and
   restores both a selected copy and a chosen time before checking customer data with fresh credentials.
 - Redis browser catalog/create/details/configuration, tags update and reload, confirmed
-  deletion, readable single-target placement and desktop/mobile light/dark screenshots.
+  deletion and readable single-target placement.
 - Secret browser metadata/create/full-map rotation, version-aware writes, generic resource
-  binding, native projection convergence and detach cleanup. Screenshots cover desktop/mobile
-  light/dark views and are captured before values are entered or after sensitive forms unmount.
+  binding, native projection convergence and detach cleanup.
 - Domain zone reservation in a separate workspace, exact target hostname ownership, protected
   generated names, alias replacement/reload and confirmed detach. Zone details link the owning
-  resource and group; desktop/mobile light/dark screenshots exercise both domain workspaces.
+  resource and group.
 
 ## Journey guarantees and inventory
 
@@ -77,11 +80,11 @@ Only two pairs are approved for consolidation. They reduce the original inventor
 before new regression tests**. A successful case count alone does not prove preservation: review
 the named guarantee phases and the actual assertion diff.
 
-| Original cases                                                                                                       | Target journey and phases                                                                                                                                             | Guarantees retained                                                                                                                                                                                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SecretBrowserE2ETests` + `DomainBrowserE2ETests`                                                                    | `PublicServiceBindingsJourney.Secret_projection_and_domain_bindings_share_one_public_service`; `e2e.public-bindings.secret`, then `e2e.public-bindings.domain`        | Default-placement Public service; endpoint discovery and anonymous/foreign-tenant rejection; write-only Secret create/rotate/project/detach/delete and credential absence; exact-target zone reservation, attach/replace/detach, protected deletion and ownership links; existing theme/viewport screenshots and native absence. |
-| `Same_account_tabs_keep_different_tenant_notifications_and_dirty_workspaces_isolated` + `RealtimeMembershipE2ETests` | `TenantAccessRealtimeJourney.Tenant_tabs_and_membership_changes_preserve_realtime_workspace_isolation`; `e2e.tenant-access.tabs`, then `e2e.tenant-access.membership` | Two tenants/resources in the same SSO context; independent hints, reads and dirty DOM/storage; held discovery response across Member→Viewer, actual forbidden write, membership removal/restoration without token rotation and fresh authority; cleanup the latest membership ID.                                                |
-| Existing image-service browser smoke                                                                                 | Existing case identity, extended lifecycle phases                                                                                                                     | Both complete desktop/mobile branches, navigation/drafts/focus/auth refresh, group/catalog/tree/tab checks, exact native rollout/config and screenshots; isolated-tenant quota usage, registration, actual UI deletion, same-name recreation with fresh resource/native identities and final baseline restoration.               |
+| Original cases                                                                                                       | Target journey and phases                                                                                                                                             | Guarantees retained                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SecretBrowserE2ETests` + `DomainBrowserE2ETests`                                                                    | `PublicServiceBindingsJourney.Secret_projection_and_domain_bindings_share_one_public_service`; `e2e.public-bindings.secret`, then `e2e.public-bindings.domain`        | Default-placement Public service; endpoint discovery and anonymous/foreign-tenant rejection; write-only Secret create/rotate/project/detach/delete and credential absence; exact-target zone reservation, attach/replace/detach, protected deletion and ownership links; native absence.           |
+| `Same_account_tabs_keep_different_tenant_notifications_and_dirty_workspaces_isolated` + `RealtimeMembershipE2ETests` | `TenantAccessRealtimeJourney.Tenant_tabs_and_membership_changes_preserve_realtime_workspace_isolation`; `e2e.tenant-access.tabs`, then `e2e.tenant-access.membership` | Two tenants/resources in the same SSO context; independent hints, reads and dirty DOM/storage; held discovery response across Member→Viewer, actual forbidden write, membership removal/restoration without token rotation and fresh authority; cleanup the latest membership ID.                  |
+| Existing image-service browser smoke                                                                                 | Existing case identity, extended lifecycle phases                                                                                                                     | Both complete desktop/mobile branches, navigation/drafts/focus/auth refresh, group/catalog/tree/tab checks, exact native rollout/config; isolated-tenant quota usage, registration, actual UI deletion, same-name recreation with fresh resource/native identities and final baseline restoration. |
 
 For public bindings, create through the Secret scenario's default-placement path, retain all its
 checks, then select the service's **actual** public-ingress-eligible target in the domain UI. This
@@ -106,7 +109,7 @@ The following scenarios retain independent test boundaries:
 | Realtime replicas, refresh and outage         | Two real API processes with shared cookie/backplane and owned stop/restart/logout; real short-lived token renewal; actual Redis outage/fallback/recovery. Each keeps its own restoration boundary.                                                                                        |
 | Realtime sampling and storage                 | Two **sequential 65-second** quiet windows; **20 metadata samples** with p95≤3s; **20 real Pod deletes** with p95≤5s and Ready outside latency; native-storage 35-second held read/30-second validation and 46-second freshness checks; separate cheap native API/hub authorization case. |
 | RuntimeLogs, MultiCluster and TenantWorkspace | Exact runtime stream/container/UID and independent transport failure; real two-cluster isolated retry with healthy target unchanged; Viewer/Owner tenant switching, stream cancellation and late-response fencing.                                                                        |
-| Storage CRUD and helper tests                 | Admin profile revision/mapping UI and screenshots; every existing isolated helper assertion and frozen Theory row.                                                                                                                                                                        |
+| Storage CRUD and helper tests                 | Admin profile revision/mapping UI; every existing isolated helper assertion and frozen Theory row.                                                                                                                                                                                        |
 
 The image-service lifecycle creates an owned tenant through the platform-admin
 `POST /api/v1/tenants` API, then invites Alpha as Owner, reads the actual Pole email from the
@@ -119,13 +122,13 @@ lives until disposable fixture database teardown. After both original viewport b
 absence/group deregistration, recreates the same name/group through UI with a different resource ID
 and native Deployment UID, then deletes replacement and desktop resources. All four WebService
 quota dimensions must return to the original baseline. The extra rollout is added coverage, not
-an optimization saving. Existing desktop/mobile screenshots and cancellation/focus assertions finish
-before this added lifecycle phase.
+an optimization saving. Existing cancellation/focus assertions finish before this added lifecycle
+phase.
 
 Functional phases fail fast. Cleanup still attempts all registered actions and preserves both body
 and cleanup failures. Shared browser **transport** does not imply shared cookies, storage, routes,
-contexts or logged-in state across journeys. Original screenshots and negative/native assertions
-remain part of their owning phases. Quota edge cases, races and rollback remain in narrower Quotas
+contexts or logged-in state across journeys. Original negative/native assertions remain part of
+their owning phases. Quota edge cases, races and rollback remain in narrower Quotas
 tests rather than being duplicated in every journey.
 
 Verify a complete final E2E result against the planned inventory and both merged-phase records:
@@ -202,8 +205,6 @@ rename, directory relocation, guarded source deletion and inventory-only detach 
 manual configuration writes work again after detach. Confirm requests contain only the preview
 revision. Runtime cleanup/PVC guarantees remain covered by the existing owner/native lifecycle tests.
 
-Screenshots in `.artifacts/frontend-gitops` cover create, overview, runs and protected preview screens
-at desktop/mobile sizes in light/dark themes. Screenshots are captured outside Secret value forms;
 GitOps candidate, preview and metadata responses are checked for sensitive payloads.
 
 The mixed lane checks configuration applied; it does not require Function runtime activation before
@@ -324,11 +325,11 @@ healthy target's native release/generations. The existing runtime relay test cov
 transport outage independently of this browser read injection.
 
 `StorageBrowserE2ETests` signs in as the fixture's real platform administrator, reads native target
-inventory, creates a target-mapped profile, and updates it with the saved revision. It captures
-both themes and desktop/mobile layouts, then disables its owned profile before fixture teardown.
+inventory, creates a target-mapped profile, and updates it with the saved revision, then disables
+its owned profile before fixture teardown.
 
 Secret browser acceptance uses fixed-message absence assertions for controlled initial/rotated
-values and the real browser/fixture tokens in metadata, projection diagnostics and screenshot-bound DOM/storage
+values and the real browser/fixture tokens in metadata, projection diagnostics and DOM/storage
 after sensitive forms unmount. Failed assertions do not echo those values. Workload output is
 still application-owned; this controlled check does not claim arbitrary runtime-secret removal.
 
@@ -407,21 +408,19 @@ for recording and redaction contracts.
 
 `HealthBrowserE2ETests` creates an owned private nginx workload with a deliberately failing readiness
 probe. It verifies Applied separately from Not ready, bounded owned warning context, reload after
-an accepted new generation, and convergence to Ready in resource/group/tenant views. Screenshots
-cover desktop/mobile and both themes without native messages or credential payloads.
+an accepted new generation, and convergence to Ready in resource/group/tenant views without native
+messages or credential payloads.
 
 `ReleaseBrowserE2ETests` verifies authenticated history, redeploy and rollback. It temporarily
 disables only its disposable fixture's target to hold a real release Pending across reload,
 restores the target, waits for the server retry and checks rollback specification/new revision
 and current native readiness. Cleanup restores target availability before removing owned resources.
-Screenshots cover desktop/narrow viewports and both themes under `.artifacts/frontend-releases`.
 
 The authenticated source-build browser scenario customizes a recipe with a controlled missing-file
 `COPY`. Real BuildKit remains available; useful failure output is captured on the server, opened
 from Builds, restored after reload and opened again from Operations. It compares desired revision,
 placement generations, releases and native image/release metadata before and after the failed
-build to prove that failure did not redeploy the resource. Log screenshots cover desktop/narrow
-views and both themes under `.artifacts/frontend-build-logs`. A separate API scenario still checks
+build to prove that failure did not redeploy the resource. A separate API scenario still checks
 failure when only the fixture's BuildKit port-forward is stopped.
 
 ## Realtime verification lanes
@@ -491,7 +490,7 @@ Shared helpers do not remove tenant, ownership, UID, revision or generation fenc
 | Tenant workspace    | Known resource IDs and owned Pod/container, isolated tenant callbacks                        | Restore tenant context; cancel the exact old runtime request                                     |
 | Auth and GitHub     | Non-null journal and explicit authentication/source state                                    | Restore stub revision and temporary client/user settings                                         |
 | Functions / Orleans | Both owned silos admitted and expected cross-silo execution/stop behavior                    | Remove owned function/release resources; preserve normal stop budget                             |
-| Provider journeys   | Known profile/resource IDs and read-back configuration; loaded workspace before screenshots  | Remove owned workloads before disabling their eligible profiles                                  |
+| Provider journeys   | Known profile/resource IDs and read-back configuration; loaded workspace before assertions   | Remove owned workloads before disabling their eligible profiles                                  |
 | Health              | Accepted revision/generation, Applied distinct from readiness, native observed rollout       | Remove owned workload and probe configuration; preserve freshness windows                        |
 | Storage             | Current target, known discovery IDs and bounded monotonic probes                             | Restore temporary target/storage settings; remove only owned resources                           |
 | Realtime            | Current acknowledged coverage and successful reads, independent transport outcomes           | Clear coverage on close/unsubscribe/navigation; fault held phases on intercepted request failure |

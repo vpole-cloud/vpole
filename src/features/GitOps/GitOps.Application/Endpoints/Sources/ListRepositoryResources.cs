@@ -83,7 +83,8 @@ public static class ListRepositoryResourcesEndpoint
                     RepositoryResourcePage page => Results.Ok(page),
                     GitSourceNotFound missing => RepositoryHttpMappings.Map(missing),
                 }))
-            .WithName("ListRepositoryResources");
+            .WithName("ListRepositoryResources")
+            .Produces<RepositoryResourcePage>();
         return app;
     }
 }

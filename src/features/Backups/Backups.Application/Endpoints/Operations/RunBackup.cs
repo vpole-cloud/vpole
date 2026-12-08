@@ -87,7 +87,8 @@ public static class RunBackupEndpoint
                     BackupPolicyChangedDuringBackupRequest error => MapPolicyChangedDuringBackupRequest(error),
                     BackupCommandIdempotencyConflict error => MapCommandIdempotencyConflict(error),
                 }))
-            .WithName("Backups.RunBackup");
+            .WithName("Backups.RunBackup")
+            .Produces<BackupOperationDto>(StatusCodes.Status202Accepted);
         return endpoints;
     }
 }

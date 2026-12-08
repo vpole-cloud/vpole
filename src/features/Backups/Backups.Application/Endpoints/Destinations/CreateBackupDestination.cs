@@ -130,7 +130,8 @@ public static class CreateBackupDestinationEndpoint
                     BackupDestinationRegistrationConflict error => MapDestinationRegistrationConflict(error),
                     BackupDestinationCredentialGrantDenied error => MapDestinationCredentialGrantDenied(error),
                 }))
-            .WithName("Backups.CreateBackupDestination");
+            .WithName("Backups.CreateBackupDestination")
+            .Produces<BackupDestinationDto>(StatusCodes.Status201Created);
         return endpoints;
     }
 }
