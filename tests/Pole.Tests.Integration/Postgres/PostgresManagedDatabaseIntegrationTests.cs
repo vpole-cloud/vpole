@@ -1,10 +1,15 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Clusters;
 using Pole.Features.Postgres.Application.Common;
@@ -19,6 +24,7 @@ using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Bindings;
 using Pole.Features.Secrets.Domain;
+using Pole.Testing.Kubernetes;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
@@ -251,13 +257,150 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         await session.AbortTransactionAsync();
     }
 
-    private async Task<Host> SeedHost(PostgresReplicationMode mode)
+    [Fact]
+    public async Task Purge_closes_access_before_dropping_the_database_then_the_role_and_releases_the_credential_last()
     {
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("pg-host"));
-        var source = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("metadata-consumer"));
+        var host = await SeedHost(PostgresReplicationMode.SynchronousHa);
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        await StageOwner(host.SourceGroup, ResourceTypeId.Create(host.Owner.ResourceType), host.Owner.ResourceId, 1, session);
+        var reference = Assert.IsType<PostgresManagedDatabaseReference>(
+            (await Services.GetRequiredService<ClaimPostgresManagedDatabase>()(Request(host), session, default)).Value);
+        await session.CommitTransactionAsync();
+        var claim = await Claims.Find(item => item.Id == reference.ClaimId).SingleAsync();
+        var ns = claim.Target.KubernetesNamespace;
+        var api = new FakeKubernetesApi()
+            .AddNamespace(ns)
+            .RegisterCustomResource("postgresql.cnpg.io", "v1", "databases", "Database")
+            .RegisterCustomResource("postgresql.cnpg.io", "v1", "databaseroles", "DatabaseRole");
+        api.Seed(PostgresManagedDatabaseManifests.networkPolicy(claim, []));
+        api.Seed(PostgresManagedDatabaseProbeManifests.policy(claim));
+        api.Seed(
+            new V1Job
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = PostgresManagedDatabaseProbeManifests.name(claim),
+                    NamespaceProperty = ns,
+                    Labels = PostgresManagedDatabaseManifests.labels(claim).ToDictionary(),
+                },
+                Spec = new V1JobSpec
+                {
+                    Template = new V1PodTemplateSpec
+                    {
+                        Spec = new V1PodSpec
+                        {
+                            RestartPolicy = "Never", Containers = [new V1Container { Name = "verify", Image = "postgres" }],
+                        },
+                    },
+                },
+            });
+        foreach (var native in new object[]
+                 {
+                     PostgresManagedDatabaseManifests.database(claim, "cluster-uid"),
+                     PostgresManagedDatabaseManifests.role(claim, "managed-login", "cluster-uid"),
+                 })
+        {
+            var item = JsonSerializer.SerializeToNode(native)!.AsObject();
+            item["metadata"]!["finalizers"] = new JsonArray("cnpg.io/reclaim");
+            api.Seed(item);
+        }
+
+        using var clients = new FakeKubernetesClientProvider();
+        clients.Add(claim.Target.DeploymentTargetId, api);
+        var purge = new PurgeOwnedPostgresManagedDatabase(
+            Services.GetRequiredService<PostgresManagedDatabaseStateStore>(),
+            clients,
+            Services.GetRequiredService<PostgresManagedDatabaseNative>(),
+            Services.GetRequiredService<PostgresManagedDatabaseProbe>(),
+            Services.GetRequiredService<LoadResourceDeploymentRuntimePlacements>());
+        var request = new PurgePostgresManagedDatabaseRequest(claim.TenantId, host.Owner);
+        var secrets = Services.GetRequiredService<IMongoCollection<Secret>>();
+        bool Deleting(string plural) => api.Requests.Any(item => item.Is("delete", plural));
+        async Task ExpectPendingAsync(PostgresManagedDatabasePendingReason reason) => Assert.Equal(
+            reason,
+            Assert.IsType<PostgresManagedDatabasePending>((await purge.InvokeAsync(request, default)).Value).Reason);
+
+        clients.Fail(
+            claim.Target.DeploymentTargetId,
+            new DeploymentTargetUnavailableException(
+                claim.Target.DeploymentTargetId,
+                DeploymentTargetUnavailableReason.NotFound));
+        await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PlacementUnavailable);
+        Assert.False((await Claims.Find(item => item.Id == claim.Id).SingleAsync()).IsActive);
+        Assert.Empty(api.Requests);
+
+        // Access closes first: the probe job and both network policies must be gone before any native deletion.
+        clients.Recover(claim.Target.DeploymentTargetId);
+        var probeAccess = PostgresManagedDatabaseProbeManifests.policyName(claim);
+        api.Fail(item => item.Is("delete", "networkpolicies", probeAccess), HttpStatusCode.Conflict, times: 2);
+        await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
+        Assert.True(api.Requests.Any(item => item.Is("delete", "jobs", PostgresManagedDatabaseProbeManifests.name(claim))));
+        await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
+        Assert.Empty(api.List<V1Job>(ns));
+        Assert.False(Deleting("databases"));
+        await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
+        Assert.Empty(api.List<V1NetworkPolicy>(ns));
+        Assert.True(Deleting("databases"));
+        Assert.False(Deleting("databaseroles"));
+
+        await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
+        Assert.Single(api.Requests, item => item.Is("delete", "databases"));
+        Assert.False(Deleting("databaseroles"));
+
+        api.Modify("postgresql.cnpg.io/v1", "databases", ns, PostgresManagedDatabaseManifests.resourceName(claim), item =>
+            item["metadata"]!["finalizers"] = new JsonArray());
+        await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
+        Assert.True(Deleting("databaseroles"));
+        Assert.Equal(1, await secrets.CountDocumentsAsync(item => item.Id == claim.CredentialId));
+
+        api.Modify("postgresql.cnpg.io/v1", "databaseroles", ns, PostgresManagedDatabaseManifests.resourceName(claim), item =>
+            item["metadata"]!["finalizers"] = new JsonArray());
+        Assert.IsType<PostgresManagedDatabasePurged>((await purge.InvokeAsync(request, default)).Value);
+        Assert.True((await Claims.Find(item => item.Id == claim.Id).SingleAsync()).IsPurged);
+        Assert.Equal(0, await secrets.CountDocumentsAsync(item => item.Id == claim.CredentialId));
+        Assert.IsType<PostgresManagedDatabasePurged>((await purge.InvokeAsync(request, default)).Value);
+    }
+
+    [Fact]
+    public async Task Candidates_are_the_tenants_applied_synchronous_HA_clusters_on_the_requested_target()
+    {
+        var eligible = await SeedHost(PostgresReplicationMode.SynchronousHa, "eligible");
+        await Apply(eligible.Placement);
+        await SeedHost(PostgresReplicationMode.SynchronousHa, "still-applying");
+        await Apply((await SeedHost(PostgresReplicationMode.Asynchronous, "asynchronous")).Placement);
+        var read = Services.GetRequiredService<ReadPostgresManagedDatabaseCandidates>();
+
+        var candidate = Assert.Single(
+            await read.Invoke(eligible.Group.TenantId, TestData.DefaultDeploymentTargetId, default));
+
+        Assert.Equal(
+            new PostgresManagedDatabaseCandidate(
+                eligible.Cluster.Id,
+                "eligible",
+                TestData.DefaultDeploymentTargetId,
+                eligible.Group.Id,
+                eligible.Group.DefaultIsolationScopeId,
+                3,
+                nameof(PostgresReplicationMode.SynchronousHa)),
+            candidate);
+        Assert.Empty(await read.Invoke(eligible.Group.TenantId, Id(), default));
+        Assert.Empty(await read.Invoke(Id(), TestData.DefaultDeploymentTargetId, default));
+
+        // A configuration change the placement has not applied yet makes the cluster ineligible.
+        await Clusters.UpdateOneAsync(
+            item => item.Id == eligible.Cluster.Id,
+            Builders<PostgresCluster>.Update.Inc(item => item.Revision, 1L));
+        Assert.Empty(await read.Invoke(eligible.Group.TenantId, TestData.DefaultDeploymentTargetId, default));
+    }
+
+    private async Task<Host> SeedHost(PostgresReplicationMode mode, string name = "metadata-host")
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup($"{name}-pg"));
+        var source = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup($"{name}-app"));
         var cluster = PostgresCluster.Create(
             group.TenantId,
-            "metadata-host",
+            name,
             group.Id,
             17,
             TestData.DefaultStorageProfileId,
@@ -268,6 +411,16 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         var placement = await StageOwner(group, PostgresResourceDeployment.ResourceType, cluster.Id, 3, session);
         await session.CommitTransactionAsync();
         return new Host(group, source, cluster, new PostgresManagedDatabaseOwner("pole/web-service", Id()), placement);
+    }
+
+    private async Task Apply(ResourceDeployment placement)
+    {
+        var at = placement.UpdatedAtUtc.AddSeconds(1);
+        var claim = Id();
+        var completed = placement
+            .Start(placement.DesiredGeneration, ResourceDeploymentOperation.Apply, claim, at, at.AddMinutes(1))
+            .Complete(placement.DesiredGeneration, ResourceDeploymentOperation.Apply, claim, [], at.AddSeconds(1));
+        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == placement.Id, completed);
     }
 
     private static ClaimPostgresManagedDatabaseRequest Request(Host host) => new(
