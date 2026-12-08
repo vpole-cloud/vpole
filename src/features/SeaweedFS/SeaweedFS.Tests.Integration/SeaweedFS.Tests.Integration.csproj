@@ -14,6 +14,7 @@
         <ProjectReference Include="../SeaweedFS.Application/SeaweedFS.Application.csproj"/>
         <ProjectReference Include="../SeaweedFS.Migrations/SeaweedFS.Migrations.csproj"/>
         <ProjectReference Include="../../../api/Pole.Testing/Pole.Testing.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
         <ProjectReference Include="../../ResourceConnections/ResourceConnections.Application/ResourceConnections.Application.csproj"/>
         <ProjectReference Include="../../Outbox/Outbox.Domain/Outbox.Domain.csproj"/>
         <ProjectReference Include="../../Outbox/Outbox.Application/Outbox.Application.csproj"/>
