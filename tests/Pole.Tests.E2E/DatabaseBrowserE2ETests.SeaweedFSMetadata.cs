@@ -17,6 +17,7 @@ namespace Pole.Tests.E2E;
 public sealed partial class DatabaseBrowserE2ETests
 {
     [Fact]
+    [RequiresDataPlane]
     public async Task Owner_can_select_existing_HA_Postgres_for_SeaweedFS_and_purge_only_its_metadata()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(25));

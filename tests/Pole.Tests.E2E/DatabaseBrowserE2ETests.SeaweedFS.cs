@@ -16,6 +16,7 @@ namespace Pole.Tests.E2E;
 public sealed partial class DatabaseBrowserE2ETests
 {
     [Fact]
+    [RequiresDataPlane]
     public async Task Owner_can_provision_SeaweedFS_rotate_a_bucket_key_and_restore_the_bucket()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
