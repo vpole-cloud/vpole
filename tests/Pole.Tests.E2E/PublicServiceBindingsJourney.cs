@@ -140,7 +140,6 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 new LocatorGetByRoleOptions { Name = "Create Secret", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            // All screenshots are captured before values are entered, or after the sensitive form unmounts.
             await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create Secret");
             var initialValue = $"test-{Guid.NewGuid():N}";
             await content.GetByLabel("Value 1").FillAsync(initialValue);
@@ -159,7 +158,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             resources.Defer("detach and delete browser Secret", cleanup => CleanupSecretAsync(secret, cleanup));
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
                 .WaitForAsync();
-            await AssertCaptureExcludesCredentialsAsync(page, secret, [initialValue, browserToken], token);
+            await AssertPageExcludesCredentialsAsync(page, secret, [initialValue, browserToken], token);
             await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Bindings", Exact = true })
                 .ClickAsync();
@@ -208,7 +207,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             await Assertions.Expect(content.GetByLabel("Value 1")).ToHaveValueAsync("");
             await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Bindings", Exact = true })
                 .ClickAsync();
-            await AssertCaptureExcludesCredentialsAsync(
+            await AssertPageExcludesCredentialsAsync(
                 page,
                 secret,
                 [initialValue, replacementValue, browserToken],
@@ -239,7 +238,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
         });
     }
 
-    private async Task AssertCaptureExcludesCredentialsAsync(
+    private async Task AssertPageExcludesCredentialsAsync(
         IPage page,
         string id,
         string[] values,
@@ -260,7 +259,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 "Secret projection diagnostics must exclude controlled credential values.");
             Assert.True(
                 !browserState.Contains(value, StringComparison.Ordinal),
-                "Screenshot-bound DOM and workspace storage must exclude values after the sensitive form unmounts.");
+                "The page DOM and workspace storage must exclude values after the sensitive form unmounts.");
         }
     }
 

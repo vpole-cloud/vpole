@@ -189,7 +189,8 @@ wait for the console redesign. Each module spec has a desktop and phone, light a
 screens and notable states: the page fits the viewport, text reaches WCAG 4.5:1 contrast, the
 selected section tab stays visible, and long values wrap or scroll within their region. Keep
 presentation and UI-state checks here; Aspire E2E keeps the journeys that need real integration and
-no longer captures screenshots or switches viewports and themes.
+no longer captures layout screenshots or switches themes. The browser smoke journey still runs at
+desktop and phone sizes to prove behavior, not layout.
 
 ## Requirements
 

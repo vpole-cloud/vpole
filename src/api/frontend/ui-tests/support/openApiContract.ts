@@ -79,8 +79,8 @@ export class OpenApiContract {
 
   /**
    * Problems with a request the console sent: an operation the server lacks, a missing required
-   * header such as `X-Pole-Tenant-ID`, a query parameter the server does not read or whose value it
-   * would reject, or a body it would not accept.
+   * header such as `X-Pole-Tenant-ID` or query parameter, a query parameter the server does not read
+   * or whose value it would reject, or a missing or unacceptable body.
    */
   checkRequest(request: ContractRequest): string[] {
     const { method, path } = request
@@ -99,6 +99,13 @@ export class OpenApiContract {
       .filter((parameter) => !headers.get(parameter.name.toLowerCase()))
       .map((parameter) => `The ${subject} lacks the required header ${parameter.name}`)
     const query = request.query ?? new URLSearchParams()
+    const sent = new Set([...query.keys()].map((name) => name.toLowerCase()))
+    problems.push(
+      ...parameters
+        .filter((parameter) => parameter.in === 'query' && parameter.required)
+        .filter((parameter) => !sent.has(parameter.name.toLowerCase()))
+        .map((parameter) => `The ${subject} lacks the required query parameter ${parameter.name}`),
+    )
     for (const name of new Set(query.keys())) {
       // ASP.NET Core binds query parameters case-insensitively.
       const parameter = parameters.find(
@@ -121,17 +128,22 @@ export class OpenApiContract {
             ? value.toLowerCase() === 'true'
             : value,
         )
-      problems.push(
-        ...this.check(
-          `${parameter.pointer}/schema`,
-          types.includes('array') ? values : values[0],
-          `query parameter '${name}' of the ${subject}`,
-        ),
-      )
+      // A scalar parameter sent twice is not bound, so every value must be acceptable.
+      for (const value of types.includes('array') ? [values] : values)
+        problems.push(
+          ...this.check(
+            `${parameter.pointer}/schema`,
+            value,
+            `query parameter '${name}' of the ${subject}`,
+          ),
+        )
     }
-    if (request.body === undefined) return problems
-    const content = (operation.operation.requestBody as JsonObject | undefined)?.content as
-      JsonObject | undefined
+    const requestBody = operation.operation.requestBody as JsonObject | undefined
+    if (request.body === undefined)
+      return requestBody?.required
+        ? [...problems, `The ${subject} lacks its required body`]
+        : problems
+    const content = requestBody?.content as JsonObject | undefined
     if (!content?.['application/json']) return [...problems, `The ${subject} takes no JSON body`]
     return [
       ...problems,
@@ -157,6 +169,8 @@ export class OpenApiContract {
         ? []
         : [`${method} ${operation.template} does not declare a ${status} response`]
     const content = (responses[code].content ?? {}) as JsonObject
+    if (body !== undefined && status < 400 && Object.keys(content).length === 0)
+      return [`The ${status} response of ${method} ${operation.template} has no body`]
     const mediaType = ['application/json', 'application/problem+json'].find((type) => content[type])
     if (!mediaType || body === undefined) return []
     return this.check(

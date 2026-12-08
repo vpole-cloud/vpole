@@ -99,7 +99,6 @@ public sealed partial class DatabaseBrowserE2ETests(
             Assert.True(
                 await content.GetByLabel("Instances", new LocatorGetByLabelOptions { Exact = true }).IsEnabledAsync());
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
-            // Capture before entering the administrator password.
             await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create PostgreSQL database");
             await content.GetByLabel("Database password", new LocatorGetByLabelOptions { Exact = true })
                 .FillAsync($"test-{Guid.NewGuid():N}");

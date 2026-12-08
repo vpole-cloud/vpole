@@ -69,7 +69,6 @@ export class FakePoleApi {
     return this
   }
 
-  /** Answers matching requests with a JSON body. */
   /** Like `on`, for the requests `accepts` picks, such as one resource ID in the query. */
   onlyFor(
     method: HttpMethod,
@@ -81,6 +80,7 @@ export class FakePoleApi {
     return this
   }
 
+  /** Answers matching requests with a JSON body. */
   json(method: HttpMethod, path: string | RegExp, body: unknown, status = 200) {
     return this.on(method, path, () => ({ status, body }))
   }

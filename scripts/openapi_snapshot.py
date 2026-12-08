@@ -50,7 +50,9 @@ def generate():
         # The generator target is incremental on the assembly alone; drop its record so it always runs.
         (SERVER / "obj/Pole.Server.OpenApiFiles.cache").unlink(missing_ok=True)
         result = subprocess.run(
-            ["dotnet", "build", str(SERVER / "Pole.Server.csproj"), "--nologo", "-v", "q",
+            # Like the gate's builds, leave no build server or MSBuild node running afterwards.
+            ["dotnet", "build", str(SERVER / "Pole.Server.csproj"), "--disable-build-servers",
+             "--nologo", "-nodeReuse:false", "-v", "q",
              "-p:OpenApiGenerateDocuments=true", f"-p:OpenApiDocumentsDirectory={output}"],
             cwd=ROOT, env=generation_environment(key_file), capture_output=True, text=True)
         documents = sorted(output.glob("*.json")) if output.exists() else []

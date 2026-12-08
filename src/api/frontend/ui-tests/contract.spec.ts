@@ -58,6 +58,37 @@ test('requests carry the headers and query parameters the server reads', () => {
   ).toEqual([expect.stringContaining("query parameter 'page'")])
 })
 
+test('requests carry required query parameters, a single scalar value and a required body', () => {
+  const grants = {
+    method: 'GET',
+    path: '/api/v1/private-access/resources/WebService/grants',
+    headers,
+  }
+  expect(contract.checkRequest({ ...grants, query: new URLSearchParams('name=api') })).toEqual([])
+  expect(contract.checkRequest(grants)).toEqual([
+    'The request to GET /api/v1/private-access/resources/{Kind}/grants lacks the required query parameter Name',
+  ])
+  expect(
+    contract.checkRequest({
+      method: 'GET',
+      path: '/api/v1/gitops/sources',
+      headers,
+      query: new URLSearchParams('page=2&page=two'),
+    }),
+  ).toEqual([expect.stringContaining("query parameter 'page'")])
+  expect(
+    contract.checkRequest({ method: 'POST', path: '/api/v1/gitops/sources', headers }),
+  ).toEqual(['The request to POST /api/v1/gitops/sources lacks its required body'])
+})
+
+test('a response the server sends without content has no fake body', () => {
+  const webhook = '/api/v1/integrations/github/webhook'
+  expect(contract.checkResponse('POST', webhook, 202, undefined)).toEqual([])
+  expect(contract.checkResponse('POST', webhook, 202, {})).toEqual([
+    `The 202 response of POST ${webhook} has no body`,
+  ])
+})
+
 test('a nullable enum accepts null and its values but nothing else', () => {
   const jobs = (phase: unknown) => ({
     items: [
@@ -147,7 +178,7 @@ test.describe('in the browser', () => {
   fixtures(
     'a fake answer the server could not send fails the test',
     async ({ page, contract: shared, signIn }) => {
-      // A second fake takes precedence over the fixture's, so this test can inspect its failure.
+      // A fake of its own, rather than the `api` fixture, lets this test inspect the failure.
       const api = new FakePoleApi(shared)
       await api.attach(page)
       api.json('GET', '/api/v1/tenants', [{ ...tenant, region: 'eu' }])
