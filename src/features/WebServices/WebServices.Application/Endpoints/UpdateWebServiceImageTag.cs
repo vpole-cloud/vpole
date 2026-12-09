@@ -40,6 +40,7 @@ public static class UpdateWebServiceImageTag
                     });
                 })
             .WithName("UpdateWebServiceImageTag")
+            .WithAuditActions(WebServiceAudit.ImageTagChanged)
             .AllowAnonymous()
             .WithMetadata(new TenantCredentialMetadata(WebServiceDeploymentTokenFactory.RawTokenPrefix))
             .Produces<UpdateWebServiceImageTagResponse>(StatusCodes.Status202Accepted);
@@ -82,6 +83,7 @@ public sealed class UpdateWebServiceImageTagHandler(
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
     TouchWebServiceDeploymentToken touchDeploymentToken,
     RunMongoOutcomeTransaction<UpdateWebServiceImageTagOutcome> runMongoTransaction,
+    AppendTenantAuditRecord appendAuditRecord,
     ITenantContextAccessor tenantContextAccessor,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
@@ -156,6 +158,15 @@ public sealed class UpdateWebServiceImageTagHandler(
                 if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                     return transaction.Abort(Error(new UpdateWebServiceImageTagError(dependencyUnavailable)));
 
+                await appendAuditRecord(
+                    WebServiceAudit.Record(
+                        updatedWebService,
+                        WebServiceAudit.ImageTagChanged,
+                        authorization.Actor,
+                        [AuditChange.WithValues(WebServiceAudit.ImageTagField, directImage.Tag, request.Body.Tag)]),
+                    transaction.Session,
+                    ct);
+
                 if (authorization.DeploymentTokenId is not null)
                     await touchDeploymentToken(
                         transaction.Session,
@@ -219,13 +230,21 @@ public sealed class UpdateWebServiceImageTagHandler(
         if (!tenantContext.IsPlatformAdmin && !tenantContext.Role.CanWrite())
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagForbidden());
 
+        // A tenant context without a user identity cannot be attributed in the audit log.
+        if (string.IsNullOrWhiteSpace(request.ActorUserId.Value))
+            return new WebServiceImageTagAuthorizationError(new WebServiceImageTagUnauthorized());
+
+        var user = new CurrentUser(
+            request.ActorUserId.Value,
+            string.IsNullOrWhiteSpace(request.ActorEmail.Value) ? null : request.ActorEmail.Value);
         return new ImageTagUpdateAuthorization(
             tenantContext.TenantId,
             "User",
-            request.ActorUserId.Value,
-            request.ActorEmail.Value,
+            user.UserId,
+            user.Email,
             DeploymentTokenId: null,
-            DeploymentTokenName: null);
+            DeploymentTokenName: null,
+            WebServiceAudit.User(user));
     }
 
     private async Task<ImageTagAuthorizationOutcome> AuthorizeDeploymentTokenAsync(
@@ -257,7 +276,8 @@ public sealed class UpdateWebServiceImageTagHandler(
             ActorUserId: null,
             ActorEmail: null,
             token.Id,
-            token.Name);
+            token.Name,
+            WebServiceAudit.DeploymentToken(token.Id, token.Name));
     }
 
     private static string? ExtractBearerToken(string? authorizationHeader)
@@ -276,7 +296,8 @@ public sealed class UpdateWebServiceImageTagHandler(
         string? ActorUserId,
         string? ActorEmail,
         string? DeploymentTokenId,
-        string? DeploymentTokenName
+        string? DeploymentTokenName,
+        AuditActor Actor
     );
 
     private union ImageTagAuthorizationOutcome(ImageTagUpdateAuthorization, WebServiceImageTagAuthorizationError);

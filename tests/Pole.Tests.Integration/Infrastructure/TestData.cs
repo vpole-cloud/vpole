@@ -71,8 +71,7 @@ public static class TestData
             Tags: ImmutableHashSet<string>.Empty,
             Exposure: WebServiceExposureMode.Public),
         tenantId,
-        new ClaimValue<string>(actorUserId),
-        new ClaimValue<string>(actorEmail));
+        new CurrentUser(actorUserId, actorEmail));
 
     public static WebServiceSpecDto ValidWebServiceSpec() => new(
         Image: new ImageInfoDto("docker.io", "nginx", "1.27"),

@@ -18,6 +18,7 @@ public sealed class ModuleBoundaryArchitectureTests
     private static readonly IReadOnlyDictionary<string, FeatureRole> FeatureRoles
         = new Dictionary<string, FeatureRole>(StringComparer.Ordinal)
         {
+            ["Audit"] = FeatureRole.Platform,
             ["ComputeProfiles"] = FeatureRole.Platform,
             ["ContainerRegistries"] = FeatureRole.Platform,
             ["DeploymentTargets"] = FeatureRole.Platform,

@@ -40,6 +40,7 @@ public static class RetryWebServiceDeployment
                             RetryWebServiceDeploymentError error => MapError(error),
                         }))
                 .WithName("RetryWebServiceDeployment")
+                .WithAuditActions(WebServiceAudit.DeploymentRetried)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -50,7 +51,8 @@ public sealed record RetryWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromBody] RetryWebServiceDeploymentBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RetryWebServiceDeploymentOutcome>, ITenantWriteOperation;
 
 public sealed record RetryWebServiceDeploymentBody(
@@ -68,7 +70,8 @@ public sealed class RetryWebServiceDeploymentHandler(
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
     TimeProvider timeProvider,
-    RunMongoOutcomeTransaction<RetryWebServiceDeploymentOutcome> runTransaction
+    RunMongoOutcomeTransaction<RetryWebServiceDeploymentOutcome> runTransaction,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<RetryWebServiceDeploymentRequest, RetryWebServiceDeploymentOutcome>
 {
     public async Task<RetryWebServiceDeploymentOutcome> HandleAsync(
@@ -155,6 +158,15 @@ public sealed class RetryWebServiceDeploymentHandler(
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
             return transaction.Abort(Error(new RetryWebServiceDeploymentError(dependencyUnavailable)));
 
+        await appendAuditRecord(
+            WebServiceAudit.DeploymentRecord(
+                updated,
+                WebServiceAudit.DeploymentRetried,
+                WebServiceAudit.User(request.User),
+                retriedDeployment),
+            transaction.Session,
+            cancellationToken);
+
         var retainedReleaseEntries = WebServiceDeploymentWorkflow.ToReleaseDeployments(retainedDeployments);
         var releaseDeployments = retainedReleaseEntries
             .Concat(WebServiceDeploymentWorkflow.ToReleaseDeployments([retriedDeployment], retryOperation))
@@ -165,8 +177,8 @@ public sealed class RetryWebServiceDeploymentHandler(
             updated.Id,
             updated.ActiveRevision,
             WebServiceReleaseAction.RetryDeployment,
-            null,
-            null,
+            request.User.UserId,
+            request.User.Email,
             updated.Spec,
             releaseDeployments,
             null,

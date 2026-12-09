@@ -40,6 +40,7 @@ public static class RollbackWebService
                             RollbackWebServiceError error => MapError(error),
                         }))
                 .WithName("RollbackWebService")
+                .WithAuditActions(WebServiceAudit.RolledBack)
                 .Produces<RollbackWebServiceResponse>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -50,8 +51,7 @@ public sealed record RollbackWebServiceRequest(
     [FromRoute] string Id,
     [FromBody] RollbackWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default,
-    [FromClaim(Claims.Email)] ClaimValue<string?> ActorEmail = default
+    CurrentUser User
 ) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantWriteOperation;
 
 public sealed record RollbackWebServiceRequestBody(
@@ -84,6 +84,7 @@ public sealed class RollbackWebServiceHandler(
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<RollbackWebServiceRequest, RollbackWebServiceOutcome>
 {
@@ -171,13 +172,22 @@ public sealed class RollbackWebServiceHandler(
                     if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                         return transaction.Abort(Error(new RollbackWebServiceError(dependencyUnavailable)));
 
+                    await appendAuditRecord(
+                        WebServiceAudit.Record(
+                            updated,
+                            WebServiceAudit.RolledBack,
+                            WebServiceAudit.User(request.User),
+                            WebServiceAudit.ConfigurationChanges(webService, updated)),
+                        transaction.Session,
+                        ct);
+
                     var release = WebServiceReleaseFactory.CreatePending(
                         updated.TenantId,
                         updated.Id,
                         updated.ActiveRevision,
                         WebServiceReleaseAction.Rollback,
-                        request.ActorUserId.Value,
-                        request.ActorEmail.Value,
+                        request.User.UserId,
+                        request.User.Email,
                         updated.Spec,
                         WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
                         traceId: updatedEvent.EventCore.TraceId,

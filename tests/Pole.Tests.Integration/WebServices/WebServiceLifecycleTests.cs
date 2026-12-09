@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -92,7 +93,7 @@ public sealed class WebServiceLifecycleTests(
             authority.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var before = await State();
         var deleted = Assert.IsType<DeleteWebServiceOutcome>(
-            (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId))).Value);
+            (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId, Data.User))).Value);
         if (gitOwned)
         {
             var error = Assert.IsType<DeleteWebServiceError>(deleted.Value);
@@ -143,6 +144,7 @@ public sealed class WebServiceLifecycleTests(
         Assert.Equal(GitLifecycleMutationEffect.Remove, authority.Effect);
         await session.AbortTransactionAsync();
         Assert.Equal(before, await State());
+        var recordsBefore = (await Fixture.Database.AuditRecordsForAsync(current.TenantId, current.Id)).Count;
 
         session.StartTransaction();
         Assert.IsType<GitLifecycleRemovalRequested>(
@@ -166,6 +168,18 @@ public sealed class WebServiceLifecycleTests(
                 default)).Value);
         await session.CommitTransactionAsync();
         Assert.Equal(after, await State());
+
+        // The aborted attempt and the repeated request add nothing; the removal names its GitOps run.
+        var removal = Assert.Single(
+            (await Fixture.Database.AuditRecordsForAsync(current.TenantId, current.Id)).Skip(recordsBefore));
+        Assert.Equal("pole/web-service.deletion-requested", removal.ActionId);
+        Assert.Equal(
+            new AutomationAuditActorRecord(
+                "pole/gitops-source",
+                authority.Authority.SourceId,
+                authority.Authority.RunId,
+                null),
+            removal.Actor);
     }
 
     [Fact]
@@ -385,7 +399,7 @@ public sealed class WebServiceLifecycleTests(
         if (managed)
             authority.Managed.Add(("HostnameBinding", binding.Id));
         var before = await State();
-        var result = (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId)))
+        var result = (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId, Data.User)))
             .AssertSuccess<DeleteWebServiceOutcome>();
         if (managed)
         {

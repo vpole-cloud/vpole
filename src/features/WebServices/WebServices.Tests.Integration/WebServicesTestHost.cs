@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using FluentValidation;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceGroups.Testing;
 using Pole.Features.WebServices.Application;
+using Pole.Features.WebServices.Application.Auditing;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Mediator;
@@ -37,6 +40,8 @@ internal static class WebServicesTestHost
         services.AddSingleton(fixture.Database);
         services.AddSingleton(fixture.StoreOutboxWrites);
         services.AddWebServicePersistence();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
+        services.AddSingleton(WebServiceAudit.Actions);
         services.AddSingleton<IGitOpsMutations, UnmanagedGitOps>();
         services
             .AddScoped<IMediatorOutcomeHandler<UpdateWebServiceRequest, UpdateWebServiceOutcome>,

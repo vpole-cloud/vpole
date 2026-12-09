@@ -173,6 +173,21 @@ documents.
 shape, including polymorphic provenance and exact deployment entries. Deployment tokens retain
 their own migration and persistence rules.
 
+## Tenant audit records
+
+Every mutating WebService endpoint, the GitOps prepare, configure and remove paths, and
+source-build promotion append a `pole/web-service.*` record in the same transaction as the
+mutation (`Auditing/WebServiceAudit.cs`). Actors are the signed-in user, a deployment token,
+the GitOps source and run, or the source-build configuration with its requesting user. Values
+are stored only for the image tag, replica counts, autoscaling bounds, compute profile names,
+hostnames and token names; other configuration changes, including environment variables and
+Secret references, are stored by field name. Deployment, hostname and token actions add a
+second subject; a deployment is named by its deployment target ID.
+
+Replays record nothing: a repeated delete of a service already deleting, a replayed source-build
+promotion, and a repeated token revocation, which keeps the original revocation details. Token
+issue and revocation run in a transaction, and the raw token is returned only after commit.
+
 ## Audit commands
 
 ```bash

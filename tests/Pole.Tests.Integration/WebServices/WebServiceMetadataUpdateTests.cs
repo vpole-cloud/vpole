@@ -63,7 +63,8 @@ public sealed class WebServiceMetadataUpdateTests(
             new UpdateWebServiceRequest(
                 service.Id,
                 new UpdateWebServiceRequestBody(spec, ["metadata"], service.Exposure.Mode, service.ActiveRevision),
-                service.TenantId));
+                service.TenantId,
+                Data.User));
 
         if (configurationChanged)
         {

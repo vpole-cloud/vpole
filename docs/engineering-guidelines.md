@@ -166,6 +166,7 @@ Keep each Minimal API endpoint with its application boundary in one file: the ro
 - Keep only narrowly shared DTOs, helpers, or mapping extensions outside the endpoint file.
 - Do not separate a route mapping into an aggregator file merely to group several handlers; use one endpoint file per route instead.
 - Declare the success response on the mapping (`.Produces<T>()`, `.Produces<T>(StatusCodes.Status201Created)`, `.Produces(StatusCodes.Status204NoContent)`) so the OpenAPI document describes it; `scripts/openapi_snapshot.py` rejects an endpoint that does not, and refresh its snapshot with `--write` after changing a route, request or response.
+- Declare the audit behavior of every mutating endpoint with `.WithAuditActions(...)` or `.WithoutAudit(reason)`. A recorded mutation appends its tenant audit record through `AppendTenantAuditRecord` in the same transaction, with the actor passed explicitly (bind the signed-in user with `CurrentUser`). See the [tenant audit log](../src/features/Audit/README.md).
 
 ## Prefer existing solutions
 

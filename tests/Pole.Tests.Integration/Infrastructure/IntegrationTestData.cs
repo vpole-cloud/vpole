@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.ASP.Helpers;
 using Pole.Features.ResourceGroups.Application.Endpoints;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.WebServices.Application.Endpoints;
@@ -15,6 +16,7 @@ public sealed class IntegrationTestData(
     public string TenantId => scope.TenantId;
     public string UserId => scope.UserId;
     public string UserEmail => scope.UserEmail;
+    public CurrentUser User => scope.User;
     public string Hostname(string label = "app") => scope.Hostname(label);
 
     public CreateResourceGroupRequest CreateResourceGroupRequest(

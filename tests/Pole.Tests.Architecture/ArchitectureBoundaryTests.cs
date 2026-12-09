@@ -419,8 +419,9 @@ public sealed class ArchitectureBoundaryTests
         var hosting = CSharpSyntaxTree.ParseText(
             File.ReadAllText(
                 Path.Combine(ArchitectureSources.RepositoryRoot, "src/api/Pole.Platform.Hosting/PolePlatform.cs")));
-        var invokedMethods = program.Root
-            .DescendantNodes()
+        // Composition may be split across Pole.Server files (for example Extensions/ServiceFeatures.cs).
+        var invokedMethods = ArchitectureSources.ServerCSharp()
+            .SelectMany(source => source.Root.DescendantNodes())
             .Concat(hosting.GetRoot().DescendantNodes())
             .OfType<InvocationExpressionSyntax>()
             .Select(GetInvokedMethodName)

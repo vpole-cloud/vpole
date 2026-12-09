@@ -12,6 +12,8 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Tokens;
 using Pole.Features.WebServices.Contracts;
 using Pole.Features.WebServices.Domain;
+using Pole.Database;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
@@ -21,8 +23,7 @@ public sealed record CreateWebServiceDeploymentTokenRequest(
     [FromRoute] string Id,
     [FromBody] CreateWebServiceDeploymentTokenRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default,
-    [FromClaim(Claims.Email)] ClaimValue<string?> ActorEmail = default
+    CurrentUser User
 ) : IMediatorRequest<CreateWebServiceDeploymentTokenOutcome>, ITenantWriteOperation;
 
 public union CreateWebServiceDeploymentTokenOutcome(CreateWebServiceDeploymentTokenResponse, WebServiceNotFound);
@@ -32,30 +33,48 @@ public sealed record CreateWebServiceDeploymentTokenRequestBody(
 );
 
 public sealed class CreateWebServiceDeploymentTokenHandler(
-    WebServiceExists webServiceExists,
-    PersistIssuedWebServiceDeploymentToken persistIssuedToken
+    LoadWebServiceById loadWebService,
+    PersistIssuedWebServiceDeploymentToken persistIssuedToken,
+    AppendTenantAuditRecord appendAuditRecord,
+    RunMongoOutcomeTransaction<CreateWebServiceDeploymentTokenOutcome> runTransaction
 ) : IMediatorOutcomeHandler<CreateWebServiceDeploymentTokenRequest, CreateWebServiceDeploymentTokenOutcome>
 {
     public async Task<CreateWebServiceDeploymentTokenOutcome> HandleAsync(
         CreateWebServiceDeploymentTokenRequest request,
         CancellationToken cancellationToken = default)
     {
-        var exists = await webServiceExists(request.TenantId, request.Id, cancellationToken);
-        if (!exists)
+        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
             return new WebServiceNotFound(request.Id);
 
         var issuedToken = WebServiceDeploymentTokenFactory.Issue(
             request.TenantId,
             request.Id,
             request.Body.Name.Trim(),
-            request.ActorUserId.Value,
-            request.ActorEmail.Value,
+            request.User.UserId,
+            request.User.Email,
             WebServiceDeploymentTokenFactory.DefaultOptions);
+        var token = issuedToken.Token;
 
-        await persistIssuedToken(issuedToken.Token, cancellationToken);
-
-        return new CreateWebServiceDeploymentTokenOutcome(
-            new CreateWebServiceDeploymentTokenResponse(issuedToken.Token.ToDto(), issuedToken.RawToken));
+        // The raw token leaves the server only after the token and its audit record commit.
+        return await runTransaction(
+            async (transaction, ct) =>
+            {
+                await persistIssuedToken(token, transaction.Session, ct);
+                await appendAuditRecord(
+                    WebServiceAudit.Record(
+                        webService,
+                        WebServiceAudit.DeploymentTokenCreated,
+                        WebServiceAudit.User(request.User),
+                        [AuditChange.WithValues(WebServiceAudit.TokenNameField, null, token.Name)],
+                        WebServiceAudit.TokenSubject(token)),
+                    transaction.Session,
+                    ct);
+                return transaction.Commit(
+                    new CreateWebServiceDeploymentTokenOutcome(
+                        new CreateWebServiceDeploymentTokenResponse(token.ToDto(), issuedToken.RawToken)));
+            },
+            cancellationToken);
     }
 }
 
@@ -89,6 +108,7 @@ public static class CreateWebServiceDeploymentTokenEndpoint
                     });
                 })
             .WithName("CreateWebServiceDeploymentToken")
+            .WithAuditActions(WebServiceAudit.DeploymentTokenCreated)
             .Produces<CreateWebServiceDeploymentTokenResponse>(StatusCodes.Status201Created);
         return app;
     }

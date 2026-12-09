@@ -4,6 +4,8 @@
 using System.Net;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -71,6 +73,19 @@ public sealed class HostnameEndpointTests(
         Assert.DoesNotContain(zone.Domain, removed.ResolvedPlacement.Ingress!.Hostnames);
         Assert.Equal(0, await RuntimeRequestsAsync());
         Assert.Equal(0, await releases.CountDocumentsAsync(item => item.WebServiceId == current.Id));
+
+        // Rejected attempts record nothing; the user's add and removal name the hostname.
+        var hostnameRecords = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, current.Id))
+            .Where(record => record.ActionId.StartsWith("pole/web-service.hostname-", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(
+            ["pole/web-service.hostname-added", "pole/web-service.hostname-removed"],
+            hostnameRecords.Select(record => record.ActionId));
+        Assert.Equal(zone.Domain, hostnameRecords[0].Changes.Single().Values!.After);
+        Assert.Equal(zone.Domain, hostnameRecords[1].Changes.Single().Values!.Before);
+        Assert.All(
+            hostnameRecords,
+            record => Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor));
     }
 
     [Fact]
@@ -146,7 +161,8 @@ public sealed class HostnameEndpointValidationTests
             id,
             id,
             new AddWebServiceDeploymentHostnameBody(id, relative, name),
-            id);
+            id,
+            new CurrentUser("validation-user", null));
         Assert.Equal(valid, new AddWebServiceDeploymentHostnameValidator().Validate(request).IsValid);
     }
 }

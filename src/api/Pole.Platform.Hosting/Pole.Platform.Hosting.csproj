@@ -23,6 +23,7 @@
         <ProjectReference Include="../../features/SourceBuilds/SourceBuilds.Application/SourceBuilds.Application.csproj"/>
         <ProjectReference Include="../../shared/Events/Events.csproj"/>
         <ProjectReference Include="../../shared/Encryption/Encryption.csproj"/>
+        <ProjectReference Include="../../features/Audit/Audit.Application/Audit.Application.csproj"/>
         <ProjectReference Include="../../features/Outbox/Outbox.Application/Outbox.Application.csproj"/>
         <ProjectReference Include="../../features/Quotas/Quotas.Application/Quotas.Application.csproj"/>
         <ProjectReference Include="../../features/Quotas/Quotas.Contracts/Quotas.Contracts.csproj"/>
@@ -59,6 +60,7 @@
         <ProjectReference Include="../../features/ComputeProfiles/ComputeProfiles.Migrations/ComputeProfiles.Migrations.csproj"/>
         <ProjectReference Include="../../features/DeploymentTargets/DeploymentTargets.Migrations/DeploymentTargets.Migrations.csproj"/>
         <ProjectReference Include="../../features/SourceBuilds/SourceBuilds.Migrations/SourceBuilds.Migrations.csproj"/>
+        <ProjectReference Include="../../features/Audit/Audit.Migrations/Audit.Migrations.csproj"/>
         <ProjectReference Include="../../features/Outbox/Outbox.Migrations/Outbox.Migrations.csproj"/>
         <ProjectReference Include="../../features/ResourceGroups/ResourceGroups.Migrations/ResourceGroups.Migrations.csproj"/>
         <ProjectReference Include="../../features/ResourceDeployments/ResourceDeployments.Migrations/ResourceDeployments.Migrations.csproj"/>

@@ -37,6 +37,7 @@ internal static class WebServiceTestData
                 [new WebServiceDeploymentTargetRequest(TestPlatformDefaults.DeploymentTargetId, 2)]),
             []),
         TestPlatformDefaults.TenantId,
-        new ClaimValue<string>(TestPlatformDefaults.UserId),
-        new ClaimValue<string>(TestPlatformDefaults.UserEmail));
+        User);
+
+    internal static CurrentUser User { get; } = new(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail);
 }

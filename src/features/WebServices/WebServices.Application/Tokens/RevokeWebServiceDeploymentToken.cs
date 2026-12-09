@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Mongo;
 using Pole.Features.WebServices.Domain;
 
@@ -11,16 +12,30 @@ public sealed record WebServiceDeploymentTokenNotFound(
     string TokenId
 );
 
-public sealed record WebServiceDeploymentTokenRevoked;
+/// <summary>This request revoked the token.</summary>
+public sealed record WebServiceDeploymentTokenRevoked(
+    WebServiceDeploymentToken Token
+);
 
-public union RevokeWebServiceDeploymentTokenResult(WebServiceDeploymentTokenRevoked, WebServiceDeploymentTokenNotFound);
+/// <summary>An earlier request revoked the token; its revocation details are unchanged.</summary>
+public sealed record WebServiceDeploymentTokenAlreadyRevoked;
+
+public union RevokeWebServiceDeploymentTokenResult(
+    WebServiceDeploymentTokenRevoked,
+    WebServiceDeploymentTokenAlreadyRevoked,
+    WebServiceDeploymentTokenNotFound);
+
+public sealed record RevokeWebServiceDeploymentTokenCommand(
+    string TenantId,
+    string WebServiceId,
+    string TokenId,
+    string RevokedByUserId,
+    DateTime RevokedAtUtc
+);
 
 public delegate Task<RevokeWebServiceDeploymentTokenResult> RevokeWebServiceDeploymentTokenOutcome(
-    string tenantId,
-    string webServiceId,
-    string tokenId,
-    string? revokedByUserId,
-    DateTime revokedAtUtc,
+    RevokeWebServiceDeploymentTokenCommand command,
+    IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoRevokeWebServiceDeploymentToken(
@@ -28,21 +43,27 @@ internal sealed class MongoRevokeWebServiceDeploymentToken(
 )
 {
     public async Task<RevokeWebServiceDeploymentTokenResult> InvokeOutcomeAsync(
-        string tenantId,
-        string webServiceId,
-        string tokenId,
-        string? revokedByUserId,
-        DateTime revokedAtUtc,
+        RevokeWebServiceDeploymentTokenCommand command,
+        IClientSessionHandle session,
         CancellationToken cancellationToken = default)
     {
-        var result = await tokens.UpdateOneAsync(
-            WebServiceDeploymentTokenFilters.ById(tenantId, webServiceId, tokenId),
+        WebServicePersistenceGuards.EnsureTransaction(session, "Deployment token revocation");
+        var revoked = await tokens.FindOneAndUpdateAsync(
+            session,
+            WebServiceDeploymentTokenFilters.ActiveById(command.TenantId, command.WebServiceId, command.TokenId),
             Builders<WebServiceDeploymentToken>.Update
-                .Set(item => item.RevokedAtUtc, revokedAtUtc)
-                .Set(item => item.RevokedByUserId, revokedByUserId),
-            cancellationToken: cancellationToken);
-        return result.MatchedCount == 0
-            ? new WebServiceDeploymentTokenNotFound(tokenId)
-            : new WebServiceDeploymentTokenRevoked();
+                .Set(item => item.RevokedAtUtc, command.RevokedAtUtc)
+                .Set(item => item.RevokedByUserId, command.RevokedByUserId),
+            new FindOneAndUpdateOptions<WebServiceDeploymentToken> { ReturnDocument = ReturnDocument.After },
+            cancellationToken);
+        if (revoked is not null)
+            return new WebServiceDeploymentTokenRevoked(revoked);
+
+        var exists = await tokens
+            .Find(session, WebServiceDeploymentTokenFilters.ById(command.TenantId, command.WebServiceId, command.TokenId))
+            .AnyAsync(cancellationToken);
+        return exists
+            ? new WebServiceDeploymentTokenAlreadyRevoked()
+            : new WebServiceDeploymentTokenNotFound(command.TokenId);
     }
 }

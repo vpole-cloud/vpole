@@ -42,6 +42,7 @@ public static class AddWebServiceDeploymentHostname
                             WebServiceDeploymentHostnameError error => MapError(error),
                         }))
                 .WithName("AddWebServiceDeploymentHostname")
+                .WithAuditActions(WebServiceAudit.HostnameAdded)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -52,7 +53,8 @@ public sealed record AddWebServiceDeploymentHostnameRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromBody] AddWebServiceDeploymentHostnameBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantWriteOperation;
 
 public sealed record AddWebServiceDeploymentHostnameBody(
@@ -73,6 +75,7 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
     RunMongoOutcomeTransaction<AddWebServiceDeploymentHostnameOutcome> runTransaction,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<AddWebServiceDeploymentHostnameRequest, AddWebServiceDeploymentHostnameOutcome>
 {
@@ -127,13 +130,21 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
         if (created is CustomHostnameBindingError createdError)
             return Abort(transaction, new WebServiceDeploymentHostnameError(createdError));
 
-        return await ApplyBindingSnapshotAsync(request, webService, deployment, transaction, cancellationToken);
+        var hostname = ((HostnameBindingSnapshot)created.Value).Hostname;
+        return await ApplyBindingSnapshotAsync(
+            request,
+            webService,
+            deployment,
+            hostname,
+            transaction,
+            cancellationToken);
     }
 
     private async Task<MongoTransactionDecision<AddWebServiceDeploymentHostnameOutcome>> ApplyBindingSnapshotAsync(
         AddWebServiceDeploymentHostnameRequest request,
         WebService webService,
         PlacementSummaryDto current,
+        string hostname,
         MongoTransactionContext<AddWebServiceDeploymentHostnameOutcome> transaction,
         CancellationToken cancellationToken)
     {
@@ -197,6 +208,16 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
             return Abort(transaction, new WebServiceDeploymentHostnameError(dependencyUnavailable));
 
+        await appendAuditRecord(
+            WebServiceAudit.DeploymentRecord(
+                updated,
+                WebServiceAudit.HostnameAdded,
+                WebServiceAudit.User(request.User),
+                changed,
+                [AuditChange.WithValues(WebServiceAudit.HostnameField, null, hostname)]),
+            transaction.Session,
+            cancellationToken);
+
         if (updated.Lifecycle is ActiveWebServiceLifecycle)
         {
             var release = WebServiceReleaseFactory.CreatePending(
@@ -204,8 +225,8 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
                 updated.Id,
                 updated.ActiveRevision,
                 WebServiceReleaseAction.HostnameChanged,
-                null,
-                null,
+                request.User.UserId,
+                request.User.Email,
                 updated.Spec,
                 WebServiceDeploymentWorkflow.ToReleaseDeployments(deployments),
                 null,

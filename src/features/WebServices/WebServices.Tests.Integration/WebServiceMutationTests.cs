@@ -81,7 +81,8 @@ public sealed class WebServiceMutationTests(
             new UpdateWebServiceRequest(
                 current.Id,
                 new UpdateWebServiceRequestBody(dto, current.Tags, current.Exposure.Mode, current.ActiveRevision),
-                current.TenantId))).AssertSuccess();
+                current.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
 
         var saved = await services.Find(item => item.Id == current.Id).SingleAsync();
         var release = await fixture.Releases
@@ -109,7 +110,8 @@ public sealed class WebServiceMutationTests(
                     current.Tags,
                     current.Exposure.Mode,
                     ExpectedRevision: 99),
-                current.TenantId));
+                current.TenantId,
+                WebServiceTestData.User));
         var error = Assert.IsType<UpdateWebServiceError>(result.AssertHandlerOutcome().Value);
         Assert.IsType<WebServiceUpdateConflict>(error.Value);
         Assert.Equal(
@@ -141,13 +143,15 @@ public sealed class WebServiceMutationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(updatedSpec, [], WebServiceExposureMode.Public),
-                TestPlatformDefaults.TenantId))).AssertSuccess();
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
 
         var rollback = (await Mediator.Send(
             new RollbackWebServiceRequest(
                 created.WebServiceId,
                 new RollbackWebServiceRequestBody(1, 2),
-                TestPlatformDefaults.TenantId))).AssertSuccess();
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
 
         Assert.Equal(3, rollback.ResourceRevision);
         var saved = await fixture.WebServices.Find(service => service.Id == created.WebServiceId).SingleAsync();
@@ -188,7 +192,8 @@ public sealed class WebServiceMutationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Public),
-                TestPlatformDefaults.TenantId))).AssertSuccess();
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
 
         var beforeService = await fixture.WebServices.Find(service => service.Id == created.WebServiceId).SingleAsync();
         var beforeApplyCount = _platform.ApplyRequests.Count;
@@ -200,7 +205,8 @@ public sealed class WebServiceMutationTests(
             new RollbackWebServiceRequest(
                 created.WebServiceId,
                 new RollbackWebServiceRequestBody(1, 2),
-                TestPlatformDefaults.TenantId));
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User));
 
         var incompatible = Assert.IsType<RollbackWebServicePublicSpecIncompatible>(
             Assert.IsType<RollbackWebServiceOutcome>(result.Value).Value);
@@ -246,13 +252,15 @@ public sealed class WebServiceMutationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Private),
-                TestPlatformDefaults.TenantId))).AssertSuccess();
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
 
         var rollback = (await Mediator.Send(
             new RollbackWebServiceRequest(
                 created.WebServiceId,
                 new RollbackWebServiceRequestBody(1, 2),
-                TestPlatformDefaults.TenantId))).AssertSuccess();
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
 
         var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
         Assert.Equal(WebServiceExposureMode.Private, service.Exposure.Mode);
@@ -301,7 +309,8 @@ public sealed class WebServiceMutationTests(
             new RollbackWebServiceRequest(
                 created.WebServiceId,
                 new RollbackWebServiceRequestBody(7, 1),
-                TestPlatformDefaults.TenantId));
+                TestPlatformDefaults.TenantId,
+                WebServiceTestData.User));
         var rollbackError = rollback.AssertFailure();
         var rollbackState = Assert.IsType<RollbackWebServiceStateError>(rollbackError.Value);
         Assert.IsType<WebServiceReleaseNotFound>(rollbackState.Value);
@@ -333,7 +342,8 @@ public sealed class WebServiceMutationTests(
                     service.Tags,
                     service.Exposure.Mode,
                     service.ActiveRevision),
-                service.TenantId))).AssertSuccess();
+                service.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
         Assert.Equal(service.ActiveRevision, accepted.ResourceRevision);
         var stored = await fixture.WebServices.Find(item => item.Id == service.Id).SingleAsync();
         Assert.Equal(service.Revision, stored.Revision);
@@ -360,7 +370,8 @@ public sealed class WebServiceMutationTests(
             new UpdateWebServiceRequest(
                 service.Id,
                 new UpdateWebServiceRequestBody(spec, service.Tags, service.Exposure.Mode, service.ActiveRevision),
-                service.TenantId))).AssertSuccess();
+                service.TenantId,
+                WebServiceTestData.User))).AssertSuccess();
         Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);
         Assert.Equal(placement.DesiredGeneration + 1, Assert.Single(accepted.Deployments).DesiredGeneration);
         Assert.Equal(accepted.ResourceRevision, Assert.Single(_platform.ApplyRequests).ResourceRevision);

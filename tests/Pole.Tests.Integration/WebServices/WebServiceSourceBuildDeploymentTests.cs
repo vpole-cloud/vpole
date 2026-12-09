@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.GitProviders.Domain;
@@ -71,6 +73,19 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Assert.Equal(provenance.SourceRepositoryId, release.ToDto().Provenance!.SourceRepositoryId);
         Assert.Equal(request.Image.Digest, provenance.ImageDigest);
         Assert.Equal(2, release.Deployments.Count);
+
+        // A replayed promotion returns the stored release and records nothing new.
+        Assert.IsType<SourceBuildDeploymentResult>((await service.DeployAsync(request)).Value);
+        var audit = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, webService.Id));
+        Assert.Equal("pole/web-service.source-build-promoted", audit.ActionId);
+        Assert.Equal(
+            new AutomationAuditActorRecord(
+                "pole/source-build-configuration",
+                ConfigurationId,
+                JobId,
+                new UserAuditActorRecord(Data.UserId, Data.UserEmail)),
+            audit.Actor);
+        Assert.Equal("build-1", Assert.Single(audit.Changes).Values!.After);
 
         Assert.Equal(1, mutationWriter.ApplyCallCount);
         Assert.Equal(updated.ActiveRevision, mutationWriter.LastCommand?.ResourceRevision);
@@ -281,6 +296,7 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Services.GetRequiredService<BeginSourceBuildPromotion>(),
         Services.GetRequiredService<CompleteSourceBuildPromotion>(),
         Services.GetRequiredService<PersistCurrentWebServiceRelease>(),
+        Services.GetRequiredService<AppendTenantAuditRecord>(),
         TimeProvider.System);
 
     private SourceBuildDeploymentRequest CreateRequest(string webServiceId) => new(

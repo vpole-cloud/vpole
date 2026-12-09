@@ -10,6 +10,9 @@ using Pole.Database;
 using Pole.Encryption;
 using Pole.Features.ComputeProfiles.Application;
 using Pole.Features.ComputeProfiles.Events;
+using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Application.Records;
+using Pole.Features.Audit.Migrations;
 using Pole.Features.ComputeProfiles.Migrations;
 using Pole.Features.ContainerRegistries.Application;
 using Pole.Features.ContainerRegistries.Application.Common;
@@ -100,6 +103,7 @@ public static class PolePlatform
 
     public static Assembly[] MigrationAssemblies =>
     [
+        typeof(TenantAuditRecordIndexesMigration).Assembly,
         typeof(TenantInvitationIndexesMigration).Assembly,
         typeof(UserIdentityIndexesMigration).Assembly,
         typeof(GitOpsIndexesMigration).Assembly,
@@ -157,6 +161,7 @@ public static class PolePlatform
             .AddRealtimeFeature(configuration, development)
             .AddRealtimeRedis(configuration, development)
             .AddOutboxFeature(configuration, events)
+            .AddAuditFeature(configuration)
             .AddGitOpsFeature()
             .AddResourceGroupsFeature(configuration)
             .AddResourceDeploymentsFeature(configuration)
@@ -185,6 +190,7 @@ public static class PolePlatform
         CancellationToken cancellationToken = default)
     {
         _ = services.GetRequiredService<QuotaCatalog>();
+        _ = services.GetRequiredService<TenantAuditActionCatalog>();
         _ = services.GetRequiredService<RealtimeTopicRegistry>();
         _ = services.GetRequiredService<SearchSourceTypeRegistry>();
         services.ValidateResourceDeploymentContributions();

@@ -43,6 +43,7 @@ public static class AddWebServiceDeployment
                             AddWebServiceDeploymentError error => MapError(error),
                         }))
                 .WithName("AddWebServiceDeployment")
+                .WithAuditActions(WebServiceAudit.DeploymentAdded)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted)
                 .ProducesProblem(StatusCodes.Status400BadRequest)
                 .ProducesProblem(StatusCodes.Status404NotFound)
@@ -57,8 +58,7 @@ public sealed record AddWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromBody] WebServiceDeploymentTargetRequest Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default,
-    [FromClaim(Claims.Email)] ClaimValue<string?> ActorEmail = default
+    CurrentUser User
 ) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantWriteOperation;
 
 public sealed record WebServiceDeploymentNotFound(
@@ -108,6 +108,7 @@ public sealed class AddWebServiceDeploymentHandler(
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<AddWebServiceDeploymentRequest, AddWebServiceDeploymentOutcome>
 {
@@ -308,11 +309,22 @@ public sealed class AddWebServiceDeploymentHandler(
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
             return Abort(transaction, new AddWebServiceDeploymentError(dependencyUnavailable));
 
+        var added = created.Single();
+        await appendAuditRecord(
+            WebServiceAudit.DeploymentRecord(
+                updated,
+                WebServiceAudit.DeploymentAdded,
+                WebServiceAudit.User(request.User),
+                added,
+                WebServiceAudit.PlacementChanges([], [WebServiceAudit.Placement(added)])),
+            transaction.Session,
+            cancellationToken);
+
         await persistCurrentWebServiceRelease(
             transaction.Session,
             CreateRelease(request, updated, deployments),
             cancellationToken);
-        return transaction.Commit(new AddWebServiceDeploymentOutcome(created.Single()));
+        return transaction.Commit(new AddWebServiceDeploymentOutcome(added));
     }
 
     private static AddWebServiceDeploymentOutcome Error(AddWebServiceDeploymentError error) => new(error);
@@ -403,8 +415,8 @@ public sealed class AddWebServiceDeploymentHandler(
         webService.Id,
         webService.ActiveRevision,
         WebServiceReleaseAction.AddDeployment,
-        request.ActorUserId.Value,
-        request.ActorEmail.Value,
+        request.User.UserId,
+        request.User.Email,
         webService.Spec,
         WebServiceDeploymentWorkflow.ToReleaseDeployments(deployments),
         null,

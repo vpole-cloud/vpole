@@ -44,7 +44,7 @@ Generator unit tests alone are not evidence that semantic template changes work.
 
 1. Model valid states and transitions in Domain, using factories or methods that preserve invariants.
 2. Add feature-owned persistence operations, migrations, indexes, and transaction boundaries. Join a caller-owned session only when a published contract requires atomic cross-feature work.
-3. Keep one Minimal API endpoint, its transport types, validator, and Mediator handler in one endpoint file.
+3. Keep one Minimal API endpoint, its transport types, validator, and Mediator handler in one endpoint file. Declare each mutating endpoint's audit actions (or exemption) and append its [tenant audit record](../../../src/features/Audit/README.md) in the mutation's transaction.
 4. Persist integration events through `Outbox.Contracts` in the same Mongo transaction as the mutation. Run external side effects from consumers after commit.
 5. Register feature services, mappings, migrations, and consumers through the feature registration entry point; keep `Pole.Server` as composition only.
 6. Add search, Kubernetes, or frontend support only when the user workflow requires it.

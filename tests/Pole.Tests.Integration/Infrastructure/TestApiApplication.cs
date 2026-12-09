@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Audit.Application;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.Backups.Application;
 using System.Reflection;
@@ -232,6 +233,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         builder.Services.AddComputeProfilesFeature();
         builder.Services.AddStorageProfilesFeature();
         builder.Services.AddWebServicesFeature();
+        builder.Services.AddAuditFeature(builder.Configuration);
         builder.Services.AddQuotasFeature(builder.Configuration);
         builder.Services.AddFeatureMigrations("pole.postgres", typeof(PostgresNameIndexesMigration).Assembly);
         builder.Services.AddFeatureMigrations("pole.redis", typeof(RedisNameIndexesMigration).Assembly);

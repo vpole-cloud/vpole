@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <WarningsAsErrors>$(WarningsAsErrors);CS8509</WarningsAsErrors>
+        <AssemblyName>Pole.Features.Audit.Application</AssemblyName>
+        <RootNamespace>Pole.Features.Audit.Application</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Pole.Features.Audit.Tests"/>
+        <InternalsVisibleTo Include="Pole.Features.Audit.Tests.Integration"/>
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="../../../shared/Observability/Observability.csproj"/>
+        <ProjectReference Include="../Audit.Contracts/Audit.Contracts.csproj"/>
+        <ProjectReference Include="../Audit.Domain/Audit.Domain.csproj"/>
+    </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="MongoDB.Driver"/>
+    </ItemGroup>
+</Project>

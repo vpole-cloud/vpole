@@ -39,6 +39,7 @@ internal sealed class WebServiceDeclarationExecution(
     PersistUpdatedWebServiceOutcome persistUpdated,
     PersistCurrentWebServiceRelease persistRelease,
     WebServiceDeclarationIngress ingressPreparation,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider clock
 )
 {
@@ -248,6 +249,15 @@ internal sealed class WebServiceDeclarationExecution(
                 service.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.ExplicitAdoptionRequired));
 
+        await appendAuditRecord(
+            WebServiceAudit.Record(
+                service,
+                WebServiceAudit.Created,
+                GitOpsActor(operation),
+                WebServiceAudit.CreationChanges(service, [(spec.FixedReplicas, compute.DisplayName)])),
+            session,
+            ct);
+
         return new GitOperationResult(service.Id, Changed: true);
     }
 
@@ -406,6 +416,20 @@ internal sealed class WebServiceDeclarationExecution(
                 current.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.PlacementChanged));
 
+        await appendAuditRecord(
+            WebServiceAudit.Record(
+                next,
+                WebServiceAudit.Updated,
+                GitOpsActor(operation),
+                [
+                    .. WebServiceAudit.ConfigurationChanges(current, next),
+                    .. WebServiceAudit.PlacementChanges(
+                        placements.Select(item => (item.FixedReplicas, item.Compute.DisplayName)).ToArray(),
+                        updated.Placements.Select(WebServiceAudit.Placement).ToArray()),
+                ]),
+            session,
+            ct);
+
         if (awaiting)
             return new GitOperationResult(current.Id, Changed: true);
 
@@ -437,4 +461,7 @@ internal sealed class WebServiceDeclarationExecution(
 
         return new GitOperationResult(current.Id, Changed: true);
     }
+
+    private static AuditActor GitOpsActor(GitOperation operation) =>
+        WebServiceAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
 }
