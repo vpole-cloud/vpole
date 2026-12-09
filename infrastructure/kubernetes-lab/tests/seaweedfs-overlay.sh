@@ -51,4 +51,26 @@ write_state ready
 if (validate_state_contract) >"${work}/rejected" 2>&1; then
     die 'A full contract missing SeaweedFS was accepted.'
 fi
-printf 'SeaweedFS overlay regression checks passed (8 cases).\n'
+grep -F "lab.sh reset full" "${work}/rejected" >/dev/null
+# A full lab created before SeaweedFS joined the contract must remain removable, so reset can replace it.
+validate_state_contract teardown
+[[ "${PROFILE}" == full && "${#PROFILE_CLUSTER_NAMES[@]}" -eq 3 ]]
+PROFILE_OVERLAYS=(monitoring cert-manager cnpg harbor buildkit unknown)
+write_state ready
+if (validate_state_contract teardown) >"${work}/rejected" 2>&1; then
+    die 'Teardown accepted an unknown overlay.'
+fi
+# down_lab, which reset uses, must take the teardown path. Every path stays inside ${work}.
+LAB_STATE_ROOT="${work}/state"
+LAB_REGISTRIES_CONFIG="${work}/state/registries.yaml"
+PROFILE_OVERLAYS=(monitoring cert-manager cnpg harbor buildkit)
+write_state ready
+: >"${LAB_REGISTRIES_CONFIG}"
+prepare_runtime() { :; }
+delete_cluster_if_present() { printf '%s\n' "$1" >>"${work}/deleted-clusters"; }
+registry_exists() { return 1; }
+network_exists() { return 1; }
+(down_lab) >"${work}/down" 2>&1 || die "Teardown of a full lab created before SeaweedFS failed: $(cat "${work}/down")"
+[[ "$(paste -sd' ' "${work}/deleted-clusters")" == 'pole-lab-default pole-lab-workload-a pole-lab-workload-b' ]]
+[[ ! -e "${LAB_STATE_FILE}" && ! -e "${LAB_REGISTRIES_CONFIG}" ]]
+printf 'SeaweedFS overlay regression checks passed (12 cases).\n'

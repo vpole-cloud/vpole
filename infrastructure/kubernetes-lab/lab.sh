@@ -824,7 +824,11 @@ read_state_profile() {
     jq --raw-output '.profile // empty' "${LAB_STATE_FILE}"
 }
 
+# Teardown accepts any full state whose overlays are known, such as a lab created before an
+# overlay joined the checked-in contract, so 'reset' can replace it. What it deletes still comes
+# from the recorded profile, targets and exact instance ownership labels, never from overlays.
 validate_state_contract() {
+    local purpose="${1:-use}"
     [[ -f "${LAB_STATE_FILE}" ]] || die "No lab state exists at '${LAB_STATE_FILE}'. Run 'lab.sh up' first."
     local schema_version
     schema_version="$(jq --raw-output '.schemaVersion // empty' "${LAB_STATE_FILE}")"
@@ -887,8 +891,10 @@ validate_state_contract() {
     if [[ "${PROFILE}" == full ]]; then
         local actual_full_overlays
         actual_full_overlays="$(jq --compact-output '.overlays | sort' "${LAB_STATE_FILE}")"
-        [[ "${actual_full_overlays}" == '["buildkit","cert-manager","cnpg","harbor","monitoring","seaweedfs"]' ]] \
-            || die "The full lab state does not contain the exact checked-in overlay contract."
+        if [[ "${actual_full_overlays}" != '["buildkit","cert-manager","cnpg","harbor","monitoring","seaweedfs"]' ]]; then
+            [[ "${purpose}" == teardown ]] \
+                || die "The full lab state does not contain the exact checked-in overlay contract. Run 'lab.sh reset full' to recreate it."
+        fi
     fi
 
     [[ "$(jq --raw-output '.registry.name' "${LAB_STATE_FILE}")" == "${LAB_REGISTRY_NAME}" ]] \
@@ -1716,7 +1722,7 @@ down_lab() {
         info "No Pole Kubernetes lab state exists; nothing to delete."
         return
     fi
-    validate_state_contract
+    validate_state_contract teardown
 
     local cluster_name
     for cluster_name in "${PROFILE_CLUSTER_NAMES[@]}"; do
