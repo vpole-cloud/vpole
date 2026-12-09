@@ -3,8 +3,8 @@
 Audit owns the tenant audit record: who changed which tenant resource, when, and which fields
 changed. Feature handlers append records through the provider-owned `AppendTenantAuditRecord`
 contract inside the same Mongo transaction as the mutation, so a rolled-back or retried
-mutation leaves no record and a committed one leaves exactly one. Reading the log (API and UI)
-is tracked separately (#143); this feature only writes it.
+mutation leaves no record and a committed one leaves exactly one. Audit also serves the reads:
+a tenant-wide history for Admins and Owners and a timeline per resource for every member.
 
 ## Recording a mutation
 
@@ -19,8 +19,13 @@ the host.
 subjects and the changes. The first subject is the resource the record belongs to; deployment,
 token or hostname actions add a second subject (for example `pole/resource-deployment`) so a
 timeline can name the exact deployment. WebService deployment subjects are named by their
-deployment target ID until the timeline (#143) resolves display names. The contract rejects a call outside a transaction and
-throws on invalid input, which aborts the caller's transaction.
+deployment target ID, and the console shows them as "deployment target <ID>". The contract
+rejects a call outside a transaction and throws on invalid input, which aborts the caller's
+transaction.
+
+A GitOps creation writes two records on purpose: `created` when the resource is prepared and
+`updated` when its configuration and placements are applied. They are separate steps, and only
+the second knows the placements.
 
 Actors are a closed hierarchy:
 
@@ -43,7 +48,40 @@ expires, even if the user later changes their address or leaves the tenant.
 
 Records expire through a TTL index on `ExpiresAtUtc`. `Audit:RetentionDays` sets the retention
 (default 365, allowed 1–3650) and applies to records written after the change. Records outlive
-the resources they describe.
+the resources they describe, and they also outlive a deleted tenant until they expire: the
+history is what explains who changed or removed it.
+
+## Reading records
+
+- `GET /api/v1/audit-records` returns the tenant history to tenant Admins and Owners. It filters by
+  `from` (inclusive) and `to` (exclusive), `actorType` with an optional `actorId` (a user,
+  credential, source or component ID), and `subjectType`.
+- `GET /api/v1/audit-records/resource?resourceType=…&resourceId=…` returns one resource's timeline
+  to any tenant member. The type and ID are query parameters because type IDs contain `/`.
+
+Both reads check the reader's current membership through `LoadTenantMember` and use that role,
+not the request's tenant context. A platform administrator without a membership receives 403;
+with one, they get exactly that role's access. Viewers and Members never receive
+`Administrators` records: visibility, tenant, expiry and the selection are all applied in the
+database, so pages never hold hidden records and never need filtering afterwards. An unknown
+resource, a hidden one and another tenant's resource all return the same empty page, and no
+read returns totals.
+
+Pages are newest first, 50 records by default and at most 200. The cursor is the last record's
+time and ID, so records with the same time are neither skipped nor repeated in an unchanged
+history. Records past `ExpiresAtUtc` are excluded before the TTL job removes them. The tenant
+history uses its tenant-and-time index for every filter: an actor or resource-type filter is
+checked against records in time order, so a rare actor over a long retention reads more of the
+tenant's index than a page shows. The order is
+for display: record times come from each server replica's clock and do not prove commit order.
+
+Resource group scoping (#139) will narrow timelines to visible groups before group roles (#141)
+are enabled. Until then every member reads every resource timeline of the tenant.
+
+The console shows the tenant history in the Activity view, hidden from Viewers and Members, and a
+resource's timeline in its Activity tab, starting with WebServices. Entries say "Change accepted",
+never "Applied", and fields without a recorded value are shown as changed. A successful change in
+the console refetches open timelines; there is no realtime topic.
 
 ## Endpoint coverage
 
@@ -55,9 +93,12 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
 ## Verification
 
 - `Audit.Tests`: catalog validation, record factory limits and redaction, BSON shape and settings.
-- `Audit.Tests.Integration`: commit, abort, failure rollback, transaction retry, indexes and an
-  index-only timeline query.
-- `tests/Pole.Tests.Integration/Audit`: endpoint coverage over the composed host.
+- `Audit.Tests.Integration`: commit, abort, failure rollback, transaction retry, indexes, paging
+  with equal times, visibility, expiry, tenant isolation, filters and the query plan of every read.
+- `tests/Pole.Tests.Integration/Audit`: endpoint coverage over the composed host, and the read API
+  for every role, platform administrators, tenant isolation, validation and deleted resources.
+- `src/api/frontend/src/modules/audit` and `ui-tests/activity.spec.ts`: console states, paging,
+  refetch, tenant and role switches, and layout.
 - `tests/Pole.Tests.Integration/WebServices/WebServiceAudit*Tests`: WebService actions through
   the API and mediator, actor types, secret markers, idempotent token revocation and records
   surviving deletion.

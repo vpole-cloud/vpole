@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Audit.Application;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ContainerRegistries.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Common;
@@ -32,7 +33,8 @@ public static class MapApi
         app.MapRealtimeEndpoints();
         var group = app.MapGroup("/api/v1").RequireTenantContext().RequireAuthorization();
 
-        group.MapGitOpsEndpoints()
+        group.MapAuditEndpoints()
+            .MapGitOpsEndpoints()
             .MapSecretEndpoints()
             .MapPrivateAccessEndpoints()
             .MapResourceGroupEndpoints()

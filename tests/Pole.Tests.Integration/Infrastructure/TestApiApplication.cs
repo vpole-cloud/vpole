@@ -81,6 +81,7 @@ public sealed class TestApiApplication : IAsyncDisposable
 
     private static readonly Assembly[] Assemblies =
     [
+        typeof(AuditFeatureRegistration).Assembly,
         typeof(GitOpsFeature).Assembly,
         typeof(BackupsFeature).Assembly,
         typeof(SecretFeature).Assembly,
@@ -342,7 +343,8 @@ public sealed class TestApiApplication : IAsyncDisposable
         app.UseMiddleware<TenantContextMiddleware>();
         app.MapGitHubCallbackEndpoints();
         var api = app.MapGroup("/api/v1").RequireTenantContext().RequireAuthorization();
-        api.MapGitOpsEndpoints()
+        api.MapAuditEndpoints()
+            .MapGitOpsEndpoints()
             .MapSecretEndpoints()
             .MapPrivateAccessEndpoints()
             .MapResourceGroupEndpoints()

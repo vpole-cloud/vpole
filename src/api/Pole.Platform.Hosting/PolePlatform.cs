@@ -81,6 +81,7 @@ public static class PolePlatform
 {
     public static Assembly[] ApplicationAssemblies =>
     [
+        typeof(AuditFeatureRegistration).Assembly,
         typeof(GitOpsFeature).Assembly,
         typeof(RealtimeFeature).Assembly,
         typeof(SecretFeature).Assembly,

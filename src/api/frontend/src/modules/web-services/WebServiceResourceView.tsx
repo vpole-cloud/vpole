@@ -25,6 +25,7 @@ import { WebServiceDomains } from './WebServiceDomains'
 import { WebServiceOperations } from './WebServiceOperations'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { WebServiceReleases } from './WebServiceReleases'
+import { ResourceActivity } from '../audit/ResourceActivity'
 
 const sectionLabels: Record<ServiceSection, string> = {
   overview: 'Overview',
@@ -35,6 +36,7 @@ const sectionLabels: Record<ServiceSection, string> = {
   builds: 'Builds',
   releases: 'Releases',
   operations: 'Operations',
+  activity: 'Activity',
 }
 
 export function WebServiceResourceView({
@@ -275,6 +277,11 @@ export function WebServiceResourceView({
       <TabPanel id={panelId} tabId="operations" activeId={section}>
         {active && section === 'operations' && (
           <WebServiceOperations id={id} active canRetry={canConfigure} />
+        )}
+      </TabPanel>
+      <TabPanel id={panelId} tabId="activity" activeId={section}>
+        {active && section === 'activity' && (
+          <ResourceActivity resourceType="pole/web-service" resourceId={id} />
         )}
       </TabPanel>
       <TabPanel id={panelId} tabId="releases" activeId={section}>

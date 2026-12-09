@@ -102,7 +102,7 @@ internal static class AuditEndpointAllowlist
         "UpdateStorageProfile",
         "UpsertTenantQuotaPolicy",
         "ValidateDeploymentTarget",
-        // SeaweedFS (#118 landed after the epic; not yet assigned)
+        // SeaweedFS (#157)
         "CreateSeaweedFSBucket",
         "CreateSeaweedFSService",
         "DeleteSeaweedFSBucket",

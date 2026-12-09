@@ -129,6 +129,147 @@
         }
       }
     },
+    "/api/v1/audit-records": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "Audit.ListTenantAuditRecords",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "From",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "To",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "ActorType",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/AuditActorKind"
+            }
+          },
+          {
+            "name": "ActorId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "SubjectType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "After",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditRecordPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit-records/resource": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "Audit.ListResourceAuditRecords",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "After",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditRecordPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/gitops/sources": {
       "post": {
         "tags": ["GitOpsSources"],
@@ -9533,6 +9674,222 @@
           }
         }
       },
+      "AuditActorDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuditActorDtoUserAuditActorDto"
+          },
+          {
+            "$ref": "#/components/schemas/AuditActorDtoCredentialAuditActorDto"
+          },
+          {
+            "$ref": "#/components/schemas/AuditActorDtoAutomationAuditActorDto"
+          },
+          {
+            "$ref": "#/components/schemas/AuditActorDtoSystemAuditActorDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "User": "#/components/schemas/AuditActorDtoUserAuditActorDto",
+            "Credential": "#/components/schemas/AuditActorDtoCredentialAuditActorDto",
+            "Automation": "#/components/schemas/AuditActorDtoAutomationAuditActorDto",
+            "System": "#/components/schemas/AuditActorDtoSystemAuditActorDto"
+          }
+        }
+      },
+      "AuditActorDtoAutomationAuditActorDto": {
+        "required": ["sourceType", "sourceId", "runId", "requestedBy"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Automation"],
+            "type": "string"
+          },
+          "sourceType": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": ["null", "string"]
+          },
+          "requestedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAuditActorDto"
+              }
+            ]
+          }
+        }
+      },
+      "AuditActorDtoCredentialAuditActorDto": {
+        "required": ["credentialType", "credentialId", "name"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Credential"],
+            "type": "string"
+          },
+          "credentialType": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AuditActorDtoSystemAuditActorDto": {
+        "required": ["component"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["System"],
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          }
+        }
+      },
+      "AuditActorDtoUserAuditActorDto": {
+        "required": ["userId", "email"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["User"],
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "email": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "AuditActorKind": {
+        "enum": ["User", "Credential", "Automation", "System"]
+      },
+      "AuditChangeDto": {
+        "required": ["field", "values"],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuditChangeValuesDto"
+              }
+            ]
+          }
+        }
+      },
+      "AuditChangeValuesDto": {
+        "required": ["before", "after"],
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": ["null", "string"]
+          },
+          "after": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "AuditRecordDto": {
+        "required": [
+          "id",
+          "actionId",
+          "occurredAtUtc",
+          "actor",
+          "subjects",
+          "changes",
+          "visibility"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "actionId": {
+            "type": "string"
+          },
+          "occurredAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActorDto"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditSubjectDto"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditChangeDto"
+            }
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/AuditRecordVisibility"
+          }
+        }
+      },
+      "AuditRecordPage": {
+        "required": ["items", "nextCursor"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecordDto"
+            }
+          },
+          "nextCursor": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "AuditRecordVisibility": {
+        "enum": ["ResourceReaders", "Administrators"]
+      },
+      "AuditSubjectDto": {
+        "required": ["type", "id", "name", "resourceGroupId"],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "AutoscalingMetricDto": {
         "required": ["type", "targetAverageUtilization"],
         "type": "object",
@@ -18825,6 +19182,18 @@
           }
         }
       },
+      "UserAuditActorDto": {
+        "required": ["userId", "email"],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "email": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "UserDto": {
         "required": ["id", "email", "firstName", "lastName", "defaultTenantId"],
         "type": "object",
@@ -19552,6 +19921,9 @@
     }
   },
   "tags": [
+    {
+      "name": "Audit"
+    },
     {
       "name": "CompleteGitHubInstallationSetup"
     },

@@ -8,7 +8,7 @@ import { TopBandPlaceholder } from '../components/TopBandPlaceholder'
 import type { useTenants } from '../hooks/useTenants'
 import { AppContext } from './AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
-import type { AppRegistry, AppServices, ResourceIdentity, Theme } from './contracts'
+import type { AppRegistry, AppServices, AppView, ResourceIdentity, Theme } from './contracts'
 import { SearchPalette } from './SearchPalette'
 import { ModuleViewBoundary } from './ModuleViewBoundary'
 
@@ -313,6 +313,8 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
   }
   const zeroTenantAccess =
     auth.authenticated && tenants.status === 'success' && tenants.items.length === 0
+  // Hides unusable views from navigation; a deep link still opens the view, which explains access.
+  const viewAvailable = (view: AppView) => view.available?.({ auth, tenant: tenantContext }) ?? true
   const permitted =
     activeView &&
     (!zeroTenantAccess || activeView.access === 'authenticated') &&
@@ -353,7 +355,9 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
             </div>
             <nav className="side-nav__menu" aria-label="Primary">
               {registry.views
-                .filter((view) => !zeroTenantAccess || view.access !== 'tenant')
+                .filter(
+                  (view) => (!zeroTenantAccess || view.access !== 'tenant') && viewAvailable(view),
+                )
                 .map((view) => (
                   <button
                     key={view.id}

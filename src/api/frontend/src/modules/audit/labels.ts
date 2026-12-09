@@ -1,0 +1,53 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { ResourceTypeRegistration } from '../../shell/contracts'
+import type { AuditActor, AuditChange, UserAuditActor } from './types'
+
+/** "pole/web-service.image-tag-changed" reads "Image tag changed"; an unknown action keeps its ID readable. */
+export function actionLabel(actionId: string) {
+  const name = actionId.slice(actionId.lastIndexOf('.') + 1)
+  if (!name || name === actionId) return actionId
+  const words = name.replace(/-/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+// Subjects that are not navigable resources. A WebService deployment is named by its target ID.
+const subjectLabels: Record<string, string> = { 'pole/resource-deployment': 'deployment target' }
+
+export function resourceTypeLabel(
+  type: string,
+  resourceTypes: readonly ResourceTypeRegistration[],
+) {
+  return (
+    resourceTypes.find((registration) => registration.id === type)?.label ??
+    subjectLabels[type] ??
+    type
+  )
+}
+
+const userLabel = (user: UserAuditActor) => user.email ?? user.userId
+
+export function actorLabel(actor: AuditActor, resourceTypes: readonly ResourceTypeRegistration[]) {
+  switch (actor.kind) {
+    case 'User':
+      return userLabel(actor)
+    case 'Credential':
+      return `${actor.name} (${resourceTypeLabel(actor.credentialType, resourceTypes)})`
+    case 'Automation': {
+      const source = `${resourceTypeLabel(actor.sourceType, resourceTypes)} ${actor.sourceId}`
+      return actor.requestedBy ? `${source}, requested by ${userLabel(actor.requestedBy)}` : source
+    }
+    case 'System':
+      return `vPole (${actor.component})`
+  }
+}
+
+/** A field without a recorded value is shown as changed; a missing side means added or removed. */
+export function changeLabel(change: AuditChange) {
+  if (!change.values) return `${change.field} changed`
+  const { before, after } = change.values
+  if (before === null) return `${change.field} set to ${after ?? ''}`
+  if (after === null) return `${change.field} removed (was ${before})`
+  return `${change.field}: ${before} → ${after}`
+}

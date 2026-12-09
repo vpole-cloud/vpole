@@ -2191,6 +2191,59 @@
 .resource-operations .panel__header {
   flex-wrap: wrap;
 }
+.resource-activity,
+.audit-records {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.audit-records .panel__header {
+  flex-wrap: wrap;
+}
+.audit-records__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.audit-record {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.audit-record__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-strong);
+}
+.audit-record__detail {
+  margin: 0;
+  color: var(--color-text-soft);
+}
+.audit-record__name {
+  color: var(--color-text-strong);
+}
+.audit-record__changes {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--color-text-soft);
+}
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
 .health-target .panel__title {
   min-width: 0;
   overflow-wrap: anywhere;

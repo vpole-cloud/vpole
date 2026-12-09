@@ -43,6 +43,8 @@ export interface AppView {
   label: string
   component: ComponentType
   access: 'public' | 'authenticated' | 'tenant'
+  /** Hides a view from navigation when the reader cannot use it; the view and server still check access. */
+  available?: (context: Pick<AppServices, 'auth' | 'tenant'>) => boolean
 }
 
 export interface ResourceTypeRegistration {

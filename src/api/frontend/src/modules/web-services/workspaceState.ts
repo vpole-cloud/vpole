@@ -19,6 +19,7 @@ export const serviceSections = [
   'builds',
   'releases',
   'operations',
+  'activity',
 ] as const
 export type ServiceSection = (typeof serviceSections)[number]
 export type ServiceTab = ResourceTab<ServiceSection>

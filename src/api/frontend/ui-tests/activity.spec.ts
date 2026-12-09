@@ -1,0 +1,155 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, test } from './support/fixtures'
+import type { FakePoleApi } from './support/fakePoleApi'
+import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { auditRecord, resourceGroup, serviceWorkspace, webService } from './support/resources'
+import { ada, alpha, emptyOverview, memberOf, noResourceGroups } from './support/world'
+
+const history = '/api/v1/audit-records'
+const view = '/?view=activity'
+const group = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
+const service = webService('svc-orders', group, { name: 'orders' })
+
+const deleted = auditRecord(
+  { id: 'svc-gone', name: 'legacy-billing', resourceGroupId: group.id },
+  {
+    id: 'audit-deleted',
+    actionId: 'pole/web-service.deletion-requested',
+    actor: {
+      kind: 'Automation',
+      sourceType: 'pole/gitops-source',
+      sourceId: 'source-platform',
+      runId: 'run-7',
+      requestedBy: null,
+    },
+    changes: [],
+  },
+)
+
+const tenantHistory = (api: FakePoleApi, items: unknown[] = [deleted]) =>
+  api.json('GET', history, { items, nextCursor: null })
+
+test.beforeEach(async ({ signIn }) => {
+  await signIn(ada)
+})
+
+test('an owner reads tenant activity, including a deleted resource', async ({ page, api }) => {
+  memberOf(api, alpha)
+  noResourceGroups(api)
+  tenantHistory(api)
+
+  await page.goto(view)
+
+  const entry = page.getByTestId('audit-record-audit-deleted')
+  await expect(entry).toContainText('Deletion requested')
+  await expect(entry).toContainText('Change accepted')
+  await expect(entry).toContainText('By GitOps source source-platform')
+  await expect(entry).toContainText('legacy-billing')
+  await expect(page.getByRole('main')).not.toContainText('Applied')
+})
+
+test('filters are sent to the server and paging follows its cursor', async ({ page, api }) => {
+  memberOf(api, alpha)
+  noResourceGroups(api)
+  api.on('GET', history, (request) =>
+    request.query.get('after') === 'cursor-2'
+      ? { body: { items: [auditRecord(service, { id: 'audit-older' })], nextCursor: null } }
+      : { body: { items: [deleted], nextCursor: 'cursor-2' } },
+  )
+
+  await page.goto(view)
+  await page.getByLabel('Actor type').selectOption('User')
+  await page.getByLabel('Actor ID').fill('user-ada')
+  await page.getByLabel('Resource type').selectOption('pole/web-service')
+  await page.getByRole('button', { name: 'Apply filters' }).click()
+  await expect
+    .poll(() => api.requestsTo('GET', history).at(-1)?.query.get('actorId'))
+    .toBe('user-ada')
+  const filtered = api.requestsTo('GET', history).at(-1)!
+  expect(filtered.query.get('actorType')).toBe('User')
+  expect(filtered.query.get('subjectType')).toBe('pole/web-service')
+
+  await page.getByRole('button', { name: 'Older activity' }).click()
+  await expect(page.getByTestId('audit-record-audit-older')).toBeVisible()
+  expect(api.requestsTo('GET', history).at(-1)!.query.get('actorId')).toBe('user-ada')
+})
+
+test('a viewer has no tenant activity view', async ({ page, api }) => {
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  emptyOverview(api)
+
+  await page.goto('/')
+
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible()
+  await expect(
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Activity' }),
+  ).toHaveCount(0)
+  expect(api.requestsTo('GET', history)).toHaveLength(0)
+})
+
+test('a refused tenant view explains who can read it', async ({ page, api }) => {
+  memberOf(api, alpha)
+  noResourceGroups(api)
+  api.problem('GET', history, 403, {
+    detail: 'The Admin tenant role or higher is required.',
+    code: 'tenant.authorization.role-required',
+  })
+
+  await page.goto(view)
+
+  await expect(page.getByRole('main')).toContainText(
+    'Tenant activity is available to tenant Admins',
+  )
+})
+
+test('a web service shows its own activity to a viewer', async ({ page, api }) => {
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  serviceWorkspace(api, group, [service])
+
+  await page.goto(`/?view=web-services&resource=${service.id}&tenant=${alpha.id}&section=activity`)
+
+  const entry = page.getByTestId(`audit-record-${service.id}-audit-1`)
+  await expect(entry).toContainText('Image tag changed')
+  await expect(entry).toContainText('image.tag: 1.27 → 1.28')
+  await expect(entry).toContainText('environmentVariables changed')
+  const [request] = api.requestsTo('GET', `${history}/resource`)
+  expect(request.query.get('resourceType')).toBe('pole/web-service')
+  expect(request.query.get('resourceId')).toBe(service.id)
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`long activity fits desktop and phone in the ${theme} theme`, async ({ page, api }) => {
+    await useTheme(page, theme)
+    memberOf(api, alpha)
+    noResourceGroups(api)
+    const long = auditRecord(
+      { id: 'svc-long', name: 'payments-gateway-'.repeat(6), resourceGroupId: group.id },
+      {
+        id: 'audit-long',
+        actor: {
+          kind: 'Credential',
+          credentialType: 'pole/web-service-deployment-token',
+          credentialId: 'token-1',
+          name: 'release-pipeline-'.repeat(5),
+        },
+        changes: [
+          {
+            field: 'image.tag',
+            values: { before: `sha256-${'a'.repeat(64)}`, after: `sha256-${'b'.repeat(64)}` },
+          },
+        ],
+      },
+    )
+    tenantHistory(api, [long, deleted])
+
+    await page.goto(view)
+    await expect(page.getByTestId('audit-record-audit-long')).toBeVisible()
+
+    for (const viewport of [desktop, mobile]) {
+      await page.setViewportSize(viewport)
+      await expectFitsViewport(page)
+      await expectReadableText(page.getByRole('main'))
+    }
+  })
