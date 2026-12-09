@@ -256,6 +256,12 @@ test.describe('every web service and resource group screen fits desktop and phon
       url: catalog + resource('operations').replace('?', '&'),
       heading: 'Operations and health',
     },
+    activity: { url: catalog + resource('activity').replace('?', '&'), heading: 'Activity' },
+    'activity as a viewer': {
+      url: catalog + resource('activity').replace('?', '&'),
+      heading: 'Activity',
+      member: { ...alpha, role: 'Viewer' },
+    },
     'group operations': { url: groupResource('operations'), heading: 'Operations and health' },
     'overview as a viewer': {
       url: catalog + resource('overview').replace('?', '&'),

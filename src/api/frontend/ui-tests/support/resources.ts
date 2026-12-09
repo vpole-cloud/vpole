@@ -272,6 +272,10 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
       },
     }))
   }
+  api.on('GET', '/api/v1/audit-records/resource', (request) => {
+    const service = services.find((item) => item.id === request.query.get('resourceId'))
+    return { body: { items: service ? [auditRecord(service)] : [], nextCursor: null } }
+  })
   api.json('GET', '/api/v1/compute-profiles/available', [])
   api.json('GET', '/api/v1/deployment-targets/available', [])
   api.json('GET', '/api/v1/source-build-configurations', [])
@@ -406,3 +410,28 @@ export const storageProfile = {
   sizeLimits: { minSizeGb: 1, maxSizeGb: 500 },
   revision: 1,
 }
+
+/** An accepted image tag change of `service` by ada; `changes` vary the action, actor or fields. */
+export const auditRecord = (
+  service: { id: string; name: string; resourceGroupId: string },
+  changes: Record<string, unknown> = {},
+) => ({
+  id: `${service.id}-audit-1`,
+  actionId: 'pole/web-service.image-tag-changed',
+  occurredAtUtc: created,
+  actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+  subjects: [
+    {
+      type: 'pole/web-service',
+      id: service.id,
+      name: service.name,
+      resourceGroupId: service.resourceGroupId,
+    },
+  ],
+  changes: [
+    { field: 'image.tag', values: { before: '1.27', after: '1.28' } },
+    { field: 'environmentVariables', values: null },
+  ],
+  visibility: 'ResourceReaders',
+  ...changes,
+})

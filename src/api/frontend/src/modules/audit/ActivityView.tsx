@@ -1,0 +1,121 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useState, type FormEvent } from 'react'
+import { useApiScope } from '../../data/useApiScope'
+import { useAppServices } from '../../shell/AppContext'
+import { Button, EmptyState, Field } from '../../ui/components'
+import { auditApi } from './api'
+import { AuditRecordList } from './AuditRecordList'
+import type { AuditActorKind, TenantAuditFilter } from './types'
+import { canReadTenantActivity } from './access'
+
+const actorKinds: readonly AuditActorKind[] = ['User', 'Credential', 'Automation', 'System']
+
+/** Tenant-wide audit history for Admins and Owners, including deleted resources until records expire. */
+export function ActivityView() {
+  const { api, tenant } = useAppServices()
+  const scope = useApiScope(api)
+  const role = tenant.active?.role
+  if (!canReadTenantActivity(role))
+    return (
+      <section className="panel">
+        <h1>Activity</h1>
+        <EmptyState title="Activity unavailable">
+          Tenant activity is available to tenant Admins and Owners.
+        </EmptyState>
+      </section>
+    )
+  // Filters and pages belong to one reader, tenant and role.
+  return <TenantActivity key={`${scope.identity}:${role}`} role={role} />
+}
+
+function TenantActivity({ role }: { role: string | undefined }) {
+  const { api } = useAppServices()
+  const scope = useApiScope(api)
+  const [filter, setFilter] = useState<TenantAuditFilter>({})
+  const client = auditApi(api.baseUrl, scope.credential, api.tenantId)
+  return (
+    <section className="panel" aria-label="Tenant activity">
+      <h1>Activity</h1>
+      <ActivityFilters onApply={setFilter} />
+      <AuditRecordList
+        key={JSON.stringify(filter)}
+        label="Tenant activity"
+        queryKey={['tenant', role, filter]}
+        load={(after, signal) => client.tenant(filter, after, signal)}
+        deniedMessage="Tenant activity is available to tenant Admins and Owners."
+        emptyMessage="No accepted changes match these filters."
+      />
+    </section>
+  )
+}
+
+function ActivityFilters({ onApply }: { onApply: (filter: TenantAuditFilter) => void }) {
+  const { resourceTypes } = useAppServices()
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [actorType, setActorType] = useState<AuditActorKind | ''>('')
+  const [actorId, setActorId] = useState('')
+  const [subjectType, setSubjectType] = useState('')
+  const toUtc = (value: string) => (value ? new Date(value).toISOString() : undefined)
+  const invalidRange = Boolean(from && to && new Date(from) >= new Date(to))
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (invalidRange) return
+    onApply({
+      from: toUtc(from),
+      to: toUtc(to),
+      actorType: actorType || undefined,
+      actorId: actorType && actorId.trim() ? actorId.trim() : undefined,
+      subjectType: subjectType || undefined,
+    })
+  }
+  return (
+    <form className="activity-filters" aria-label="Activity filters" onSubmit={submit}>
+      <Field label="From">
+        <input
+          type="datetime-local"
+          value={from}
+          onChange={(event) => setFrom(event.target.value)}
+        />
+      </Field>
+      <Field label="To" hint={invalidRange ? 'Choose a time after From.' : undefined}>
+        <input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} />
+      </Field>
+      <Field label="Actor type">
+        <select
+          value={actorType}
+          onChange={(event) => setActorType(event.target.value as AuditActorKind | '')}
+        >
+          <option value="">Any actor</option>
+          {actorKinds.map((kind) => (
+            <option key={kind} value={kind}>
+              {kind}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Actor ID" hint="User, credential, source or component ID.">
+        <input
+          value={actorId}
+          disabled={!actorType}
+          onChange={(event) => setActorId(event.target.value)}
+        />
+      </Field>
+      <Field label="Resource type">
+        <select value={subjectType} onChange={(event) => setSubjectType(event.target.value)}>
+          <option value="">Any resource</option>
+          {resourceTypes.map((type) => (
+            <option key={type.id} value={type.id}>
+              {type.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Button type="submit" variant="primary" disabled={invalidRange}>
+        Apply filters
+      </Button>
+    </form>
+  )
+}

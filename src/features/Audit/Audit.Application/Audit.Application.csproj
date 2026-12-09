@@ -12,11 +12,17 @@
         <InternalsVisibleTo Include="Pole.Features.Audit.Tests.Integration"/>
     </ItemGroup>
     <ItemGroup>
+        <ProjectReference Include="../../../shared/helpers/ASP/ASP.csproj"/>
+        <ProjectReference Include="../../../shared/Mediator/Mediator.csproj"/>
+        <ProjectReference Include="../../../shared/Multitenancy/Multitenancy.csproj"/>
         <ProjectReference Include="../../../shared/Observability/Observability.csproj"/>
+        <ProjectReference Include="../../../shared/Validation/Validation.csproj"/>
+        <ProjectReference Include="../../Tenants/Tenants.Contracts/Tenants.Contracts.csproj"/>
         <ProjectReference Include="../Audit.Contracts/Audit.Contracts.csproj"/>
         <ProjectReference Include="../Audit.Domain/Audit.Domain.csproj"/>
     </ItemGroup>
     <ItemGroup>
+        <PackageReference Include="FluentValidation"/>
         <PackageReference Include="MongoDB.Driver"/>
     </ItemGroup>
 </Project>

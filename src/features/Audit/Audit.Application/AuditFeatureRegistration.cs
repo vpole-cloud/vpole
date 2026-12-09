@@ -1,12 +1,17 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.Features.Audit.Application.Endpoints;
 using Pole.Features.Audit.Application.Mongo;
+using Pole.Features.Audit.Application.Reads;
 using Pole.Features.Audit.Application.Records;
 using Pole.Features.Audit.Contracts;
 
@@ -40,6 +45,16 @@ public static class AuditFeatureRegistration
         services.TryAddSingleton<AppendTenantAuditRecord>(serviceProvider => serviceProvider
             .GetRequiredService<MongoAppendTenantAuditRecord>()
             .InvokeAsync);
+        services.TryAddSingleton<LoadAuditRecordPage>();
         return services;
+    }
+
+    /// <summary>Maps the audit reads under a tenant-scoped, authenticated group.</summary>
+    public static IEndpointRouteBuilder MapAuditEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("/audit-records").WithTags("Audit");
+        group.MapListTenantAuditRecords();
+        group.MapListResourceAuditRecords();
+        return endpoints;
     }
 }

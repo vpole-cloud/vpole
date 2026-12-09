@@ -19,6 +19,7 @@ export async function invalidateWebServiceState(
     ['health'],
     ['endpoints'],
     ['runtime-discovery'],
+    ['audit-records'],
     ...extra,
   ]
   await Promise.all(

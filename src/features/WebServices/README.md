@@ -188,6 +188,9 @@ Replays record nothing: a repeated delete of a service already deleting, a repla
 promotion, and a repeated token revocation, which keeps the original revocation details. Token
 issue and revocation run in a transaction, and the raw token is returned only after commit.
 
+The service's Activity tab shows these records to every tenant member; console changes to the
+service refetch it. See the [tenant audit log](../Audit/README.md#reading-records).
+
 ## Audit commands
 
 ```bash
