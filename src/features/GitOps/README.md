@@ -1,16 +1,15 @@
 # Repository GitOps
 
-Pole synchronizes tenant-owned GitHub repository sources through thirteen providers:
+Pole synchronizes tenant-owned GitHub repository sources through fourteen providers:
 ResourceGroup, IsolationScope, Secret, SecretBinding, WebService, PostgresCluster, RedisService,
-FunctionApp, ResourceConnection, DomainZone, HostnameBinding, SourceRepository and SourceBuildConfiguration. The durable worker, polling, signed push webhooks and dependency recovery use
+SeaweedFSService, FunctionApp, ResourceConnection, DomainZone, HostnameBinding, SourceRepository and SourceBuildConfiguration. The durable worker, polling, signed push webhooks and dependency recovery use
 phase-aware managed configuration planning. Every poll and Sync checks drift, including unchanged
 commits, repairs mutable configuration and records verified no-op without business revisions,
 resource events or releases.
 
-The [canonical repository contract](docs/repository-contracts.md) contains the thirteen-kind
-coverage matrix, supported YAML schemas and examples, identity rules, catalog policy and phase
-semantics. The [authoring examples](examples/README.md) provide minimal, complete thirteen-kind
-and isolated lifecycle snapshots within the same #88/#98 PR.
+The [canonical repository contract](docs/repository-contracts.md) contains the coverage matrix, supported YAML schemas and examples, identity rules, catalog policy and phase
+semantics. The [authoring examples](examples/README.md) provide minimal, complete thirteen core kind,
+SeaweedFS and isolated lifecycle snapshots within the same #88/#98 PR.
 
 ## Compilation boundary
 
@@ -247,7 +246,7 @@ full configuration applied; Configure verifies managed fields while preserving c
 and server credentials.
 
 The lifecycle API implements pause/resume, guarded deletion, adoption, prune, explicit replacement/rename,
-repository relocation and terminal detach for all thirteen providers. Detach uses an inventory-only
+repository relocation and terminal detach for all fourteen providers. Detach uses an inventory-only
 preview and works before any successful Git fetch. Confirmation is the sole durable entrypoint for
 reviewed intents; there is no separate detach command. Pause retains manual-write guards, while
 detach returns control after the complete inventory is released.

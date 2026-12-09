@@ -12,6 +12,7 @@ const topics = {
   'pole/web-service': 'web-services',
   'pole/postgresql': 'postgres',
   'pole/redis': 'redis',
+  'pole/seaweedfs': 'seaweedfs',
 } as const
 const providerTopic = (type: string) =>
   Object.hasOwn(topics, type) ? topics[type as keyof typeof topics] : undefined

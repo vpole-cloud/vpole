@@ -57,7 +57,9 @@ public sealed class SecretProjectionTargetTests
             "test",
             ["username", "password"],
             fixture.Binding,
+            "credentials",
             KubernetesSecretType.BasicAuthentication,
+            ManagedSecretSharing.Shareable,
             DateTime.UtcNow);
 
         async Task Apply(string password) => Assert.IsType<SecretProjectionTargetSucceeded>(

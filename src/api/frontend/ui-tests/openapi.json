@@ -8173,6 +8173,653 @@
         }
       }
     },
+    "/api/v1/seaweedfs": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "operationId": "ListSeaweedFS",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceGroupId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageNumber",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSeaweedFSOutcome"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["SeaweedFS"],
+        "operationId": "CreateSeaweedFSService",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSeaweedFSServiceRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSeaweedFSServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "operationId": "GetSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["SeaweedFS"],
+        "operationId": "UpdateSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSeaweedFSServiceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["SeaweedFS"],
+        "operationId": "DeleteSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ExpectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/capacity": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "operationId": "GetSeaweedFSCapacity",
+        "parameters": [
+          {
+            "name": "Mode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SeaweedFSMode"
+            }
+          },
+          {
+            "name": "SizeGb",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "UsesExistingPostgres",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSeaweedFSCapacityOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/restore": {
+      "post": {
+        "tags": ["SeaweedFS"],
+        "operationId": "RestoreSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreSeaweedFSServiceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/credentials": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "operationId": "GetSeaweedFSCredentials",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSCredentialsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/buckets": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "operationId": "ListSeaweedFSBuckets",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SeaweedFSBucketDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["SeaweedFS"],
+        "operationId": "CreateSeaweedFSBucket",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSeaweedFSBucketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSBucketDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/buckets/{BucketId}": {
+      "delete": {
+        "tags": ["SeaweedFS"],
+        "operationId": "DeleteSeaweedFSBucket",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "BucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ExpectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSBucketDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/buckets/{BucketId}/restore": {
+      "post": {
+        "tags": ["SeaweedFS"],
+        "operationId": "RestoreSeaweedFSBucket",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "BucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreSeaweedFSBucketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSBucketDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/buckets/{BucketId}/rotate-credentials": {
+      "post": {
+        "tags": ["SeaweedFS"],
+        "operationId": "RotateSeaweedFSBucketCredentials",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "BucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateSeaweedFSBucketCredentialsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSBucketDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/buckets/{BucketId}/credentials": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "operationId": "GetSeaweedFSBucketCredentials",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "BucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSCredentialsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/resource-connections": {
       "post": {
         "tags": ["ResourceConnections"],
@@ -8495,6 +9142,43 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GetSupportedPostgresVersionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/postgres/managed-database-candidates": {
+      "get": {
+        "tags": ["postgres"],
+        "operationId": "GetPostgresManagedDatabaseCandidates",
+        "parameters": [
+          {
+            "name": "DeploymentTargetId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PostgresManagedDatabaseCandidate"
+                  }
                 }
               }
             }
@@ -10142,7 +10826,8 @@
           "storageProfileId",
           "computeProfileId",
           "password",
-          "placement"
+          "placement",
+          "replicationMode"
         ],
         "type": "object",
         "properties": {
@@ -10174,6 +10859,9 @@
           },
           "placement": {
             "$ref": "#/components/schemas/FSharpOptionOfPlacementRequest"
+          },
+          "replicationMode": {
+            "$ref": "#/components/schemas/FSharpOptionOfPostgresReplicationMode"
           }
         }
       },
@@ -10543,6 +11231,61 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CreateSeaweedFSBucketBody": {
+        "required": ["name"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateSeaweedFSServiceRequestBody": {
+        "required": ["name", "resourceGroupId", "spec", "tags"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SeaweedFSSpecDto"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "computeProfileId": {
+            "type": ["null", "string"]
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlacementRequest"
+              }
+            ]
+          }
+        }
+      },
+      "CreateSeaweedFSServiceResponse": {
+        "required": ["seaweedFSId", "placement"],
+        "type": "object",
+        "properties": {
+          "seaweedFSId": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -11529,6 +12272,9 @@
           }
         }
       },
+      "FSharpOptionOfPostgresReplicationMode": {
+        "enum": ["Asynchronous", "SynchronousHa", null]
+      },
       "FSharpOptionOfSearchOperationalStatusDto": {
         "required": ["status", "failureCode"],
         "type": ["null", "object"],
@@ -12507,6 +13253,22 @@
           }
         }
       },
+      "GetSeaweedFSCapacityOutcome": {
+        "required": ["storageGb", "workloadInstances"],
+        "type": "object",
+        "properties": {
+          "storageGb": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "workloadInstances": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
       "GetSupportedPostgresVersionsResponse": {
         "required": ["from", "to"],
         "type": "object",
@@ -13301,6 +14063,33 @@
           }
         }
       },
+      "ListSeaweedFSOutcome": {
+        "required": ["items", "totalCount", "pageNumber", "pageSize"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeaweedFSServiceDto"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
       "NetworkPolicyEnforcement": {
         "enum": ["Unknown", "Supported", "Unsupported"]
       },
@@ -13977,7 +14766,7 @@
         }
       },
       "PostgresClusterSpecDto": {
-        "required": ["instances", "storage", "storageProfileId", "version"],
+        "required": ["instances", "storage", "storageProfileId", "version", "replicationMode"],
         "type": "object",
         "properties": {
           "instances": {
@@ -13997,8 +14786,51 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          },
+          "replicationMode": {
+            "$ref": "#/components/schemas/PostgresReplicationMode"
           }
         }
+      },
+      "PostgresManagedDatabaseCandidate": {
+        "required": [
+          "id",
+          "name",
+          "deploymentTargetId",
+          "resourceGroupId",
+          "isolationScopeId",
+          "instances",
+          "replicationMode"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deploymentTargetId": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "isolationScopeId": {
+            "type": "string"
+          },
+          "instances": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "replicationMode": {
+            "type": "string"
+          }
+        }
+      },
+      "PostgresReplicationMode": {
+        "enum": ["Asynchronous", "SynchronousHa"]
       },
       "PreviewDesiredAddress": {
         "required": ["kind", "name"],
@@ -15869,6 +16701,28 @@
           }
         }
       },
+      "RestoreSeaweedFSBucketBody": {
+        "required": ["expectedRevision"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "RestoreSeaweedFSServiceBody": {
+        "required": ["expectedRevision"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
       "ResumeRepositorySourceBody": {
         "required": ["expectedRevision"],
         "type": "object",
@@ -16043,6 +16897,17 @@
           }
         }
       },
+      "RotateSeaweedFSBucketCredentialsBody": {
+        "required": ["expectedRevision"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
       "RotateSecretBody": {
         "required": ["expectedVersion", "values"],
         "type": "object",
@@ -16186,6 +17051,157 @@
           }
         }
       },
+      "SeaweedFSBucketDto": {
+        "required": [
+          "id",
+          "seaweedFSId",
+          "name",
+          "secretId",
+          "revision",
+          "lifecycle",
+          "deletionDeadlineUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "seaweedFSId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secretId": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/SeaweedFSLifecycleState"
+          },
+          "deletionDeadlineUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
+      "SeaweedFSCredentialsDto": {
+        "required": ["accessKey", "secretKey"],
+        "type": "object",
+        "properties": {
+          "accessKey": {
+            "type": "string"
+          },
+          "secretKey": {
+            "type": "string"
+          }
+        }
+      },
+      "SeaweedFSLifecycleState": {
+        "enum": ["Prepared", "Active", "Deleting", "Purging", "Deleted"]
+      },
+      "SeaweedFSMode": {
+        "enum": ["SingleNode", "Replicated"]
+      },
+      "SeaweedFSServiceDto": {
+        "required": [
+          "id",
+          "name",
+          "resourceGroupId",
+          "spec",
+          "tags",
+          "placement",
+          "revision",
+          "lifecycle",
+          "deletionDeadlineUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SeaweedFSSpecDto"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlacementSummaryDto"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/SeaweedFSLifecycleState"
+          },
+          "deletionDeadlineUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
+          }
+        }
+      },
+      "SeaweedFSSpecDto": {
+        "required": ["mode", "storage"],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/SeaweedFSMode"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/SeaweedFSStorageDto"
+          },
+          "existingPostgresId": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "SeaweedFSStorageDto": {
+        "required": ["sizeGb", "storageProfileId"],
+        "type": "object",
+        "properties": {
+          "sizeGb": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "storageProfileId": {
+            "type": "string"
+          }
+        }
+      },
       "SecretBindingDto": {
         "required": [
           "id",
@@ -16250,7 +17266,7 @@
         }
       },
       "SecretManagedOwnerMetadata": {
-        "required": ["resourceType", "resourceId", "bindingId"],
+        "required": ["resourceType", "resourceId", "bindingId", "purpose", "sharingPolicy"],
         "type": "object",
         "properties": {
           "resourceType": {
@@ -16260,6 +17276,12 @@
             "type": "string"
           },
           "bindingId": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "sharingPolicy": {
             "type": "string"
           }
         }
@@ -17462,7 +18484,13 @@
         }
       },
       "UpdatePostgresClusterRequestBody": {
-        "required": ["expectedRevision", "instances", "storage", "computeProfileId"],
+        "required": [
+          "expectedRevision",
+          "instances",
+          "storage",
+          "computeProfileId",
+          "replicationMode"
+        ],
         "type": "object",
         "properties": {
           "expectedRevision": {
@@ -17478,6 +18506,9 @@
           },
           "computeProfileId": {
             "$ref": "#/components/schemas/FSharpOptionOfstring"
+          },
+          "replicationMode": {
+            "$ref": "#/components/schemas/FSharpOptionOfPostgresReplicationMode"
           }
         }
       },
@@ -17549,6 +18580,23 @@
         "properties": {
           "description": {
             "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UpdateSeaweedFSServiceBody": {
+        "required": ["expectedRevision", "tags"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           },
           "tags": {
             "type": "array",
@@ -18569,6 +19617,9 @@
     },
     {
       "name": "Search"
+    },
+    {
+      "name": "SeaweedFS"
     },
     {
       "name": "Secrets"

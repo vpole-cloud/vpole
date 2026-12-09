@@ -26,6 +26,7 @@ internal static class NamedCatalogTestData
     public const string ProfileName = "small";
     public const string RedisStorageProfileId = "507f1f77bcf86cd799439096";
     public const string PostgresStorageProfileId = "507f1f77bcf86cd799439095";
+    public const string SeaweedFSStorageProfileId = "6a700026b213917a38c380a4";
 
     public static void ConfigureIsolatedApi(IServiceCollection services)
     {
@@ -66,7 +67,8 @@ internal static class NamedCatalogTestData
             AllowedResourceTypes = profile.AllowedResourceTypes
                 .Add("pole/redis")
                 .Add("pole/postgresql")
-                .Add("pole/function-app"),
+                .Add("pole/function-app")
+                .Add("pole/seaweedfs"),
         };
         await profiles.ReplaceOneAsync(item => item.Id == profile.Id, profile);
         await fixture.Database
@@ -95,6 +97,7 @@ internal static class NamedCatalogTestData
                  {
                      (RedisStorageProfileId, "redis-storage", "pole/redis"),
                      (PostgresStorageProfileId, "postgres-storage", "pole/postgresql"),
+                     (SeaweedFSStorageProfileId, "seaweedfs-storage", "pole/seaweedfs"),
                  })
         {
             var storage = TestData.SeedStorageProfile(id, isDefault: false) with
