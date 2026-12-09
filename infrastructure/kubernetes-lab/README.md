@@ -210,6 +210,11 @@ Focused profiles select it explicitly:
 bash infrastructure/kubernetes-lab/tests/seaweedfs-overlay.sh
 ```
 
+A full lab created before SeaweedFS joined this contract is rejected: `up` reports different
+overlays, and `status`, `verify`, `audit-tests` and `clean-tests` report an overlay-contract error.
+Both name `./infrastructure/kubernetes-lab/lab.sh reset full`, which replaces it: teardown accepts
+the earlier overlay set but still requires the recorded ownership labels.
+
 The overlay provides the controller and CRDs. Workload data is created only by a feature or an
 acceptance fixture. It does not provision shared object-storage credentials or buckets.
 

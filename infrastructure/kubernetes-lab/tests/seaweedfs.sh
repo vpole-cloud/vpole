@@ -38,6 +38,7 @@ cleanup() {
     fi
     if [[ "${cluster_created}" == true ]]; then
         if [[ "${status}" -ne 0 ]]; then
+            k get nodes -o wide >&2 || true
             k get pods -o wide >&2 || true
             k get seaweeds,buckets,s3identities,s3credentials,s3policies,s3policybindings -o json 2>/dev/null \
                 | jq 'del(.items[].status.accessKey)' >"${work}/failure-resources.json" || true
@@ -170,6 +171,15 @@ expect() {
     actual="$(s3 "${identity}" "$@")"
     [[ "${actual}" == "${expected}" ]] || die "S3 ${identity} ${*: -1}: expected HTTP ${expected}, got ${actual}."
 }
+# Ready reports what the operator applied; each S3 gateway loads identities and policies shortly afterwards.
+await_status() {
+    local expected="$1" identity="$2" url="$3" description="$4"
+    for _ in {1..30}; do
+        [[ "$(s3 "${identity}" "${url}")" == "${expected}" ]] && return
+        sleep 1
+    done
+    die "${description} after 30 seconds."
+}
 endpoint="http://127.0.0.1:${port}"
 printf 'operator-acceptance-%s' "${run_id}" >"${work}/payload"
 expect 200 owner -X PUT --data-binary "@${work}/payload" "${endpoint}/retired-bucket/object"
@@ -197,13 +207,8 @@ rm -f "${work}/desired-key.json" "${work}/observed-key.json"
 [[ "${converged}" == true ]] || die 'Projected credential rotation did not converge to its current access key.'
 credential owner
 cp "${work}/owner.conf" "${work}/owner-new.conf"
-expect 200 owner-new "${endpoint}/retired-bucket/object"
-revoked=false
-for _ in {1..30}; do
-    if [[ "$(s3 owner-old "${endpoint}/retired-bucket/object")" == 403 ]]; then revoked=true; break; fi
-    sleep 1
-done
-[[ "${revoked}" == true ]] || die 'Rotated key retained access after 30 seconds.'
+await_status 200 owner-new "${endpoint}/retired-bucket/object" 'Rotated key was not accepted'
+await_status 403 owner-old "${endpoint}/retired-bucket/object" 'Rotated key retained access'
 expect 200 owner-new "${endpoint}/retired-bucket/object"
 # Native Admin may create/manage a separate bucket; the new managed key stays bucket-scoped.
 expect 200 admin -X PUT "${endpoint}/admin-bucket"
@@ -281,6 +286,19 @@ PYBEFORE
     lost_node="${candidate_node}"
     [[ "${lost_node}" == "k3d-${cluster}-agent-"* ]] || die 'Refusing to power off a node outside the isolated worker set.'
     validate_cluster_container_ownership "${cluster}"
+    # A restarted node must keep its address: k3s rejoins with the InternalIP its Node records and
+    # stops when no interface owns it. Rootless Podman otherwise allocates the next free address.
+    lost_network="$(run_container inspect "${lost_node}" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}')"
+    lost_network="${lost_network% }"
+    [[ "${lost_network}" == "k3d-${cluster}" ]] || die 'The isolated worker is not attached to exactly its cluster network.'
+    lost_ip="$(run_container inspect "${lost_node}" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')"
+    [[ "${lost_ip}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die 'The isolated worker has no single IPv4 node address.'
+    lost_alias_names="$(run_container inspect "${lost_node}" --format '{{range .NetworkSettings.Networks}}{{range .Aliases}}{{.}} {{end}}{{end}}')"
+    read -ra lost_alias_list <<<"${lost_alias_names}"
+    lost_aliases=()
+    for alias in "${lost_alias_list[@]}"; do
+        lost_aliases+=(--alias "${alias}")
+    done
     info "Simulating abrupt loss of the isolated metadata primary worker."
     run_container kill --signal KILL "${lost_node}" >/dev/null
     # Route directly to a surviving gateway; port-forward is only transport, not isolation proof.
@@ -349,7 +367,11 @@ PYBEFORE
     printf '%s\n' "${repair_recovery}" >"${work}/recovery-mode"
     info "Two-copy restoration verified before worker restart (${repair_recovery})."
     # Only after the two-worker repair proof, return the same old runtime for restoration/prune tests.
+    run_container network disconnect --force "${lost_network}" "${lost_node}" >/dev/null
+    run_container network connect --ip "${lost_ip}" "${lost_aliases[@]}" "${lost_network}" "${lost_node}" >/dev/null
     run_container start "${lost_node}" >/dev/null
+    [[ "$(run_container inspect "${lost_node}" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')" == "${lost_ip}" ]] \
+        || die 'The restarted isolated worker did not keep its node address.'
     lost_node=''
     k wait --for=condition=Ready cluster/store-metadata --timeout=5m
     k wait --for=condition=Ready seaweed/store --timeout=5m
@@ -397,6 +419,7 @@ info 'Native gateway retirement pruned Deployment/Service/pods and restoration p
 render retire
 k wait --for=condition=Ready s3policybinding/retire --timeout=180s
 for identity in owner-new extra; do
+    await_status 403 "${identity}" "${endpoint}/retired-bucket/object" "Retired bucket stayed readable for ${identity}"
     expect 403 "${identity}" "${endpoint}/retired-bucket/object"
     expect 403 "${identity}" -X PUT --data-binary "@${work}/payload" "${endpoint}/retired-bucket/blocked"
     expect 403 "${identity}" -X DELETE "${endpoint}/retired-bucket/object"
