@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Tokens;
+using Pole.Database;
+using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
@@ -18,37 +21,64 @@ public sealed record RevokeWebServiceDeploymentTokenRequest(
     [FromRoute] string Id,
     [FromRoute] string TokenId,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default
+    CurrentUser User
 ) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantWriteOperation;
 
 public union RevokeWebServiceDeploymentTokenOutcome(
     RevokeWebServiceDeploymentTokenResponse,
-    WebServiceDeploymentTokenNotFound);
+    WebServiceDeploymentTokenNotFound,
+    WebServiceNotFound);
 
 public sealed record RevokeWebServiceDeploymentTokenResponse(
     string Id
 );
 
 public sealed class RevokeWebServiceDeploymentTokenHandler(
-    Tokens.RevokeWebServiceDeploymentTokenOutcome revokeToken
+    LoadWebServiceById loadWebService,
+    Tokens.RevokeWebServiceDeploymentTokenOutcome revokeToken,
+    AppendTenantAuditRecord appendAuditRecord,
+    RunMongoOutcomeTransaction<RevokeWebServiceDeploymentTokenOutcome> runTransaction,
+    TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<RevokeWebServiceDeploymentTokenRequest, RevokeWebServiceDeploymentTokenOutcome>
 {
     public async Task<RevokeWebServiceDeploymentTokenOutcome> HandleAsync(
         RevokeWebServiceDeploymentTokenRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await revokeToken(
-            request.TenantId,
-            request.Id,
-            request.TokenId,
-            request.ActorUserId.Value,
-            DateTime.UtcNow,
+        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return new WebServiceNotFound(request.Id);
+
+        var response = new RevokeWebServiceDeploymentTokenResponse(request.TokenId);
+        return await runTransaction(
+            async (transaction, ct) =>
+            {
+                var result = await revokeToken(
+                    new RevokeWebServiceDeploymentTokenCommand(
+                        request.TenantId,
+                        request.Id,
+                        request.TokenId,
+                        request.User.UserId,
+                        timeProvider.GetUtcNow().UtcDateTime),
+                    transaction.Session,
+                    ct);
+                if (result is WebServiceDeploymentTokenNotFound missing)
+                    return transaction.Abort(missing);
+
+                // Repeating a revocation keeps the original details and records nothing.
+                if (result is WebServiceDeploymentTokenRevoked revoked)
+                    await appendAuditRecord(
+                        WebServiceAudit.Record(
+                            webService,
+                            WebServiceAudit.DeploymentTokenRevoked,
+                            WebServiceAudit.User(request.User),
+                            secondary: WebServiceAudit.TokenSubject(revoked.Token)),
+                        transaction.Session,
+                        ct);
+
+                return transaction.Commit(response);
+            },
             cancellationToken);
-        return result switch
-        {
-            WebServiceDeploymentTokenRevoked => new RevokeWebServiceDeploymentTokenResponse(request.TokenId),
-            WebServiceDeploymentTokenNotFound error => error,
-        };
     }
 }
 
@@ -77,9 +107,11 @@ public static class RevokeWebServiceDeploymentTokenEndpoint
                     {
                         RevokeWebServiceDeploymentTokenResponse => Results.NoContent(),
                         WebServiceDeploymentTokenNotFound error => MapError(error),
+                        WebServiceNotFound error => MapError(error),
                     });
                 })
             .WithName("RevokeWebServiceDeploymentToken")
+            .WithAuditActions(WebServiceAudit.DeploymentTokenRevoked)
             .Produces(StatusCodes.Status204NoContent);
         return app;
     }

@@ -160,6 +160,7 @@ internal sealed class WebServiceDeclarationLifecycle(
                                 item.Compute.ComputeProfileId,
                                 item.Compute.ComputeProfileRevision)))
                         .ToArray()),
+                WebServiceAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority,
                 connections),
             session,

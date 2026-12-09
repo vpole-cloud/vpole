@@ -41,6 +41,7 @@ public static class WebServicesFeatureRegistration
                 SecretConsumerValueAccess.ProjectionOnly));
         services.AddSingleton(new RealtimeTopic("web-services", RealtimeScope.Tenant));
         services.AddSingleton<SearchSourceType>(WebServiceSearchProjection.SourceType);
+        services.AddSingleton(WebServiceAudit.Actions);
         services.AddWebServicePersistence();
         services.AddScoped<IHostnameBindingWorkloadCapability, WebServiceHostnameAttachmentCapability>();
         services.AddSingleton(
@@ -54,6 +55,8 @@ public static class WebServicesFeatureRegistration
         services.AddOutcomeTransaction<RedeployWebServiceOutcome>();
         services.AddOutcomeTransaction<UpdateWebServiceImageTagOutcome>();
         services.AddOutcomeTransaction<RetryWebServiceDeploymentOutcome>();
+        services.AddOutcomeTransaction<Endpoints.DeploymentTokens.CreateWebServiceDeploymentTokenOutcome>();
+        services.AddOutcomeTransaction<Endpoints.DeploymentTokens.RevokeWebServiceDeploymentTokenOutcome>();
         services.AddOutcomeTransaction<FinalizeWebServiceDeletionOutcome>();
         services.AddOutcomeTransaction<CompleteWebServiceDeploymentOutcome>();
         services.TryAddScoped<WebServiceSourceBuildDeploymentService>();

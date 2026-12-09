@@ -21,6 +21,7 @@ public sealed class WebServiceSourceBuildDeploymentService(
     BeginSourceBuildPromotion beginPromotion,
     CompleteSourceBuildPromotion completePromotion,
     PersistCurrentWebServiceRelease persistRelease,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider clock
 )
 {
@@ -126,6 +127,24 @@ public sealed class WebServiceSourceBuildDeploymentService(
             if (write is not WebServiceUpdateAccepted)
                 return transaction.Abort(
                     new SourceBuildWebServiceDeploymentError(new SourceBuildWebServiceUpdateConflict(service.Id)));
+
+            await appendAuditRecord(
+                WebServiceAudit.Record(
+                    next,
+                    WebServiceAudit.SourceBuildPromoted,
+                    WebServiceAudit.SourceBuild(
+                        request.Authority.ConfigurationId,
+                        request.BuildJobId,
+                        request.ActorUserId,
+                        request.ActorEmail),
+                    [
+                        AuditChange.WithValues(
+                            WebServiceAudit.ImageTagField,
+                            service.Spec.Image.ResolvedImage?.Tag,
+                            request.Image.Tag),
+                    ]),
+                session,
+                ct);
 
             var release = WebServiceReleaseFactory.CreatePending(
                 request.TenantId,

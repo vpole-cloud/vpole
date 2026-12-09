@@ -143,6 +143,13 @@ internal static class WebServiceDeploymentTokenFilters
         ByWebService(tenantId, webServiceId),
         Builders<WebServiceDeploymentToken>.Filter.Eq(item => item.Id, tokenId));
 
+    public static FilterDefinition<WebServiceDeploymentToken> ActiveById(
+        string tenantId,
+        string webServiceId,
+        string tokenId) => Builders<WebServiceDeploymentToken>.Filter.And(
+        ById(tenantId, webServiceId, tokenId),
+        Builders<WebServiceDeploymentToken>.Filter.Eq(item => item.RevokedAtUtc, null));
+
     // The unguessable token establishes tenant context; all subsequent access is tenant fenced.
     public static FilterDefinition<WebServiceDeploymentToken> ByTokenHash(string tokenHash) =>
         Builders<WebServiceDeploymentToken>.Filter.Eq(item => item.TokenHash, tokenHash);

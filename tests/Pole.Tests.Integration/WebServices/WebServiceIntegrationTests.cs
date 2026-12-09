@@ -45,7 +45,8 @@ public sealed class WebServiceIntegrationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
         var deployment = Assert.Single(updated.Deployments);
@@ -78,7 +79,8 @@ public sealed class WebServiceIntegrationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         var deployment = Assert.Single(privateUpdate.Deployments);
         var hostnameBindings = Fixture.Database.GetCollection<HostnameBinding>("HostnameBindings");
         Assert.Null(deployment.Ingress);
@@ -121,13 +123,15 @@ public sealed class WebServiceIntegrationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         var stalePrivateDeployment = Assert.Single(privateUpdate.Deployments);
         var publicUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         var publicDeployment = Assert.Single(publicUpdate.Deployments);
 
         var completion = await Services.GetRequiredService<CompleteWebServiceDeployment>()(
@@ -174,7 +178,8 @@ public sealed class WebServiceIntegrationTests(
             new AddWebServiceDeploymentRequest(
                 created.WebServiceId,
                 new WebServiceDeploymentTargetRequest(secondTargetId, FixedReplicas: 3),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
         var added = Assert.IsType<PlacementSummaryDto>(result.AssertSuccess().Value);
 
         Assert.Equal(secondTargetId, added.DeploymentTargetId);
@@ -220,7 +225,8 @@ public sealed class WebServiceIntegrationTests(
             new AddWebServiceDeploymentRequest(
                 created.WebServiceId,
                 new WebServiceDeploymentTargetRequest(secondTargetId, FixedReplicas: 2),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
         var added = Assert.IsType<PlacementSummaryDto>(result.AssertSuccess().Value);
 
         Assert.Equal(secondTargetId, added.DeploymentTargetId);
@@ -252,7 +258,8 @@ public sealed class WebServiceIntegrationTests(
                     ObjectId.GenerateNewId().ToString(),
                     "custom",
                     "custom-hostname"),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
         var outcome = result.AssertSuccess();
 
         var error = Assert.IsType<WebServiceDeploymentHostnameError>(outcome.Value);
@@ -278,7 +285,8 @@ public sealed class WebServiceIntegrationTests(
             new AddWebServiceDeploymentRequest(
                 created.WebServiceId,
                 new WebServiceDeploymentTargetRequest(secondTargetId, FixedReplicas: 3),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
 
         var outcome = result.AssertSuccess();
         var addError = Assert.IsType<AddWebServiceDeploymentError>(outcome.Value);
@@ -310,7 +318,8 @@ public sealed class WebServiceIntegrationTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(spec, ["stable"], WebServiceExposureMode.Public),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
         var updated = result.AssertSuccess();
         Assert.Equal(2, updated.ResourceRevision);
         Assert.All(updated.Deployments, deployment => Assert.Equal(2, deployment.ResourceRevision));
@@ -329,7 +338,7 @@ public sealed class WebServiceIntegrationTests(
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
         var deployment = created.Deployments.Single();
         var result = await Mediator.Send(
-            new DeleteWebServiceDeploymentRequest(created.WebServiceId, deployment.DeploymentId, Data.TenantId));
+            new DeleteWebServiceDeploymentRequest(created.WebServiceId, deployment.DeploymentId, Data.TenantId, Data.User));
         var error = result.AssertFailure();
         var state = Assert.IsType<DeleteWebServiceDeploymentStateError>(error.Value);
         Assert.IsType<WebServiceLastDeploymentCannotBeRemoved>(state.Value);
@@ -363,7 +372,7 @@ public sealed class WebServiceIntegrationTests(
         var removed = created.Deployments.Single(deployment => deployment.DeploymentTargetId == secondTargetId);
 
         var result = await Mediator.Send(
-            new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId));
+            new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User));
         var deleting = result.AssertSuccess();
 
         Assert.Equal(removed.DeploymentId, deleting.DeploymentId);
@@ -465,13 +474,15 @@ public sealed class WebServiceIntegrationTests(
             new DeleteWebServiceDeploymentRequest(
                 created.WebServiceId,
                 created.Deployments[0].DeploymentId,
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         var secondRemoval = await Mediator.Send(
             new DeleteWebServiceDeploymentRequest(
                 created.WebServiceId,
                 created.Deployments[1].DeploymentId,
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
 
         var error = secondRemoval.AssertFailure();
         var state = Assert.IsType<DeleteWebServiceDeploymentStateError>(error.Value);
@@ -516,7 +527,8 @@ public sealed class WebServiceIntegrationTests(
                 created.WebServiceId,
                 deployment.Id,
                 new RetryWebServiceDeploymentBody(failed.Revision, "Apply"),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
         var retried = result.AssertSuccess();
 
         Assert.Equal(2, retried.ResourceRevision);
@@ -526,6 +538,9 @@ public sealed class WebServiceIntegrationTests(
             .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 2)
             .SingleAsync();
         Assert.Equal(WebServiceReleaseAction.RetryDeployment, release.Action);
+        var retryRecord = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.WebServiceId)).Last();
+        Assert.Equal("pole/web-service.deployment-retried", retryRecord.ActionId);
+        Assert.Equal(deployment.Id, retryRecord.Subjects[1].Id);
         var entry = Assert.Single(release.Deployments);
         Assert.Equal(WebServiceReleaseDeploymentOutcome.Pending, entry.Outcome);
 
@@ -573,7 +588,8 @@ public sealed class WebServiceIntegrationTests(
                 created.WebServiceId,
                 initial.DeploymentId,
                 new UpdateWebServiceDeploymentBody(initial.FixedReplicas),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         var preserved = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
         Assert.Equal(1, preserved.ResolvedPlacement.Compute.ComputeProfileRevision);
         Assert.Equal(250, preserved.ResolvedPlacement.Compute.Requests.CpuMillis);
@@ -583,7 +599,8 @@ public sealed class WebServiceIntegrationTests(
                 created.WebServiceId,
                 initial.DeploymentId,
                 new UpdateWebServiceDeploymentBody(initial.FixedReplicas, TestData.DefaultComputeProfileId),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         var adopted = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
         Assert.Equal(2, adopted.ResolvedPlacement.Compute.ComputeProfileRevision);
         Assert.Equal(500, adopted.ResolvedPlacement.Compute.Requests.CpuMillis);
@@ -596,7 +613,7 @@ public sealed class WebServiceIntegrationTests(
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
         var deploymentId = Assert.Single(created.Deployments).DeploymentId;
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
         Assert.Equal(
             1,
             await Fixture.Database

@@ -38,6 +38,7 @@ public static class RedeployWebService
                             RedeployWebServiceError error => MapError(error),
                         }))
                 .WithName("RedeployWebService")
+                .WithAuditActions(WebServiceAudit.Redeployed)
                 .Produces<RedeployWebServiceResponse>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -47,8 +48,7 @@ public static class RedeployWebService
 public sealed record RedeployWebServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default,
-    [FromClaim(Claims.Email)] ClaimValue<string?> ActorEmail = default,
+    CurrentUser User,
     [FromQuery] long? ExpectedRevision = null
 ) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantWriteOperation;
 
@@ -68,6 +68,7 @@ public sealed class RedeployWebServiceHandler(
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
     RunMongoOutcomeTransaction<RedeployWebServiceOutcome> runMongoTransaction,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<RedeployWebServiceRequest, RedeployWebServiceOutcome>
 {
@@ -127,13 +128,18 @@ public sealed class RedeployWebServiceHandler(
                 if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                     return transaction.Abort(Error(new RedeployWebServiceError(dependencyUnavailable)));
 
+                await appendAuditRecord(
+                    WebServiceAudit.Record(updated, WebServiceAudit.Redeployed, WebServiceAudit.User(request.User)),
+                    transaction.Session,
+                    ct);
+
                 var release = WebServiceReleaseFactory.CreatePending(
                     updated.TenantId,
                     updated.Id,
                     updated.ActiveRevision,
                     WebServiceReleaseAction.Redeploy,
-                    request.ActorUserId.Value,
-                    request.ActorEmail.Value,
+                    request.User.UserId,
+                    request.User.Email,
                     updated.Spec,
                     WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
                     traceId: updatedEvent.EventCore.TraceId,

@@ -48,6 +48,7 @@ public static class CreateWebService
                             CreateWebServiceError error => MapError(error),
                         }))
                 .WithName("CreateWebService")
+                .WithAuditActions(WebServiceAudit.Created)
                 .Produces<CreateWebServiceResponse>(StatusCodes.Status202Accepted);
 
             return app;
@@ -90,6 +91,7 @@ public sealed class CreateWebServiceHandler(
     IResourceRegistrar resourceRegistrar,
     PersistCreatedWebService persistCreatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<CreateWebServiceRequest, CreateWebServiceOutcome>
 {
@@ -374,6 +376,15 @@ public sealed class CreateWebServiceHandler(
         if (persisted.Value is WebServiceNameAlreadyExists duplicate)
             return Abort(transaction, new CreateWebServiceError(duplicate));
 
+        await appendAuditRecord(
+            WebServiceAudit.Record(
+                webService,
+                WebServiceAudit.Created,
+                WebServiceAudit.User(request.User),
+                WebServiceAudit.CreationChanges(webService, deployments.Select(WebServiceAudit.Placement).ToArray())),
+            transaction.Session,
+            cancellationToken);
+
         if (webService.Lifecycle is PreparedWebServiceLifecycle)
             return transaction.Commit(
                 new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, deployments)));
@@ -383,8 +394,8 @@ public sealed class CreateWebServiceHandler(
             webService.Id,
             webService.ActiveRevision,
             WebServiceReleaseAction.Create,
-            request.ActorUserId.Value,
-            request.ActorEmail.Value,
+            request.User.UserId,
+            request.User.Email,
             webService.Spec,
             WebServiceDeploymentWorkflow.ToReleaseDeployments(deployments),
             eventCore.TraceId,
@@ -443,8 +454,7 @@ public sealed class CreateWebServiceHandler(
 public sealed record CreateWebServiceRequest(
     [FromBody] CreateWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string> ActorUserId,
-    [FromClaim(Claims.Email)] ClaimValue<string> ActorEmail
+    CurrentUser User
 ) : IMediatorRequest<CreateWebServiceOutcome>, ITenantCreateOperation;
 
 public sealed record CreateWebServiceRequestBody(
@@ -487,8 +497,6 @@ public sealed class CreateWebServiceRequestValidator : AbstractValidator<CreateW
 {
     public CreateWebServiceRequestValidator()
     {
-        RuleFor(request => request.ActorUserId.Value).NotEmpty();
-        RuleFor(request => request.ActorEmail.Value).NotEmpty().EmailAddress();
         RuleFor(request => request.Body).SetValidator(new CreateWebServiceRequestBodyValidator());
     }
 }

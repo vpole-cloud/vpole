@@ -40,6 +40,7 @@ public static class DeleteWebServiceDeployment
                             DeleteWebServiceDeploymentError error => MapError(error),
                         }))
                 .WithName("DeleteWebServiceDeployment")
+                .WithAuditActions(WebServiceAudit.DeploymentRemoved)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -49,7 +50,8 @@ public static class DeleteWebServiceDeployment
 public sealed record DeleteWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteWebServiceDeploymentOutcome>, ITenantWriteOperation;
 
 public union DeleteWebServiceDeploymentOutcome(PlacementSummaryDto, DeleteWebServiceDeploymentError);
@@ -62,6 +64,7 @@ public sealed class DeleteWebServiceDeploymentHandler(
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
     IQuotaAdmissionExecutor quotaAdmission,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<DeleteWebServiceDeploymentRequest, DeleteWebServiceDeploymentOutcome>
 {
@@ -159,6 +162,15 @@ public sealed class DeleteWebServiceDeploymentHandler(
                     if (saved is WebServiceDependencyUnavailable dependencyUnavailable)
                         return transaction.Abort(Error(new DeleteWebServiceDeploymentError(dependencyUnavailable)));
 
+                    await appendAuditRecord(
+                        WebServiceAudit.DeploymentRecord(
+                            updated,
+                            WebServiceAudit.DeploymentRemoved,
+                            WebServiceAudit.User(request.User),
+                            result),
+                        transaction.Session,
+                        token);
+
                     var releaseDeployments = WebServiceDeploymentWorkflow.ToReleaseDeployments(retainedSnapshots)
                         .AddRange(
                             WebServiceDeploymentWorkflow.ToReleaseDeployments(
@@ -169,8 +181,8 @@ public sealed class DeleteWebServiceDeploymentHandler(
                         updated.Id,
                         updated.ActiveRevision,
                         WebServiceReleaseAction.RemoveDeployment,
-                        null,
-                        null,
+                        request.User.UserId,
+                        request.User.Email,
                         updated.Spec,
                         releaseDeployments,
                         null,

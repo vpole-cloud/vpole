@@ -2,3 +2,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 global using Pole.Features.Outbox.Contracts;
+global using Pole.Features.WebServices.Application.Auditing;
+global using Pole.Features.Audit.Contracts;

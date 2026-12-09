@@ -76,15 +76,9 @@ builder.Services
         [],
         development: builder.Environment.IsDevelopment())
     .AddEventBus(configuration, assemblies)
-    .AddFunctionAppsFeature()
+    .AddServiceFeatures(configuration)
     .AddFunctionRuntimeFeature(configuration)
     .AddPrivateAccessRuntime(configuration)
-    .AddWebServicesFeature()
-    .AddBackupsFeature()
-    .AddRedisServicesFeature()
-    .AddSeaweedFSFeature()
-    .AddResourceConnectionsFeature()
-    .AddPostgresFeature(configuration)
     .AddServiceMigrations()
     .AddHangfireWithMongo(configuration)
     .AddOpenApi(options => options.AddSchemaTransformer<FSharpOptionSchemaTransformer>());

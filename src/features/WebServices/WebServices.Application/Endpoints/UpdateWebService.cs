@@ -46,6 +46,7 @@ public static class UpdateWebService
                         });
                     })
                 .WithName("UpdateWebService")
+                .WithAuditActions(WebServiceAudit.Updated)
                 .Produces<UpdateWebServiceResponse>(StatusCodes.Status202Accepted);
 
             return app;
@@ -57,8 +58,7 @@ public sealed record UpdateWebServiceRequest(
     [FromRoute] string Id,
     [FromBody] UpdateWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default,
-    [FromClaim(Claims.Email)] ClaimValue<string?> ActorEmail = default
+    CurrentUser User
 ) : IMediatorRequest<UpdateWebServiceOutcome>, ITenantWriteOperation;
 
 public sealed record UpdateWebServiceRequestBody(
@@ -88,6 +88,7 @@ public sealed class UpdateWebServiceHandler(
     AdvanceResourceDeploymentRevision advanceResourceDeploymentRevision,
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
+    AppendTenantAuditRecord appendAuditRecord,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<UpdateWebServiceRequest, UpdateWebServiceOutcome>
@@ -224,13 +225,22 @@ public sealed class UpdateWebServiceHandler(
                     if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                         return transaction.Abort(Error(new UpdateWebServiceError(dependencyUnavailable)));
 
+                    await appendAuditRecord(
+                        WebServiceAudit.Record(
+                            nextWebService,
+                            WebServiceAudit.Updated,
+                            WebServiceAudit.User(request.User),
+                            WebServiceAudit.ConfigurationChanges(webService, nextWebService)),
+                        transaction.Session,
+                        ct);
+
                     var release = WebServiceReleaseFactory.CreatePending(
                         nextWebService.TenantId,
                         nextWebService.Id,
                         nextWebService.ActiveRevision,
                         WebServiceReleaseAction.Update,
-                        request.ActorUserId.Value,
-                        request.ActorEmail.Value,
+                        request.User.UserId,
+                        request.User.Email,
                         nextWebService.Spec,
                         WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
                         traceId: null,

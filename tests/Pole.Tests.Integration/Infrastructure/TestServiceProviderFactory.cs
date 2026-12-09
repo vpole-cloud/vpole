@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Audit.Application;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.Backups.Application;
 using System.Reflection;
@@ -134,6 +135,7 @@ public static class TestServiceProviderFactory
         services.AddDeploymentTargetPersistence();
         services.AddStorageProfilesFeature();
         services.AddWebServicesFeature();
+        services.AddAuditFeature(configuration);
         services.AddQuotasFeature(configuration);
         var deploymentTargetLookup = new TestDeploymentTargetLookup();
         services.AddSingleton(deploymentTargetLookup);

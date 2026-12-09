@@ -42,6 +42,7 @@ public static class DeleteWebService
                     });
                 })
             .WithName("DeleteWebService")
+            .WithAuditActions(WebServiceAudit.DeletionRequested)
             .Produces<DeleteWebServiceResponse>(StatusCodes.Status202Accepted);
 
         return app;
@@ -107,7 +108,8 @@ public sealed class DeleteWebServiceHandler(
                                         deployment.DeploymentId,
                                         deployment.DeploymentRevision,
                                         deployment.Compute.Profile))
-                                    .ToArray())),
+                                    .ToArray()),
+                            WebServiceAudit.User(request.User)),
                         transaction.Session,
                         transactionCancellationToken);
                     return result switch
@@ -149,7 +151,8 @@ public sealed class FinalizeWebServiceDeletionConsumer(
 
 public sealed record DeleteWebServiceRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantWriteOperation;
 
 public sealed record DeleteWebServiceResponse(

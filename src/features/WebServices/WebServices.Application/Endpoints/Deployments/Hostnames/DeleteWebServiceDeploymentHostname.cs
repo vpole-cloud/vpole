@@ -40,6 +40,7 @@ public static class DeleteWebServiceDeploymentHostname
                             WebServiceDeploymentHostnameError error => MapError(error),
                         }))
                 .WithName("DeleteWebServiceDeploymentHostname")
+                .WithAuditActions(WebServiceAudit.HostnameRemoved)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -50,7 +51,8 @@ public sealed record DeleteWebServiceDeploymentHostnameRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromRoute] string BindingId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantWriteOperation;
 
 public union DeleteWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
@@ -65,6 +67,7 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
     RunMongoOutcomeTransaction<DeleteWebServiceDeploymentHostnameOutcome> runTransaction,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<DeleteWebServiceDeploymentHostnameRequest, DeleteWebServiceDeploymentHostnameOutcome>
 {
@@ -103,6 +106,16 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
         MongoTransactionContext<DeleteWebServiceDeploymentHostnameOutcome> transaction,
         CancellationToken cancellationToken)
     {
+        var bindingsRequest = new LoadHostnameBindingsForDeploymentInTransactionRequest(
+            TenantId: request.TenantId,
+            ResourceType: WebServiceResourceDeployment.ResourceType,
+            ResourceId: request.Id,
+            ResourceDeploymentId: request.DeploymentId);
+        var previousBindings = await loadHostnameBindingsForDeploymentInTransaction(
+            bindingsRequest,
+            session: transaction.Session,
+            cancellationToken: cancellationToken);
+        var removedHostname = previousBindings.SingleOrDefault(binding => binding.Id == request.BindingId)?.Hostname;
         var deleted = await deleteCustomHostnameBinding(
             new DeleteCustomHostnameBindingRequest(
                 request.TenantId,
@@ -118,11 +131,7 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
             return Abort(transaction, new WebServiceDeploymentHostnameError(deletedError));
 
         var currentBindings = await loadHostnameBindingsForDeploymentInTransaction(
-            new LoadHostnameBindingsForDeploymentInTransactionRequest(
-                TenantId: request.TenantId,
-                ResourceType: WebServiceResourceDeployment.ResourceType,
-                ResourceId: request.Id,
-                ResourceDeploymentId: request.DeploymentId),
+            bindingsRequest,
             session: transaction.Session,
             cancellationToken: cancellationToken);
         var updated = webService.AdvancePlacementDesiredState();
@@ -177,6 +186,18 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
             return Abort(transaction, new WebServiceDeploymentHostnameError(dependencyUnavailable));
 
+        await appendAuditRecord(
+            WebServiceAudit.DeploymentRecord(
+                updated,
+                WebServiceAudit.HostnameRemoved,
+                WebServiceAudit.User(request.User),
+                changed,
+                removedHostname is null
+                    ? [AuditChange.Named(WebServiceAudit.HostnameField)]
+                    : [AuditChange.WithValues(WebServiceAudit.HostnameField, removedHostname, null)]),
+            transaction.Session,
+            cancellationToken);
+
         if (updated.Lifecycle is ActiveWebServiceLifecycle)
         {
             var release = WebServiceReleaseFactory.CreatePending(
@@ -184,8 +205,8 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
                 updated.Id,
                 updated.ActiveRevision,
                 WebServiceReleaseAction.HostnameChanged,
-                null,
-                null,
+                request.User.UserId,
+                request.User.Email,
                 updated.Spec,
                 WebServiceDeploymentWorkflow.ToReleaseDeployments(deployments),
                 null,

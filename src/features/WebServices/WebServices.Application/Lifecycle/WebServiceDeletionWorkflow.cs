@@ -24,9 +24,11 @@ public union ApplyWebServiceDeletionOutcome(
     SourceBuildWebServiceHasActiveJobs,
     ResourceDeploymentMutationError);
 
+/// <summary>Starts deletion and records who requested it. The caller owns the transaction.</summary>
 public sealed record ApplyWebServiceDeletionRequest(
     WebService Current,
     ResourceDeploymentSetDeletionRequest Deployments,
+    AuditActor Actor,
     GitLifecycleAuthority? Lifecycle = null,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
@@ -42,7 +44,8 @@ internal sealed class WebServiceDeletionWorkflow(
     EnsureNoWebServiceActiveSourceBuilds ensureNoActiveBuilds,
     RequestResourceDeploymentSetDeletion deleteDeployments,
     TimeProvider clock,
-    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable
+    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<ApplyWebServiceDeletionOutcome> ExecuteAsync(
@@ -86,10 +89,13 @@ internal sealed class WebServiceDeletionWorkflow(
             return active;
 
         var deployments = await deleteDeployments(request.Deployments, session, cancellationToken);
-        return deployments switch
-        {
-            MutatedResourceDeployments applied => new WebServiceDeletionApplied(applied.Placements),
-            ResourceDeploymentMutationError rejected => rejected,
-        };
+        if (deployments is ResourceDeploymentMutationError rejected)
+            return rejected;
+
+        await appendAuditRecord(
+            WebServiceAudit.Record(current, WebServiceAudit.DeletionRequested, request.Actor),
+            session,
+            cancellationToken);
+        return new WebServiceDeletionApplied(((MutatedResourceDeployments)deployments.Value).Placements);
     }
 }

@@ -40,6 +40,7 @@ public static class UpdateWebServiceDeployment
                             UpdateWebServiceDeploymentError error => MapError(error),
                         }))
                 .WithName("UpdateWebServiceDeployment")
+                .WithAuditActions(WebServiceAudit.DeploymentUpdated)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
         }
@@ -50,7 +51,8 @@ public sealed record UpdateWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromBody] UpdateWebServiceDeploymentBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantWriteOperation;
 
 public sealed record UpdateWebServiceDeploymentBody(
@@ -69,6 +71,7 @@ public sealed class UpdateWebServiceDeploymentHandler(
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
     IQuotaAdmissionExecutor quotaAdmission,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<UpdateWebServiceDeploymentRequest, UpdateWebServiceDeploymentOutcome>
 {
@@ -159,13 +162,25 @@ public sealed class UpdateWebServiceDeploymentHandler(
                     if (saved is WebServiceDependencyUnavailable dependencyUnavailable)
                         return transaction.Abort(Error(new UpdateWebServiceDeploymentError(dependencyUnavailable)));
 
+                    await appendAuditRecord(
+                        WebServiceAudit.DeploymentRecord(
+                            updated,
+                            WebServiceAudit.DeploymentUpdated,
+                            WebServiceAudit.User(request.User),
+                            changed,
+                            WebServiceAudit.PlacementChanges(
+                                [WebServiceAudit.Placement(current)],
+                                [WebServiceAudit.Placement(changed)])),
+                        transaction.Session,
+                        token);
+
                     var release = WebServiceReleaseFactory.CreatePending(
                         updated.TenantId,
                         updated.Id,
                         updated.ActiveRevision,
                         WebServiceReleaseAction.UpdateDeployment,
-                        null,
-                        null,
+                        request.User.UserId,
+                        request.User.Email,
                         updated.Spec,
                         WebServiceDeploymentWorkflow.ToReleaseDeployments(snapshots),
                         null,

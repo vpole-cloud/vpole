@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Bson;
+using Pole.ASP.Helpers;
 using Pole.Features.Tenants.Testing;
 using Pole.Features.Users.Domain;
 
@@ -20,6 +21,8 @@ public sealed record IntegrationTestScope(
         var id = ObjectId.GenerateNewId().ToString();
         return new IntegrationTestScope(id, "test-user-" + id, "test-" + id + "@example.test", id, database);
     }
+
+    public CurrentUser User => new(UserId, UserEmail);
 
     public string Hostname(string label = "app") => label + "-" + UniqueSuffix + ".example.test";
 

@@ -52,6 +52,7 @@ requirement when adding or changing one feature.
 - [Demand-driven observation lifecycle](../src/shared/Observation/README.md)
 - [UTC scheduling primitives](../src/shared/Scheduling/README.md)
 - [Outbox delivery](../src/features/Outbox/README.md)
+- [Tenant audit log](../src/features/Audit/README.md)
 - [Realtime notifications](../src/features/Realtime/README.md) and
   [realtime hosting across API replicas](realtime-hosting.md)
 - [Application boundary migration plan](application-boundary-migration-plan.md) and its

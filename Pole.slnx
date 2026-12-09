@@ -38,6 +38,14 @@
         <Project Path="src/shared/Scheduling/Scheduling.csproj"/>
         <Project Path="src/shared/Scheduling.Tests/Scheduling.Tests.csproj"/>
     </Folder>
+    <Folder Name="/features/Audit/">
+        <Project Path="src/features/Audit/Audit.Application/Audit.Application.csproj"/>
+        <Project Path="src/features/Audit/Audit.Contracts/Audit.Contracts.csproj"/>
+        <Project Path="src/features/Audit/Audit.Domain/Audit.Domain.csproj"/>
+        <Project Path="src/features/Audit/Audit.Migrations/Audit.Migrations.csproj"/>
+        <Project Path="src/features/Audit/Audit.Tests/Audit.Tests.csproj"/>
+        <Project Path="src/features/Audit/Audit.Tests.Integration/Audit.Tests.Integration.csproj"/>
+    </Folder>
     <Folder Name="/features/Backups/">
         <Project Path="src/features/Backups/Backups.Application/Backups.Application.csproj"/>
         <Project Path="src/features/Backups/Backups.Contracts/Backups.Contracts.csproj"/>

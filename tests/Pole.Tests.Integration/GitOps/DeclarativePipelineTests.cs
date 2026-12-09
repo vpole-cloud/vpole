@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Domain;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
@@ -525,7 +526,8 @@ public sealed class DeclarativePipelineCoreTests(
                     [],
                     WebServiceExposureMode.Private,
                     current.ActiveRevision),
-                current.TenantId));
+                current.TenantId,
+                Data.User));
         var error = Assert.IsType<UpdateWebServiceError>(result.AssertHandlerOutcome().Value);
         Assert.Equal(
             WebServiceUpdateConflictReason.GitOwnedConfiguration,
@@ -622,7 +624,7 @@ public sealed class DeclarativePipelineCoreTests(
             Data.UserId,
             Data.UserEmail,
             WebServiceDeploymentTokenFactory.DefaultOptions);
-        await Services.GetRequiredService<PersistIssuedWebServiceDeploymentToken>()(issued.Token);
+        await Fixture.Database.WebServiceDeploymentTokens().InsertOneAsync(issued.Token);
         var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
             Services,
             new TenantContextAccessor());
@@ -928,6 +930,17 @@ public sealed class DeclarativePipelineCoreTests(
         Assert.Equal(source, provenance.SourceId);
         Assert.Equal(applied.Context!.RunId, provenance.RunId);
         Assert.Equal(applied.Context.Authority.Commit, provenance.CommitSha);
+
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, release.WebServiceId);
+        Assert.Equal(
+            ["pole/web-service.created", "pole/web-service.updated"],
+            records.Select(record => record.ActionId));
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, initial.Context!.RunId, null),
+            records[0].Actor);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, applied.Context.RunId, null),
+            records[1].Actor);
     }
 
     [Theory]
@@ -979,7 +992,8 @@ public sealed class DeclarativePipelineCoreTests(
                     [],
                     WebServiceExposureMode.Private,
                     current.ActiveRevision),
-                service.TenantId));
+                service.TenantId,
+                Data.User));
         Assert.Equal(
             WebServiceUpdateConflictReason.GitOwnedConfiguration,
             Assert.IsType<WebServiceUpdateConflict>(

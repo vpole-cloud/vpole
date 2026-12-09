@@ -433,7 +433,7 @@ public sealed class ResourceConnectionMutationIntegrationTests(
         var connection = await CreateWebConnectionAsync();
         var original = Assert.Single(Assert.IsType<ActiveResourceConnection>(connection.Lifecycle).Targets).Snapshot;
 
-        var result = await Mediator.Send(new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId));
+        var result = await Mediator.Send(new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User));
 
         _ = result.AssertSuccess();
         var deleting = await LoadConnectionAsync(connection.Id);

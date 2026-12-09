@@ -43,7 +43,8 @@ public sealed class WebServiceHostnameExposureGlobalTests(
                     before.Tags,
                     WebServiceExposureMode.Private,
                     before.ActiveRevision),
-                before.TenantId))).AssertHandlerOutcome();
+                before.TenantId,
+                Data.User))).AssertHandlerOutcome();
         var error = Assert.IsType<UpdateWebServiceError>(outcome.Value);
         var unavailable = Assert.IsType<WebServiceDependencyUnavailable>(error.Value);
         Assert.IsType<WebServicePublicExposureRequired>(unavailable.Cause.Value);

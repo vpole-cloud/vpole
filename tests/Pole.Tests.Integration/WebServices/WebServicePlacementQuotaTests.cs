@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
@@ -58,7 +59,7 @@ public sealed class WebServicePlacementQuotaTests(
 
         var removed = created.Deployments.Single(deployment => deployment.DeploymentTargetId == secondTargetId);
         (await Mediator.Send(
-                new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId)))
+                new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
             .AssertSuccess();
         await AssertUsageAsync(1000, 1024, 4, 2);
         if (cleanupCompleted)
@@ -84,10 +85,10 @@ public sealed class WebServicePlacementQuotaTests(
             await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deleted.Id, deleted);
         }
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
         await AssertUsageAsync(500, 512, 2, 1);
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
         await AssertUsageAsync(500, 512, 2, 1);
     }
 
@@ -97,7 +98,7 @@ public sealed class WebServicePlacementQuotaTests(
         var created = await CreateMultiTargetAsync();
         var removed = created.Deployments.Single(deployment => deployment.FixedReplicas == 3);
         (await Mediator.Send(
-                new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId)))
+                new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
             .AssertSuccess();
         var scaling = TestData.ValidWebServiceSpec() with
         {
@@ -108,7 +109,8 @@ public sealed class WebServicePlacementQuotaTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(scaling, [], WebServiceExposureMode.Public),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         Assert.Single(updated.Deployments);
         Assert.DoesNotContain(updated.Deployments, item => item.DeploymentId == removed.DeploymentId);
@@ -145,7 +147,8 @@ public sealed class WebServicePlacementQuotaTests(
                 created.WebServiceId,
                 changed.DeploymentId,
                 new UpdateWebServiceDeploymentBody(4, profileId),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         await AssertUsageAsync(2500, 3584, 6, 1);
 
         var scaling = TestData.ValidWebServiceSpec() with
@@ -156,15 +159,16 @@ public sealed class WebServicePlacementQuotaTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(scaling, [], WebServiceExposureMode.Public),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         await AssertUsageAsync(3750, 5120, 10, 1);
 
         (await Mediator.Send(
-                new DeleteWebServiceDeploymentRequest(created.WebServiceId, changed.DeploymentId, Data.TenantId)))
+                new DeleteWebServiceDeploymentRequest(created.WebServiceId, changed.DeploymentId, Data.TenantId, Data.User)))
             .AssertSuccess();
         await AssertUsageAsync(1250, 1280, 5, 1);
         (await Mediator.Send(
-                new DeleteWebServiceDeploymentRequest(created.WebServiceId, changed.DeploymentId, Data.TenantId)))
+                new DeleteWebServiceDeploymentRequest(created.WebServiceId, changed.DeploymentId, Data.TenantId, Data.User)))
             .AssertFailure();
         await AssertUsageAsync(1250, 1280, 5, 1);
 
@@ -185,7 +189,8 @@ public sealed class WebServicePlacementQuotaTests(
             new AddWebServiceDeploymentRequest(
                 created.WebServiceId,
                 new WebServiceDeploymentTargetRequest(thirdTargetId, 2, thirdProfileId),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         await AssertUsageAsync(5000, 6400, 10, 1);
     }
 
@@ -207,7 +212,7 @@ public sealed class WebServicePlacementQuotaTests(
                     ResourceId: request.ResourceId),
                 cancellationToken: token);
             (await Mediator.Send(
-                    new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId)))
+                    new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
                 .AssertSuccess();
             return stale;
         };
@@ -218,7 +223,8 @@ public sealed class WebServicePlacementQuotaTests(
                 created.WebServiceId,
                 remaining.DeploymentId,
                 new UpdateWebServiceDeploymentBody(replicas),
-                Data.TenantId));
+                Data.TenantId,
+                Data.User));
 
         Assert.IsType<UpdateWebServiceDeploymentError>(result.Value);
         await AssertUsageAsync(500, 512, 2, 1);
@@ -255,7 +261,7 @@ public sealed class WebServicePlacementQuotaTests(
                     .Set(item => item.CompletedAtUtc, DateTime.UtcNow));
         var removed = created.Deployments.Single(item => item.FixedReplicas == 3);
         (await Mediator.Send(
-                new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId)))
+                new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
             .AssertSuccess();
 
         IReadOnlyList<PlacementSummaryDto> deployments;
@@ -263,7 +269,7 @@ public sealed class WebServicePlacementQuotaTests(
         {
             case "redeploy":
                 var redeployed = (await Mediator.Send(
-                        new RedeployWebServiceRequest(created.WebServiceId, Data.TenantId, ExpectedRevision: 2)))
+                        new RedeployWebServiceRequest(created.WebServiceId, Data.TenantId, ExpectedRevision: 2, User: Data.User)))
                     .AssertSuccess();
                 deployments = Assert.IsType<RedeployWebServiceResponse>(redeployed.Value).Deployments;
                 break;
@@ -272,7 +278,8 @@ public sealed class WebServicePlacementQuotaTests(
                         new RollbackWebServiceRequest(
                             created.WebServiceId,
                             new RollbackWebServiceRequestBody(1, 2),
-                            Data.TenantId))).AssertSuccess()
+                            Data.TenantId,
+                            Data.User))).AssertSuccess()
                     .Deployments;
                 break;
             default:
@@ -285,7 +292,8 @@ public sealed class WebServicePlacementQuotaTests(
                     new UpdateWebServiceImageTagRequest(
                         created.WebServiceId,
                         new UpdateWebServiceImageTagRequestBody("1.28", "manual"),
-                        Data.TenantId));
+                        Data.TenantId,
+                        ActorUserId: new ClaimValue<string?>(Data.UserId)));
                 deployments = Assert.IsType<UpdateWebServiceImageTagResponse>(updated.Value).Deployments;
                 break;
         }
@@ -344,13 +352,15 @@ public sealed class WebServicePlacementQuotaTests(
                     created.WebServiceId,
                     created.Deployments[0].DeploymentId,
                     new UpdateWebServiceDeploymentBody(created.Deployments[0].FixedReplicas + 2),
-                    Data.TenantId)),
+                    Data.TenantId,
+                    Data.User)),
             second.HandleAsync(
                 new UpdateWebServiceDeploymentRequest(
                     created.WebServiceId,
                     created.Deployments[1].DeploymentId,
                     new UpdateWebServiceDeploymentBody(created.Deployments[1].FixedReplicas + 2),
-                    Data.TenantId)));
+                    Data.TenantId,
+                    Data.User)));
 
         Assert.Single(results, result => result.Value is PlacementSummaryDto);
         Assert.Single(results, result => result.Value is UpdateWebServiceDeploymentError);
@@ -402,7 +412,8 @@ public sealed class WebServicePlacementQuotaTests(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
                 new UpdateWebServiceRequestBody(scaling, [], WebServiceExposureMode.Public),
-                Data.TenantId))).AssertSuccess();
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         Assert.Equal(2, updated.Deployments.Count);
         await AssertUsageAsync(2000, 2048, 8, 1);
