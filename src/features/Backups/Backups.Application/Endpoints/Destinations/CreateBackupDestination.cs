@@ -45,7 +45,8 @@ public sealed record CreateBackupDestinationBody(
 
 public sealed record CreateBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
-    [FromBody] CreateBackupDestinationBody Body
+    [FromBody] CreateBackupDestinationBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantCreateOperation;
 
 public union CreateBackupDestinationOutcome(
@@ -102,7 +103,9 @@ public sealed class CreateBackupDestinationHandler(
         CancellationToken ct = default)
     {
         var input = request.Body.ToInput();
-        var answer = await writes.CreateAsync(new(request.TenantId, ObjectId.GenerateNewId().ToString(), input), ct);
+        var answer = await writes.CreateAsync(
+            new(request.TenantId, ObjectId.GenerateNewId().ToString(), input, BackupAudit.User(request.User)),
+            ct);
         return answer switch
         {
             BackupDestination destination => BackupDestinationDto.From(destination),
@@ -131,6 +134,7 @@ public static class CreateBackupDestinationEndpoint
                     BackupDestinationCredentialGrantDenied error => MapDestinationCredentialGrantDenied(error),
                 }))
             .WithName("Backups.CreateBackupDestination")
+            .WithAuditActions(BackupAudit.DestinationCreated)
             .Produces<BackupDestinationDto>(StatusCodes.Status201Created);
         return endpoints;
     }

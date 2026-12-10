@@ -19,14 +19,16 @@ namespace Pole.Features.Backups.Application.Policies;
 public sealed record CreateBackupPolicyCommand(
     string TenantId,
     string Id,
-    BackupPolicyInput Input
+    BackupPolicyInput Input,
+    AuditActor Actor
 );
 
 public sealed record UpdateBackupPolicyCommand(
     string TenantId,
     string Id,
     long ExpectedRevision,
-    BackupPolicyInput Input
+    BackupPolicyInput Input,
+    AuditActor Actor
 );
 
 public sealed record BackupPolicyMissing;
@@ -95,7 +97,8 @@ public sealed class BackupPolicyWrites(
     MongoRunTransaction transactions,
     IGitOpsMutations git,
     StoreOutboxWrites outbox,
-    TimeProvider clock
+    TimeProvider clock,
+    BackupAuditTrail audit
 )
 {
     public Task<CreateBackupPolicyWriteOutcome> CreateAsync(CreateBackupPolicyCommand command, CancellationToken ct) =>
@@ -206,6 +209,7 @@ public sealed class BackupPolicyWrites(
             }
 
             await outbox(session, BackupPolicyNotifications.Changed(policy), ct);
+            await audit.PolicyCreatedAsync(policy, archive, destination, command.Actor, session, ct);
             return policy;
         }
     }
@@ -288,6 +292,7 @@ public sealed class BackupPolicyWrites(
                 return new BackupPolicyRevisionConflict();
 
             await outbox(session, BackupPolicyNotifications.Changed(policy), ct);
+            await audit.PolicyUpdatedAsync(current, policy, destination, command.Actor, session, ct);
             return policy;
         }
     }

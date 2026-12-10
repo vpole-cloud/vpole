@@ -179,13 +179,14 @@ internal sealed class DeclarativeBackupDestinationProvider(
 
     protected override async Task<GitOperationResult> ApplyResolvedAsync(
         BackupConfigurationWrite<BackupDestinationInput> write,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
         if (write.ExpectedRevision == 0)
         {
             var created = await writes.CreateAcceptedAsync(
-                new(write.TenantId, write.Id, write.Input),
+                new(write.TenantId, write.Id, write.Input, actor),
                 BackupCredentialGrantPolicy.DeclaredSeparately,
                 session,
                 ct);
@@ -228,10 +229,11 @@ internal sealed class DeclarativeBackupDestinationProvider(
         string tenantId,
         string id,
         long revision,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var result = await deletion.ExecuteAcceptedAsync(new(tenantId, id, revision), session, ct);
+        var result = await deletion.ExecuteAcceptedAsync(new(tenantId, id, revision, actor), session, ct);
         return result switch
         {
             BackupDestinationDeleted => new GitLifecycleResourceRemoved(),

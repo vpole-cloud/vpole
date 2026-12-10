@@ -18,7 +18,8 @@ namespace Pole.Features.Backups.Application.Endpoints.Policies;
 public sealed record DeleteBackupPolicyRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
-    [FromQuery] long ExpectedRevision
+    [FromQuery] long ExpectedRevision,
+    CurrentUser User
 ) : IMediatorRequest<DeleteBackupPolicyOutcome>, ITenantWriteOperation;
 
 public union DeleteBackupPolicyOutcome(
@@ -44,7 +45,10 @@ public sealed class DeleteBackupPolicyHandler(
         DeleteBackupPolicyRequest request,
         CancellationToken ct = default)
     {
-        var answer = await deletion.ExecuteAsync(new(request.TenantId, request.Id, request.ExpectedRevision), ct);
+        var answer = await deletion.ExecuteAsync(
+            new(request.TenantId, request.Id, request.ExpectedRevision),
+            BackupAudit.User(request.User),
+            ct);
         return answer switch
         {
             BackupPolicyDeletionRequested value => value,
@@ -71,6 +75,7 @@ public static class DeleteBackupPolicyEndpoint
                     BackupPolicyGitOwned error => MapPolicyGitOwned(error),
                 }))
             .WithName("Backups.DeleteBackupPolicy")
+            .WithAuditActions(BackupAudit.PolicyDeletionRequested)
             .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }

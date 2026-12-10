@@ -28,7 +28,8 @@ public sealed record RunBackupBody(
 public sealed record RunBackupRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
-    [FromBody] RunBackupBody Body
+    [FromBody] RunBackupBody Body,
+    CurrentUser User
 ) : IMediatorRequest<RunBackupOutcome>, ITenantWriteOperation;
 
 public union RunBackupOutcome(
@@ -56,7 +57,11 @@ public sealed class RunBackupHandler(
     public async Task<RunBackupOutcome> HandleAsync(RunBackupRequest request, CancellationToken ct = default)
     {
         var answer = await commands.ExecuteAsync(
-            new ManualBackupCommand(request.TenantId, request.Body.IdempotencyKey, request.Id),
+            new ManualBackupCommand(
+                request.TenantId,
+                request.Body.IdempotencyKey,
+                request.Id,
+                BackupAudit.User(request.User)),
             ct);
         return answer switch
         {
@@ -88,6 +93,7 @@ public static class RunBackupEndpoint
                     BackupCommandIdempotencyConflict error => MapCommandIdempotencyConflict(error),
                 }))
             .WithName("Backups.RunBackup")
+            .WithAuditActions(BackupAudit.BackupRequested)
             .Produces<BackupOperationDto>(StatusCodes.Status202Accepted);
         return endpoints;
     }

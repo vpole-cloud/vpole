@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Contracts;
@@ -35,6 +36,9 @@ internal sealed class BackupTestSetup(
     MongoReplicaSetFixture mongo
 )
 {
+    /// <summary>The user of direct write calls, which bypass the API.</summary>
+    internal static AuditActor Actor { get; } = new AuditUserActor("user-backup", "backup@example.com");
+
     internal async Task SeedSourceAsync(
         IServiceProvider services,
         BackupDestinationInput input,

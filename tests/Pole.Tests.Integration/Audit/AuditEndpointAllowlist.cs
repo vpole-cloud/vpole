@@ -4,7 +4,7 @@
 namespace Pole.Tests.Integration.Audit;
 
 /// <summary>
-///     Mutating endpoints whose features are not yet audited (#145, #146, #147). Remove an entry when
+///     Mutating endpoints whose features are not yet audited (#146, #147). Remove an entry when
 ///     its endpoint declares audit actions or an exemption; the coverage check fails on stale entries.
 ///     Parent epic: #3. The list must be empty when the epic is complete.
 /// </summary>
@@ -12,16 +12,6 @@ internal static class AuditEndpointAllowlist
 {
     public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        // #145 Backups
-        "Backups.CreateBackupDestination",
-        "Backups.CreateBackupPolicy",
-        "Backups.DeleteBackupDestination",
-        "Backups.DeleteBackupPolicy",
-        "Backups.ForgetBackupArchive",
-        "Backups.RestoreBackup",
-        "Backups.RunBackup",
-        "Backups.UpdateBackupDestination",
-        "Backups.UpdateBackupPolicy",
         // #146 Membership, GitOps, source delivery and Private Access
         "AcceptTenantInvitation",
         "AnalyzeProviderRepository",

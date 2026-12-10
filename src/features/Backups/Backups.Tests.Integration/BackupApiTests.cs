@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Application.Archives;
 using Pole.Features.Backups.Application.Configuration;
@@ -253,7 +254,9 @@ public sealed class BackupApiTests(
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             scope.ServiceProvider
                 .GetRequiredService<RequestManualBackup>()
-                .ExecuteAsync(new ManualBackupCommand(tenant, "rolled-back", policy.Id), default));
+                .ExecuteAsync(
+                    new ManualBackupCommand(tenant, "rolled-back", policy.Id, BackupTestSetup.Actor),
+                    default));
         Assert.Equal(
             0,
             await mongo.Database.GetCollection<BackupOperation>("BackupOperations").CountDocumentsAsync(_ => true));
@@ -532,7 +535,7 @@ public sealed class BackupApiTests(
         var save = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
         var id = ObjectId.GenerateNewId().ToString();
         await Assert.ThrowsAsync<InvalidOperationException>(() => save.CreateAsync(
-            new(TestPlatformDefaults.TenantId, id, input),
+            new(TestPlatformDefaults.TenantId, id, input, BackupTestSetup.Actor),
             default));
         Assert.Equal(
             0,
@@ -724,6 +727,34 @@ public sealed class BackupApiTests(
         using var deleted = await client.DeleteAsync(Route + "/destinations/" + destination.Id + "?expectedRevision=1");
         Assert.True(deleted.StatusCode == HttpStatusCode.NoContent, await deleted.Content.ReadAsStringAsync());
         Assert.False(await deployment.Find(p => p.Id == retained.Id).AnyAsync());
+
+        // Retiring the policy with its source is automatic and records nothing; the archive record names
+        // the removed source from the archive.
+        var records = (await mongo.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+                .Find(record => record.ActionId.StartsWith("pole/backup-"))
+                .ToListAsync())
+            .OrderBy(record => record.OccurredAtUtc)
+            .ThenBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(
+            [
+                "pole/backup-destination.created",
+                "pole/backup-policy.created",
+                "pole/backup-policy.restore-requested",
+                "pole/backup-policy.archive-forgotten",
+                "pole/backup-destination.deleted",
+            ],
+            records.Select(record => record.ActionId));
+        Assert.Equal(
+            [
+                new AuditSubjectRecord(sourceType.Value, sourceId, archive.ResourceName, input.ResourceGroupId),
+                new AuditSubjectRecord("pole/backup-destination", destination.Id, input.Name, input.ResourceGroupId),
+            ],
+            records[3].Subjects);
+        // The policy was removed with its source, so the restore names it by its ID.
+        Assert.Equal(
+            new AuditSubjectRecord("pole/backup-policy", saved.Id, saved.Id, input.ResourceGroupId),
+            records[2].Subjects[2]);
     }
 
     [Theory]

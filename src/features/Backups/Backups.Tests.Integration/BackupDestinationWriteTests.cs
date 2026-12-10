@@ -44,7 +44,9 @@ public sealed class BackupDestinationWriteTests(
         var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
         var duplicateId = ObjectId.GenerateNewId().ToString();
         Assert.IsType<BackupDestinationNameAlreadyExists>(
-            (await writes.CreateAsync(new(TestPlatformDefaults.TenantId, duplicateId, input), default)).Value);
+            (await writes.CreateAsync(
+                new(TestPlatformDefaults.TenantId, duplicateId, input, BackupTestSetup.Actor),
+                default)).Value);
         var registration = await scope.ServiceProvider.GetRequiredService<LoadRegisteredResource>()(
             new(TestPlatformDefaults.TenantId, BackupResourceTypes.Destination, duplicateId),
             default);
@@ -111,7 +113,9 @@ public sealed class BackupDestinationWriteTests(
         var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
         var id = ObjectId.GenerateNewId().ToString();
         Assert.IsType<BackupDestinationCredentialGrantDenied>(
-            (await writes.CreateAsync(new(TestPlatformDefaults.TenantId, id, input), default)).Value);
+            (await writes.CreateAsync(
+                new(TestPlatformDefaults.TenantId, id, input, BackupTestSetup.Actor),
+                default)).Value);
         Assert.Null(
             await scope.ServiceProvider.GetRequiredService<LoadRegisteredResource>()(
                 new(TestPlatformDefaults.TenantId, BackupResourceTypes.Destination, id),
@@ -137,7 +141,11 @@ public sealed class BackupDestinationWriteTests(
         await using var scope = host.Services.CreateAsyncScope();
         var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
         var error = await Assert.ThrowsAsync<MongoWriteException>(() => writes.CreateAsync(
-            new(TestPlatformDefaults.TenantId, ObjectId.GenerateNewId().ToString(), input with { Name = "secondary" }),
+            new(
+                TestPlatformDefaults.TenantId,
+                ObjectId.GenerateNewId().ToString(),
+                input with { Name = "secondary" },
+                BackupTestSetup.Actor),
             default));
         Assert.Equal(ServerErrorCategory.DuplicateKey, error.WriteError.Category);
         Assert.Equal(1, await documents.CountDocumentsAsync(_ => true));

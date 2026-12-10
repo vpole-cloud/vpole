@@ -44,18 +44,21 @@ one field changes: an accepted update that changes none (an identical API reques
 GitOps configuration of a Redis or PostgreSQL resource, or a GitOps repair of server-owned
 placement settings such as the replica count) re-applies the deployment without a record. The
 GitOps run history keeps the fields a repair restored. A retried invocation adds a
-`pole/function-invocation` subject named by its ID. Records for restoring a PostgreSQL backup into
-a new cluster are planned in #145; the restore target writes no `created` record today.
+`pole/function-invocation` subject named by its ID. Restoring a PostgreSQL backup into a new
+cluster is recorded as `pole/backup-policy.restore-requested` (see below); the restore target
+writes no `created` record of its own.
 
-Tenant structure, connections and Secrets are recorded the same way:
+Tenant structure, connections, Secrets and backups are recorded the same way:
 
-| Namespace                  | Actions                                                                                                                             | Values stored     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `pole/resource-group`      | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`       |
-| `pole/resource-deployment` | `retried`                                                                                                                           | `operation`       |
-| `pole/domain-zone`         | `created`, `deleted`                                                                                                                | `domain`, `label` |
-| `pole/resource-connection` | `created`, `deletion-requested`                                                                                                     | none              |
-| `pole/secret`              | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`         |
+| Namespace                  | Actions                                                                                                                             | Values stored                                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `pole/resource-group`      | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`                                                                                                   |
+| `pole/resource-deployment` | `retried`                                                                                                                           | `operation`                                                                                                   |
+| `pole/domain-zone`         | `created`, `deleted`                                                                                                                | `domain`, `label`                                                                                             |
+| `pole/resource-connection` | `created`, `deletion-requested`                                                                                                     | none                                                                                                          |
+| `pole/secret`              | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`                                                                                                     |
+| `pole/backup-destination`  | `created`, `deleted`                                                                                                                | `endpoint`, `bucket`, `prefix`                                                                                |
+| `pole/backup-policy`       | `created`, `updated`, `deletion-requested`, `backup-requested`, `restore-requested`, `archive-forgotten`                            | `schedule`, `suspended`, `retentionDays`, `destination`, `targetName`, `storageGiB`, `backupId`, `targetTime` |
 
 Isolation scopes and runtime cells have no page of their own, so their records name the group
 first and the scope (`pole/isolation-scope`) or cell (`pole/runtime-cell`, named by its namespace)
@@ -81,6 +84,18 @@ rotation and release by the owning resource), consumer reference admission, GitO
 existing binding and the cleanup of an unregistered consumer's bindings record nothing, and neither
 does detaching a binding that is already gone. A user's binding to a shareable managed credential is
 recorded like any other.
+
+A backup policy, its source resource and its destination always share one resource group, and
+policy records name the source, so they appear on its timeline (for example a PostgreSQL
+resource's Activity); policy configuration records also name the destination. A destination's
+credential Secret and keys are recorded by field name only, and a policy's destination is
+recorded by its name. A destination update never changes stored data, so it is exempt. A restore
+names the source, the new target resource (same type and group, named as requested) and the
+policy, which is named by its ID once deleted; it is recorded when vPole accepts the request, and
+a later failure stays visible in the backup operation. A forgotten archive names its source,
+possibly already deleted, and its destination. Idempotent replays of manual backups and restores,
+unchanged policy updates, repeated deletion requests and the automatic retirement of a policy whose
+source is deleted record nothing.
 
 Reading a PostgreSQL connection string is an `Administrators` record written in its own
 transaction, which commits before the response is sent. If the record cannot be written, the
@@ -176,6 +191,9 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
   `GitOps/SecretDriftTests`, `FunctionDriftTests`, `ResourceConnectionPlanningTests` and
   `ConnectionLifecycleGraphTests`: Secret and connection actions, refused and repeated requests,
   stored documents free of values and key names, consumer timelines, cascades and GitOps actors.
+- `BackupAuditTests` and `BackupApiTests.Retained_placement_*` in `Backups.Tests.Integration`, and
+  `GitOps/BackupPolicyDeclarationTests` centrally: backup actions, values, refused, unchanged,
+  replayed and automatic requests, credential references and GitOps actors.
 - `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
   `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
   steps, and one `deletion-requested` record per accepted removal.

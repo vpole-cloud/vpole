@@ -34,12 +34,14 @@ public sealed class ForgetRetiredArchive(
     MongoRunTransaction transactions,
     LoadResourceDeploymentPlanningSnapshot placements,
     RequestExactResourceDeploymentDeletion requestDeletion,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    BackupAuditTrail audit
 )
 {
     public async Task<ForgetRetiredArchiveOutcome> ExecuteAsync(
         string tenantId,
         string id,
+        AuditActor actor,
         CancellationToken ct)
     {
         var filter = BackupsFilters<BackupArchive>.ById(tenantId, id);
@@ -104,6 +106,7 @@ public sealed class ForgetRetiredArchive(
                 }
 
                 await outbox(tx.Session, [BackupConfigurationNotifications.ArchiveForgotten(archive)], token);
+                await audit.ArchiveForgottenAsync(archive, actor, tx.Session, token);
                 return tx.Commit(new ForgetRetiredArchiveOutcome(new BackupArchiveForgotten()));
             },
             ct);

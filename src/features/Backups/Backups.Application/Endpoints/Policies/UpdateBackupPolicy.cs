@@ -45,7 +45,8 @@ public sealed record UpdateBackupPolicyBody(
 public sealed record UpdateBackupPolicyRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
-    [FromBody] UpdateBackupPolicyBody Body
+    [FromBody] UpdateBackupPolicyBody Body,
+    CurrentUser User
 ) : IMediatorRequest<UpdateBackupPolicyOutcome>, ITenantWriteOperation;
 
 public union UpdateBackupPolicyOutcome(
@@ -102,7 +103,7 @@ public sealed class UpdateBackupPolicyHandler(
     {
         var input = request.Body.ToInput();
         var answer = await writes.UpdateAsync(
-            new(request.TenantId, request.Id, request.Body.ExpectedRevision, input),
+            new(request.TenantId, request.Id, request.Body.ExpectedRevision, input, BackupAudit.User(request.User)),
             ct);
         return answer switch
         {
@@ -148,6 +149,7 @@ public static class UpdateBackupPolicyEndpoint
                     BackupPolicyGitOwned error => MapPolicyGitOwned(error),
                 }))
             .WithName("Backups.UpdateBackupPolicy")
+            .WithAuditActions(BackupAudit.PolicyUpdated)
             .Produces<BackupPolicyDto>();
         return endpoints;
     }

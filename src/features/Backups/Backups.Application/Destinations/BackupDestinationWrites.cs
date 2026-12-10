@@ -17,7 +17,8 @@ namespace Pole.Features.Backups.Application.Destinations;
 public sealed record CreateBackupDestinationCommand(
     string TenantId,
     string Id,
-    BackupDestinationInput Input
+    BackupDestinationInput Input,
+    AuditActor Actor
 );
 
 public sealed record UpdateBackupDestinationCommand(
@@ -72,7 +73,8 @@ public sealed class BackupDestinationWrites(
     AdmitResourceScopeReference admitScope,
     IResourceRegistrar registrar,
     GrantConsumerSecretAccess grant,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    BackupAuditTrail audit
 )
 {
     public Task<CreateBackupDestinationWriteOutcome> CreateAsync(
@@ -171,6 +173,7 @@ public sealed class BackupDestinationWrites(
         }
 
         await outbox(session, [BackupConfigurationNotifications.DestinationChanged(destination)], ct);
+        await audit.DestinationCreatedAsync(destination, command.Actor, session, ct);
         return destination;
     }
 
