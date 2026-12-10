@@ -182,6 +182,7 @@ public abstract partial class DeclarativePipelineTestBase(
             secret.Id,
             secret.CurrentVersion,
             secret.KeyNames.ToDictionary(key => key, _ => value),
+            Data.Actor,
             default);
         Assert.IsType<Secret>(result.Value);
     }

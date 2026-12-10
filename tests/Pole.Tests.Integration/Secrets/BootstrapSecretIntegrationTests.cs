@@ -38,6 +38,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 request.Source.SecretId,
                 1,
                 new Dictionary<string, string> { ["password"] = "later-private-value" },
+                Data.Actor,
                 default)).Value);
         using (var session = await Fixture.Client.StartSessionAsync())
         {
@@ -95,6 +96,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 request.Source.SecretId,
                 1,
                 new Dictionary<string, string> { ["password"] = "concurrent-value" },
+                Data.Actor,
                 default)).Value);
         using (var session = await Fixture.Client.StartSessionAsync())
         {
@@ -162,6 +164,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 "bootstrap-input",
                 "test",
                 new Dictionary<string, string> { ["password"] = "initial-private-value" },
+                Data.Actor,
                 default)).Value);
         var binding = SecretBinding.Create(
             Id(),
@@ -171,7 +174,12 @@ public sealed partial class ManagedSecretIntegrationTests
             new Dictionary<string, string> { ["password"] = "password" },
             usage);
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(group.TenantId, source.Id, binding, default))
+            (await Services.GetRequiredService<PersistSecretBinding>()(
+                group.TenantId,
+                source.Id,
+                binding,
+                Data.Actor,
+                default))
             .Value);
         return new BootstrapSecretRequest(
             group.TenantId,

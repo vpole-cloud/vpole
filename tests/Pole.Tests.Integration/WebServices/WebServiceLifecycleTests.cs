@@ -196,7 +196,8 @@ public sealed class WebServiceLifecycleTests(
                     current.Id,
                     WebServiceResourceDeployment.ResourceType,
                     current.Id,
-                    "http"))).Value);
+                    "http"),
+                Data.Actor)).Value);
         var before = await State();
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();

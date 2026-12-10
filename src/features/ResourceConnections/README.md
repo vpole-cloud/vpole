@@ -18,11 +18,11 @@ desired endpoints in the caller's Mongo transaction. ResourceConnections discove
 capabilities through DI and rejects duplicate resource-type registrations at startup. The built-in
 destinations publish:
 
-| Destination | Endpoint ID | Service port | Pod target port |
-| --- | --- | --- | --- |
-| Redis | `redis` | 6379 | 6379 |
-| PostgreSQL, either provider | `postgres` | 5432, read-write service | 5432 |
-| WebService | Normalized named TCP port | Configured service port | Configured numeric target port |
+| Destination                 | Endpoint ID               | Service port             | Pod target port                |
+| --------------------------- | ------------------------- | ------------------------ | ------------------------------ |
+| Redis                       | `redis`                   | 6379                     | 6379                           |
+| PostgreSQL, either provider | `postgres`                | 5432, read-write service | 5432                           |
+| WebService                  | Normalized named TCP port | Configured service port  | Configured numeric target port |
 
 F# callers of the connection-deletion contract use its exhaustive C# `Match` bridge. They
 handle the cascaded and conflict cases explicitly instead of switching on the union's `Value`
@@ -68,13 +68,13 @@ All routes are under `/api/v1/resource-connections` and require the active tenan
 `X-Pole-Tenant-ID` and normal bearer authentication. Owner, Admin, and Member can create or delete;
 Viewer can read. A foreign-tenant connection is not visible.
 
-| Method and path | Behavior |
-| --- | --- |
-| `POST /` | Validate and persist a directed declaration; return `202 Accepted` with pending targets |
-| `GET /{id}` | Read current connection and per-target reconciliation state |
-| `GET /?pageNumber=1&pageSize=10` | List the tenant's connections; optional `sourceResourceType` and `sourceResourceId` filter an exact consumer and must be supplied together; page size is bounded to 100 and the offset must fit a 32-bit integer |
-| `GET /endpoints?resourceType=...&resourceId=...` | Discover published endpoint identity, display name, application protocol, TCP service port and non-secret configuration |
-| `DELETE /{id}` | Request cleanup; return `202 Accepted` while deletion is pending |
+| Method and path                                  | Behavior                                                                                                                                                                                                         |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /`                                         | Validate and persist a directed declaration; return `202 Accepted` with pending targets                                                                                                                          |
+| `GET /{id}`                                      | Read current connection and per-target reconciliation state                                                                                                                                                      |
+| `GET /?pageNumber=1&pageSize=10`                 | List the tenant's connections; optional `sourceResourceType` and `sourceResourceId` filter an exact consumer and must be supplied together; page size is bounded to 100 and the offset must fit a 32-bit integer |
+| `GET /endpoints?resourceType=...&resourceId=...` | Discover published endpoint identity, display name, application protocol, TCP service port and non-secret configuration                                                                                          |
+| `DELETE /{id}`                                   | Request cleanup; return `202 Accepted` while deletion is pending                                                                                                                                                 |
 
 Discovery optionally accepts the paired `sourceResourceType` and `sourceResourceId` query
 fields. Its topology is `NotEvaluated`, `Eligible`, or `Ineligible` with a fixed reason code.
@@ -98,12 +98,12 @@ Example creation body:
 
 ```json
 {
-  "name": "orders-cache",
-  "sourceResourceType": "pole/web-service",
-  "sourceResourceId": "507f1f77bcf86cd799439011",
-  "destinationResourceType": "pole/redis",
-  "destinationResourceId": "507f1f77bcf86cd799439012",
-  "endpointId": "redis"
+    "name": "orders-cache",
+    "sourceResourceType": "pole/web-service",
+    "sourceResourceId": "507f1f77bcf86cd799439011",
+    "destinationResourceType": "pole/redis",
+    "destinationResourceId": "507f1f77bcf86cd799439012",
+    "endpointId": "redis"
 }
 ```
 
@@ -112,6 +112,11 @@ references change. An accepted declaration has not yet established network acces
 means the policy was accepted by the target API, not that an end-to-end application request or
 CNI convergence has been verified. Target transport failure remains retryable reconciliation
 state; it is distinct from invalid placement topology.
+
+Accepted creation and deletion requests, from the API or GitOps, append one
+`pole/resource-connection` audit record in the same transaction, naming both resources so it
+appears on their timelines. A connection removed with its resource records nothing (see the
+[Audit README](../Audit/README.md)).
 
 ## Reconciliation and deletion
 

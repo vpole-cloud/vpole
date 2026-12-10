@@ -43,6 +43,21 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
     updatedAtUtc: '2026-11-01T09:00:00Z',
     missingValueKeys: [],
   }
+  // A rotation by ada: the version is the only stored value; key names are recorded by name.
+  const secretAuditRecord = {
+    id: `${secret.id}-audit-1`,
+    actionId: 'pole/secret.rotated',
+    occurredAtUtc: '2026-11-01T09:00:00Z',
+    actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+    subjects: [
+      { type: 'pole/secret', id: secret.id, name: secret.name, resourceGroupId: group.id },
+    ],
+    changes: [
+      { field: 'version', values: { before: '2', after: '3' } },
+      { field: 'keyNames', values: null },
+    ],
+    visibility: 'ResourceReaders',
+  }
   const workspace = (view: string, id: string, section?: string) =>
     `/?view=${view}&resource=${id}&tenant=${alpha.id}${section ? `&section=${section}` : ''}`
 
@@ -64,6 +79,11 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
       ready: 'ProjectionRejectedBecauseTheTargetNamespaceIsTerminating',
     },
     'secret rotation': { url: workspace('secrets', secret.id, 'rotate'), heading: secret.name },
+    'secret activity': {
+      url: workspace('secrets', secret.id, 'activity'),
+      heading: 'Activity',
+      ready: 'version: 2 → 3',
+    },
     'domain catalog': { url: '/?view=domains', heading: 'Domain zones' },
     'domain reservation': {
       url: workspace('domains', 'create'),
@@ -89,6 +109,12 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
         serviceWorkspace(api, group, [service])
         api.json('GET', '/api/v1/secrets', { items: [secret], nextCursor: null })
         api.json('GET', `/api/v1/secrets/${secret.id}`, secret)
+        api.onlyFor(
+          'GET',
+          '/api/v1/audit-records/resource',
+          (request) => request.query.get('resourceId') === secret.id,
+          () => ({ body: { items: [secretAuditRecord], nextCursor: null } }),
+        )
         api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
           {
             binding: {

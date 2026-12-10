@@ -47,7 +47,12 @@ public sealed partial class ManagedSecretIntegrationTests
             DeclarationName = "late-binding",
         };
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(group.TenantId, secret.Id, binding, default))
+            (await Services.GetRequiredService<PersistSecretBinding>()(
+                group.TenantId,
+                secret.Id,
+                binding,
+                Data.Actor,
+                default))
             .Value);
         await OwnBinding(group.TenantId, binding);
         var fence = Services.GetRequiredService<FenceRegisteredResource>();

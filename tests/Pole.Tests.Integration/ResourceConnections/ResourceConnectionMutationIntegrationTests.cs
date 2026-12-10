@@ -24,7 +24,7 @@ using Xunit;
 namespace Pole.Tests.Integration.ResourceConnections;
 
 [Collection(IntegrationTestCollection.Tenant3)]
-public sealed class ResourceConnectionMutationIntegrationTests(
+public sealed partial class ResourceConnectionMutationIntegrationTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
@@ -465,7 +465,8 @@ public sealed class ResourceConnectionMutationIntegrationTests(
                 source.WebServiceId,
                 WebServiceResourceDeployment.ResourceType,
                 destination.WebServiceId,
-                "http"));
+                "http"),
+            Data.Actor);
         return Assert.IsType<ResourceConnection>(outcome.Value);
     }
 

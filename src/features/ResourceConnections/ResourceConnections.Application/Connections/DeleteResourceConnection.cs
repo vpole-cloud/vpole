@@ -3,14 +3,18 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceConnections.Application.Auditing;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceConnections.Events;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Connections;
 
@@ -35,6 +39,7 @@ public sealed record ResourceConnectionMissing(
 public sealed record BeginResourceConnectionDeletionRequest(
     string TenantId,
     string ConnectionId,
+    AuditActor Actor,
     ResourceConnectionPlanningVersion? Expected = null,
     GitLifecycleAuthority? Lifecycle = null
 );
@@ -42,6 +47,7 @@ public sealed record BeginResourceConnectionDeletionRequest(
 public delegate Task<DeleteResourceConnectionPersistenceOutcome> BeginResourceConnectionDeletion(
     string tenantId,
     string connectionId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoBeginResourceConnectionDeletion(
@@ -49,17 +55,20 @@ internal sealed class MongoBeginResourceConnectionDeletion(
     RunMongoOutcomeTransaction<DeleteResourceConnectionPersistenceOutcome> transactions,
     StoreOutboxWrites storeOutboxWrites,
     IGitOpsMutations git,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    LoadResourceRegistrationPlanningSnapshot loadRegistration,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<DeleteResourceConnectionPersistenceOutcome> InvokeAsync(
         string tenantId,
         string connectionId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => transactions(
         async (transaction, ct) =>
         {
             var outcome = await ExecuteAsync(
-                new BeginResourceConnectionDeletionRequest(tenantId, connectionId),
+                new BeginResourceConnectionDeletionRequest(tenantId, connectionId, actor),
                 transaction.Session,
                 ct);
             return outcome is ResourceConnection ? transaction.Commit(outcome) : transaction.Abort(outcome);
@@ -120,6 +129,33 @@ internal sealed class MongoBeginResourceConnectionDeletion(
                     }),
             ],
             ct);
+        await appendAuditRecord(
+            ResourceConnectionAudit.Record(
+                deleting,
+                ResourceConnectionAudit.DeletionRequested,
+                request.Actor,
+                await LoadResourcesAsync(deleting, session, ct)),
+            session,
+            ct);
         return deleting;
+    }
+
+    private async Task<IReadOnlyCollection<RegisteredResource>> LoadResourcesAsync(
+        ResourceConnection connection,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var resources = new List<RegisteredResource>();
+        foreach (var (type, id) in new[]
+                 {
+                     (connection.SourceResourceTypeId, connection.SourceResourceId),
+                     (connection.DestinationResourceTypeId, connection.DestinationResourceId),
+                 }.Distinct())
+            if (await loadRegistration(
+                    new LoadRegisteredResourceRequest(connection.TenantId, ResourceTypeId.Create(type), id),
+                    session,
+                    ct) is { } snapshot)
+                resources.Add(snapshot.Resource);
+        return resources;
     }
 }

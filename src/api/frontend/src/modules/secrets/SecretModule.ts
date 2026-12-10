@@ -3,6 +3,7 @@
 
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
+import { secretType } from './workspaceState'
 const SecretsView = lazy(() =>
   import('./SecretsView').then((module) => ({ default: module.SecretsView })),
 )
@@ -10,7 +11,7 @@ const SecretsView = lazy(() =>
 export const secretModule: AppModule = {
   id: 'secrets',
   views: [{ id: 'secrets', label: 'Secrets', component: SecretsView, access: 'tenant' }],
-  resourceTypes: [{ id: 'pole/secret', label: 'Secret', viewId: 'secrets' }],
+  resourceTypes: [{ id: secretType, label: 'Secret', viewId: 'secrets' }],
   commands: [
     {
       id: 'secrets.create',
@@ -19,7 +20,7 @@ export const secretModule: AppModule = {
       surface: 'palette',
       available: ({ tenant }) => tenant.canManage,
       run: ({ navigation }) =>
-        navigation.openResource({ resourceTypeId: 'pole/secret', resourceId: 'create' }),
+        navigation.openResource({ resourceTypeId: secretType, resourceId: 'create' }),
     },
   ],
 }

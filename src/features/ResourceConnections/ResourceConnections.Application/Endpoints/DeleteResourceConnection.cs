@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceConnections.Application.Auditing;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Mediator;
@@ -18,7 +20,8 @@ namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
 public sealed record DeleteResourceConnectionRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteResourceConnectionOutcome>, ITenantWriteOperation;
 
 public sealed record DeleteResourceConnectionResponse(
@@ -46,7 +49,11 @@ public sealed class DeleteResourceConnectionHandler(
         DeleteResourceConnectionRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await beginDeletion(request.TenantId, request.Id, cancellationToken);
+        var result = await beginDeletion(
+            request.TenantId,
+            request.Id,
+            ResourceConnectionAudit.User(request.User),
+            cancellationToken);
         return result switch
         {
             ResourceConnection connection => new DeleteResourceConnectionResponse(
@@ -77,6 +84,7 @@ public static class DeleteResourceConnectionEndpoint
                         ResourceConnectionGitOwned error => MapGitOwned(error),
                     }))
             .WithName("DeleteResourceConnection")
+            .WithAuditActions(ResourceConnectionAudit.DeletionRequested)
             .Produces<DeleteResourceConnectionResponse>(StatusCodes.Status202Accepted);
         return app;
     }

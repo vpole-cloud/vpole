@@ -18,6 +18,7 @@ namespace Pole.Features.Secrets.Application.Secrets;
 public delegate Task<DeleteStoredSecretResult> DeleteStoredSecret(
     string tenantId,
     string id,
+    AuditActor actor,
     CancellationToken ct);
 
 public union DeleteStoredSecretResult(
@@ -30,6 +31,7 @@ public union DeleteStoredSecretResult(
 public sealed record DeleteStoredSecretMutation(
     string TenantId,
     string SecretId,
+    AuditActor Actor,
     DeclarationVersionToken? Expected,
     GitLifecycleAuthority? Authority
 );
@@ -40,17 +42,19 @@ internal sealed class MongoDeleteStoredSecret(
     MongoRunTransaction transactions,
     IResourceRegistrar registrar,
     StoreSecretChange publish,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<DeleteStoredSecretResult> InvokeAsync(
         string tenantId,
         string id,
+        AuditActor actor,
         CancellationToken ct) => transactions.InvokeOutcomeAsync<DeleteStoredSecretResult>(
         async (tx, token) =>
         {
             var outcome = await ExecuteAsync(
-                new DeleteStoredSecretMutation(tenantId, id, null, null),
+                new DeleteStoredSecretMutation(tenantId, id, actor, null, null),
                 tx.Session,
                 token);
             return outcome is Unit ? tx.Commit(outcome) : tx.Abort(outcome);
@@ -108,6 +112,7 @@ internal sealed class MongoDeleteStoredSecret(
             current with { Revision = checked(current.Revision + 1) },
             new SecretDeletedChange(),
             ct);
+        await appendAuditRecord(SecretAudit.DeletedRecord(current, request.Actor), session, ct);
         return Unit.Value;
     }
 }

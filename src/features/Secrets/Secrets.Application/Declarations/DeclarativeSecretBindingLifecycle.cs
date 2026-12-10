@@ -74,6 +74,7 @@ internal sealed class SecretBindingLifecycle(
                 request.Authority.TenantId,
                 secret.Id,
                 request.Resource.ResourceId,
+                SecretAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Expected,
                 request.Authority),
             session,

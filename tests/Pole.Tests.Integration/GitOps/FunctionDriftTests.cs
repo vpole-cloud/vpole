@@ -204,6 +204,16 @@ public sealed class FunctionDriftTests(
         var view = await Services.GetRequiredService<GitRepositoryQueries>()
             .RunAsync(Data.TenantId, source, stable.Context!.RunId, default);
         Assert.DoesNotContain("rotated-private-value", JsonSerializer.Serialize(view));
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, secret.Id);
+        Assert.Equal(
+            ["pole/secret.created", "pole/secret.bound", "pole/secret.rotated", "pole/secret.rotated"],
+            records.Select(record => record.ActionId));
+        var bound = records[1];
+        Assert.Equal("pole/gitops-source", Assert.IsType<AutomationAuditActorRecord>(bound.Actor).SourceType);
+        Assert.Equal(
+            new AuditSubjectRecord("pole/function-app", app.Id, app.Name, app.ResourceGroupId),
+            bound.Subjects[1]);
+        Assert.Empty(bound.Changes);
     }
 
     [Theory]

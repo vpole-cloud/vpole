@@ -76,6 +76,7 @@ public sealed partial class ManagedSecretIntegrationTests(
                 group.TenantId,
                 secret.Id,
                 secret.Bindings[0].Id,
+                Data.Actor,
                 default)).Value);
         Assert.IsType<SecretManagedByProvider>(
             (await Services.GetRequiredService<PersistRotatedSecret>()(
@@ -83,6 +84,7 @@ public sealed partial class ManagedSecretIntegrationTests(
                 secret.Id,
                 1,
                 new Dictionary<string, string> { ["password"] = "bypass" },
+                Data.Actor,
                 default)).Value);
         var values = Assert.IsType<ManagedSecretValues>(
             (await Services.GetRequiredService<ReadManagedSecret>()(group.TenantId, owner, default)).Value);
@@ -114,6 +116,7 @@ public sealed partial class ManagedSecretIntegrationTests(
                 retained.Id,
                 1,
                 new Dictionary<string, string> { ["password"] = "fallback-rotated" },
+                Data.Actor,
                 default)).Value);
     }
 
@@ -202,6 +205,7 @@ public sealed partial class ManagedSecretIntegrationTests(
                         consumer.ResourceId,
                         new AllSecretDeployments(),
                         []),
+                    Data.Actor,
                     default)).Value);
         session.StartTransaction();
         Assert.IsType<ManagedSecretMutationSucceeded>(
@@ -222,6 +226,7 @@ public sealed partial class ManagedSecretIntegrationTests(
                     secret.Id,
                     1,
                     new Dictionary<string, string> { ["password"] = "now-ordinary" },
+                    Data.Actor,
                     default)).Value);
         }
         else

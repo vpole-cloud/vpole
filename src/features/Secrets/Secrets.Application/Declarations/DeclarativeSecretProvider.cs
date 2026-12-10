@@ -40,7 +40,8 @@ internal sealed class DeclarativeSecretProvider(
     IResourceRegistrar registrar,
     MongoDeleteStoredSecret deletion,
     StoreSecretChange publish,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 ) : ITransactionalDeclarativeResourceProvider, IDeclarativeResourceLifecycleProvider,
     IDeclarativeRegisteredResourceProvider, IDeclarativeLifecycleWarningProvider,
     IDeclarativeRegistrationOwnershipProvider, IDeclarativeAdoptionPreviewProvider
@@ -216,6 +217,7 @@ internal sealed class DeclarativeSecretProvider(
             new DeleteStoredSecretMutation(
                 request.Authority.TenantId,
                 request.Resource.ResourceId,
+                SecretAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Expected,
                 request.Authority),
             session,
@@ -392,6 +394,10 @@ internal sealed class DeclarativeSecretProvider(
 
                 await secrets.InsertOneAsync(session, created, cancellationToken: token);
                 await publish(session, created, new SecretCreated(), token);
+                await appendAuditRecord(
+                    SecretAudit.CreatedRecord(created, SecretAudit.GitOps(context.SourceId, context.RunId)),
+                    session,
+                    token);
 
                 return new GitOperationResult(created.Id, Changed: true);
             }
@@ -414,6 +420,9 @@ internal sealed class DeclarativeSecretProvider(
                 updated,
                 cancellationToken: token);
             await publish(session, updated, new SecretMetadataUpdated(), token);
+            if (SecretAudit.UpdatedRecord(current, updated, SecretAudit.GitOps(context.SourceId, context.RunId)) is
+                { } record)
+                await appendAuditRecord(record, session, token);
 
             return new GitOperationResult(current.Id, Changed: true);
         },

@@ -35,7 +35,8 @@ public sealed record CreateSecretBody(
 
 public sealed record CreateSecretRequest(
     [FromBody] CreateSecretBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateSecretOutcome>, ITenantCreateOperation;
 
 public sealed class CreateSecretValidator : AbstractValidator<CreateSecretRequest>
@@ -71,6 +72,7 @@ public sealed class CreateSecretHandler(
             request.Body.Name,
             request.Body.Purpose,
             request.Body.Values,
+            SecretAudit.User(request.User),
             cancellationToken) switch
         {
             Secret secret => SecretMetadata.From(secret),
@@ -96,6 +98,7 @@ public static class CreateSecretEndpoint
                     SecretEncryptionFailed error => MapEncryptionFailed(error),
                 }))
             .WithName("CreateSecret")
+            .WithAuditActions(SecretAudit.Created)
             .Produces<SecretMetadata>(StatusCodes.Status201Created);
 
         return app;

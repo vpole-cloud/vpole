@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceConnections.Application.Auditing;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Topology;
 using Pole.Features.ResourceConnections.Domain;
@@ -29,7 +31,8 @@ public sealed record CreateResourceConnectionBody(
 
 public sealed record CreateResourceConnectionRequest(
     [FromBody] CreateResourceConnectionBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateResourceConnectionOutcome>, ITenantCreateOperation;
 
 public sealed record CreateResourceConnectionResponse(
@@ -80,6 +83,7 @@ public sealed class CreateResourceConnectionHandler(
                 destinationType,
                 body.DestinationResourceId,
                 body.EndpointId),
+            ResourceConnectionAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {
@@ -148,6 +152,7 @@ public static class CreateResourceConnectionEndpoint
                         ConnectionNameAlreadyExists error => MapNameAlreadyExists(error),
                     }))
             .WithName("CreateResourceConnection")
+            .WithAuditActions(ResourceConnectionAudit.Created)
             .Produces<CreateResourceConnectionResponse>(StatusCodes.Status202Accepted);
 
         return app;

@@ -551,12 +551,17 @@ public sealed class DeclarativePipelineCoreTests(
                 Builders<OutboxMessage>.Filter.Ne(item => item.EventType, "pole.gitops/v1/source-work-requested")));
         var secret = await Secrets.Find(Builders<Secret>.Filter.Eq(item => item.TenantId, Data.TenantId)).SingleAsync();
         Assert.IsType<SecretGitOwned>(
-            (await Services.GetRequiredService<DeleteStoredSecret>()(current.TenantId, secret.Id, default)).Value);
+            (await Services.GetRequiredService<DeleteStoredSecret>()(
+                current.TenantId,
+                secret.Id,
+                Data.Actor,
+                default)).Value);
         Assert.IsType<SecretGitOwned>(
             (await Services.GetRequiredService<RemoveSecretBinding>()(
                 current.TenantId,
                 secret.Id,
                 secret.Bindings.Single().Id,
+                Data.Actor,
                 default)).Value);
     }
 
@@ -932,16 +937,20 @@ public sealed class DeclarativePipelineCoreTests(
         Assert.Equal(applied.Context!.RunId, provenance.RunId);
         Assert.Equal(applied.Context.Authority.Commit, provenance.CommitSha);
 
+        // The declared credential binding names the service as its consumer, so it shares the timeline.
         var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, release.WebServiceId);
         Assert.Equal(
-            ["pole/web-service.created", "pole/web-service.updated"],
+            ["pole/web-service.created", "pole/secret.bound", "pole/web-service.updated"],
             records.Select(record => record.ActionId));
         Assert.Equal(
             new AutomationAuditActorRecord("pole/gitops-source", source, initial.Context!.RunId, null),
             records[0].Actor);
         Assert.Equal(
-            new AutomationAuditActorRecord("pole/gitops-source", source, applied.Context.RunId, null),
+            new AutomationAuditActorRecord("pole/gitops-source", source, initial.Context.RunId, null),
             records[1].Actor);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, applied.Context.RunId, null),
+            records[2].Actor);
     }
 
     [Theory]

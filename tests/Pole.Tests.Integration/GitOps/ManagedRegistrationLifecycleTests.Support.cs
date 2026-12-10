@@ -47,6 +47,7 @@ public abstract partial class DeclarativePipelineTestBase
             "manual-child",
             "manual",
             new Dictionary<string, string> { ["key"] = "fixture-value" },
+            Data.Actor,
             default)).Value);
 
     private protected async Task CompleteManagedGroupCleanupAsync(RepositorySource owner, string runId)

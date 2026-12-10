@@ -77,7 +77,8 @@ public abstract partial class DeclarativePipelineTestBase
                             redis.Id,
                             RedisResourceDeployment.ResourceType,
                             redis.Id,
-                            RedisConnectionEndpoints.Redis.Id))).Value);
+                            RedisConnectionEndpoints.Redis.Id),
+                        Data.Actor)).Value);
             else
                 await ChangeRuntimeApprovalAsync(change, owner, redis.Id);
         };

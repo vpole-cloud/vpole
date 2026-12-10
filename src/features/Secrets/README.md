@@ -127,6 +127,12 @@ access-key fields, belongs to the consumer feature. Secret values never enter ev
    the Secret, its versions and all other consumers. Duplicate delivery is harmless. This is
    asynchronous: until cleanup is delivered, deletion remains blocked; explicit detach is available.
 
+Accepted creation, deletion, binding and detach from the API or GitOps, rotation from the API, and
+GitOps metadata and key-mapping changes append one `pole/secret` audit record in the same
+transaction. Records never hold values, key names or key mappings. A provider-managed credential's
+own lifecycle and the cleanup of an unregistered consumer's bindings record nothing (see the
+[Audit README](../Audit/README.md)).
+
 Usage resolves deployments through the tenant-aware ResourceDeployments contract and restricts
 results to the Secret's scope and selection. Scope/group identities on deployments are immutable;
 usage is a current inventory, not a transactionally frozen deployment plan.

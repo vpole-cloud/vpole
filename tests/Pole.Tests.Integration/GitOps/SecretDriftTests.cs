@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Primitives;
@@ -51,5 +52,34 @@ public sealed class SecretDriftTests(
         var inventory = await Inventory.Find(item => item.ResourceId == secret.Id).SingleAsync();
         Assert.DoesNotContain("rotation-value", inventory.Projections.Applied!.ProjectionJson);
         Assert.DoesNotContain("currentVersion", inventory.Projections.Applied.ProjectionJson);
+
+        // The run declares the secret without values and repairs the purpose by name; the user supplies values.
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, secret.Id);
+        Assert.Equal(
+            ["pole/secret.created", "pole/secret.updated", "pole/secret.rotated"],
+            records.Select(record => record.ActionId));
+        Assert.Equal([new AuditChangeRecord("version", new AuditChangeValuesRecord(null, "0"))], records[0].Changes);
+        Assert.Equal([new AuditChangeRecord("purpose", null)], records[1].Changes);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, repaired.Context.RunId, null),
+            records[1].Actor);
+        Assert.Equal([new AuditChangeRecord("version", new AuditChangeValuesRecord("0", "1"))], records[2].Changes);
+        Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), records[2].Actor);
+    }
+
+    [Fact]
+    public async Task SecretRemovalIsRecordedByTheConfirmedRun()
+    {
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(SecretSnapshot())).Status);
+        var secret = await Secrets.Find(item => item.TenantId == Data.TenantId && item.Name == "drift-secret")
+            .SingleAsync();
+
+        var removal = await ConfirmRemovalAsync(GroupSnapshot(), "remove-secret");
+
+        Assert.Equal(0, await Secrets.CountDocumentsAsync(item => item.Id == secret.Id));
+        var deleted = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, secret.Id),
+            record => record.ActionId == "pole/secret.deleted");
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, removal.Id, null), deleted.Actor);
     }
 }

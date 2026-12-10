@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -63,6 +64,12 @@ public sealed class ConnectionLifecycleGraphTests(
             await WebServices.Find(item => item.TenantId == Data.TenantId).ToListAsync(),
             item => Assert.IsType<DeletingWebServiceLifecycle>(item.Lifecycle));
         var connection = await Connections.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        var deletionRecord = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, connection.Id),
+            record => record.ActionId == "pole/resource-connection.deletion-requested");
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, scheduled.RunId, null),
+            deletionRecord.Actor);
         foreach (var target in Assert.IsType<DeletingResourceConnection>(connection.Lifecycle).Targets)
             await Services.GetRequiredService<RecordResourceConnectionCleanup>()(
                 connection.TenantId,
@@ -200,7 +207,8 @@ public sealed class ConnectionLifecycleGraphTests(
                     web.Id,
                     ResourceTypeId.Create("pole/web-service"),
                     backend.Id,
-                    "http"))).Value);
+                    "http"),
+                Data.Actor)).Value);
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(owner.TenantId, owner.Id), default);
         var run = (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;

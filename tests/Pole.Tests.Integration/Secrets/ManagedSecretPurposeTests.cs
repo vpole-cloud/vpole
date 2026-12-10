@@ -47,6 +47,7 @@ public sealed partial class ManagedSecretIntegrationTests
                     group.TenantId,
                     secret.Id,
                     Assert.Single(secret.Bindings).Id,
+                    Data.Actor,
                     default)).Value);
         }
 
@@ -212,6 +213,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 group.TenantId,
                 prepared.SecretId,
                 attemptedBinding,
+                Data.Actor,
                 default)).Value);
         var original = Assert.IsType<Secret>(
             await Services.GetRequiredService<LoadManagedSecret>()(group.TenantId, admin, default));

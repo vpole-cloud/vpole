@@ -17,6 +17,7 @@ public delegate Task<PersistSecretBindingResult> PersistSecretBinding(
     string tenantId,
     string id,
     SecretBinding binding,
+    AuditActor actor,
     CancellationToken ct);
 
 public union PersistSecretBindingResult(
@@ -35,13 +36,15 @@ internal sealed class MongoPersistSecretBinding(
     AdmitResourceDeploymentReferences admitDeployments,
     SecretBindingConsumerCatalog consumers,
     StoreSecretChange publish,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistSecretBindingResult> InvokeAsync(
         string tenantId,
         string id,
         SecretBinding binding,
+        AuditActor actor,
         CancellationToken ct)
     {
         binding = SecretIdentity.Binding(binding);
@@ -69,7 +72,7 @@ internal sealed class MongoPersistSecretBinding(
                 if (await fenceConsumer(
                         new FenceRegisteredResourceRequest(tenantId, type, binding.Consumer.ResourceId),
                         tx.Session,
-                        token) is null)
+                        token) is not { } consumer)
                     return tx.Abort(new SecretReferenceRejected());
 
                 if (await admitScope(
@@ -101,6 +104,10 @@ internal sealed class MongoPersistSecretBinding(
                     bound,
                     cancellationToken: token);
                 await publish(tx.Session, bound, new SecretBindingAdded(binding.Id), token);
+                await appendAuditRecord(
+                    SecretAudit.BindingRecord(bound, binding, SecretAudit.Bound, actor, consumer),
+                    tx.Session,
+                    token);
                 return tx.Commit(bound);
             },
             ct);

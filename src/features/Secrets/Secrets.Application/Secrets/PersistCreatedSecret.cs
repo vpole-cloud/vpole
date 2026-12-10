@@ -18,6 +18,7 @@ public delegate Task<PersistCreatedSecretResult> PersistCreatedSecret(
     string name,
     string purpose,
     Dictionary<string, string> values,
+    AuditActor actor,
     CancellationToken ct);
 
 public union PersistCreatedSecretResult(
@@ -34,7 +35,8 @@ internal sealed class MongoPersistCreatedSecret(
     AdmitResourceScopeReference admitScope,
     IResourceRegistrar registrar,
     StoreSecretChange publish,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<PersistCreatedSecretResult> InvokeAsync(
@@ -44,6 +46,7 @@ internal sealed class MongoPersistCreatedSecret(
         string name,
         string purpose,
         Dictionary<string, string> values,
+        AuditActor actor,
         CancellationToken ct)
     {
         tenantId = SecretIdentity.ObjectId(tenantId);
@@ -96,6 +99,7 @@ internal sealed class MongoPersistCreatedSecret(
 
                 await versions.InsertOneAsync(tx.Session, version, cancellationToken: token);
                 await publish(tx.Session, secret, new SecretCreated(), token);
+                await appendAuditRecord(SecretAudit.CreatedRecord(secret, actor), tx.Session, token);
                 return tx.Commit(secret);
             },
             ct);

@@ -24,8 +24,8 @@ public sealed class AuditEndpointCoverageTests
     [Fact]
     public async Task Undeclared_endpoint_fails_the_check()
     {
-        // Any endpoint still on the allowlist; retarget it when #145 audits Secrets.
-        const string endpointName = "CreateSecret";
+        // Any endpoint still on the allowlist; retarget it when #146 audits tenant invitations.
+        const string endpointName = "CreateTenantInvitation";
         var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
         var allowlist = AuditEndpointAllowlist.Entries.Where(entry => entry != endpointName).ToHashSet();
 
