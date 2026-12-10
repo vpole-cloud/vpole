@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -23,7 +24,12 @@ public sealed class FunctionLifecycleRuntimeProgressTests(
     {
         var run = await RemoveFunctionDuringRuntimeAsync(progress, null);
         Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
-        Assert.Equal(FunctionAppDesiredState.Deleting, (await CurrentFunction()).DesiredState);
+        var app = await CurrentFunction();
+        Assert.Equal(FunctionAppDesiredState.Deleting, app.DesiredState);
+        var deletion = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, app.Id),
+            record => record.ActionId == "pole/function-app.deletion-requested");
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, run.Id, null), deletion.Actor);
         Assert.True(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
                 .Find(item =>
@@ -48,7 +54,11 @@ public sealed class FunctionLifecycleRuntimeProgressTests(
     public async Task Function_runtime_progress_does_not_authorize_configuration_or_dependency_changes(string change)
     {
         var run = await RemoveFunctionDuringRuntimeAsync("complete", change);
-        Assert.NotEqual(FunctionAppDesiredState.Deleting, (await CurrentFunction()).DesiredState);
+        var app = await CurrentFunction();
+        Assert.NotEqual(FunctionAppDesiredState.Deleting, app.DesiredState);
+        Assert.DoesNotContain(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, app.Id),
+            record => record.ActionId == "pole/function-app.deletion-requested");
         AssertRuntimeApprovalStopped(run, change);
         Assert.False(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()

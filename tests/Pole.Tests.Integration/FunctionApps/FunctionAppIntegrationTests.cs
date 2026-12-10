@@ -6,6 +6,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.Lifecycle;
@@ -67,7 +68,7 @@ public sealed class FunctionAppIntegrationTests(
                     group.Id,
                     spec,
                     []),
-                Data.TenantId))).HandlerOutcome();
+                Data.TenantId, Data.User))).HandlerOutcome();
         var error = Assert.IsAssignableFrom<CreateFunctionAppError>(result.Value);
         Assert.IsType<FunctionSecretReferenceRejected>(error.Value);
         Assert.Equal(
@@ -113,7 +114,7 @@ public sealed class FunctionAppIntegrationTests(
             new UpdateFunctionAppRequest(
                 created.FunctionAppId,
                 new UpdateFunctionAppRequestBody(spec, []),
-                Data.TenantId))).HandlerOutcome();
+                Data.TenantId, Data.User))).HandlerOutcome();
         var error = Assert.IsAssignableFrom<UpdateFunctionAppError>(result.Value);
         Assert.IsType<FunctionSecretReferenceRejected>(error.Value);
         var app = await DbContext.FunctionApps.Find(item => item.Id == created.FunctionAppId).SingleAsync();
@@ -144,7 +145,7 @@ public sealed class FunctionAppIntegrationTests(
                     RevisionRequest("*/5 * * * *"),
                     [],
                     Placement: new FunctionPlacementRequest(TestData.DefaultDeploymentTargetId, scope.Id)),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var placement = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == created.FunctionAppId)
             .SingleAsync();
@@ -163,7 +164,7 @@ public sealed class FunctionAppIntegrationTests(
                     "507f1f77bcf86cd799439013",
                     RevisionRequest("*/5 * * * *"),
                     []),
-                Data.TenantId));
+                Data.TenantId, Data.User));
 
         Assert.IsType<ResourceRegistrationResourceGroupNotFound>(
             result.HandlerOutcome() switch
@@ -341,7 +342,7 @@ public sealed class FunctionAppIntegrationTests(
             new UpdateFunctionAppRequest(
                 created.FunctionAppId,
                 new UpdateFunctionAppRequestBody(updatedSpec, ["updated"]),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         Assert.Equal(2, response.RevisionNumber);
         var candidate = await DbContext.FunctionRevisions
             .Find(revision => revision.Id == response.RevisionId)
@@ -406,7 +407,7 @@ public sealed class FunctionAppIntegrationTests(
             new UpdateFunctionAppRequest(
                 created.FunctionAppId,
                 new UpdateFunctionAppRequestBody(RevisionRequest("*/5 * * * *", "v2"), []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, candidate.RevisionId))
             .RequireLifecycleSuccess();
 
@@ -433,7 +434,7 @@ public sealed class FunctionAppIntegrationTests(
             new UpdateFunctionAppRequest(
                 created.FunctionAppId,
                 new UpdateFunctionAppRequestBody(RevisionRequest("*/10 * * * *", "v2"), []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, candidate.RevisionId))
             .RequireLifecycleSuccess();
 
@@ -467,7 +468,7 @@ public sealed class FunctionAppIntegrationTests(
             new UpdateFunctionAppRequest(
                 created.FunctionAppId,
                 new UpdateFunctionAppRequestBody(RevisionRequest("*/10 * * * *", "v2"), []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, candidate.RevisionId))
             .RequireLifecycleSuccess();
         var pending = FunctionInvocation.CreateTimer(
@@ -541,7 +542,7 @@ public sealed class FunctionAppIntegrationTests(
                         Scaling = new FunctionScalingPolicy(0, 9, 4, 8, 60, 30),
                     },
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
 
         (await markReady(Data.TenantId, created.FunctionAppId, candidate.RevisionId)).RequireLifecycleSuccess();
 
@@ -575,7 +576,7 @@ public sealed class FunctionAppIntegrationTests(
 
         var get = await Mediator.Send(new GetFunctionAppByIdRequest(created.FunctionAppId, "507f1f77bcf86cd799439012"));
         var delete = await Mediator.Send(
-            new DeleteFunctionAppRequest(created.FunctionAppId, "507f1f77bcf86cd799439012"));
+            new DeleteFunctionAppRequest(created.FunctionAppId, "507f1f77bcf86cd799439012", Data.User));
 
         Assert.IsType<FunctionAppNotFound>(
             get.HandlerOutcome() switch
@@ -608,7 +609,7 @@ public sealed class FunctionAppIntegrationTests(
             .RequireLifecycleSuccess();
         var before = await DbContext.FunctionApps.Find(value => value.Id == created.FunctionAppId).SingleAsync();
 
-        (await Mediator.Send(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId))).RequireSuccess();
+        (await Mediator.Send(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId, Data.User))).RequireSuccess();
         var app = await DbContext.FunctionApps.Find(value => value.Id == created.FunctionAppId).SingleAsync();
         var route = await DbContext.FunctionRouteBindings
             .Find(value => value.FunctionAppId == created.FunctionAppId)
@@ -631,7 +632,7 @@ public sealed class FunctionAppIntegrationTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = await CreateAsync(group.Id);
-        (await Mediator.Send(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId))).RequireSuccess();
+        (await Mediator.Send(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId, Data.User))).RequireSuccess();
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == created.Placement.DeploymentId)
             .SingleAsync();
@@ -681,6 +682,77 @@ public sealed class FunctionAppIntegrationTests(
                 registration.ResourceId == created.FunctionAppId));
     }
 
+    [Fact]
+    public async Task Audit_records_each_accepted_change_once_without_configuration_values()
+    {
+        const string EnvironmentValue = "audit-environment-value-7c1d";
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var created = await CreateAsync(group.Id);
+        var pending = (await Mediator.Send(
+            new UpdateFunctionAppRequest(
+                created.FunctionAppId,
+                new UpdateFunctionAppRequestBody(RevisionRequest("*/5 * * * *", "v9"), []),
+                Data.TenantId,
+                Data.User))).HandlerOutcome();
+        Assert.IsType<FunctionAppHasPendingRevision>(Assert.IsAssignableFrom<UpdateFunctionAppError>(pending.Value).Value);
+        (await MarkReadyAndPromoteAsync(
+            Services.GetRequiredService<MarkFunctionRevisionReady>(),
+            Services.GetRequiredService<PromoteFunctionRevision>(),
+            Data.TenantId,
+            created.FunctionAppId,
+            created.RevisionId)).RequireLifecycleSuccess();
+        var changed = RevisionRequest("*/10 * * * *", "v2") with
+        {
+            Configuration = new FunctionConfiguration(
+                ImmutableDictionary<string, string>.Empty.Add("AUDIT_SETTING", EnvironmentValue),
+                ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            Scaling = new FunctionScalingPolicy(0, 7, 4, 8, 60, 30),
+        };
+        (await Mediator.Send(
+            new UpdateFunctionAppRequest(
+                created.FunctionAppId,
+                new UpdateFunctionAppRequestBody(changed, ["audited"]),
+                Data.TenantId,
+                Data.User))).RequireSuccess();
+        (await Mediator.Send(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId, Data.User)))
+            .RequireSuccess();
+        (await Mediator.Send(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId, Data.User)))
+            .RequireSuccess();
+
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.FunctionAppId);
+
+        Assert.Equal(
+            ["pole/function-app.created", "pole/function-app.updated", "pole/function-app.deletion-requested"],
+            records.Select(record => record.ActionId));
+        Assert.All(
+            records,
+            record =>
+            {
+                Assert.Equal(Data.User.UserId, Assert.IsType<UserAuditActorRecord>(record.Actor).UserId);
+                var subject = Assert.Single(record.Subjects);
+                Assert.Equal(("pole/function-app", created.FunctionAppId, "order-functions", group.Id),
+                    (subject.Type, subject.Id, subject.Name, subject.ResourceGroupId));
+            });
+        Assert.Equal(
+            ["image.tag", "computeProfile", "scaling.minInstances", "scaling.maxInstances"],
+            records[0].Changes.Select(change => change.Field));
+        Assert.Equal(("v1", "5"), (records[0].Changes[0].Values!.After, records[0].Changes[3].Values!.After));
+        Assert.Equal(
+            [
+                ("image.tag", "v1", "v2"),
+                ("scaling.maxInstances", "5", "7"),
+                ("environmentVariables", null, null),
+                ("handlers", null, null),
+                ("tags", null, null),
+            ],
+            records[1].Changes.Select(change => (change.Field, change.Values?.Before, change.Values?.After)));
+        Assert.All(records[1].Changes.Skip(2), change => Assert.Null(change.Values));
+        var stored = string.Join('\n', records.Select(record => record.ToBsonDocument().ToJson()));
+        Assert.DoesNotContain(EnvironmentValue, stored, StringComparison.Ordinal);
+        Assert.DoesNotContain("AUDIT_SETTING", stored, StringComparison.Ordinal);
+        Assert.DoesNotContain("*/10", stored, StringComparison.Ordinal);
+    }
+
     private static async Task<FunctionRevisionLifecycleOutcome> MarkReadyAndPromoteAsync(
         MarkFunctionRevisionReady markReady,
         PromoteFunctionRevision promote,
@@ -704,7 +776,7 @@ public sealed class FunctionAppIntegrationTests(
                     resourceGroupId,
                     RevisionRequest("*/5 * * * *"),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         return response;
     }
 

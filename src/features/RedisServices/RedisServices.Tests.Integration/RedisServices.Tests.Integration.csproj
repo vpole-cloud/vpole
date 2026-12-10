@@ -21,6 +21,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Application\Audit.Application.csproj"/>
         <ProjectReference Include="..\RedisServices.Application\RedisServices.Application.csproj"/>
         <ProjectReference Include="..\RedisServices.Domain\RedisServices.Domain.csproj"/>
         <ProjectReference Include="..\RedisServices.Events\RedisServices.Events.csproj"/>

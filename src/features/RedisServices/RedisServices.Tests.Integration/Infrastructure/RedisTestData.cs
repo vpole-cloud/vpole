@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.ASP.Helpers;
 using MongoDB.Bson;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.RedisServices.Application.Common;
@@ -23,7 +24,10 @@ public static class RedisTestData
         string name = "redis-main",
         string? tenantId = null) => new(
         new CreateRedisServiceRequestBody(name, resourceGroupId, ValidRedisSpec(), ImmutableHashSet<string>.Empty),
-        tenantId ?? TenantId);
+        tenantId ?? TenantId,
+        User);
+
+    public static CurrentUser User { get; } = new(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail);
 
     public static RedisSpecDto ValidRedisSpec() => new(new StorageDto(5, DefaultStorageProfileId));
 

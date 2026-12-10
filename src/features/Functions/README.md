@@ -134,6 +134,11 @@ Create and update return `202 Accepted` because Kubernetes provisioning happens 
 through the outbox and a MassTransit consumer. Delete also returns `202 Accepted` after persisting
 the deletion intent and event; runtime cleanup for that event is not implemented yet.
 
+Accepted creation, updates, deletion requests and invocation retries, from the API or GitOps,
+append one `pole/function-app` audit record in the same transaction. Image tag, compute profile
+and instance bounds are stored with values; environment variables, Secret references and
+handlers (including their triggers) are recorded by name only. See the [Audit README](../Audit/README.md).
+
 ## Module boundaries
 
 - [Functions.Domain](Functions.Domain/Functions.Domain.csproj) owns Function Apps, revision state,

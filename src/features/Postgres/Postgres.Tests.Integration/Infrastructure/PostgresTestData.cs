@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
+using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -36,7 +37,10 @@ public static class PostgresTestData
             password,
             FSharpOption<PlacementRequest>.None,
             null),
-        tenantId ?? TenantId);
+        tenantId ?? TenantId,
+        User);
+
+    public static CurrentUser User { get; } = new(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail);
 
     public static StorageProfile SeedStorageProfile(
         string id = DefaultStorageProfileId,

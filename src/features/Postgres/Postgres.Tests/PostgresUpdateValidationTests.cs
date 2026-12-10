@@ -49,5 +49,6 @@ public sealed class PostgresUpdateValidationTests
             mode is { } value
                 ? FSharpOption<PostgresReplicationMode>.Some(value)
                 : FSharpOption<PostgresReplicationMode>.None),
-        ObjectId.GenerateNewId().ToString());
+        ObjectId.GenerateNewId().ToString(),
+        TestData.User);
 }

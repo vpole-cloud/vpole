@@ -38,6 +38,7 @@ import {
 import { PlacementSummary } from '../../ui/PlacementSummary'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import { Tabs, TabPanel } from '../../ui/Tabs'
+import { ResourceActivity } from '../audit/ResourceActivity'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { parseRedisTags, redisType, type RedisSection } from './workspaceState'
 import {
@@ -178,6 +179,7 @@ export function RedisResourceView({
         ['operations'],
         ['health'],
         ['endpoints'],
+        ['audit-records'],
       ]),
     ])
   }
@@ -237,6 +239,7 @@ export function RedisResourceView({
           { id: 'overview', label: 'Overview' },
           { id: 'operations', label: 'Operations' },
           { id: 'configuration', label: 'Configuration' },
+          { id: 'activity', label: 'Activity' },
         ]}
       />
       <TabPanel id={panelId} tabId="overview" activeId={section}>
@@ -369,6 +372,11 @@ export function RedisResourceView({
           ) : (
             <EmptyState title="Redis configuration is read-only." />
           ))}
+      </TabPanel>
+      <TabPanel id={panelId} tabId="activity" activeId={section}>
+        {active && section === 'activity' && (
+          <ResourceActivity resourceType={redisType} resourceId={id} />
+        )}
       </TabPanel>
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
       {deleting && canWrite && (

@@ -51,6 +51,7 @@ public static class CreateFunctionApp
                     });
                 })
             .WithName("CreateFunctionApp")
+            .WithAuditActions(FunctionAudit.Created)
             .Produces<CreateFunctionAppResponse>(StatusCodes.Status202Accepted);
         return app;
     }
@@ -72,7 +73,8 @@ public static class CreateFunctionApp
 
 public sealed record CreateFunctionAppRequest(
     [FromBody] CreateFunctionAppRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateFunctionAppOutcome>, ITenantCreateOperation;
 
 public sealed record CreateFunctionAppRequestBody(
@@ -185,7 +187,8 @@ public sealed class CreateFunctionAppHandler(
     CreateResourceDeployment createResourceDeployment,
     IResourceRegistrar resourceRegistrar,
     PersistCreatedFunctionApp persistCreatedFunctionApp,
-    AdmitConsumerSecretReferences admitSecrets
+    AdmitConsumerSecretReferences admitSecrets,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<CreateFunctionAppRequest, CreateFunctionAppOutcome>
 {
     public async Task<CreateFunctionAppOutcome> HandleAsync(
@@ -299,6 +302,15 @@ public sealed class CreateFunctionAppHandler(
                     if (admitted is ConsumerSecretReferenceUnavailable unavailable)
                         return transaction.Abort(
                             new CreateFunctionAppError(new FunctionSecretReferenceRejected(unavailable.Reason)));
+
+                    await appendAuditRecord(
+                        FunctionAudit.Record(
+                            created.FunctionApp,
+                            FunctionAudit.Created,
+                            FunctionAudit.User(request.User),
+                            FunctionAudit.CreationChanges(created.Revision.Spec, compute.DisplayName)),
+                        transaction.Session,
+                        ct);
 
                     return transaction.Commit(
                         new CreateFunctionAppResponse(

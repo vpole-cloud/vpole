@@ -50,6 +50,7 @@ public static class UpdateRedisService
                             QuotaExecutionError error => MapExecutionError(error),
                         }))
                 .WithName("UpdateRedisService")
+                .WithAuditActions(RedisAudit.Updated)
                 .Produces<UpdateRedisServiceResponse>(StatusCodes.Status202Accepted);
 
             return app;
@@ -89,7 +90,8 @@ public union UpdateRedisServiceOutcome(
 public sealed record UpdateRedisServiceRequest(
     [FromRoute] string Id,
     [FromBody] UpdateRedisServiceRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateRedisServiceOutcome>, ITenantWriteOperation;
 
 public sealed record UpdateRedisServiceRequestBody(
@@ -109,7 +111,8 @@ public sealed class UpdateRedisServiceHandler(
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     ResolveComputeProfile resolveComputeProfile,
     LoadCurrentResourceDeploymentCompute loadDeploymentCompute,
-    RequestResourceDeploymentApply requestDeploymentApply
+    RequestResourceDeploymentApply requestDeploymentApply,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<UpdateRedisServiceRequest, UpdateRedisServiceOutcome>
 {
     public async Task<UpdateRedisServiceOutcome> HandleAsync(
@@ -158,6 +161,7 @@ public sealed class UpdateRedisServiceHandler(
             replacementCompute = (ResolvedComputeProfile)computeResult.Value;
         }
 
+        var currentProfile = (currentCompute.Compute.Profile.ComputeProfileId, currentCompute.Compute.DisplayName);
         var currentQuotaInput = RedisQuotaInput.Create(
             currentCompute.Compute.Requests.CpuMillis,
             currentCompute.Compute.Requests.MemoryMi);
@@ -197,6 +201,19 @@ public sealed class UpdateRedisServiceHandler(
                     if (deploymentResult is ResourceDeploymentMutationError deploymentError)
                         return transaction.Abort(deploymentError);
                     var deployment = (PlacementSummaryDto)deploymentResult.Value;
+
+                    var changes = RedisAudit.UpdateChanges(
+                        redis,
+                        updatedRedis,
+                        currentProfile,
+                        replacementCompute is null
+                            ? currentProfile
+                            : (replacementCompute.ComputeProfileId, replacementCompute.DisplayName));
+                    if (changes.Count > 0)
+                        await appendAuditRecord(
+                            RedisAudit.Record(updatedRedis, RedisAudit.Updated, RedisAudit.User(request.User), changes),
+                            transaction.Session,
+                            transactionCancellationToken);
 
                     return transaction.Commit(
                         new UpdateRedisServiceOutcome(new UpdateRedisServiceResponse(redis.Id, deployment)));

@@ -20,6 +20,7 @@ public static class RedisServicesFeatureRegistration
 {
     public static IServiceCollection AddRedisServicesFeature(this IServiceCollection services)
     {
+        services.AddSingleton(RedisAudit.Actions);
         services.AddSingleton(new RealtimeTopic("redis", RealtimeScope.Tenant));
         services.AddSingleton<SearchSourceType>(RedisServiceSearchProjection.SourceType);
         services.AddRedisPersistence();

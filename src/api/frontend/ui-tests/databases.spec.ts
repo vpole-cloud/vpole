@@ -13,6 +13,7 @@ import {
   useTheme,
 } from './support/layout'
 import {
+  auditRecord,
   placement,
   postgresCluster,
   redisService,
@@ -48,6 +49,34 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     name: 'orders-'.repeat(5) + 'primary',
   })
   const redis = redisService('rd-sessions', group, { name: 'sessions-'.repeat(5) + 'cache' })
+  const postgresActivity = auditRecord(
+    { id: postgres.id, name: postgres.name, resourceGroupId: group.id },
+    {
+      actionId: 'pole/postgresql.connection-string-read',
+      subjects: [
+        {
+          type: 'pole/postgresql',
+          id: postgres.id,
+          name: postgres.name,
+          resourceGroupId: group.id,
+        },
+      ],
+      changes: [],
+      visibility: 'Administrators',
+    },
+  )
+  const redisActivity = auditRecord(
+    { id: redis.id, name: redis.name, resourceGroupId: group.id },
+    {
+      actionId: 'pole/redis.updated',
+      subjects: [{ type: 'pole/redis', id: redis.id, name: redis.name, resourceGroupId: group.id }],
+      changes: [
+        { field: 'storage.sizeGb', values: { before: '5', after: '10' } },
+        { field: 'computeProfile', values: { before: 'Small', after: 'Large' } },
+        { field: 'tags', values: null },
+      ],
+    },
+  )
   const workspace = (view: string, id: string, section: string) =>
     `/?view=${view}&resource=${id}&tenant=${alpha.id}&section=${section}`
 
@@ -72,6 +101,10 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       url: workspace('postgres', postgres.id, 'configuration'),
       heading: 'Database configuration',
     },
+    'postgres activity': {
+      url: workspace('postgres', postgres.id, 'activity'),
+      heading: 'Activity',
+    },
     'postgres credentials': {
       url: workspace('postgres', postgres.id, 'credentials'),
       heading: postgres.name,
@@ -90,6 +123,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       url: workspace('redis', redis.id, 'configuration'),
       heading: 'Redis configuration',
     },
+    'redis activity': { url: workspace('redis', redis.id, 'activity'), heading: 'Activity' },
   }
 
   const world = (api: FakePoleApi) => {
@@ -110,6 +144,14 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     )
     running(api, 'pole/redis', redis, group.id, [redis.placement], [endpoint('redis', 6379)])
     api.json('GET', '/api/v1/storage-profiles', [storageProfile])
+    api.on('GET', '/api/v1/audit-records/resource', (request) => ({
+      body: {
+        items: [
+          request.query.get('resourceType') === 'pole/redis' ? redisActivity : postgresActivity,
+        ],
+        nextCursor: null,
+      },
+    }))
   }
 
   for (const theme of ['light', 'dark'] as const)

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.Invocations;
@@ -43,7 +44,7 @@ public sealed class FunctionInvocationApiTests(
         const string otherTenant = "507f1f77bcf86cd799439012";
 
         var hiddenHistory = await Mediator.Send(new GetFunctionInvocationsRequest(appId, 50, otherTenant));
-        var hiddenRetry = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, otherTenant));
+        var hiddenRetry = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, otherTenant, Data.User));
         Assert.IsType<FunctionAppNotFound>(
             hiddenHistory.HandlerOutcome() switch
             {
@@ -64,12 +65,22 @@ public sealed class FunctionInvocationApiTests(
         var history = await Mediator.Send(new GetFunctionInvocationsRequest(appId, 50, Data.TenantId));
         var items = history.RequireSuccess();
         Assert.Equal(failed.Id, Assert.Single(items).Id);
-        var retried = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId));
+        var retried = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User));
         var response = retried.RequireSuccess();
         Assert.Equal(2, response.NextAttemptNumber);
         var stored = await DbContext.FunctionInvocations.Find(candidate => candidate.Id == failed.Id).SingleAsync();
         Assert.Equal(FunctionInvocationState.RetryScheduled, stored.State);
         Assert.Equal("manual_retry", stored.Error?.Code);
+
+        // The hidden retry was rejected and left nothing; the accepted retry names the invocation.
+        var record = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, failed.Id),
+            item => item.ActionId == "pole/function-app.invocation-retried");
+        Assert.Equal(
+            [("pole/function-app", appId), ("pole/function-invocation", failed.Id)],
+            record.Subjects.Select(subject => (subject.Type, subject.Id)));
+        Assert.Equal(Data.User.UserId, Assert.IsType<UserAuditActorRecord>(record.Actor).UserId);
+        Assert.Empty(record.Changes);
     }
 
     [Fact]
@@ -104,7 +115,8 @@ public sealed class FunctionInvocationApiTests(
             timer.UpdatedAtUtc.AddSeconds(2));
         await DbContext.FunctionInvocations.InsertManyAsync([failed, active]);
 
-        var result = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId));
+        var result = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User));
+        Assert.Empty(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, failed.Id));
 
         Assert.IsType<FunctionInvocationConcurrencyForbidden>(
             result.HandlerOutcome() switch
@@ -176,7 +188,7 @@ public sealed class FunctionInvocationApiTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();

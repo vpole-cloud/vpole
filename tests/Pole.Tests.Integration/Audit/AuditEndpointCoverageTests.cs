@@ -21,17 +21,31 @@ public sealed class AuditEndpointCoverageTests
         Assert.True(report.IsClean, report.ToString());
     }
 
-    [Theory]
-    [InlineData("CreateRedisService")]
-    [InlineData("DeletePostgresCluster")]
-    public async Task Undeclared_csharp_or_fsharp_endpoint_fails_the_check(string endpointName)
+    [Fact]
+    public async Task Undeclared_endpoint_fails_the_check()
     {
+        // Any endpoint still on the allowlist; retarget it when #145 audits Secrets.
+        const string endpointName = "CreateSecret";
         var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
         var allowlist = AuditEndpointAllowlist.Entries.Where(entry => entry != endpointName).ToHashSet();
 
         var report = AuditEndpointCoverage.Check(endpoints, catalog.IsRegistered, allowlist);
 
         Assert.Equal([endpointName], report.Undeclared);
+    }
+
+    [Fact]
+    public async Task Fsharp_endpoint_declarations_are_read_and_checked_against_the_catalog()
+    {
+        var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
+
+        var report = AuditEndpointCoverage.Check(
+            endpoints,
+            actionId => catalog.IsRegistered(actionId) && !actionId.StartsWith("pole/postgresql.", StringComparison.Ordinal),
+            AuditEndpointAllowlist.Entries);
+
+        Assert.Contains("DeletePostgresCluster -> pole/postgresql.deletion-requested", report.UnknownActions);
+        Assert.Contains("GetPostgresClusterConnectionString -> pole/postgresql.connection-string-read", report.UnknownActions);
     }
 
     [Fact]

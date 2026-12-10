@@ -1,0 +1,85 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Globalization;
+using Pole.ASP.Helpers;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Domain;
+
+namespace Pole.Features.RedisServices.Application.Auditing;
+
+/// <summary>
+///     Redis audit actions. Values are stored for the storage size, storage profile and compute profile;
+///     tags are recorded by field name only.
+/// </summary>
+internal static class RedisAudit
+{
+    public const string Namespace = "pole/redis";
+    public const string Created = Namespace + ".created";
+    public const string Updated = Namespace + ".updated";
+    public const string DeletionRequested = Namespace + ".deletion-requested";
+
+    public const string StorageSizeField = "storage.sizeGb";
+    public const string StorageProfileField = "storage.profile";
+    public const string ComputeProfileField = "computeProfile";
+    public const string TagsField = "tags";
+
+    private static readonly string[] ValueFields = [StorageSizeField, StorageProfileField, ComputeProfileField];
+
+    public static TenantAuditActions Actions { get; } = new(
+        Namespace,
+        [
+            new TenantAuditAction(Created, AuditVisibility.ResourceReaders, ValueFields),
+            new TenantAuditAction(Updated, AuditVisibility.ResourceReaders, ValueFields),
+            new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
+        ]);
+
+    public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
+
+    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
+
+    public static AppendTenantAuditRecordRequest Record(
+        Redis redis,
+        string actionId,
+        AuditActor actor,
+        IReadOnlyList<AuditChange>? changes = null) => new(
+        redis.TenantId,
+        actionId,
+        actor,
+        [new AuditSubject(RedisResourceDeployment.ResourceType.Value, redis.Id, redis.Name, redis.ResourceGroupId)],
+        changes ?? []);
+
+    /// <summary>Initial storage and compute of a new Redis service, named by profile display names.</summary>
+    public static IReadOnlyList<AuditChange> CreationChanges(
+        Redis created,
+        string storageProfile,
+        string computeProfile) =>
+    [
+        AuditChange.WithValues(
+            StorageSizeField,
+            null,
+            created.Spec.Storage.SizeGb.ToString(CultureInfo.InvariantCulture)),
+        AuditChange.WithValues(StorageProfileField, null, storageProfile),
+        AuditChange.WithValues(ComputeProfileField, null, computeProfile),
+    ];
+
+    /// <summary>
+    ///     The compute profile and tag changes of an accepted update; storage cannot change. Profiles are
+    ///     compared by ID and recorded by display name, so a renamed profile is not a change.
+    /// </summary>
+    public static IReadOnlyList<AuditChange> UpdateChanges(
+        Redis before,
+        Redis after,
+        (string Id, string Name) computeProfileBefore,
+        (string Id, string Name) computeProfileAfter)
+    {
+        var changes = new List<AuditChange>();
+        if (!string.Equals(computeProfileBefore.Id, computeProfileAfter.Id, StringComparison.Ordinal))
+            changes.Add(
+                AuditChange.WithValues(ComputeProfileField, computeProfileBefore.Name, computeProfileAfter.Name));
+        if (!before.Tags.SetEquals(after.Tags))
+            changes.Add(AuditChange.Named(TagsField));
+        return changes;
+    }
+}

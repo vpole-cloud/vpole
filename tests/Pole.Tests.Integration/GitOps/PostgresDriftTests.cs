@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
@@ -82,6 +83,17 @@ public sealed class PostgresDriftTests(
             .RunAsync(Data.TenantId, source, stableRun.Context!.RunId, default);
         Assert.Equal(RepositoryRunStatus.AlreadyCurrent, view!.Status);
         Assert.Equal(new RepositoryOperationSummary(0, 0, 6, 0, 0, null), view.Operations);
+
+        // Prepare records the creation. The first configuration and the repair of the replica count change no
+        // recorded field, and the no-op run changes nothing, so none of them adds a record; the run history
+        // keeps the repaired field.
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, resource.Id));
+        Assert.Equal("pole/postgresql.created", record.ActionId);
+        Assert.Equal("pole/gitops-source", Assert.IsType<AutomationAuditActorRecord>(record.Actor).SourceType);
+        Assert.Contains(record.Changes, change => change.Field == "version" && change.Values is not null);
+        Assert.DoesNotContain(
+            record.Changes,
+            change => change.Values?.After?.Contains("initial-private-value") == true);
     }
 
     [Fact]
@@ -269,6 +281,10 @@ public sealed class PostgresDriftTests(
             0,
             await DbContext.ResourceRegistrations.CountDocumentsAsync(item =>
                 item.TenantId == Data.TenantId && item.DisplayName == "database"));
+        Assert.False(
+            await Fixture.Database.TenantAuditRecords()
+                .Find(item => item.TenantId == Data.TenantId && item.ActionId.StartsWith("pole/postgresql."))
+                .AnyAsync());
         var owned = await Inventory.Find(item => item.TenantId == Data.TenantId && item.Kind == "PostgresCluster")
             .SingleAsync();
         Assert.Equal(GitResourceMaterialization.Allocated, owned.Materialization);

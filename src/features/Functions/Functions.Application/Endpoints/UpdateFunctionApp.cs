@@ -44,6 +44,7 @@ public static class UpdateFunctionApp
                     });
                 })
             .WithName("UpdateFunctionApp")
+            .WithAuditActions(FunctionAudit.Updated)
             .Produces<UpdateFunctionAppResponse>(StatusCodes.Status202Accepted);
         return app;
     }
@@ -67,7 +68,8 @@ public static class UpdateFunctionApp
 public sealed record UpdateFunctionAppRequest(
     [FromRoute] string Id,
     [FromBody] UpdateFunctionAppRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateFunctionAppOutcome>, ITenantWriteOperation;
 
 public sealed record UpdateFunctionAppRequestBody(
@@ -105,7 +107,8 @@ public sealed class UpdateFunctionAppHandler(
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     TimeProvider timeProvider,
     AdmitConsumerSecretReferences admitSecrets,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<UpdateFunctionAppRequest, UpdateFunctionAppOutcome>
 {
     public async Task<UpdateFunctionAppOutcome> HandleAsync(
@@ -167,6 +170,11 @@ public sealed class UpdateFunctionAppHandler(
         var admittedQuota = FunctionQuotaAllocation.Peak(
             app.AdmittedQuota,
             FunctionQuotaAllocation.FromRevision(candidateSpec));
+        var audit = FunctionAudit.Record(
+            app,
+            FunctionAudit.Updated,
+            FunctionAudit.User(request.User),
+            FunctionAudit.RevisionChanges(latestConfiguration.Spec, candidateSpec, app.Tags, request.Body.Tags));
 
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync(
             new ExecuteQuotaAdmissionRequest<FunctionQuotaAllocation, UpdateFunctionAppOutcome>(
@@ -203,6 +211,8 @@ public sealed class UpdateFunctionAppHandler(
                         requestDeploymentApply,
                         deployment,
                         timeProvider.GetUtcNow(),
+                        appendAuditRecord,
+                        audit,
                         ct);
                 }),
             cancellationToken: cancellationToken);
@@ -218,6 +228,8 @@ public sealed class UpdateFunctionAppHandler(
         RequestExactResourceDeploymentApply requestDeploymentApply,
         ResourceDeploymentRuntimePlacementDto deployment,
         DateTimeOffset updatedAtUtc,
+        AppendTenantAuditRecord appendAuditRecord,
+        AppendTenantAuditRecordRequest audit,
         CancellationToken cancellationToken)
     {
         var persisted = await persistFunctionAppRevision(
@@ -257,6 +269,9 @@ public sealed class UpdateFunctionAppHandler(
         if (deploymentResult is ResourceDeploymentMutationError deploymentError)
             return transaction.Abort(new UpdateFunctionAppError(deploymentError));
         var placement = (PlacementSummaryDto)deploymentResult.Value;
+
+        if (audit.Changes.Count > 0)
+            await appendAuditRecord(audit, transaction.Session, cancellationToken);
 
         return transaction.Commit(
             new UpdateFunctionAppResponse(current.Id, revision.Id, revision.RevisionNumber, placement));

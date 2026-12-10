@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Audit.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Backups.Contracts;
@@ -64,6 +65,7 @@ public abstract class MediatorIntegrationTestBase(
             [typeof(PostgresClusterCreatedEvent).Assembly],
             []);
         services.AddPostgresFeature(configuration);
+        services.AddAuditFeature(configuration);
         services.AddSingleton<RecordRestoreTargetCreation>((
             _, _,
             _) => Task.FromResult(RestoreTargetCreationDecision.OperationUnavailable));

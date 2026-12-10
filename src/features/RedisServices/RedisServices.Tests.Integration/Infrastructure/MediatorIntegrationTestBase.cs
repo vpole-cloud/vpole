@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Audit.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Database;
@@ -63,6 +64,7 @@ public abstract class MediatorIntegrationTestBase(
             [typeof(RedisServiceCreatedEvent).Assembly],
             []);
         services.AddRedisServicesFeature();
+        services.AddAuditFeature(configuration);
         services.AddResourceConnectionsFeature();
         services.AddFeatureMigrations("pole.redis", typeof(RedisSchemaValidationMigration).Assembly);
         services.AddTestDeploymentTargets();

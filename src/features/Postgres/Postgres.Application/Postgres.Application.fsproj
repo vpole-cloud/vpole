@@ -19,6 +19,7 @@
         <Compile Include="Common\ResourceDeploymentQueryExtensions.fs"/>
         <Compile Include="Common\TypedResultInterop.fs"/>
         <Compile Include="Common\PostgresResourceDeployment.fs"/>
+        <Compile Include="Common\PostgresAudit.fs"/>
         <Compile Include="Common\PostgresPreparedPlacement.fs"/>
         <Compile Include="Common\PostgresClusterCredentials.fs"/>
         <Compile Include="Common\PostgresClusterEventExtensions.fs"/>
@@ -125,6 +126,7 @@
         <ProjectReference Include="..\..\ResourceGroups\ResourceGroups.Contracts\ResourceGroups.Contracts.csproj"/>
         <ProjectReference Include="..\..\ResourceGroups\ResourceGroups.Contracts.HttpMapping\ResourceGroups.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="..\..\Secrets\Secrets.Contracts\Secrets.Contracts.csproj"/>
+        <ProjectReference Include="..\..\Audit\Audit.Contracts\Audit.Contracts.csproj"/>
         <ProjectReference Include="..\..\GitOps\GitOps.Contracts\GitOps.Contracts.csproj"/>
         <ProjectReference Include="..\..\Search\Search.Contracts\Search.Contracts.csproj"/>
         <ProjectReference Include="..\..\Quotas\Quotas.Contracts\Quotas.Contracts.csproj"/>

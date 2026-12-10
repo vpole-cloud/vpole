@@ -45,7 +45,8 @@ type CreatePostgresClusterRequest =
     { [<FromBody>]
       Body: CreatePostgresClusterRequestBody
       [<Pole.ASP.Helpers.FromTenantHeader>]
-      TenantId: string }
+      TenantId: string
+      User: CurrentUser }
 
     interface IMediatorRequest<CreatePostgresClusterOutcome>
 
@@ -70,7 +71,8 @@ type CreatePostgresClusterHandler(creator: PostgresClusterCreator) =
                           ComputeProfileId = body.ComputeProfileId
                           Placement = body.Placement
                           ReplicationMode = body.ReplicationMode }
-                      Authority = PostgresCreationAuthority.NewCluster body.Password }
+                      Authority =
+                        PostgresCreationAuthority.NewCluster(body.Password, PostgresAudit.user request.User) }
                 let! outcome = creator.CreateAsync(command, cancellationToken)
                 return
                     match outcome with
@@ -165,6 +167,7 @@ type CreatePostgresCluster =
         endpoints
             .MapMethod<CreatePostgresCluster>("/", nameof CreatePostgresCluster.Handle, EndpointHttpMethod.Post)
             .WithName("CreatePostgresCluster")
+            .WithAuditActions(PostgresAudit.Created)
             .Produces<PostgresClusterDto>(StatusCodes.Status202Accepted)
         |> ignore
 

@@ -4,7 +4,7 @@
 namespace Pole.Tests.Integration.Audit;
 
 /// <summary>
-///     Mutating endpoints whose features are not yet audited (#144, #145, #146, #147). Remove an entry when
+///     Mutating endpoints whose features are not yet audited (#145, #146, #147). Remove an entry when
 ///     its endpoint declares audit actions or an exemption; the coverage check fails on stale entries.
 ///     Parent epic: #3. The list must be empty when the epic is complete.
 /// </summary>
@@ -12,18 +12,6 @@ internal static class AuditEndpointAllowlist
 {
     public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        // #144 Redis, PostgreSQL and Functions
-        "CreateFunctionApp",
-        "CreatePostgresCluster",
-        "CreateRedisService",
-        "DeleteFunctionApp",
-        "DeletePostgresCluster",
-        "DeleteRedisService",
-        "RetryFunctionInvocation",
-        "UpdateFunctionApp",
-        "UpdatePostgresCluster",
-        "UpdatePostgresClusterPassword",
-        "UpdateRedisService",
         // #145 Resource groups, domains, connections, secrets and backups
         "Backups.CreateBackupDestination",
         "Backups.CreateBackupPolicy",

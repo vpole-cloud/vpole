@@ -32,6 +32,7 @@ open Hangfire
 type PostgresFeatureRegistration =
     [<System.Runtime.CompilerServices.Extension>]
     static member AddPostgresFeature(services: IServiceCollection, configuration: IConfiguration) =
+        services.AddSingleton(PostgresAudit.Actions) |> ignore
         services.AddSingleton(RealtimeTopic("postgres", RealtimeScope.Tenant)) |> ignore
 
         services.AddSingleton<SearchSourceType>(PostgresSearchProjection.SourceType)

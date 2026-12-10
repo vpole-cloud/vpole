@@ -12,8 +12,13 @@ export function actionLabel(actionId: string) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-// Subjects that are not navigable resources. A WebService deployment is named by its target ID.
-const subjectLabels: Record<string, string> = { 'pole/resource-deployment': 'deployment target' }
+// Subjects that are not navigable resources. A WebService deployment is named by its target ID, a
+// function invocation by its ID; Function Apps have no console module yet.
+const subjectLabels: Record<string, string> = {
+  'pole/resource-deployment': 'deployment target',
+  'pole/function-app': 'Function App',
+  'pole/function-invocation': 'invocation',
+}
 
 export function resourceTypeLabel(
   type: string,

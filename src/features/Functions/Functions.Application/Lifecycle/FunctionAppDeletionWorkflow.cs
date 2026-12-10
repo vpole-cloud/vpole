@@ -27,6 +27,7 @@ public union ApplyFunctionAppDeletionOutcome(
 public sealed record ApplyFunctionAppDeletionRequest(
     FunctionApp Current,
     ResourceDeploymentExactMutationRequest Deployment,
+    AuditActor Actor,
     GitLifecycleAuthority? Lifecycle = null,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
@@ -41,7 +42,8 @@ internal sealed class FunctionAppDeletionWorkflow(
     BeginFunctionAppDeletion beginDeletion,
     RequestExactResourceDeploymentDeletion deleteDeployment,
     TimeProvider clock,
-    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable
+    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<ApplyFunctionAppDeletionOutcome> ExecuteAsync(
@@ -76,10 +78,13 @@ internal sealed class FunctionAppDeletionWorkflow(
             return owned;
 
         var deleted = await deleteDeployment(request.Deployment, session, cancellationToken);
-        return deleted switch
-        {
-            PlacementSummaryDto => new FunctionAppDeletionApplied(),
-            ResourceDeploymentMutationError rejected => rejected,
-        };
+        if (deleted is ResourceDeploymentMutationError rejected)
+            return rejected;
+
+        await appendAuditRecord(
+            FunctionAudit.Record(current, FunctionAudit.DeletionRequested, request.Actor),
+            session,
+            cancellationToken);
+        return new FunctionAppDeletionApplied();
     }
 }

@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -23,8 +24,12 @@ public sealed class RedisLifecycleRuntimeProgressTests(
     {
         var run = await RemoveRedisDuringRuntimeAsync(progress, null);
         Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
-        Assert.IsType<DeletingRedisLifecycle>(
-            (await RedisResources.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Lifecycle);
+        var redis = await RedisResources.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.IsType<DeletingRedisLifecycle>(redis.Lifecycle);
+        var deletion = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, redis.Id),
+            record => record.ActionId == "pole/redis.deletion-requested");
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, run.Id, null), deletion.Actor);
         Assert.True(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
                 .Find(item =>
@@ -46,8 +51,11 @@ public sealed class RedisLifecycleRuntimeProgressTests(
     public async Task Redis_runtime_progress_does_not_authorize_configuration_or_dependency_changes(string change)
     {
         var run = await RemoveRedisDuringRuntimeAsync("complete", change);
-        Assert.IsNotType<DeletingRedisLifecycle>(
-            (await RedisResources.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Lifecycle);
+        var redis = await RedisResources.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.IsNotType<DeletingRedisLifecycle>(redis.Lifecycle);
+        Assert.DoesNotContain(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, redis.Id),
+            record => record.ActionId == "pole/redis.deletion-requested");
         AssertRuntimeApprovalStopped(run, change);
         Assert.False(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()

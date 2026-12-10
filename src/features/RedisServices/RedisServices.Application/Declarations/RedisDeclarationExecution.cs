@@ -28,7 +28,8 @@ internal sealed class RedisDeclarationExecution(
     CreateResourceDeployment createPlacement,
     RequestResourceDeploymentSetApply applyPlacements,
     PersistCreatedRedis persistCreated,
-    PersistUpdatedRedis persistUpdated
+    PersistUpdatedRedis persistUpdated,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct)
@@ -157,11 +158,23 @@ internal sealed class RedisDeclarationExecution(
                 StoragePolicyRevision: dependencies.Storage.PolicyRevision),
             session,
             ct);
-        return created is PlacementSummaryDto
-            ? new GitOperationResult(resource.Id, Changed: true)
-            : new GitOperationResult(
+        if (created is not PlacementSummaryDto)
+            return new GitOperationResult(
                 resource.Id,
                 new RedisDeclarationRejected(RedisDeclarationError.PlacementUnavailable));
+
+        await appendAuditRecord(
+            RedisAudit.Record(
+                resource,
+                RedisAudit.Created,
+                GitOpsActor(operation),
+                RedisAudit.CreationChanges(
+                    resource,
+                    dependencies.Storage.Storage.DisplayName,
+                    dependencies.Compute.Compute.DisplayName)),
+            session,
+            ct);
+        return new GitOperationResult(resource.Id, Changed: true);
     }
 
     private async Task<GitOperationResult> ConfigureAsync(
@@ -205,13 +218,27 @@ internal sealed class RedisDeclarationExecution(
                 current.Id,
                 new RedisDeclarationRejected(RedisDeclarationError.PlacementUnavailable));
 
-        return await persistUpdated(new RedisUpdate(current, next, operation.Context), session, ct) switch
-        {
-            RedisUpdated => new GitOperationResult(current.Id, Changed: true),
-            RedisUpdateConflict => new GitOperationResult(current.Id, new DeclarationPreconditionsChanged()),
-            RedisGitOwnedConfiguration => new GitOperationResult(current.Id, new GitDeclarationOwnershipConflict()),
-        };
+        var persisted = await persistUpdated(new RedisUpdate(current, next, operation.Context), session, ct);
+        if (persisted is RedisUpdateConflict)
+            return new GitOperationResult(current.Id, new DeclarationPreconditionsChanged());
+        if (persisted is RedisGitOwnedConfiguration)
+            return new GitOperationResult(current.Id, new GitDeclarationOwnershipConflict());
+
+        var changes = RedisAudit.UpdateChanges(
+            current,
+            next,
+            (placement.Compute.ComputeProfileId, placement.Compute.DisplayName),
+            (dependencies.Compute.Compute.ComputeProfileId, dependencies.Compute.Compute.DisplayName));
+        if (changes.Count > 0)
+            await appendAuditRecord(
+                RedisAudit.Record(next, RedisAudit.Updated, GitOpsActor(operation), changes),
+                session,
+                ct);
+        return new GitOperationResult(current.Id, Changed: true);
     }
+
+    private static AuditActor GitOpsActor(GitOperation operation) =>
+        RedisAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
 
     private Task<GitOperationResult> BlockAsync(
         GitOperation operation,

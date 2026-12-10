@@ -89,7 +89,7 @@ public sealed class FunctionLifecycleTests(
             authority.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var before = await State();
         var deleted = Assert.IsType<DeleteFunctionAppOutcome>(
-            (await Mediator.Send(new DeleteFunctionAppRequest(current.Id, current.TenantId))).Value);
+            (await Mediator.Send(new DeleteFunctionAppRequest(current.Id, current.TenantId, Data.User))).Value);
         if (gitOwned)
         {
             var error = Assert.IsType<DeleteFunctionAppError>(deleted.Value);
@@ -448,7 +448,7 @@ public sealed class FunctionLifecycleTests(
                     Revision(),
                     [],
                     Placement: new FunctionPlacementRequest(TestData.DefaultDeploymentTargetId, null)),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         return await Load(result.FunctionAppId);
     }
 

@@ -21,6 +21,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Application\Audit.Application.csproj"/>
         <ProjectReference Include="..\Postgres.Application\Postgres.Application.fsproj"/>
         <ProjectReference Include="..\..\Secrets\Secrets.Application\Secrets.Application.csproj"/>
         <ProjectReference Include="..\..\Secrets\Secrets.Domain\Secrets.Domain.csproj"/>

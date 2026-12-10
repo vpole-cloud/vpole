@@ -53,6 +53,7 @@ public static class CreateRedisService
                             QuotaExecutionError error => MapExecutionError(error),
                         }))
                 .WithName("CreateRedisService")
+                .WithAuditActions(RedisAudit.Created)
                 .Produces<CreateRedisServiceResponse>(StatusCodes.Status202Accepted);
 
             return app;
@@ -77,7 +78,8 @@ public sealed class CreateRedisServiceHandler(
     AdmitDeploymentTargetForNewWorkload admitDeploymentTarget,
     ResolveComputeProfile resolveComputeProfile,
     CreateResourceDeployment createResourceDeployment,
-    IResourceRegistrar resourceRegistrar
+    IResourceRegistrar resourceRegistrar,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<CreateRedisServiceRequest, CreateRedisServiceOutcome>
 {
     public async Task<CreateRedisServiceOutcome> HandleAsync(
@@ -183,6 +185,15 @@ public sealed class CreateRedisServiceHandler(
                         return transaction.Abort(deploymentError);
                     var deployment = (PlacementSummaryDto)deploymentResult.Value;
 
+                    await appendAuditRecord(
+                        RedisAudit.Record(
+                            newRedis,
+                            RedisAudit.Created,
+                            RedisAudit.User(request.User),
+                            RedisAudit.CreationChanges(newRedis, storageProfile.DisplayName, computeProfile.DisplayName)),
+                        transaction.Session,
+                        transactionCancellationToken);
+
                     return transaction.Commit(
                         new CreateRedisServiceOutcome(new CreateRedisServiceResponse(newRedis.Id, deployment)));
                 }),
@@ -204,7 +215,8 @@ public sealed class CreateRedisServiceHandler(
 
 public sealed record CreateRedisServiceRequest(
     [FromBody] CreateRedisServiceRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantCreateOperation;
 
 public sealed record CreateRedisServiceRequestBody(

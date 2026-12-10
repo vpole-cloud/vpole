@@ -113,6 +113,28 @@ beforeEach(() => {
   fetchMock.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.endsWith('/supported-versions')) return json({ from: 16, to: 17 })
+    if (url.pathname.endsWith('/audit-records/resource'))
+      return json({
+        items: [
+          {
+            id: 'audit-1',
+            actionId: 'pole/postgresql.updated',
+            occurredAtUtc: '2026-01-01T00:00:00Z',
+            actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+            subjects: [
+              {
+                type: 'pole/postgresql',
+                id: url.searchParams.get('resourceId'),
+                name: 'subject',
+                resourceGroupId: 'group',
+              },
+            ],
+            changes: [{ field: 'instances', values: { before: '1', after: '3' } }],
+            visibility: 'ResourceReaders',
+          },
+        ],
+        nextCursor: null,
+      })
     if (url.pathname.endsWith('/connection-string'))
       return pendingReveal ?? json({ connectionString: 'ephemeral-credential' })
     if (url.pathname.endsWith('/password'))
@@ -437,6 +459,24 @@ it('clears revealed values on section change, role downgrade and tenant change',
   ).toHaveLength(2)
   await render('Owner', 'beta')
   expect(container.querySelector('textarea')).toBeNull()
+})
+
+it('shows the database activity and keeps a revealed connection string out of it', async () => {
+  await open()
+  await tab('Activity')
+  const history = () =>
+    fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), 'http://localhost'))
+      .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+  expect(text()).toContain('instances: 1 → 3')
+  expect(history().at(-1)?.searchParams.get('resourceType')).toBe('pole/postgresql')
+  expect(history().at(-1)?.searchParams.get('resourceId')).toBe(cluster.id)
+  await tab('Credentials')
+  await click('Reveal connection string')
+  expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
+  await tab('Activity')
+  expect(text()).not.toContain('ephemeral-credential')
+  expect(JSON.stringify(history())).not.toContain('ephemeral-credential')
 })
 
 it('does not reveal a late response after browser blur', async () => {
