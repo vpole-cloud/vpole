@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MongoDB.Bson;
+using Pole.Features.Audit.Domain;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,11 +91,30 @@ public sealed class SeaweedFSGitOpsTests(
                 instance.Id,
                 repaired.Revision,
                 ImmutableHashSet.Create("manual"),
+                TestAuditActors.User,
                 default)).Value);
         Assert.Equal(
             SeaweedFSConflict.GitOwned,
-            (await mutations.DeleteAsync(instance.TenantId, instance.Id, repaired.Revision, default)).Value);
+            (await mutations.DeleteAsync(
+                instance.TenantId,
+                instance.Id,
+                repaired.Revision,
+                TestAuditActors.User,
+                default)).Value);
         Assert.Equal(events, await BusinessEvents());
+
+        // Creation and the drift repair are recorded for their runs; the stable run and the rejected manual
+        // changes record nothing.
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, instance.Id);
+        Assert.Equal(["pole/seaweedfs.created", "pole/seaweedfs.updated"], records.Select(record => record.ActionId));
+        Assert.Equal(
+            [
+                new AutomationAuditActorRecord("pole/gitops-source", source, created.Context!.RunId, null),
+                new AutomationAuditActorRecord("pole/gitops-source", source, repairedRun.Context!.RunId, null),
+            ],
+            records.Select(record => record.Actor));
+        Assert.Equal([new AuditChangeRecord("tags", null)], records[1].Changes);
+        Assert.DoesNotContain("drift-private-value", records.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -145,6 +166,12 @@ public sealed class SeaweedFSGitOpsTests(
         var deleting = Assert.IsType<DeletingSeaweedFSLifecycle>(removed.Lifecycle);
         Assert.True(deleting.DeletionDeadlineUtc > deleting.RequestedAtUtc);
         Assert.True(removed.ReservesName);
+        var deletion = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, instance.Id),
+            record => record.ActionId == "pole/seaweedfs.deletion-requested");
+        var actor = Assert.IsType<AutomationAuditActorRecord>(deletion.Actor);
+        Assert.Equal(("pole/gitops-source", source), (actor.SourceType, actor.SourceId));
+        Assert.NotNull(actor.RunId);
     }
 
     [Fact]
@@ -332,7 +359,7 @@ public sealed class SeaweedFSPreparedPurgeTests(
         await RetainAsManualAsync();
 
         var deleted = await ActivatorUtilities.CreateInstance<SeaweedFSServiceMutations>(Services)
-            .DeleteAsync(instance.TenantId, instance.Id, instance.Revision, default);
+            .DeleteAsync(instance.TenantId, instance.Id, instance.Revision, TestAuditActors.User, default);
         Assert.IsType<SeaweedFSServiceDto>(deleted.Value);
         Assert.IsType<PreparedResourceDeploymentState>((await LoadPlacementAsync(instance)).State);
 

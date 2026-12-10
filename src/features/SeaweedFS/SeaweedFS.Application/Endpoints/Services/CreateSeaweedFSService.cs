@@ -93,6 +93,7 @@ public static class CreateSeaweedFSService
                                 "Credential unavailable"),
                         }))
                 .WithName("CreateSeaweedFSService")
+                .WithAuditActions(SeaweedFSAudit.Created)
                 .Produces<CreateSeaweedFSServiceResponse>(StatusCodes.Status202Accepted);
 
             return app;
@@ -131,7 +132,8 @@ public sealed class CreateSeaweedFSServiceHandler(
     IResourceRegistrar resourceRegistrar,
     PrepareManagedSecret prepareManagedSecret,
     CreateBoundManagedSecret createBoundManagedSecret,
-    ClaimPostgresManagedDatabase claimPostgresMetadata
+    ClaimPostgresManagedDatabase claimPostgresMetadata,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<CreateSeaweedFSServiceRequest, CreateSeaweedFSServiceOutcome>
 {
     public async Task<CreateSeaweedFSServiceOutcome> HandleAsync(
@@ -285,15 +287,31 @@ public sealed class CreateSeaweedFSServiceHandler(
                 deployment.DeploymentId),
             transaction.Session,
             ct);
-        return secretResult switch
+        switch (secretResult)
         {
-            ManagedSecretEncryptionUnavailable failure => transaction.Abort(failure),
-            ManagedSecretReferenceRejected failure => transaction.Abort(failure),
-            ManagedSecretChanged failure => transaction.Abort(failure),
-            ManagedSecretUnavailable failure => transaction.Abort(failure),
-            _ => transaction.Commit(
-                new CreateSeaweedFSServiceOutcome(new CreateSeaweedFSServiceResponse(service.Id, deployment)))
-        };
+            case ManagedSecretEncryptionUnavailable failure:
+                return transaction.Abort(failure);
+            case ManagedSecretReferenceRejected failure:
+                return transaction.Abort(failure);
+            case ManagedSecretChanged failure:
+                return transaction.Abort(failure);
+            case ManagedSecretUnavailable failure:
+                return transaction.Abort(failure);
+        }
+
+        await appendAuditRecord(
+            SeaweedFSAudit.Record(
+                service,
+                SeaweedFSAudit.Created,
+                SeaweedFSAudit.User(request.User),
+                SeaweedFSAudit.CreationChanges(
+                    service,
+                    placement.Storage.DisplayName,
+                    placement.Compute.DisplayName)),
+            transaction.Session,
+            ct);
+        return transaction.Commit(
+            new CreateSeaweedFSServiceOutcome(new CreateSeaweedFSServiceResponse(service.Id, deployment)));
     }
 
     /// <summary>Claims a private database and login on the selected cluster in the create transaction.</summary>
@@ -352,7 +370,8 @@ public union SeaweedFSCreatePlacementResult(
 
 public sealed record CreateSeaweedFSServiceRequest(
     [FromBody] CreateSeaweedFSServiceRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateSeaweedFSServiceOutcome>, ITenantCreateOperation;
 
 public sealed record CreateSeaweedFSServiceRequestBody(

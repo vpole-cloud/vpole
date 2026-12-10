@@ -41,6 +41,7 @@ public sealed class SeaweedFSRetentionJob(
     FenceRegisteredResource fence,
     IQuotaUsageRelease quotaRelease,
     StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider clock,
     IOptions<SeaweedFSSettings> settings,
     ILogger<SeaweedFSRetentionJob> logger
@@ -240,7 +241,18 @@ public sealed class SeaweedFSRetentionJob(
                     .Find(tx.Session, SeaweedFSFilters.ById(bucket.TenantId, bucket.SeaweedFSId))
                     .FirstOrDefaultAsync(token);
                 if (service is not null)
+                {
                     await ChangedAsync(tx.Session, service, SeaweedFSChangeOperations.BucketPurged, bucket.Id, token);
+                    await appendAuditRecord(
+                        SeaweedFSAudit.BucketRecord(
+                            service,
+                            tombstone,
+                            SeaweedFSAudit.BucketPurged,
+                            SeaweedFSAudit.Retention),
+                        tx.Session,
+                        token);
+                }
+
                 return tx.Commit(new SeaweedFSRetentionProcessed());
             },
             ct);
@@ -378,6 +390,10 @@ public sealed class SeaweedFSRetentionJob(
                 tx.Session,
                 token);
             await ChangedAsync(tx.Session, tombstone, SeaweedFSChangeOperations.Purged, null, token);
+            await appendAuditRecord(
+                SeaweedFSAudit.Record(tombstone, SeaweedFSAudit.Purged, SeaweedFSAudit.Retention),
+                tx.Session,
+                token);
             return tx.Commit(new SeaweedFSRetentionProcessed());
         },
         ct);

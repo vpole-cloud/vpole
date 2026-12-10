@@ -24,7 +24,7 @@ public sealed class SeaweedFSBucketHandlerTests(
 ) : SeaweedFSHostTestBase(fixture)
 {
     private const string ChangedEvent = "pole.seaweedfs/v1/seaweedfs-service-changed";
-    private const string RevealedEvent = "pole.seaweedfs/v1/credentials-revealed";
+    private const string CredentialsRead = "pole/seaweedfs-bucket.credentials-read";
 
     private static string Id() => ObjectId.GenerateNewId().ToString();
 
@@ -99,7 +99,7 @@ public sealed class SeaweedFSBucketHandlerTests(
         Assert.IsType<SeaweedFSNotFound>((await CreateAsync(Id())).Value);
         Assert.IsType<SeaweedFSServiceDto>(
             (await Case.Create<DeleteSeaweedFSServiceHandler>()
-                .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, 1, Case.TenantId))).Value);
+                .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, 1, Case.TenantId, Case.User))).Value);
         Assert.Equal(SeaweedFSConflict.Lifecycle, (await CreateAsync(instance.Id)).Value);
         Assert.Equal(0, await CountBucketsAsync(instance.Id));
     }
@@ -280,7 +280,7 @@ public sealed class SeaweedFSBucketHandlerTests(
         var outcome = await CredentialsAsync(bucket.SeaweedFSId, bucket.Id);
 
         Assert.IsType(allowed ? typeof(SeaweedFSCredentialsDto) : typeof(SeaweedFSForbidden), outcome.Value);
-        Assert.Equal(allowed ? 1 : 0, await Case.CountEventsAsync(RevealedEvent));
+        Assert.Equal(allowed ? 1 : 0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
 
     [Fact]
@@ -296,9 +296,9 @@ public sealed class SeaweedFSBucketHandlerTests(
         var instance = await Case.LoadInstanceAsync(bucket.SeaweedFSId);
         Assert.IsType<SeaweedFSServiceDto>(
             (await Case.Create<DeleteSeaweedFSServiceHandler>()
-                .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, instance.Revision, Case.TenantId))).Value);
+                .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, instance.Revision, Case.TenantId, Case.User))).Value);
         Assert.IsType<SeaweedFSNotFound>((await CredentialsAsync(instance.Id, sibling.Id)).Value);
-        Assert.Equal(0, await Case.CountEventsAsync(RevealedEvent));
+        Assert.Equal(0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class SeaweedFSBucketHandlerTests(
                      { SeaweedFSServiceHandlerTests.SecretUnavailable(), SeaweedFSServiceHandlerTests.SecretWithoutKeys() })
             Assert.IsType<SeaweedFSCredentialFailure>(
                 (await CredentialsAsync(bucket.SeaweedFSId, bucket.Id, read)).Value);
-        Assert.Equal(0, await Case.CountEventsAsync(RevealedEvent));
+        Assert.Equal(0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
 
     [Fact]
@@ -329,7 +329,7 @@ public sealed class SeaweedFSBucketHandlerTests(
         var outcome = await CredentialsAsync(bucket.SeaweedFSId, bucket.Id, racing);
 
         Assert.Equal(SeaweedFSConflict.Revision, outcome.Value);
-        Assert.Equal(0, await Case.CountEventsAsync(RevealedEvent));
+        Assert.Equal(0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
 
     private async Task<SeaweedFSBucket> SeedAsync() => await Case.SeedBucketAsync((await Case.SeedInstanceAsync()).Id);
@@ -346,17 +346,17 @@ public sealed class SeaweedFSBucketHandlerTests(
 
     private Task<CreateSeaweedFSBucketOutcome> CreateAsync(string instanceId, params object[] replacements) =>
         Case.Create<CreateSeaweedFSBucketHandler>(Mutations(replacements))
-            .HandleAsync(new CreateSeaweedFSBucketRequest(instanceId, new("assets"), Case.TenantId));
+            .HandleAsync(new CreateSeaweedFSBucketRequest(instanceId, new("assets"), Case.TenantId, Case.User));
 
     private Task<DeleteSeaweedFSBucketOutcome> DeleteAsync(SeaweedFSBucket bucket) =>
         Case.Create<DeleteSeaweedFSBucketHandler>()
             .HandleAsync(
-                new DeleteSeaweedFSBucketRequest(bucket.SeaweedFSId, bucket.Id, bucket.Revision, Case.TenantId));
+                new DeleteSeaweedFSBucketRequest(bucket.SeaweedFSId, bucket.Id, bucket.Revision, Case.TenantId, Case.User));
 
     private Task<RestoreSeaweedFSBucketOutcome> RestoreAsync(SeaweedFSBucket bucket, long revision) =>
         Case.Create<RestoreSeaweedFSBucketHandler>()
             .HandleAsync(
-                new RestoreSeaweedFSBucketRequest(bucket.SeaweedFSId, bucket.Id, new(revision), Case.TenantId));
+                new RestoreSeaweedFSBucketRequest(bucket.SeaweedFSId, bucket.Id, new(revision), Case.TenantId, Case.User));
 
     private Task<RotateSeaweedFSBucketCredentialsOutcome> RotateAsync(
         SeaweedFSBucket bucket,
@@ -367,7 +367,8 @@ public sealed class SeaweedFSBucketHandlerTests(
                     bucket.SeaweedFSId,
                     bucket.Id,
                     new(bucket.Revision),
-                    Case.TenantId));
+                    Case.TenantId,
+                    Case.User));
 
     private async Task<object?> MutateAsync(
         string operation,
@@ -377,12 +378,12 @@ public sealed class SeaweedFSBucketHandlerTests(
         long revision) => operation switch
     {
         "delete" => (await Case.Create<DeleteSeaweedFSBucketHandler>()
-            .HandleAsync(new DeleteSeaweedFSBucketRequest(instanceId, bucketId, revision, tenantId))).Value,
+            .HandleAsync(new DeleteSeaweedFSBucketRequest(instanceId, bucketId, revision, tenantId, Case.User))).Value,
         "restore" => (await Case.Create<RestoreSeaweedFSBucketHandler>()
-            .HandleAsync(new RestoreSeaweedFSBucketRequest(instanceId, bucketId, new(revision), tenantId))).Value,
+            .HandleAsync(new RestoreSeaweedFSBucketRequest(instanceId, bucketId, new(revision), tenantId, Case.User))).Value,
         "rotate" => (await Case.Create<RotateSeaweedFSBucketCredentialsHandler>()
             .HandleAsync(
-                new RotateSeaweedFSBucketCredentialsRequest(instanceId, bucketId, new(revision), tenantId))).Value,
+                new RotateSeaweedFSBucketCredentialsRequest(instanceId, bucketId, new(revision), tenantId, Case.User))).Value,
         _ => throw new ArgumentOutOfRangeException(nameof(operation))
     };
 
@@ -395,7 +396,7 @@ public sealed class SeaweedFSBucketHandlerTests(
                 instanceId,
                 bucketId,
                 Case.TenantId,
-                new ClaimValue(Case.UserId)));
+                Case.User));
 
     private async Task<ManagedSecretValues> ReadSecretAsync(string instanceId, string bucketId) =>
         Assert.IsType<ManagedSecretValues>(

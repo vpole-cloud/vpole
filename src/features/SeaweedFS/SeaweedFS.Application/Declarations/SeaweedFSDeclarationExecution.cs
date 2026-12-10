@@ -39,7 +39,8 @@ internal sealed class SeaweedFSDeclarationExecution(
     PrepareManagedSecret prepareSecret,
     CreateBoundManagedSecret createSecret,
     ClaimPostgresManagedDatabase claimMetadata,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct)
@@ -195,9 +196,21 @@ internal sealed class SeaweedFSDeclarationExecution(
                 placement.DeploymentId),
             session,
             ct);
-        return secret is ManagedSecretMutationSucceeded
-            ? new GitOperationResult(resource.Id, Changed: true)
-            : Rejected(resource.Id, SeaweedFSDeclarationError.CredentialUnavailable);
+        if (secret is not ManagedSecretMutationSucceeded)
+            return Rejected(resource.Id, SeaweedFSDeclarationError.CredentialUnavailable);
+
+        await appendAuditRecord(
+            SeaweedFSAudit.Record(
+                resource,
+                SeaweedFSAudit.Created,
+                SeaweedFSAudit.GitOps(operation.Context.SourceId, operation.Context.RunId),
+                SeaweedFSAudit.CreationChanges(
+                    resource,
+                    dependencies.Storage.Storage.DisplayName,
+                    dependencies.Compute.Compute.DisplayName)),
+            session,
+            ct);
+        return new GitOperationResult(resource.Id, Changed: true);
     }
 
     private async Task<GitOperationResult> ConfigureAsync(
@@ -266,6 +279,17 @@ internal sealed class SeaweedFSDeclarationExecution(
                     null)
             ],
             ct);
+        // Activation applies the configuration recorded at creation; only a tag change is recorded.
+        var changes = SeaweedFSAudit.TagChanges(current, next);
+        if (changes.Count > 0)
+            await appendAuditRecord(
+                SeaweedFSAudit.Record(
+                    next,
+                    SeaweedFSAudit.Updated,
+                    SeaweedFSAudit.GitOps(operation.Context.SourceId, operation.Context.RunId),
+                    changes),
+                session,
+                ct);
         return new GitOperationResult(current.Id, Changed: true);
     }
 

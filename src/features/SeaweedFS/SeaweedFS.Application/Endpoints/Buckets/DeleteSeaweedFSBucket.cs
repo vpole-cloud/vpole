@@ -25,7 +25,8 @@ public sealed record DeleteSeaweedFSBucketRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromQuery] long ExpectedRevision,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteSeaweedFSBucketOutcome>, ITenantWriteOperation;
 
 public sealed class DeleteSeaweedFSBucketValidator : AbstractValidator<DeleteSeaweedFSBucketRequest>
@@ -51,6 +52,7 @@ public sealed class DeleteSeaweedFSBucketHandler(
             request.Id,
             request.BucketId,
             request.ExpectedRevision,
+            SeaweedFSAudit.User(request.User),
             cancellationToken);
         return result switch
         {
@@ -82,6 +84,7 @@ public static class DeleteSeaweedFSBucketEndpoint
                         "SeaweedFS resource changed or operation unavailable")
                 }))
             .WithName("DeleteSeaweedFSBucket")
+            .WithAuditActions(SeaweedFSAudit.BucketDeletionRequested)
             .Produces<SeaweedFSBucketDto>();
         return app;
     }

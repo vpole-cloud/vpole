@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.ASP.Helpers;
 using System.Collections.Immutable;
 using MongoDB.Bson;
 using Pole.Features.SeaweedFS.Domain;
@@ -13,6 +14,8 @@ namespace Pole.Features.SeaweedFS.Tests;
 
 public sealed class SeaweedFSServiceTests
 {
+    private static readonly CurrentUser TestUser = new("user", null);
+
     [Theory]
     [InlineData("app.assets", true)]
     [InlineData("123", true)]
@@ -24,7 +27,7 @@ public sealed class SeaweedFSServiceTests
     public void Managed_bucket_names_match_the_operator_and_filer(string name, bool accepted)
     {
         var id = ObjectId.GenerateNewId().ToString();
-        var result = new CreateSeaweedFSBucketValidator().Validate(new CreateSeaweedFSBucketRequest(id, new(name), id));
+        var result = new CreateSeaweedFSBucketValidator().Validate(new CreateSeaweedFSBucketRequest(id, new(name), id, TestUser));
         Assert.Equal(accepted, result.IsValid);
     }
 
@@ -133,7 +136,7 @@ public sealed class SeaweedFSServiceTests
             id,
             new(SeaweedFSMode.SingleNode, new(10, id)),
             tags);
-        var update = new UpdateSeaweedFSServiceRequest(id, new(1, tags), id);
+        var update = new UpdateSeaweedFSServiceRequest(id, new(1, tags), id, TestUser);
 
         Assert.False(new CreateSeaweedFSServiceRequestBodyValidator().Validate(create).IsValid);
         Assert.False(new UpdateSeaweedFSServiceValidator().Validate(update).IsValid);

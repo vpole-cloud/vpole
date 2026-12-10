@@ -3,21 +3,23 @@
 
 using MongoDB.Driver;
 using Pole.Database;
-using Pole.Features.Events.Abstractions;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Mongo;
 using Pole.Features.SeaweedFS.Domain;
-using Pole.Features.SeaweedFS.Events;
 
 namespace Pole.Features.SeaweedFS.Application.Services;
 
-public sealed class SeaweedFSAudit(
+/// <summary>
+///     Records a credential read and commits it before the credential leaves the handler. A failed write surfaces
+///     as a server error and the credential is not returned.
+/// </summary>
+public sealed class SeaweedFSCredentialReveal(
     IMongoCollection<SeaweedFSService> services,
     IMongoCollection<SeaweedFSBucket> buckets,
     MongoRunTransaction transactions,
     FenceRegisteredResource fence,
-    StoreOutboxWrites outbox
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<bool> RevealAsync(
@@ -25,7 +27,7 @@ public sealed class SeaweedFSAudit(
         string id,
         string? bucketId,
         long resourceRevision,
-        string actor,
+        AuditActor actor,
         CancellationToken ct) => transactions.InvokeOutcomeAsync<bool>(
         async (tx, token) =>
         {
@@ -34,22 +36,24 @@ public sealed class SeaweedFSAudit(
             var service = await services.Find(tx.Session, SeaweedFSFilters.ById(tenant, id)).FirstOrDefaultAsync(token);
             if (service?.Lifecycle is not ActiveSeaweedFSLifecycle)
                 return tx.Abort(false);
-            if (bucketId is null && service.Revision != resourceRevision)
-                return tx.Abort(false);
-            if (bucketId is not null)
+            if (bucketId is null)
             {
-                var bucket = await buckets.Find(tx.Session, SeaweedFSFilters.BucketById(tenant, id, bucketId!))
-                    .FirstOrDefaultAsync(token);
-                if (bucket?.Lifecycle is not ActiveSeaweedFSLifecycle || bucket.Revision != resourceRevision)
+                if (service.Revision != resourceRevision)
                     return tx.Abort(false);
+                await appendAuditRecord(
+                    SeaweedFSAudit.Record(service, SeaweedFSAudit.CredentialsRead, actor),
+                    tx.Session,
+                    token);
+                return tx.Commit(true);
             }
 
-            await outbox(
+            var bucket = await buckets.Find(tx.Session, SeaweedFSFilters.BucketById(tenant, id, bucketId))
+                .FirstOrDefaultAsync(token);
+            if (bucket?.Lifecycle is not ActiveSeaweedFSLifecycle || bucket.Revision != resourceRevision)
+                return tx.Abort(false);
+            await appendAuditRecord(
+                SeaweedFSAudit.BucketRecord(service, bucket, SeaweedFSAudit.BucketCredentialsRead, actor),
                 tx.Session,
-                [
-                    OutboxWrite.Create(
-                        new SeaweedFSCredentialsRevealedEvent(id, bucketId, actor, EventCore.Create(tenant)))
-                ],
                 token);
             return tx.Commit(true);
         },

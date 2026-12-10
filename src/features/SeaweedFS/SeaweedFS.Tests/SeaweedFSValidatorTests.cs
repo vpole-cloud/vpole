@@ -17,7 +17,7 @@ namespace Pole.Features.SeaweedFS.Tests;
 public sealed class SeaweedFSValidatorTests
 {
     private const string Id = "6a700026b213917a38c380b1";
-    private static readonly ClaimValue Actor = new("user");
+    private static readonly CurrentUser TestUser = new("user", null);
 
     [Fact]
     public void Create_instance()
@@ -33,7 +33,7 @@ public sealed class SeaweedFSValidatorTests
         Check(
             new CreateSeaweedFSServiceRequestValidator(),
             body,
-            value => new CreateSeaweedFSServiceRequest(value, Id),
+            value => new CreateSeaweedFSServiceRequest(value, Id, TestUser),
             [
                 value => value with { ComputeProfileId = null, Placement = null },
                 value => value with { Placement = new PlacementRequest(null, null) },
@@ -69,13 +69,13 @@ public sealed class SeaweedFSValidatorTests
                 value => value with { Placement = new PlacementRequest(null, "invalid") },
             ]);
         Assert.False(
-            new CreateSeaweedFSServiceRequestValidator().Validate(new CreateSeaweedFSServiceRequest(null!, Id)).IsValid);
+            new CreateSeaweedFSServiceRequestValidator().Validate(new CreateSeaweedFSServiceRequest(null!, Id, TestUser)).IsValid);
     }
 
     [Fact]
     public void Update_instance() => Check(
         new UpdateSeaweedFSServiceValidator(),
-        new UpdateSeaweedFSServiceRequest(Id, new(1, ["blue"]), Id),
+        new UpdateSeaweedFSServiceRequest(Id, new(1, ["blue"]), Id, TestUser),
         [value => value with { Body = new(1, ImmutableHashSet<string>.Empty) }],
         [
             value => value with { Id = "invalid" },
@@ -96,14 +96,14 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Delete_instance() => Check(
         new DeleteSeaweedFSServiceValidator(),
-        new DeleteSeaweedFSServiceRequest(Id, 1, Id),
+        new DeleteSeaweedFSServiceRequest(Id, 1, Id, TestUser),
         [],
         [value => value with { Id = "invalid" }, value => value with { ExpectedRevision = 0 }]);
 
     [Fact]
     public void Restore_instance() => Check(
         new RestoreSeaweedFSServiceValidator(),
-        new RestoreSeaweedFSServiceRequest(Id, new(1), Id),
+        new RestoreSeaweedFSServiceRequest(Id, new(1), Id, TestUser),
         [],
         [
             value => value with { Id = "invalid" }, value => value with { Body = null! },
@@ -113,7 +113,7 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Reveal_administrator_credential() => Check(
         new GetSeaweedFSCredentialsValidator(),
-        new GetSeaweedFSCredentialsRequest(Id, Id, Actor),
+        new GetSeaweedFSCredentialsRequest(Id, Id, TestUser),
         [],
         [value => value with { Id = "invalid" }]);
 
@@ -159,7 +159,7 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Create_bucket() => Check(
         new CreateSeaweedFSBucketValidator(),
-        new CreateSeaweedFSBucketRequest(Id, new("app.assets-1"), Id),
+        new CreateSeaweedFSBucketRequest(Id, new("app.assets-1"), Id, TestUser),
         [
             value => value with { Body = new("abc") },
             value => value with { Body = new(new string('a', 63)) },
@@ -185,7 +185,7 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Delete_bucket() => Check(
         new DeleteSeaweedFSBucketValidator(),
-        new DeleteSeaweedFSBucketRequest(Id, Id, 1, Id),
+        new DeleteSeaweedFSBucketRequest(Id, Id, 1, Id, TestUser),
         [],
         [
             value => value with { Id = "invalid" }, value => value with { BucketId = "invalid" },
@@ -195,7 +195,7 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Restore_bucket() => Check(
         new RestoreSeaweedFSBucketValidator(),
-        new RestoreSeaweedFSBucketRequest(Id, Id, new(1), Id),
+        new RestoreSeaweedFSBucketRequest(Id, Id, new(1), Id, TestUser),
         [],
         [
             value => value with { Id = "invalid" }, value => value with { BucketId = "invalid" },
@@ -205,7 +205,7 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Rotate_bucket_credential() => Check(
         new RotateSeaweedFSBucketCredentialsValidator(),
-        new RotateSeaweedFSBucketCredentialsRequest(Id, Id, new(1), Id),
+        new RotateSeaweedFSBucketCredentialsRequest(Id, Id, new(1), Id, TestUser),
         [],
         [
             value => value with { Id = "invalid" }, value => value with { BucketId = "invalid" },
@@ -215,7 +215,7 @@ public sealed class SeaweedFSValidatorTests
     [Fact]
     public void Reveal_bucket_credential() => Check(
         new GetSeaweedFSBucketCredentialsValidator(),
-        new GetSeaweedFSBucketCredentialsRequest(Id, Id, Id, Actor),
+        new GetSeaweedFSBucketCredentialsRequest(Id, Id, Id, TestUser),
         [],
         [value => value with { Id = "invalid" }, value => value with { BucketId = "invalid" }]);
 
