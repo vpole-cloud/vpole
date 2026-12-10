@@ -185,6 +185,7 @@ internal sealed class DeclarativeDomainZoneProvider(
             new RemoveManagedDomainZoneRequest(
                 request.Authority.TenantId,
                 request.Resource.ResourceId,
+                DomainZoneAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority),
             session,
             cancellationToken);
@@ -254,7 +255,8 @@ internal sealed class DeclarativeDomainZoneProvider(
                         operation.Declaration.Address.Name,
                         spec.Label,
                         target.PublicIngress.PublicBaseDomain,
-                        target.PublicIngress.WorkloadConfigurationRevision),
+                        target.PublicIngress.WorkloadConfigurationRevision,
+                        DomainZoneAudit.GitOps(operation.Context.SourceId, operation.Context.RunId)),
                     session,
                     ct);
                 return created switch

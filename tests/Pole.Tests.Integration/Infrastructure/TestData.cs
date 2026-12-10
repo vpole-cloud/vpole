@@ -47,13 +47,15 @@ public static class TestData
 
     public static CreateResourceGroupRequest CreateResourceGroupRequest(
         string tenantId,
+        CurrentUser user,
         string name = "alpha",
         string description = "primary group") => new(
         new CreateResourceGroupRequestBody(
             Name: name,
             Description: description,
             Tags: ImmutableHashSet.Create("home", "lab")),
-        tenantId);
+        tenantId,
+        user);
 
     public static CreateWebServiceRequest CreateWebServiceRequest(
         string resourceGroupId,

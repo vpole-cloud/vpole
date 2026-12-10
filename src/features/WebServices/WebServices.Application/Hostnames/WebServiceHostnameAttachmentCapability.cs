@@ -27,7 +27,8 @@ internal sealed class WebServiceHostnameAttachmentCapability(
     AdvanceResourceDeploymentRevision advanceRevision,
     PersistWebServiceHostnameAttachment persist,
     PersistCurrentWebServiceRelease persistRelease,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IHostnameBindingRemovalCapability
 {
     public string Kind => "WebService";
@@ -297,6 +298,31 @@ internal sealed class WebServiceHostnameAttachmentCapability(
             cancellationToken);
         if (result is not WebServiceUpdateAccepted)
             return new HostnameAttachmentPreconditionsChanged();
+
+        // Same records as the hostname API, made by the GitOps run. The write reconciles every binding of
+        // the deployment, so each hostname that actually changed is recorded, not only this binding's.
+        var deployment = changed.Placements.Single(item => item.DeploymentId == expected.DeploymentId);
+        var actor = WebServiceAudit.GitOps(request.Provenance.SourceId, request.Provenance.RunId);
+        foreach (var added in hostnames.Except(snapshot.CurrentHostnames, StringComparer.Ordinal))
+            await appendAuditRecord(
+                WebServiceAudit.DeploymentRecord(
+                    next,
+                    WebServiceAudit.HostnameAdded,
+                    actor,
+                    deployment,
+                    [AuditChange.WithValues(WebServiceAudit.HostnameField, null, added)]),
+                session,
+                cancellationToken);
+        foreach (var removed in snapshot.CurrentHostnames.Except(hostnames, StringComparer.Ordinal))
+            await appendAuditRecord(
+                WebServiceAudit.DeploymentRecord(
+                    next,
+                    WebServiceAudit.HostnameRemoved,
+                    actor,
+                    deployment,
+                    [AuditChange.WithValues(WebServiceAudit.HostnameField, removed, null)]),
+                session,
+                cancellationToken);
 
         if (next.Lifecycle is ActiveWebServiceLifecycle)
         {

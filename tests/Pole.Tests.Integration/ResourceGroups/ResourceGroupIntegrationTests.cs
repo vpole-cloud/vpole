@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Request;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -101,7 +102,8 @@ public sealed class ResourceGroupIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
 
-        var result = await Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId));
+        var result = await Mediator.Send(
+            new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId, Data.User));
 
         Assert.True(result.AssertHandlerOutcome() is ResourceGroupDeletionCompleted);
 
@@ -130,7 +132,8 @@ public sealed class ResourceGroupIntegrationTests(
                 owningPluginId: null,
                 new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
 
-        var result = await Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId));
+        var result = await Mediator.Send(
+            new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId, Data.User));
 
         var error = result.AssertHandlerOutcome() switch
         {
@@ -155,10 +158,14 @@ public sealed class ResourceGroupIntegrationTests(
             Services.GetRequiredService<StoreOutboxWrites>(),
             Services.GetRequiredService<RunMongoOutcomeTransaction<BeginResourceGroupDeletionOutcome>>(),
             TimeProvider.System,
-            Services.GetRequiredService<IGitOpsMutations>());
+            Services.GetRequiredService<IGitOpsMutations>(),
+            Services.GetRequiredService<AppendTenantAuditRecord>());
         var registrar = Services.GetRequiredService<IResourceRegistrar>();
 
-        var deletion = beginDeletion.InvokeAsync(resourceGroup.TenantId, resourceGroup.Id);
+        var deletion = beginDeletion.InvokeAsync(
+            resourceGroup.TenantId,
+            resourceGroup.Id,
+            new AuditUserActor(Data.UserId, Data.UserEmail));
         try
         {
             await guard.WaitUntilCheckedAsync().WaitAsync(TestTimeout);
@@ -212,7 +219,8 @@ public sealed class ResourceGroupIntegrationTests(
             RuntimeCellFactory.DefaultOptions);
         await DbContext.RuntimeCells.InsertOneAsync(cell);
 
-        var result = await Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId));
+        var result = await Mediator.Send(
+            new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId, Data.User));
 
         Assert.True(result.AssertHandlerOutcome() is ResourceGroupDeletionRequested);
         var savedGroup = await DbContext.ResourceGroups.Find(group => group.Id == resourceGroup.Id).SingleAsync();

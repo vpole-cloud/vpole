@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Bson;
+using Pole.ASP.Helpers;
 using Pole.Features.Domains.Application.Endpoints;
 using Pole.Features.Domains.Domain;
 using Xunit;
@@ -15,7 +16,8 @@ public sealed class DomainRequestValidatorTests
     {
         var validator = new CreateDomainZoneRequestValidator();
 
-        var missingBody = await validator.ValidateAsync(new CreateDomainZoneRequest(null!, ""));
+        var missingBody = await validator.ValidateAsync(
+            new CreateDomainZoneRequest(null!, "", new CurrentUser("validation-user", null)));
         Assert.Contains(missingBody.Errors, error => error.PropertyName == "Body");
         Assert.Contains(missingBody.Errors, error => error.PropertyName == "TenantId");
 
@@ -25,7 +27,8 @@ public sealed class DomainRequestValidatorTests
                     ObjectId.GenerateNewId().ToString(),
                     $"{TenantDomainZoneLabelPolicy.GeneratedPrefix}acme-12345678",
                     "zone-" + ObjectId.GenerateNewId()),
-                ObjectId.GenerateNewId().ToString()));
+                ObjectId.GenerateNewId().ToString(),
+                new CurrentUser("validation-user", null)));
         Assert.Contains(reserved.Errors, error => error.PropertyName == "Body.Label");
 
         var invalidLabel = await validator.ValidateAsync(
@@ -34,7 +37,8 @@ public sealed class DomainRequestValidatorTests
                     ObjectId.GenerateNewId().ToString(),
                     "invalid.label",
                     "zone-" + ObjectId.GenerateNewId()),
-                ObjectId.GenerateNewId().ToString()));
+                ObjectId.GenerateNewId().ToString(),
+                new CurrentUser("validation-user", null)));
         Assert.Contains(invalidLabel.Errors, error => error.PropertyName == "Body.Label");
     }
 
@@ -44,7 +48,7 @@ public sealed class DomainRequestValidatorTests
         var get = await new GetDomainZoneRequestValidator().ValidateAsync(
             new GetDomainZoneRequest("invalid", "invalid"));
         var delete = await new DeleteDomainZoneRequestValidator().ValidateAsync(
-            new DeleteDomainZoneRequest("invalid", "invalid"));
+            new DeleteDomainZoneRequest("invalid", "invalid", new CurrentUser("validation-user", null)));
         var list = await new GetDomainZonesRequestValidator().ValidateAsync(
             new GetDomainZonesRequest("invalid", "invalid"));
 

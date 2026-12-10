@@ -7,6 +7,7 @@ using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Dns;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Domains.Application.Endpoints;
 using Pole.Features.Domains.Contracts;
@@ -336,6 +337,38 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("domains.zone.already-reserved", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal("company.apps.test.local", problem.RootElement.GetProperty("domain").GetString());
         Assert.Equal(1L, await ZoneCountAsync());
+    }
+
+    [Fact]
+    public async Task Zone_creation_and_deletion_are_recorded_and_rejected_requests_record_nothing()
+    {
+        var zone = await CreateZoneAsync("audited");
+        using var duplicate = await CreateAsync(TestData.DefaultDeploymentTargetId, "audited");
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        using var deleted = await DeleteAsync(zone.Id);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        using var repeated = await DeleteAsync(zone.Id);
+        Assert.Equal(HttpStatusCode.NotFound, repeated.StatusCode);
+
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, zone.Id);
+        Assert.Equal(
+            ["pole/domain-zone.created", "pole/domain-zone.deleted"],
+            records.Select(record => record.ActionId));
+        Assert.All(
+            records,
+            record => Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor));
+        Assert.All(
+            records,
+            record => Assert.Equal(
+                [new AuditSubjectRecord("pole/domain-zone", zone.Id, zone.TechnicalName!, null)],
+                record.Subjects));
+        Assert.Equal(
+            [
+                new AuditChangeRecord("domain", new AuditChangeValuesRecord(null, "audited.apps.test.local")),
+                new AuditChangeRecord("label", new AuditChangeValuesRecord(null, "audited")),
+            ],
+            records[0].Changes);
+        Assert.Empty(records[1].Changes);
     }
 
     [Fact]

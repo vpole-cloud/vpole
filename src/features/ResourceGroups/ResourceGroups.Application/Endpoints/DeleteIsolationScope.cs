@@ -38,6 +38,7 @@ public static class DeleteIsolationScope
                     });
                 })
             .WithName("DeleteIsolationScope")
+            .WithAuditActions(ResourceGroupAudit.IsolationScopeDeletionRequested)
             .WithSummary("Deletes an additional isolation scope.")
             .WithDescription("Deletes an empty additional scope immediately, or starts deletion of its runtime cells.")
             .Produces(StatusCodes.Status204NoContent)
@@ -52,7 +53,8 @@ public static class DeleteIsolationScope
 public sealed record DeleteIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string ScopeId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteIsolationScopeOutcome>, ITenantWriteOperation;
 
 public sealed record DeleteIsolationScopeResponse(
@@ -87,6 +89,7 @@ public sealed class DeleteIsolationScopeHandler(
             request.TenantId,
             request.ResourceGroupId,
             request.ScopeId,
+            ResourceGroupAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {

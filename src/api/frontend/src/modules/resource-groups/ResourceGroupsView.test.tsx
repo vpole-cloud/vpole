@@ -131,6 +131,34 @@ beforeEach(() => {
       )
     }
     if (url.pathname.endsWith('/resources')) return json(paged(refs, url.searchParams))
+    if (url.pathname.endsWith('/audit-records/resource'))
+      return json({
+        items: [
+          {
+            id: 'audit-1',
+            actionId: 'pole/resource-group.isolation-scope-created',
+            occurredAtUtc: '2026-01-01T00:00:00Z',
+            actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+            subjects: [
+              {
+                type: 'pole/resource-group',
+                id: url.searchParams.get('resourceId'),
+                name: 'apps',
+                resourceGroupId: url.searchParams.get('resourceId'),
+              },
+              {
+                type: 'pole/isolation-scope',
+                id: 'scope-edge',
+                name: 'edge',
+                resourceGroupId: url.searchParams.get('resourceId'),
+              },
+            ],
+            changes: [],
+            visibility: 'ResourceReaders',
+          },
+        ],
+        nextCursor: null,
+      })
     const id = url.pathname.match(/\/resource-groups\/([^/]+)$/)?.[1]
     const found = records.find((item) => item.id === id)
     if (id) {
@@ -330,6 +358,21 @@ it('keeps metadata drafts in memory, guards close and cross-provider navigation,
   await submit()
   expect(records[0].description).toBe('Private draft')
   expect(main().textContent).toContain('Metadata saved for Applications.')
+})
+
+it('shows group activity, including its isolation scopes, from the group timeline', async () => {
+  window.history.replaceState({}, '', '/?view=resource-groups&resource=group&tenant=alpha')
+  await act(async () => render())
+  await click('Activity')
+  const request = fetchMock.mock.calls
+    .map(([url]) => new URL(String(url), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+    .at(-1)
+  expect(request?.searchParams.get('resourceType')).toBe('pole/resource-group')
+  expect(request?.searchParams.get('resourceId')).toBe('group')
+  expect(main().textContent).toContain('Isolation scope created')
+  expect(main().textContent).toContain('isolation scope')
+  expect(new URLSearchParams(window.location.search).get('section')).toBe('activity')
 })
 
 it('creates a group in its own guarded draft tab and keeps validation failures editable', async () => {

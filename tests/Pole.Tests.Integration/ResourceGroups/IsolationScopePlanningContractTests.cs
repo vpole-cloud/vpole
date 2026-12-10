@@ -74,12 +74,14 @@ public sealed class IsolationScopePlanningContractTests(
                 new CreateIsolationScopeRequest(
                     first.Id,
                     new CreateIsolationScopeRequestBody("shared-name"),
-                    first.TenantId)),
+                    first.TenantId,
+                    Data.User)),
             Mediator.Send(
                 new CreateIsolationScopeRequest(
                     second.Id,
                     new CreateIsolationScopeRequestBody("shared-name"),
-                    second.TenantId)));
+                    second.TenantId,
+                    Data.User)));
         Assert.Single(outcomes, result => result.AssertHandlerOutcome().Value is IsolationScopeDto);
         Assert.Single(outcomes, result => result.AssertHandlerOutcome().Value is CreateIsolationScopeError);
         Assert.Equal(

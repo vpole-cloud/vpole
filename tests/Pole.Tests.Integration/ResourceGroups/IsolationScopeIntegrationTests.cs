@@ -31,7 +31,8 @@ public sealed class IsolationScopeIntegrationTests(
             new CreateIsolationScopeRequest(
                 resourceGroup.Id,
                 new CreateIsolationScopeRequestBody("production"),
-                resourceGroup.TenantId));
+                resourceGroup.TenantId,
+                Data.User));
 
         var created = AssertCreated(createResult.AssertHandlerOutcome());
         Assert.False(created.IsDefault);
@@ -65,12 +66,14 @@ public sealed class IsolationScopeIntegrationTests(
             new CreateIsolationScopeRequest(
                 resourceGroup.Id,
                 new CreateIsolationScopeRequestBody("production"),
-                resourceGroup.TenantId));
+                resourceGroup.TenantId,
+                Data.User));
         var duplicate = await Mediator.Send(
             new CreateIsolationScopeRequest(
                 resourceGroup.Id,
                 new CreateIsolationScopeRequestBody("production"),
-                resourceGroup.TenantId));
+                resourceGroup.TenantId,
+                Data.User));
 
         _ = AssertCreated(first.AssertHandlerOutcome());
         var failure = duplicate.AssertHandlerOutcome() switch
@@ -156,7 +159,7 @@ public sealed class IsolationScopeIntegrationTests(
         await DbContext.IsolationScopes.InsertOneAsync(scope);
 
         var result = await Mediator.Send(
-            new DeleteIsolationScopeRequest(resourceGroup.Id, scope.Id, resourceGroup.TenantId));
+            new DeleteIsolationScopeRequest(resourceGroup.Id, scope.Id, resourceGroup.TenantId, Data.User));
 
         Assert.True(result.AssertHandlerOutcome() is IsolationScopeDeletionCompleted);
         Assert.False(await DbContext.IsolationScopes.Find(item => item.Id == scope.Id).AnyAsync());
@@ -176,7 +179,8 @@ public sealed class IsolationScopeIntegrationTests(
             new DeleteIsolationScopeRequest(
                 resourceGroup.Id,
                 resourceGroup.DefaultIsolationScopeId,
-                resourceGroup.TenantId));
+                resourceGroup.TenantId,
+                Data.User));
 
         var failure = result.AssertHandlerOutcome() switch
         {
@@ -220,7 +224,7 @@ public sealed class IsolationScopeIntegrationTests(
         await DbContext.RuntimeCells.InsertManyAsync(cells);
 
         var result = await Mediator.Send(
-            new DeleteIsolationScopeRequest(resourceGroup.Id, scope.Id, resourceGroup.TenantId));
+            new DeleteIsolationScopeRequest(resourceGroup.Id, scope.Id, resourceGroup.TenantId, Data.User));
 
         Assert.True(result.AssertHandlerOutcome() is IsolationScopeDeletionRequested);
         var savedScope = await DbContext.IsolationScopes.Find(item => item.Id == scope.Id).SingleAsync();

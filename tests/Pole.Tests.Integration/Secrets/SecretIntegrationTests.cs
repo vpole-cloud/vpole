@@ -7,6 +7,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Encryption;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -643,9 +644,16 @@ public sealed class SecretIntegrationTests(
         await DbContext.IsolationScopes.InsertOneAsync(scope);
         Metadata(await CreateAsync(group.TenantId, group.Id, scope.Id, "retained", "tests", Values(), default));
         var scopeResult
-            = await Services.GetRequiredService<BeginIsolationScopeDeletion>()(group.TenantId, group.Id, scope.Id);
+            = await Services.GetRequiredService<BeginIsolationScopeDeletion>()(
+                group.TenantId,
+                group.Id,
+                scope.Id,
+                new AuditUserActor(Data.UserId, Data.UserEmail));
         Assert.True(scopeResult is IsolationScopeDeletionError error && error is IsolationScopeReferenced);
-        var groupResult = await Services.GetRequiredService<BeginResourceGroupDeletion>()(group.TenantId, group.Id);
+        var groupResult = await Services.GetRequiredService<BeginResourceGroupDeletion>()(
+            group.TenantId,
+            group.Id,
+            new AuditUserActor(Data.UserId, Data.UserEmail));
         Assert.True(
             groupResult is ResourceGroupDeletionError groupError && groupError is ResourceGroupContainsResources);
     }

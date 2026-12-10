@@ -39,12 +39,14 @@ public delegate Task<BeginIsolationScopeDeletionOutcome> BeginIsolationScopeDele
     string tenantId,
     string resourceGroupId,
     string isolationScopeId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 public sealed record BeginIsolationScopeDeletionRequest(
     string TenantId,
     string ResourceGroupId,
     string IsolationScopeId,
+    AuditActor Actor,
     GitLifecycleAuthority? Lifecycle = null
 );
 
@@ -57,18 +59,20 @@ internal sealed class MongoBeginIsolationScopeDeletion(
     RunMongoOutcomeTransaction<BeginIsolationScopeDeletionOutcome> runMongoTransaction,
     TimeProvider timeProvider,
     IEnumerable<IIsolationScopeReferenceGuard> referenceGuards,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<BeginIsolationScopeDeletionOutcome> InvokeAsync(
         string tenantId,
         string resourceGroupId,
         string isolationScopeId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => runMongoTransaction(
         async (transaction, ct) =>
         {
             var outcome = await ExecuteAsync(
-                new BeginIsolationScopeDeletionRequest(tenantId, resourceGroupId, isolationScopeId),
+                new BeginIsolationScopeDeletionRequest(tenantId, resourceGroupId, isolationScopeId, actor),
                 transaction.Session,
                 ct);
             return outcome is IsolationScopeDeletionCompleted or IsolationScopeDeletionRequested
@@ -197,6 +201,7 @@ internal sealed class MongoBeginIsolationScopeDeletion(
                     request.IsolationScopeId),
                 cancellationToken: ct);
             await storeOutboxWrites(session, [OutboxWrite.Create(deletingScope.ToDeletionRequestedEvent())], ct);
+            await RecordRequestAsync(resourceGroup, scope, request.Actor, session, ct);
             return new BeginIsolationScopeDeletionOutcome(
                 new IsolationScopeDeletionCompleted(request.IsolationScopeId));
         }
@@ -249,6 +254,26 @@ internal sealed class MongoBeginIsolationScopeDeletion(
         if (outboxWrites.Count > 0)
             await storeOutboxWrites(session, outboxWrites, ct);
 
+        await RecordRequestAsync(resourceGroup, scope, request.Actor, session, ct);
         return new BeginIsolationScopeDeletionOutcome(new IsolationScopeDeletionRequested(request.IsolationScopeId));
+    }
+
+    /// <summary>A repeated request for a scope that is already deleting changes nothing the user asked for.</summary>
+    private async Task RecordRequestAsync(
+        ResourceGroup resourceGroup,
+        IsolationScope before,
+        AuditActor actor,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        if (before.Lifecycle is ActiveIsolationScopeLifecycleState)
+            await appendAuditRecord(
+                ResourceGroupAudit.ScopeRecord(
+                    resourceGroup,
+                    before,
+                    ResourceGroupAudit.IsolationScopeDeletionRequested,
+                    actor),
+                session,
+                ct);
     }
 }

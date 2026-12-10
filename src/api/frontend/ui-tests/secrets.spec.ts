@@ -74,6 +74,11 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
       heading: domainZone.domain,
       ready: service.name,
     },
+    'domain zone activity': {
+      url: workspace('domains', domainZone.id, 'activity'),
+      heading: 'Activity',
+      ready: `label set to ${domainZone.label}`,
+    },
   }
 
   for (const theme of ['light', 'dark'] as const)

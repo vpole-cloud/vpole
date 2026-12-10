@@ -175,9 +175,11 @@ their own migration and persistence rules.
 
 ## Tenant audit records
 
-Every mutating WebService endpoint, the GitOps prepare, configure and remove paths, and
-source-build promotion append a `pole/web-service.*` record in the same transaction as the
-mutation (`Auditing/WebServiceAudit.cs`). Actors are the signed-in user, a deployment token,
+Every mutating WebService endpoint, the GitOps prepare, configure and remove paths, GitOps
+hostname-binding attachments and source-build promotion append a `pole/web-service.*` record in the
+same transaction as the mutation (`Auditing/WebServiceAudit.cs`). A hostname-binding attachment
+records `hostname-added` or `hostname-removed` once for each hostname its ingress write actually
+changes. Actors are the signed-in user, a deployment token,
 the GitOps source and run, or the source-build configuration with its requesting user. Values
 are stored only for the image tag, replica counts, autoscaling bounds, compute profile names,
 hostnames and token names; other configuration changes, including environment variables and

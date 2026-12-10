@@ -35,6 +35,7 @@ public static class DeleteResourceGroup
                     });
                 })
             .WithName("DeleteResourceGroup")
+            .WithAuditActions(ResourceGroupAudit.DeletionRequested)
             .WithSummary("Deletes a resource group by its ID.")
             .WithDescription("Deletes an empty resource group immediately, or starts deletion of its runtime cells.")
             .Produces(StatusCodes.Status204NoContent)
@@ -48,7 +49,8 @@ public static class DeleteResourceGroup
 
 public sealed record DeleteResourceGroupRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantWriteOperation;
 
 public sealed class DeleteResourceGroupRequestValidator : AbstractValidator<DeleteResourceGroupRequest>
@@ -74,7 +76,11 @@ public sealed class DeleteResourceGroupHandler(
         DeleteResourceGroupRequest request,
         CancellationToken cancellationToken = default)
     {
-        var outcome = await beginResourceGroupDeletion(request.TenantId, request.Id, cancellationToken);
+        var outcome = await beginResourceGroupDeletion(
+            request.TenantId,
+            request.Id,
+            ResourceGroupAudit.User(request.User),
+            cancellationToken);
         return outcome switch
         {
             ResourceGroupDeletionCompleted completed => new DeleteResourceGroupOutcome(completed),

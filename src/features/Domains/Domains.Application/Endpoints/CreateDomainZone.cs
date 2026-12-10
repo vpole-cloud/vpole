@@ -34,6 +34,7 @@ public static class CreateDomainZone
                         CancellationToken cancellationToken) =>
                     (await mediator.Send(request, cancellationToken)).ToHttpResult(ToHttpResult))
             .WithName("CreateDomainZone")
+            .WithAuditActions(DomainZoneAudit.Created)
             .Produces<DomainZoneDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -63,7 +64,8 @@ public sealed record CreateDomainZoneBody(
 
 public sealed record CreateDomainZoneRequest(
     [FromBody] CreateDomainZoneBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateDomainZoneOutcome>, ITenantCreateOperation;
 
 public union CreateDomainZoneOutcome(
@@ -124,7 +126,8 @@ public sealed class CreateDomainZoneHandler(
                         request.Body.TechnicalName,
                         request.Body.Label,
                         publicIngress.PublicBaseDomain,
-                        publicIngress.WorkloadConfigurationRevision),
+                        publicIngress.WorkloadConfigurationRevision,
+                        DomainZoneAudit.User(request.User)),
                     transaction.Session,
                     ct);
                 return reserved switch

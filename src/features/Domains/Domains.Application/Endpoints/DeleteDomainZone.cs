@@ -27,6 +27,7 @@ public static class DeleteDomainZone
                         CancellationToken cancellationToken) =>
                     (await mediator.Send(request, cancellationToken)).ToHttpResult(ToHttpResult))
             .WithName("DeleteDomainZone")
+            .WithAuditActions(DomainZoneAudit.Deleted)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -47,7 +48,8 @@ public static class DeleteDomainZone
 
 public sealed record DeleteDomainZoneRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteDomainZoneOutcome>, ITenantWriteOperation;
 
 public union DeleteDomainZoneOutcome(
@@ -81,6 +83,7 @@ public sealed class DeleteDomainZoneHandler(
             var result = await deleteManagedDomainZone(
                 request.TenantId,
                 request.Id,
+                DomainZoneAudit.User(request.User),
                 transaction.Session,
                 transactionCancellationToken);
 

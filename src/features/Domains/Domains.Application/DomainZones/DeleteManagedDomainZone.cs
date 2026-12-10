@@ -50,12 +50,14 @@ public union DeleteManagedDomainZoneOutcome(
 public sealed record RemoveManagedDomainZoneRequest(
     string TenantId,
     string ZoneId,
+    AuditActor Actor,
     GitLifecycleAuthority? Lifecycle = null
 );
 
 public delegate Task<DeleteManagedDomainZoneOutcome> DeleteManagedDomainZone(
     string tenantId,
     string zoneId,
+    AuditActor actor,
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
@@ -64,15 +66,17 @@ internal sealed class MongoDeleteManagedDomainZone(
     IMongoCollection<HostnameBinding> bindings,
     ApplyDeploymentTargetReferenceChanges applyDeploymentTargetReferenceChanges,
     StoreOutboxWrites outbox,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<DeleteManagedDomainZoneOutcome> InvokeAsync(
         string tenantId,
         string zoneId,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken cancellationToken = default) => ExecuteAsync(
-        new RemoveManagedDomainZoneRequest(tenantId, zoneId),
+        new RemoveManagedDomainZoneRequest(tenantId, zoneId, actor),
         session,
         cancellationToken);
 
@@ -128,6 +132,7 @@ internal sealed class MongoDeleteManagedDomainZone(
             session,
             [OutboxWrite.Create((zone with { Revision = checked(zone.Revision + 1) }).ToChangedEvent())],
             cancellationToken);
+        await appendAuditRecord(DomainZoneAudit.DeletedRecord(zone, request.Actor), session, cancellationToken);
         return new ManagedDomainZoneDeleted(zone.Id);
     }
 }

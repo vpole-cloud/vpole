@@ -47,6 +47,26 @@ GitOps run history keeps the fields a repair restored. A retried invocation adds
 `pole/function-invocation` subject named by its ID. Records for restoring a PostgreSQL backup into
 a new cluster are planned in #145; the restore target writes no `created` record today.
 
+Tenant structure is recorded the same way:
+
+| Namespace                  | Actions                                                                                                                             | Values stored     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `pole/resource-group`      | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`       |
+| `pole/resource-deployment` | `retried`                                                                                                                           | `operation`       |
+| `pole/domain-zone`         | `created`, `deleted`                                                                                                                | `domain`, `label` |
+
+Isolation scopes and runtime cells have no page of their own, so their records name the group
+first and the scope (`pole/isolation-scope`) or cell (`pole/runtime-cell`, named by its namespace)
+second; they appear on the group's timeline. A group's description and tags are recorded by name
+only. A deletion request for a group or scope that is already deleting records nothing, and the
+request is recorded once whether vPole deletes immediately or waits for its runtime cells. The
+generic deployment retry names the owning resource first (by its ID when it is no longer
+registered) and the deployment second. A domain zone belongs to the tenant, so its subject has no
+group; platform-generated zones are never recorded. A GitOps hostname binding records the same
+`pole/web-service.hostname-added` and `hostname-removed` actions as the hostname API, with the run
+as the actor, once for each hostname its ingress write changes. Automatic work never records: runtime cell reconciliation and deletion progress,
+group finalization and placement fences.
+
 Reading a PostgreSQL connection string is an `Administrators` record written in its own
 transaction, which commits before the response is sent. If the record cannot be written, the
 request fails with the standard server error and the credential is not returned. The response
@@ -134,6 +154,9 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
   feature integration suites, and `FunctionAppIntegrationTests` and `FunctionInvocationApiTests`
   centrally: managed-service actions, rejected and repeated requests, values, secret markers, the
   credential-read visibility, `no-store` header and forced write failure.
+- `ResourceGroups/ResourceGroupAuditTests`, `RetryResourceDeploymentTests`, `DomainZoneApiTests`,
+  `GitOps/ResourceGroupGitOpsAuditTests`, `DomainZoneGitOpsTests` and `HostnameBindingGitOpsTests`:
+  tenant-structure actions, unchanged and repeated requests, GitOps actors and lifecycle removal.
 - `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
   `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
   steps, and one `deletion-requested` record per accepted removal.

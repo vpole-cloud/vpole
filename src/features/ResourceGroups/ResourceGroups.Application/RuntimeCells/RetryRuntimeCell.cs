@@ -19,19 +19,23 @@ public delegate Task<RetryRuntimeCellResult> PersistRuntimeCellRetry(
     string tenantId,
     string resourceGroupId,
     string runtimeCellId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistRuntimeCellRetry(
+    IMongoCollection<ResourceGroup> resourceGroups,
     IMongoCollection<RuntimeCell> runtimeCells,
     StoreOutboxWrites storeOutboxWrites,
     RunMongoOutcomeTransaction<RetryRuntimeCellResult> runMongoTransaction,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<RetryRuntimeCellResult> InvokeAsync(
         string tenantId,
         string resourceGroupId,
         string runtimeCellId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => runMongoTransaction(
         async (transaction, ct) =>
         {
@@ -74,7 +78,22 @@ internal sealed class MongoPersistRuntimeCellRetry(
                     retried.ToDeletionRequestedEvent(),
                     RuntimeCellPendingKey.Deletion(retried.Id, retried.DesiredGeneration));
             await storeOutboxWrites(transaction.Session, [write], ct);
+            var resourceGroup = await resourceGroups.Find(
+                    transaction.Session,
+                    ResourceGroupFilters.ByTenantAndId(tenantId, resourceGroupId))
+                .SingleAsync(ct);
+            await appendAuditRecord(
+                ResourceGroupAudit.RuntimeCellRecord(resourceGroup, retried, AuditOperation(failed.Operation), actor),
+                transaction.Session,
+                ct);
             return transaction.Commit(new RetryRuntimeCellResult(retried));
         },
         cancellationToken);
+
+    private static string AuditOperation(RuntimeCellOperation operation) => operation switch
+    {
+        RuntimeCellOperation.Reconciliation => "reconciliation",
+        RuntimeCellOperation.Deletion => "deletion",
+        _ => throw new InvalidOperationException($"Unsupported runtime cell operation '{operation}'."),
+    };
 }

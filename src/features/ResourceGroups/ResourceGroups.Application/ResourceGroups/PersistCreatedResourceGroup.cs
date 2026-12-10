@@ -16,18 +16,21 @@ public union PersistCreatedResourceGroupResult(ResourceGroup, ResourceGroupNameA
 public delegate Task<PersistCreatedResourceGroupResult> PersistCreatedResourceGroup(
     ResourceGroup resourceGroup,
     IsolationScope defaultIsolationScope,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistCreatedResourceGroup(
     IMongoCollection<ResourceGroup> resourceGroups,
     IMongoCollection<IsolationScope> isolationScopes,
     StoreOutboxWrites storeOutboxWrites,
-    RunMongoOutcomeTransaction<PersistCreatedResourceGroupResult> runMongoTransaction
+    RunMongoOutcomeTransaction<PersistCreatedResourceGroupResult> runMongoTransaction,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistCreatedResourceGroupResult> InvokeAsync(
         ResourceGroup resourceGroup,
         IsolationScope defaultIsolationScope,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(resourceGroup);
@@ -48,6 +51,10 @@ internal sealed class MongoPersistCreatedResourceGroup(
 
                 await isolationScopes.InsertOneAsync(transaction.Session, defaultIsolationScope, cancellationToken: ct);
                 await storeOutboxWrites(transaction.Session, [OutboxWrite.Create(resourceGroup.ToCreateEvent())], ct);
+                await appendAuditRecord(
+                    ResourceGroupAudit.Record(resourceGroup, ResourceGroupAudit.Created, actor),
+                    transaction.Session,
+                    ct);
                 return transaction.Commit(new PersistCreatedResourceGroupResult(resourceGroup));
             },
             cancellationToken);

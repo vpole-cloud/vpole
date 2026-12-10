@@ -12,12 +12,16 @@ export function actionLabel(actionId: string) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-// Subjects that are not navigable resources. A WebService deployment is named by its target ID, a
-// function invocation by its ID; Function Apps have no console module yet.
+// Subjects without a registered console resource type. A deployment is named by its target ID, a
+// function invocation by its ID and a runtime cell by its namespace; Function Apps have no console
+// module yet, and domain zones open from their own Domains view.
 const subjectLabels: Record<string, string> = {
   'pole/resource-deployment': 'deployment target',
   'pole/function-app': 'Function App',
   'pole/function-invocation': 'invocation',
+  'pole/isolation-scope': 'isolation scope',
+  'pole/runtime-cell': 'runtime cell',
+  'pole/domain-zone': 'domain zone',
 }
 
 export function resourceTypeLabel(

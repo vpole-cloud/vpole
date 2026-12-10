@@ -155,7 +155,7 @@ public sealed class ResourcePlacementIntegrationTests(
 
         await Task.WhenAll(
             ResolveAsync(resolve, resourceGroup.Id, null, DefaultTargetId),
-            Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId)));
+            Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId, Data.User)));
 
         await AssertDeletionFenceAsync(resourceGroup.Id);
     }
@@ -169,7 +169,7 @@ public sealed class ResourcePlacementIntegrationTests(
 
         await Task.WhenAll(
             ResolveAsync(resolve, resourceGroup.Id, null, DefaultTargetId),
-            Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId)));
+            Mediator.Send(new DeleteResourceGroupRequest(resourceGroup.Id, resourceGroup.TenantId, Data.User)));
 
         await AssertDeletionFenceAsync(resourceGroup.Id);
     }

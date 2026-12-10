@@ -32,7 +32,8 @@ internal sealed class DeclarativeResourceGroupProvider(
     StoreOutboxWrites outbox,
     MongoBeginResourceGroupDeletion deletion,
     ResourceGroupLifecycleReferences lifecycleReferences,
-    MongoRunTransaction transactions
+    MongoRunTransaction transactions,
+    AppendTenantAuditRecord appendAuditRecord
 ) : ITransactionalDeclarativeResourceProvider, IDeclarativeResourceLifecycleProvider,
     IDeclarativeAdoptionPreviewProvider, IDeclarativeDerivedIdentityProvider, IDeclarativeReferencePreparation,
     IDeclarativeResourceViewProvider
@@ -186,6 +187,7 @@ internal sealed class DeclarativeResourceGroupProvider(
             new BeginResourceGroupDeletionRequest(
                 request.Authority.TenantId,
                 request.Resource.ResourceId,
+                ResourceGroupAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority),
             session,
             cancellationToken);
@@ -400,6 +402,13 @@ internal sealed class DeclarativeResourceGroupProvider(
             }
 
             await outbox(session, [OutboxWrite.Create(created.ToCreateEvent())], token);
+            await appendAuditRecord(
+                ResourceGroupAudit.Record(
+                    created,
+                    ResourceGroupAudit.Created,
+                    ResourceGroupAudit.GitOps(context.SourceId, context.RunId)),
+                session,
+                token);
 
             return new ResourceGroupDeclarationApplied(created.Id, true);
         }
@@ -435,6 +444,16 @@ internal sealed class DeclarativeResourceGroupProvider(
                         replacement.Revision) { EventCore = EventCore.Create(context.TenantId) }),
             ],
             token);
+        var auditChanges = ResourceGroupAudit.UpdateChanges(current, replacement);
+        if (auditChanges.Count > 0)
+            await appendAuditRecord(
+                ResourceGroupAudit.Record(
+                    replacement,
+                    ResourceGroupAudit.Updated,
+                    ResourceGroupAudit.GitOps(context.SourceId, context.RunId),
+                    auditChanges),
+                session,
+                token);
 
         return new ResourceGroupDeclarationApplied(current.Id, true);
     }
