@@ -220,8 +220,10 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       </Button>
     )
   }
+  // The overview stays mounted behind the Activity tab: stop its polling and drop revealed credentials there.
+  const overview = active && section === 'overview'
   const credential = (bucket: SeaweedFSBucket | null) =>
-    active &&
+    overview &&
     available &&
     canManage &&
     (bucket ? bucket.lifecycle === 'Active' && buckets.isCurrent : admin) && (
@@ -354,7 +356,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
             {available && (
               <ResourceHealth
                 placements={[instance.placement]}
-                active={active}
+                active={overview}
                 resourceType={seaweedFSType}
               />
             )}
@@ -362,7 +364,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         )}
         {available && (
           <>
-            <ResourceEndpoints resourceType={seaweedFSType} resourceId={id} active={active} />
+            <ResourceEndpoints resourceType={seaweedFSType} resourceId={id} active={overview} />
             <p>
               With a Private Access grant, open a local tunnel using{' '}
               <code>pole forward seaweedfs/{instance.name}</code>.

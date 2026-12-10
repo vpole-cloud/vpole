@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using MongoDB.Bson;
-using Pole.Features.Audit.Domain;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -362,6 +362,11 @@ public sealed class SeaweedFSPreparedPurgeTests(
             .DeleteAsync(instance.TenantId, instance.Id, instance.Revision, TestAuditActors.User, default);
         Assert.IsType<SeaweedFSServiceDto>(deleted.Value);
         Assert.IsType<PreparedResourceDeploymentState>((await LoadPlacementAsync(instance)).State);
+        // A prepared instance is retired without applying its placement, and the request is still recorded.
+        var deletion = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, instance.Id),
+            record => record.ActionId == "pole/seaweedfs.deletion-requested");
+        Assert.Equal(new UserAuditActorRecord(TestAuditActors.UserId, null), deletion.Actor);
 
         await PurgeAsync();
         Assert.IsType<PurgingSeaweedFSLifecycle>((await LoadSeaweedFSAsync()).Lifecycle);
@@ -382,6 +387,12 @@ public sealed class SeaweedFSPreparedPurgeTests(
         var purged = await LoadSeaweedFSAsync();
         Assert.IsType<DeletedSeaweedFSLifecycle>(purged.Lifecycle);
         Assert.False(purged.ReservesName);
+        Assert.Equal(
+            new SystemAuditActorRecord("pole/seaweedfs-retention"),
+            Assert.Single(
+                    await Fixture.Database.AuditRecordsForAsync(Data.TenantId, instance.Id),
+                    record => record.ActionId == "pole/seaweedfs.purged")
+                .Actor);
         Assert.Equal(0, await CpuUsageAsync());
         Assert.Equal(
             0,

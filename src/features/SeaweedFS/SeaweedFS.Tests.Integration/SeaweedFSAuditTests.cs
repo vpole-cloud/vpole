@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
@@ -112,6 +113,23 @@ public sealed class SeaweedFSAuditTests(
             Assert.DoesNotContain("secretKey", body, StringComparison.OrdinalIgnoreCase);
         }
 
+        Assert.Equal(recorded, (await Case.AuditRecordsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task A_failed_audit_write_rolls_back_the_change_it_records()
+    {
+        using var client = Case.CreateClient();
+        var id = (await Case.CreateInstanceAsync(client)).SeaweedFSId;
+        var instance = await Case.LoadInstanceAsync(id);
+        var recorded = (await Case.AuditRecordsAsync()).Count;
+        Case.Fakes.FailAuditWrites = true;
+
+        using var created = await client.PostAsJsonAsync(Route + id + "/buckets", new { name = "assets" }, Json);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, created.StatusCode);
+        Assert.Equal(instance.Revision, (await Case.LoadInstanceAsync(id)).Revision);
+        Assert.Equal(0, await Case.Buckets.CountDocumentsAsync(bucket => bucket.SeaweedFSId == id));
         Assert.Equal(recorded, (await Case.AuditRecordsAsync()).Count);
     }
 

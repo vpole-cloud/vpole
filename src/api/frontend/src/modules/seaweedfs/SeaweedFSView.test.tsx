@@ -204,6 +204,8 @@ it('discards an outstanding administrator reveal when authorization changes', as
 
 it('shows the instance activity, including its bucket records', async () => {
   await render('Owner')
+  await act(async () => button('Show administrator credentials')!.click())
+  expect(container.textContent).toContain('only-test-value')
   await act(async () =>
     [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')]
       .find((element) => element.getAttribute('title') === 'Activity')!
@@ -217,6 +219,8 @@ it('shows the instance activity, including its bucket records', async () => {
   expect(request?.searchParams.get('resourceId')).toBe('instance')
   expect(container.textContent).toContain('version: 1 → 2')
   expect(container.textContent).toContain('bucket assets')
+  // The hidden overview drops the revealed credential.
+  expect(container.textContent).not.toContain('only-test-value')
 })
 
 it('defaults to dedicated metadata and clears an existing cluster selection when the target changes', async () => {

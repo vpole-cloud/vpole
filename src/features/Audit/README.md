@@ -23,8 +23,8 @@ deployment target ID, and the console shows them as "deployment target <ID>". Th
 rejects a call outside a transaction and throws on invalid input, which aborts the caller's
 transaction.
 
-A GitOps creation writes two records on purpose: `created` when the resource is prepared and
-`updated` when its configuration and placements are applied. They are separate steps, and only
+A GitOps creation can write two records: `created` when the resource is prepared and `updated`
+when applying its configuration and placements changes a recorded field. They are separate steps, and only
 the second knows the placements. A GitOps actor is the source and its run
 (`AuditSourceTypes.GitOpsRun`).
 
@@ -43,7 +43,7 @@ resources and the other scaling settings are recorded by name only. Compute prof
 by ID and recorded by display name, so renaming a profile is not a change. A rejected or aborted
 request and a repeated deletion record nothing. An `updated` record is written only when at least
 one field changes: an accepted update that changes none (an identical API request, the first
-GitOps configuration of a Redis or PostgreSQL resource, or a GitOps repair of server-owned
+GitOps configuration of a Redis, PostgreSQL or SeaweedFS resource, or a GitOps repair of server-owned
 placement settings such as the replica count) re-applies the deployment without a record. The
 GitOps run history keeps the fields a repair restored. A retried invocation adds a
 `pole/function-invocation` subject named by its ID. Restoring a PostgreSQL backup into a new

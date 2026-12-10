@@ -505,6 +505,10 @@ public sealed class SeaweedFSServiceHandlerTests(
         Assert.Equal(expected.Lifecycle, actual.Lifecycle);
         Assert.True(expected.Tags.SetEquals(actual.Tags));
         Assert.Equal(0, await Case.CountEventsAsync(ChangedEvent));
+        Assert.DoesNotContain(
+            await Case.AuditRecordsAsync(),
+            record => record.ActionId is "pole/seaweedfs.updated" or "pole/seaweedfs.deletion-requested"
+                or "pole/seaweedfs.restored");
     }
 
     private sealed class RejectingQuota : IQuotaAdmissionExecutor
