@@ -21,7 +21,6 @@ public sealed record UpdateTenantMemberRequest(
     [FromRoute] string TenantId,
     [FromRoute] string MemberId,
     [FromBody] UpdateTenantMemberRequestBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     [FromClaim(Claims.Roles)] ClaimValue<List<string>?> CurrentRoles,
     CurrentUser User
 ) : IMediatorRequest<UpdateTenantMemberOutcome>, ITenantMemberRoleOperation, ITenantMemberTargetOperation
@@ -63,7 +62,7 @@ public sealed class UpdateTenantMemberHandler(
                 request.TenantId,
                 request.MemberId,
                 request.Body.Role,
-                TenantMemberActor.From(request.CurrentUserId, request.CurrentRoles.Value),
+                TenantMemberActor.From(request.User.UserId, request.CurrentRoles.Value),
                 TenantAccessAudit.User(request.User)),
             cancellationToken);
         return persisted switch

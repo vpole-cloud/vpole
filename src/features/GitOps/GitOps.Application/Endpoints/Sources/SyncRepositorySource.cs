@@ -26,7 +26,6 @@ public sealed record SyncRepositorySourceBody(
 public sealed record SyncRepositorySourceRequest(
     [FromBody] SyncRepositorySourceBody Body,
     [FromRoute] string Id,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
 ) : IMediatorRequest<SyncRepositorySourceOutcome>, ITenantWriteOperation;
@@ -70,7 +69,7 @@ public sealed class SyncRepositorySourceHandler(
             sourceId,
             request.Body.ExpectedRevision,
             request.Body.IdempotencyKey.ToString("D"),
-            new GitRunInitiator(GitRunTrigger.Manual, request.CurrentUserId.Value));
+            new GitRunInitiator(GitRunTrigger.Manual, request.User.UserId));
         var outcome = await sources.RequestSyncAsync(
             command,
             GitOpsSourceAudit.User(request.User),

@@ -18,7 +18,6 @@ namespace Pole.Features.Tenants.Application.Endpoints.Members;
 public sealed record DeleteTenantMemberRequest(
     [FromRoute] string TenantId,
     [FromRoute] string MemberId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     [FromClaim(Claims.Roles)] ClaimValue<List<string>?> CurrentRoles,
     CurrentUser User
 ) : IMediatorRequest<DeleteTenantMemberOutcome>, ITenantMemberTargetOperation;
@@ -51,7 +50,7 @@ public sealed class DeleteTenantMemberHandler(
             new RemoveTenantMember(
                 request.TenantId,
                 request.MemberId,
-                TenantMemberActor.From(request.CurrentUserId, request.CurrentRoles.Value),
+                TenantMemberActor.From(request.User.UserId, request.CurrentRoles.Value),
                 TenantAccessAudit.User(request.User)),
             cancellationToken);
         return persisted switch

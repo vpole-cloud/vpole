@@ -138,8 +138,7 @@ public sealed class TenantUserControlPlaneTests(
         var request = new CreateTenantInvitationRequest(
             tenant.Id,
             new CreateTenantInvitationBody("other@example.com", TenantRole.Member),
-            new ClaimValue("user-1"),
-            TestAuditActors.CurrentUser);
+            new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<CreateTenantInvitationRequest, CreateTenantInvitationOutcome>(
                 "user-1");
@@ -176,8 +175,7 @@ public sealed class TenantUserControlPlaneTests(
         var request = new CreateTenantInvitationRequest(
             tenant.Id,
             new CreateTenantInvitationBody("other@example.com", TenantRole.Member),
-            new ClaimValue("user-1"),
-            TestAuditActors.CurrentUser);
+            new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<CreateTenantInvitationRequest, CreateTenantInvitationOutcome>(
                 "user-1");
@@ -214,8 +212,7 @@ public sealed class TenantUserControlPlaneTests(
         var request = new CreateTenantInvitationRequest(
             tenant.Id,
             new CreateTenantInvitationBody("other@example.com", TenantRole.Owner),
-            new ClaimValue("user-1"),
-            TestAuditActors.CurrentUser);
+            new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<CreateTenantInvitationRequest, CreateTenantInvitationOutcome>(
                 "user-1");
@@ -314,7 +311,7 @@ public sealed class TenantUserControlPlaneTests(
     {
         var tenant = await InsertTenantAsync(TenantRole.Owner);
         const string missingMemberId = "missing-member";
-        var request = new DeleteTenantMemberRequest(tenant.Id, missingMemberId, new ClaimValue("user-1"), new(null), TestAuditActors.CurrentUser);
+        var request = new DeleteTenantMemberRequest(tenant.Id, missingMemberId, new(null), new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<DeleteTenantMemberRequest, DeleteTenantMemberOutcome>("user-1");
 
@@ -342,9 +339,8 @@ public sealed class TenantUserControlPlaneTests(
         var request = new DeleteTenantMemberRequest(
             tenant.Id,
             owner.Id,
-            new ClaimValue("test-admin"),
             new([Roles.Admin]),
-            TestAuditActors.CurrentUser);
+            new CurrentUser("test-admin", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<DeleteTenantMemberRequest, DeleteTenantMemberOutcome>("user-1");
 
@@ -397,9 +393,8 @@ public sealed class TenantUserControlPlaneTests(
                 tenant.Id,
                 owner.Id,
                 new UpdateTenantMemberRequestBody(TenantRole.Admin),
-                new ClaimValue("test-admin"),
                 new([Roles.Admin]),
-                TestAuditActors.CurrentUser));
+                new CurrentUser("test-admin", null)));
 
         Assert.True(result is TenantLastOwner);
     }
@@ -424,9 +419,8 @@ public sealed class TenantUserControlPlaneTests(
                 tenant.Id,
                 firstOwner.Id,
                 new UpdateTenantMemberRequestBody(TenantRole.Admin),
-                new ClaimValue("test-admin"),
                 new([Roles.Admin]),
-                TestAuditActors.CurrentUser));
+                new CurrentUser("test-admin", null)));
 
         Assert.True(result is TenantMemberDto { Role: TenantRole.Admin });
         var stored = await Fixture.DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
@@ -443,7 +437,7 @@ public sealed class TenantUserControlPlaneTests(
             scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>());
 
         var result = await handler.HandleAsync(
-            new DeleteTenantMemberRequest(tenant.Id, owner.Id, new ClaimValue("test-admin"), new([Roles.Admin]), TestAuditActors.CurrentUser));
+            new DeleteTenantMemberRequest(tenant.Id, owner.Id, new([Roles.Admin]), new CurrentUser("test-admin", null)));
 
         Assert.True(result is TenantLastOwner);
     }
@@ -464,7 +458,7 @@ public sealed class TenantUserControlPlaneTests(
         var handler = new DeleteTenantMemberHandler(
             scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>());
         var result = await handler.HandleAsync(
-            new DeleteTenantMemberRequest(tenant.Id, firstOwner.Id, new ClaimValue("test-admin"), new([Roles.Admin]), TestAuditActors.CurrentUser));
+            new DeleteTenantMemberRequest(tenant.Id, firstOwner.Id, new([Roles.Admin]), new CurrentUser("test-admin", null)));
 
         Assert.True(result is TenantMemberRemoved removed && removed.MemberId == firstOwner.Id);
         var stored = await Fixture.DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();

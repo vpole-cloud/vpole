@@ -24,7 +24,6 @@ public sealed record CreateTenantInvitationBody(
 public sealed record CreateTenantInvitationRequest(
     [FromRoute] string TenantId,
     [FromBody] CreateTenantInvitationBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     CurrentUser User
 ) : IMediatorRequest<CreateTenantInvitationOutcome>, ITenantMemberRoleOperation
 {
@@ -52,7 +51,7 @@ public sealed class CreateTenantInvitationHandler(
                 request.TenantId,
                 request.Body.Email,
                 request.Body.Role,
-                new InvitationActor(request.CurrentUserId),
+                new InvitationActor(request.User.UserId),
                 TenantAccessAudit.User(request.User)),
             cancellationToken);
     }

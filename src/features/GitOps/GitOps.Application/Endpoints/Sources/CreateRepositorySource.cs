@@ -34,7 +34,6 @@ public sealed record CreateRepositorySourceBody(
 public sealed record CreateRepositorySourceRequest(
     [FromBody] CreateRepositorySourceBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     CurrentUser User
 ) : IMediatorRequest<CreateRepositorySourceOutcome>, ITenantCreateOperation;
 
@@ -111,7 +110,7 @@ public sealed class CreateRepositorySourceHandler(
                     body.Branch,
                     body.ManifestDirectory),
                 new GitSyncPolicy(TimeSpan.FromSeconds(body.PollIntervalSeconds)),
-                new GitSourceAudit(request.CurrentUserId.Value, clock.GetUtcNow().UtcDateTime),
+                new GitSourceAudit(request.User.UserId, clock.GetUtcNow().UtcDateTime),
                 granted.DisplayUrl,
                 body.Prune),
             GitOpsSourceAudit.User(request.User),

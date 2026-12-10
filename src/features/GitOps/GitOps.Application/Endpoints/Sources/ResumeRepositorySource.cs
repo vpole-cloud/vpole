@@ -26,7 +26,6 @@ public sealed record ResumeRepositorySourceRequest(
     [FromBody] ResumeRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     CurrentUser User
 ) : IMediatorRequest<ResumeRepositorySourceOutcome>, ITenantWriteOperation;
 
@@ -58,7 +57,7 @@ public sealed class ResumeRepositorySourceHandler(
         var tenantId = ObjectId.Parse(request.TenantId).ToString();
         var sourceId = ObjectId.Parse(request.Id).ToString();
         var outcome = await lifecycle.ResumeAsync(
-            new ChangeGitSourceActivity(tenantId, sourceId, request.Body.ExpectedRevision, request.CurrentUserId.Value),
+            new ChangeGitSourceActivity(tenantId, sourceId, request.Body.ExpectedRevision, request.User.UserId),
             GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return outcome switch

@@ -27,7 +27,6 @@ public sealed record RetryRepositorySourceBody(
 public sealed record RetryRepositorySourceRequest(
     [FromBody] RetryRepositorySourceBody Body,
     [FromRoute] string Id,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
 ) : IMediatorRequest<RetryRepositorySourceOutcome>, ITenantWriteOperation;
@@ -75,7 +74,7 @@ public sealed class RetryRepositorySourceHandler(
             sourceId,
             request.Body.ExpectedRevision,
             request.Body.IdempotencyKey.ToString("D"),
-            new GitRunInitiator(GitRunTrigger.Manual, request.CurrentUserId.Value));
+            new GitRunInitiator(GitRunTrigger.Manual, request.User.UserId));
         var outcome = await sources.RetryAsync(
             new RetryGitSourceCommand(command, runId),
             GitOpsSourceAudit.User(request.User),

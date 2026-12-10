@@ -24,7 +24,6 @@ public sealed record UpdateTenantInvitationRequest(
     [FromRoute] string TenantId,
     [FromRoute] string InvitationId,
     [FromBody] UpdateTenantInvitationBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     CurrentUser User
 ) : IMediatorRequest<UpdateTenantInvitationOutcome>, ITenantMemberRoleOperation
 {
@@ -63,7 +62,7 @@ public sealed class UpdateTenantInvitationHandler(
                 request.TenantId,
                 request.InvitationId,
                 request.Body.ExpectedRevision,
-                new InvitationActor(request.CurrentUserId),
+                new InvitationActor(request.User.UserId),
                 TenantAccessAudit.User(request.User)),
             request.Role,
             cancellationToken);

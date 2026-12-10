@@ -17,7 +17,6 @@ namespace Pole.Features.PrivateAccess.Application.Endpoints;
 public sealed record RevokePrivateAccessGrantRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue ActorUserId,
     CurrentUser User
 ) : IMediatorRequest<RevokePrivateAccessGrantOutcome>, ITenantWriteOperation;
 
@@ -37,7 +36,7 @@ public sealed class RevokePrivateAccessGrantHandler(
         var outcome = await revoke(
             request.TenantId,
             request.Id,
-            request.ActorUserId.Value,
+            request.User.UserId,
             PrivateAccessGrantAudit.User(request.User),
             cancellationToken);
         return outcome switch

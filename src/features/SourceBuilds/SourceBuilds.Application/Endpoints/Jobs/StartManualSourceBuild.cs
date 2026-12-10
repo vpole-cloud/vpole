@@ -27,8 +27,7 @@ namespace Pole.Features.SourceBuilds.Application.Endpoints.Jobs;
 public sealed record StartManualSourceBuildRequest(
     [FromRoute] string ConfigurationId,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
-    [FromClaim(Claims.Email)] ClaimValue<string?> CurrentUserEmail = default
+    CurrentUser User
 ) : IMediatorRequest<StartManualSourceBuildOutcome>, ITenantWriteOperation;
 
 public union StartManualSourceBuildOutcome(
@@ -99,15 +98,15 @@ public sealed class StartManualSourceBuildHandler(
                 commit.Repository.Revision,
                 checked(configuration.BuildGeneration + 1)),
             configuration.Recipe,
-            request.CurrentUserId.Value,
-            request.CurrentUserEmail.Value,
+            request.User.UserId,
+            request.User.Email,
             new SourceBuildJobFactory.CreateOptions(
                 ObjectId.GenerateNewId().ToString(),
                 timeProvider.GetUtcNow().UtcDateTime));
         var queued = await queueSourceBuildJob(
             build,
             new SourceBuildRequestedEvent(build.Id) { EventCore = EventCore.Create(request.TenantId) },
-            new AuditUserActor(request.CurrentUserId.Value, request.CurrentUserEmail.Value),
+            SourceBuildAudit.User(request.User),
             cancellationToken);
         return queued switch
         {

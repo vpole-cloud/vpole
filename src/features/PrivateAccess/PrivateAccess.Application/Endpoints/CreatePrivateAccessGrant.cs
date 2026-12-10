@@ -28,7 +28,6 @@ public sealed record CreatePrivateAccessGrantBody(
 public sealed record CreatePrivateAccessGrantRequest(
     [FromBody] CreatePrivateAccessGrantBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue ActorUserId,
     CurrentUser User
 ) : IMediatorRequest<CreatePrivateAccessGrantOutcome>, ITenantCreateOperation;
 
@@ -65,7 +64,7 @@ public sealed class CreatePrivateAccessGrantHandler(
         var persisted = await persist(
             new CreatePrivateAccessGrantCommand(
                 request.TenantId,
-                request.ActorUserId.Value,
+                request.User.UserId,
                 body.SubjectUserId,
                 ResourceTypeId.Create(body.ResourceType),
                 body.ResourceId,

@@ -28,7 +28,6 @@ public sealed record ConfirmLifecyclePreviewRequest(
     [FromRoute] string PreviewId,
     [FromBody] ConfirmLifecyclePreviewBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
     CurrentUser User
 ) : IMediatorRequest<ConfirmLifecyclePreviewOutcome>, ITenantWriteOperation;
 
@@ -70,7 +69,7 @@ public sealed class ConfirmLifecyclePreviewHandler(
                     ObjectId.Parse(request.Id).ToString()),
                 ObjectId.Parse(request.PreviewId).ToString(),
                 request.Body.ExpectedRevision,
-                request.CurrentUserId.Value),
+                request.User.UserId),
             GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return result switch
