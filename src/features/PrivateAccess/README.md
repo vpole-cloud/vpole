@@ -10,16 +10,16 @@ Tenant routes require an authenticated user and `X-Pole-Tenant-ID`. The platform
 status route requires a platform administrator and takes the tenant ID from its path;
 it does not require an active tenant or tenant header.
 
-| Route | Access | Result |
-| --- | --- | --- |
-| `POST /api/v1/private-access/grants` | Current tenant Owner or Admin | Creates a grant for a current tenant member |
-| `GET /api/v1/private-access/grants` | Current member | Lists the caller's active grants |
-| `GET /api/v1/private-access/grants/manage` | Current tenant Owner or Admin | Lists tenant grants, including expired and revoked grants |
-| `GET /api/v1/private-access/grants/{id}` | Subject or current tenant Owner or Admin | Gets grant metadata |
-| `DELETE /api/v1/private-access/grants/{id}` | Current tenant Owner or Admin | Revokes a grant |
-| `POST /api/v1/private-access/grants/{id}/sessions` | Grant subject, still a current tenant member | Issues one session ticket |
-| `GET /api/v1/private-access/resources/{kind}/grants?name={name}` | Current tenant member | Finds the caller's eligible grant options for an immutable provider resource name, including names containing `/` |
-| `GET /api/v1/platform/private-access/gateways/{tenantId}/{deploymentTargetId}` | Platform administrator | Returns gateway requirement, availability, last contact, protocol and credential metadata for one tenant and target |
+| Route                                                                          | Access                                       | Result                                                                                                              |
+| ------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/private-access/grants`                                           | Current tenant Owner or Admin                | Creates a grant for a current tenant member                                                                         |
+| `GET /api/v1/private-access/grants`                                            | Current member                               | Lists the caller's active grants                                                                                    |
+| `GET /api/v1/private-access/grants/manage`                                     | Current tenant Owner or Admin                | Lists tenant grants, including expired and revoked grants                                                           |
+| `GET /api/v1/private-access/grants/{id}`                                       | Subject or current tenant Owner or Admin     | Gets grant metadata                                                                                                 |
+| `DELETE /api/v1/private-access/grants/{id}`                                    | Current tenant Owner or Admin                | Revokes a grant                                                                                                     |
+| `POST /api/v1/private-access/grants/{id}/sessions`                             | Grant subject, still a current tenant member | Issues one session ticket                                                                                           |
+| `GET /api/v1/private-access/resources/{kind}/grants?name={name}`               | Current tenant member                        | Finds the caller's eligible grant options for an immutable provider resource name, including names containing `/`   |
+| `GET /api/v1/platform/private-access/gateways/{tenantId}/{deploymentTargetId}` | Platform administrator                       | Returns gateway requirement, availability, last contact, protocol and credential metadata for one tenant and target |
 
 Grant creation accepts subject user ID, resource type and ID, exact deployment ID, endpoint ID,
 and UTC expiry. The API never accepts or returns a raw destination address. Grant and session
