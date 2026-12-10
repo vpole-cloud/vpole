@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Pole.Features.Audit.Application;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Outbox.Application;
 using Pole.Features.Outbox.Application.Delivery;
@@ -37,7 +38,9 @@ public sealed class RedisFeatureHostTests(
             configuration,
             typeof(RedisServicesFeatureRegistration).Assembly,
             typeof(RedisServiceCreatedEvent).Assembly,
-            (services, _) => services.AddRedisServicesFeature().AddResourceConnectionsFeature(),
+            (services, configuration) => services.AddRedisServicesFeature()
+                .AddResourceConnectionsFeature()
+                .AddAuditFeature(configuration),
             endpoints => endpoints.MapRedisServiceEndpoints(),
             null,
             services =>

@@ -7,6 +7,7 @@ open System
 open System.Threading
 open System.Threading.Tasks
 open MongoDB.Bson
+open Pole.Features.Audit.Contracts
 open MongoDB.Driver
 open Pole.Database
 open Pole.Features.GitOps.Contracts
@@ -38,8 +39,12 @@ type PostgresDeclarationExecution
         applyPlacements: RequestResourceDeploymentSetApply,
         persistCreated: PersistCreatedPostgresCluster,
         persistUpdated: PersistUpdatedPostgresCluster,
-        bootstrap: PostgresBootstrapInitializer
+        bootstrap: PostgresBootstrapInitializer,
+        appendAuditRecord: AppendTenantAuditRecord
     ) =
+
+    let gitOpsActor (operation: GitOperation) =
+        PostgresAudit.gitOps operation.Context.SourceId operation.Context.RunId
 
     let rejected resourceId reason =
         GitOperationResult(resourceId, PostgresDeclarations.failure reason)
@@ -111,7 +116,22 @@ type PostgresDeclarationExecution
                     let! placement = createPlacement.Invoke(request, session, ct)
 
                     match placement.Value with
-                    | :? PlacementSummaryDto -> return GitOperationResult(resource.Id, Changed = true)
+                    | :? PlacementSummaryDto ->
+                        do!
+                            appendAuditRecord.Invoke(
+                                PostgresAudit.record
+                                    resource
+                                    PostgresAudit.Created
+                                    (gitOpsActor operation)
+                                    (PostgresAudit.creationChanges
+                                        resource
+                                        catalog.Storage.Storage.DisplayName
+                                        catalog.Compute.Compute.DisplayName),
+                                session,
+                                ct
+                            )
+
+                        return GitOperationResult(resource.Id, Changed = true)
                     | :? CreateResourceDeploymentError ->
                         return rejected resource.Id PostgresDeclarationError.PlacementUnavailable
                     | _ -> return invalidOp "Unsupported PostgreSQL placement creation outcome."
@@ -213,7 +233,23 @@ type PostgresDeclarationExecution
                         )
 
                     match persisted with
-                    | PostgresSuccess() -> return GitOperationResult(current.Id, Changed = true)
+                    | PostgresSuccess() ->
+                        let changes =
+                            PostgresAudit.updateChanges
+                                current
+                                next
+                                (placement.Compute.ComputeProfileId, placement.Compute.DisplayName)
+                                (data.Catalog.Compute.Compute.ComputeProfileId, data.Catalog.Compute.Compute.DisplayName)
+
+                        if not changes.IsEmpty then
+                            do!
+                                appendAuditRecord.Invoke(
+                                    PostgresAudit.record next PostgresAudit.Updated (gitOpsActor operation) changes,
+                                    session,
+                                    ct
+                                )
+
+                        return GitOperationResult(current.Id, Changed = true)
                     | PostgresError conflict when conflict.Reason = PostgresMutationConflictReason.GitOwnedConfiguration ->
                         return GitOperationResult(current.Id, GitDeclarationOwnershipConflict())
                     | PostgresError _ -> return GitOperationResult(current.Id, DeclarationPreconditionsChanged())

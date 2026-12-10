@@ -32,7 +32,8 @@ internal sealed class FunctionDeclarationExecution(
     RequestResourceDeploymentSetApply applyPlacements,
     AdmitConsumerSecretReferences admitSecrets,
     PersistFunctionAppRevision persistRevision,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct)
@@ -198,6 +199,14 @@ internal sealed class FunctionDeclarationExecution(
             FunctionAppFactory.DefaultCreateOptions with { FunctionAppId = operation.ResourceId });
         await routes.InsertOneAsync(session, FunctionRouteBindingFactory.Reserve(app, now), cancellationToken: ct);
         await resources.InsertOneAsync(session, app, cancellationToken: ct);
+        await appendAuditRecord(
+            FunctionAudit.Record(
+                app,
+                FunctionAudit.Created,
+                GitOpsActor(operation),
+                FunctionAudit.PreparedChanges(dependencies.Compute.Compute.DisplayName)),
+            session,
+            ct);
         return new GitOperationResult(app.Id, Changed: true);
     }
 
@@ -279,9 +288,25 @@ internal sealed class FunctionDeclarationExecution(
                 ]),
             session,
             ct);
+        if (applied is MutatedResourceDeployments)
+        {
+            var changes = FunctionAudit.DeclarationChanges(
+                current.Latest?.Spec,
+                spec,
+                (placement.Compute.ComputeProfileId, placement.Compute.DisplayName),
+                (dependencies.Compute.Compute.ComputeProfileId, dependencies.Compute.Compute.DisplayName),
+                root.Tags,
+                declaration.Tags.ToImmutableHashSet(StringComparer.Ordinal));
+            if (changes.Count > 0)
+                await appendAuditRecord(
+                    FunctionAudit.Record(root, FunctionAudit.Updated, GitOpsActor(operation), changes),
+                    session,
+                    ct);
+            return new GitOperationResult(root.Id, Changed: true);
+        }
+
         return applied switch
         {
-            MutatedResourceDeployments => new GitOperationResult(root.Id, Changed: true),
             ResourceDeploymentMutationError
             {
                 Value: ResourceDeploymentChanged or ResourceDeploymentComputeConfigurationChanged,
@@ -291,6 +316,9 @@ internal sealed class FunctionDeclarationExecution(
                 new FunctionDeclarationRejected(FunctionDeclarationError.PlacementUnavailable)),
         };
     }
+
+    private static AuditActor GitOpsActor(GitOperation operation) =>
+        FunctionAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
 
     private Task<GitOperationResult> BlockAsync(
         GitOperation operation,

@@ -33,6 +33,7 @@ public static class RetryFunctionInvocation
                     });
                 })
             .WithName("RetryFunctionInvocation")
+            .WithAuditActions(FunctionAudit.InvocationRetried)
             .Produces<RetryFunctionInvocationResponse>(StatusCodes.Status202Accepted);
         return app;
     }
@@ -41,7 +42,8 @@ public static class RetryFunctionInvocation
 public sealed record RetryFunctionInvocationRequest(
     [FromRoute] string Id,
     [FromRoute] string InvocationId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RetryFunctionInvocationOutcome>, ITenantWriteOperation;
 
 public sealed record RetryFunctionInvocationResponse(
@@ -64,6 +66,7 @@ public sealed class RetryFunctionInvocationHandler(
             request.TenantId,
             request.Id,
             request.InvocationId,
+            FunctionAudit.User(request.User),
             timeProvider.GetUtcNow(),
             cancellationToken);
         return retried switch

@@ -241,7 +241,8 @@ public sealed class RedisIntegrationTests(
             Body: new UpdateRedisServiceRequestBody(
                 Spec: new RedisSpecDto(Storage: new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
                 Tags: ["cache", "prod"]),
-            TenantId: RedisTestData.TenantId);
+            TenantId: RedisTestData.TenantId,
+            User: RedisTestData.User);
 
         var updateResult = await Mediator.Send(updateRequest);
 
@@ -274,7 +275,7 @@ public sealed class RedisIntegrationTests(
                 new UpdateRedisServiceRequestBody(
                     new RedisSpecDto(new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
                     ImmutableHashSet.Create("updated")),
-                RedisTestData.TenantId));
+                RedisTestData.TenantId, RedisTestData.User));
 
         updateResult.AssertSuccess();
         var updatedDeployment = await LoadDeploymentAsync(created.RedisId);
@@ -299,7 +300,7 @@ public sealed class RedisIntegrationTests(
                     new RedisSpecDto(new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
                     ImmutableHashSet.Create("updated"),
                     updatedProfile.Id),
-                RedisTestData.TenantId));
+                RedisTestData.TenantId, RedisTestData.User));
 
         updateResult.AssertSuccess();
         var updatedDeployment = await LoadDeploymentAsync(created.RedisId);
@@ -357,7 +358,7 @@ public sealed class RedisIntegrationTests(
                     RedisTestData.ValidRedisSpec(),
                     ImmutableHashSet.Create("updated"),
                     profile.Id),
-                RedisTestData.TenantId));
+                RedisTestData.TenantId, RedisTestData.User));
         Assert.IsType<ComputeProfileResolutionError>(explicitAdoption.AssertSuccess<UpdateRedisServiceOutcome>().Value);
     }
 
@@ -376,7 +377,8 @@ public sealed class RedisIntegrationTests(
             Body: new UpdateRedisServiceRequestBody(
                 Spec: new RedisSpecDto(Storage: new StorageDto(5, otherProfileId)),
                 Tags: []),
-            TenantId: RedisTestData.TenantId);
+            TenantId: RedisTestData.TenantId,
+            User: RedisTestData.User);
 
         var updateResult = await Mediator.Send(updateRequest);
 
@@ -520,7 +522,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
         var created = createResult.AssertSuccess();
 
-        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
+        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId, RedisTestData.User));
 
         var response = deleteResult.AssertSuccess();
         Assert.Equal(created.RedisId, response.Id);
@@ -538,7 +540,7 @@ public sealed class RedisIntegrationTests(
     public async Task Delete_ReturnsNotFound_WhenRedisDoesNotExist()
     {
         var result = await Mediator.Send(
-            new DeleteRedisServiceRequest("507f1f77bcf86cd799439012", RedisTestData.TenantId));
+            new DeleteRedisServiceRequest("507f1f77bcf86cd799439012", RedisTestData.TenantId, RedisTestData.User));
 
         Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
     }
@@ -548,7 +550,7 @@ public sealed class RedisIntegrationTests(
     {
         var foreignRedis = await DbContext.InsertRedisAsync(SeedRedis(OtherTenantId, "foreign-delete"));
 
-        var result = await Mediator.Send(new DeleteRedisServiceRequest(foreignRedis.Id, RedisTestData.TenantId));
+        var result = await Mediator.Send(new DeleteRedisServiceRequest(foreignRedis.Id, RedisTestData.TenantId, RedisTestData.User));
 
         Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
         var stored = await DbContext.RedisServices.Find(redis => redis.Id == foreignRedis.Id).SingleAsync();
@@ -566,7 +568,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(
             RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "finalize-redis"));
         var created = createResult.AssertSuccess();
-        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
+        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId, RedisTestData.User));
         _ = deleteResult.AssertSuccess();
 
         var deployment = await DbContext.ResourceDeployments
@@ -635,7 +637,7 @@ public sealed class RedisIntegrationTests(
     private static UpdateRedisServiceRequest UpdateRequest(string redisId, string tenantId) => new(
         redisId,
         new UpdateRedisServiceRequestBody(RedisTestData.ValidRedisSpec(), ImmutableHashSet.Create("updated")),
-        tenantId);
+        tenantId, RedisTestData.User);
 
     private Task<ResourceDeployment> LoadDeploymentAsync(string redisId) => DbContext.ResourceDeployments
         .Find(candidate => candidate.TenantId == RedisTestData.TenantId &&

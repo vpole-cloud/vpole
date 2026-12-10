@@ -137,6 +137,7 @@ internal sealed class FunctionDeclarationLifecycle(
                         placement.Compute.ComputeProfileId,
                         placement.Compute.ComputeProfileRevision),
                     ResourceRevision: current.NextRevisionNumber),
+                FunctionAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority,
                 connections),
             session,

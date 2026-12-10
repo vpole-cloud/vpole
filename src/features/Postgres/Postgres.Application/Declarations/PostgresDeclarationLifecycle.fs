@@ -10,6 +10,7 @@ open System.Security.Cryptography
 open System.Text.Json
 open System.Threading
 open MongoDB.Driver
+open Pole.Features.Audit.Contracts
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
 open Pole.Features.Postgres.Application
@@ -35,7 +36,8 @@ type PostgresDeclarationLifecycle
         guard: IGitLifecyclePlanGuard,
         loadCascade: LoadResourceConnectionCascadePlanning,
         clock: TimeProvider,
-        databaseGuard: PostgresManagedDatabaseGuard
+        databaseGuard: PostgresManagedDatabaseGuard,
+        appendAuditRecord: AppendTenantAuditRecord
     ) =
 
     let placementVersions (item: ResourceDeploymentPlanningItem) (current: PostgresCluster) =
@@ -316,6 +318,19 @@ type PostgresDeclarationLifecycle
 
                                     match deployment.Value with
                                     | :? PlacementSummaryDto ->
+                                        do!
+                                            appendAuditRecord.Invoke(
+                                                PostgresAudit.record
+                                                    current
+                                                    PostgresAudit.DeletionRequested
+                                                    (PostgresAudit.gitOps
+                                                        request.Authority.SourceId
+                                                        request.Authority.RunId)
+                                                    [],
+                                                session,
+                                                ct
+                                            )
+
                                         return RemoveLifecycleResourceOutcome(GitLifecycleRemovalRequested())
                                     | _ -> return RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
                         | _ ->

@@ -17,6 +17,7 @@ open Pole.Features.Quotas.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.StorageProfiles.Contracts
+open Pole.Features.Audit.Contracts
 open Pole.Features.Secrets.Contracts
 open Pole.Workloads
 
@@ -34,7 +35,8 @@ type PostgresCreationConfiguration =
 type PostgresRestorePlacement = { RuntimeCellId: string }
 
 type PostgresCreationAuthority =
-    | NewCluster of administratorPassword: string
+    /// A new cluster requested by an actor, who is recorded as its creator.
+    | NewCluster of administratorPassword: string * requestedBy: AuditActor
     | Recovery of
         origin: PostgresRecoveryOrigin *
         placement: PostgresRestorePlacement *
@@ -73,6 +75,7 @@ type private CreatePostgresClusterPlan =
       Target: ResolvedResourceDeploymentTarget
       Compute: ResourceDeploymentComputeConfiguration
       Storage: ResourceDeploymentStorageConfiguration
+      StorageProfileName: string
       QuotaInput: PostgresQuotaInput }
 
 type private CreatePostgresClusterPreparation =
@@ -116,7 +119,7 @@ module private CreatePostgresClusterWorkflow =
             let isolationScopeId, explicitDeploymentTargetId = placementIds request
             let bootstrap, password =
                 match request.Authority with
-                | PostgresCreationAuthority.NewCluster password -> FreshPostgresBootstrap() :> PostgresClusterBootstrap, password
+                | PostgresCreationAuthority.NewCluster(password, _) -> FreshPostgresBootstrap() :> PostgresClusterBootstrap, password
                 | PostgresCreationAuthority.Recovery(origin, _, _) ->
                     RecoveryPostgresBootstrap(origin) :> PostgresClusterBootstrap,
                     Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
@@ -219,6 +222,7 @@ module private CreatePostgresClusterWorkflow =
                                       Target = resolvedTarget target
                                       Compute = PostgresResourceDeploymentMappings.compute computeProfile
                                       Storage = PostgresResourceDeploymentMappings.storage storageProfile
+                                      StorageProfileName = storageProfile.DisplayName
                                       QuotaInput = quotaInput }
                                 )
         }
@@ -229,6 +233,7 @@ module private CreatePostgresClusterWorkflow =
         (resourceRegistrar: IResourceRegistrar)
         (createResourceDeployment: CreateResourceDeployment)
         (createBoundSecret: CreateBoundManagedSecret)
+        (appendAuditRecord: AppendTenantAuditRecord)
         (authority: PostgresCreationAuthority)
         (plan: CreatePostgresClusterPlan)
         cancellationToken
@@ -334,6 +339,24 @@ module private CreatePostgresClusterWorkflow =
 
                                         match creation with
                                         | RestoreTargetCreationDecision.Recorded ->
+                                            // A recovery target is recorded by its restore (#145), not as a creation.
+                                            match authority with
+                                            | PostgresCreationAuthority.NewCluster(_, actor) ->
+                                                do!
+                                                    appendAuditRecord.Invoke(
+                                                        PostgresAudit.record
+                                                            plan.Cluster
+                                                            PostgresAudit.Created
+                                                            actor
+                                                            (PostgresAudit.creationChanges
+                                                                plan.Cluster
+                                                                plan.StorageProfileName
+                                                                plan.Compute.DisplayName),
+                                                        transaction.Session,
+                                                        ct
+                                                    )
+                                            | PostgresCreationAuthority.Recovery _ -> ()
+
                                             return transaction.Commit(
                                                 PostgresCreationOutcome.Created
                                                     { Cluster = plan.Cluster
@@ -361,7 +384,8 @@ type PostgresClusterCreator
         admitDeploymentTarget: AdmitDeploymentTargetForNewWorkload,
         resolveComputeProfile: ResolveComputeProfile,
         createResourceDeployment: CreateResourceDeployment,
-        createBoundSecret: CreateBoundManagedSecret
+        createBoundSecret: CreateBoundManagedSecret,
+        appendAuditRecord: AppendTenantAuditRecord
     ) =
 
     member _.CreateAsync(request: PostgresCreationCommand, cancellationToken) =
@@ -385,6 +409,7 @@ type PostgresClusterCreator
                         resourceRegistrar
                         createResourceDeployment
                         createBoundSecret
+                        appendAuditRecord
                         request.Authority
                         plan
                         cancellationToken

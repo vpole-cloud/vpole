@@ -29,7 +29,8 @@ internal sealed class RedisDeclarationLifecycle(
     IQuotaUsageRelease releaseQuota,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascade,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public string DependencyOwner => "RedisServices";
@@ -155,9 +156,17 @@ internal sealed class RedisDeclarationLifecycle(
                 new ComputeProfileReference(compute.ComputeProfileId, compute.ComputeProfileRevision)),
             session,
             ct);
-        return placement is PlacementSummaryDto
-            ? new GitLifecycleRemovalRequested()
-            : new DeclarationPreconditionsChanged();
+        if (placement is not PlacementSummaryDto)
+            return new DeclarationPreconditionsChanged();
+
+        await appendAuditRecord(
+            RedisAudit.Record(
+                current,
+                RedisAudit.DeletionRequested,
+                RedisAudit.GitOps(request.Authority.SourceId, request.Authority.RunId)),
+            session,
+            ct);
+        return new GitLifecycleRemovalRequested();
     }
 
     public async Task<IReadOnlyList<GitLifecycleDependency>> ReadDependenciesAsync(

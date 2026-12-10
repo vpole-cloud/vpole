@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.FSharp.Core;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Postgres.Application.Backups;
 using Pole.Features.Postgres.Application.Clusters;
@@ -16,7 +17,9 @@ public sealed class PostgresBackupSourceTests
     [Fact]
     public void Creation_authority_does_not_print_the_administrator_password()
     {
-        var authority = PostgresCreationAuthority.NewNewCluster("sensitive-owner-password");
+        var authority = PostgresCreationAuthority.NewNewCluster(
+            "sensitive-owner-password",
+            new AuditUserActor(TestData.User.UserId, TestData.User.Email));
         Assert.DoesNotContain("sensitive-owner-password", authority.ToString());
     }
 

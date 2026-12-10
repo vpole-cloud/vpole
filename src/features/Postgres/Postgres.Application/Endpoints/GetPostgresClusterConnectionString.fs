@@ -11,6 +11,8 @@ open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
+open Pole.Database
+open Pole.Features.Audit.Contracts
 open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Domain
 open Pole.Features.Postgres.Application.Common
@@ -32,7 +34,8 @@ type GetPostgresClusterConnectionStringRequest =
     { [<FromRoute>]
       ClusterId: string
       [<Pole.ASP.Helpers.FromTenantHeader>]
-      TenantId: string }
+      TenantId: string
+      User: CurrentUser }
 
     interface IMediatorRequest<GetPostgresClusterConnectionStringOutcome>
 
@@ -43,7 +46,9 @@ type GetPostgresClusterConnectionStringHandler
     (
         loadCluster: LoadPostgresClusterById,
         resolveCredentials: ResolvePostgresClusterCredentials,
-        loadDeployment: LoadResourceDeployment
+        loadDeployment: LoadResourceDeployment,
+        appendAuditRecord: AppendTenantAuditRecord,
+        transactions: MongoRunTransaction
     ) =
     interface IMediatorOutcomeHandler<
         GetPostgresClusterConnectionStringRequest,
@@ -110,7 +115,31 @@ type GetPostgresClusterConnectionStringHandler
                                 connectionString["Password"] <- credentials.Password
                                 connectionString["SSL Mode"] <- "Disable"
 
-                                return { ConnectionString = connectionString.ConnectionString } |> PostgresClusterConnectionString
+                                let disclosed =
+                                    { ConnectionString = connectionString.ConnectionString }
+                                    |> PostgresClusterConnectionString
+
+                                // The read is recorded and committed before the credential leaves the handler; a
+                                // failed write surfaces as a server error and the credential is not returned.
+                                return!
+                                    transactions.InvokeOutcomeAsync<GetPostgresClusterConnectionStringOutcome>(
+                                        (fun transaction ct ->
+                                            task {
+                                                do!
+                                                    appendAuditRecord.Invoke(
+                                                        PostgresAudit.record
+                                                            cluster
+                                                            PostgresAudit.ConnectionStringRead
+                                                            (PostgresAudit.user request.User)
+                                                            [],
+                                                        transaction.Session,
+                                                        ct
+                                                    )
+
+                                                return transaction.Commit(disclosed)
+                                            }),
+                                        cancellationToken
+                                    )
             }
 
 type GetPostgresClusterConnectionStringRequestValidator() as this =
@@ -128,6 +157,7 @@ type GetPostgresClusterConnectionString =
                 EndpointHttpMethod.Get
             )
             .WithName("GetPostgresClusterConnectionString")
+            .WithAuditActions(PostgresAudit.ConnectionStringRead)
             .Produces<GetPostgresClusterConnectionStringResponse>()
         |> ignore
 
@@ -137,9 +167,12 @@ type GetPostgresClusterConnectionString =
         (
             [<AsParameters>] request: GetPostgresClusterConnectionStringRequest,
             [<FromServices>] mediator: IMediator,
+            httpContext: HttpContext,
             cancellationToken: System.Threading.CancellationToken
         ) =
         task {
+            // The body carries the administrator password: no cache may keep it.
+            httpContext.Response.Headers.CacheControl <- "no-store"
             let! result = mediator.Send(request, cancellationToken)
 
             return

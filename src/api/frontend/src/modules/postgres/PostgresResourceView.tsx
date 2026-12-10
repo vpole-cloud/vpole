@@ -39,6 +39,7 @@ import {
 import { PlacementSummary } from '../../ui/PlacementSummary'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import { Tabs, TabPanel } from '../../ui/Tabs'
+import { ResourceActivity } from '../audit/ResourceActivity'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import type { PostgresSection } from './workspaceState'
 import { PostgresCredentials } from './PostgresCredentials'
@@ -178,6 +179,7 @@ export function PostgresResourceView({
         ['operations'],
         ['health'],
         ['endpoints'],
+        ['audit-records'],
       ]),
     ])
   }
@@ -230,6 +232,7 @@ export function PostgresResourceView({
           { id: 'overview', label: 'Overview' },
           { id: 'operations', label: 'Operations' },
           { id: 'configuration', label: 'Configuration' },
+          { id: 'activity', label: 'Activity' },
           ...(tenant.canManage ? [{ id: 'credentials', label: 'Credentials' }] : []),
         ]}
       />
@@ -368,6 +371,11 @@ export function PostgresResourceView({
           ) : (
             <EmptyState title="Database configuration is read-only." />
           ))}
+      </TabPanel>
+      <TabPanel id={panelId} tabId="activity" activeId={section}>
+        {active && section === 'activity' && (
+          <ResourceActivity resourceType={resourceType} resourceId={id} />
+        )}
       </TabPanel>
       <TabPanel id={panelId} tabId="credentials" activeId={section}>
         {active && section === 'credentials' && canOperate && (

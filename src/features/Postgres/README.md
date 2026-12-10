@@ -174,6 +174,12 @@ to another consumer remains as an ordinary tenant Secret, with its other project
 Connection-string reads continue to require a tenant write role and resolve credentials through the
 owning PostgreSQL identity; callers never supply a native Kubernetes Secret name.
 
+Creation, updates, password changes and deletion requests append one `pole/postgresql` audit
+record in their mutation transaction; GitOps runs record as their source and run. Each disclosed
+connection string appends an `Administrators` record that commits before the response, which
+carries `Cache-Control: no-store`; if the record cannot be written, the credential is not returned.
+Passwords and connection strings never reach a record. See the [Audit README](../Audit/README.md).
+
 Native Kubernetes Secret values are readable by authorized Kubernetes clients and consuming pods.
 Encryption of target etcd storage is the cluster operator's responsibility.
 

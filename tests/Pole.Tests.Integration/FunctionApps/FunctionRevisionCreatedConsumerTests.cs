@@ -51,7 +51,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var target = DeploymentTargetNetworkPolicyTests.Attest(
             DeploymentTargetNetworkPolicyTests.Target() with { Id = created.Placement.DeploymentTargetId },
             enforcement,
@@ -120,7 +120,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var manager = new RecordingKubernetesManager(
             new FunctionRevisionKubernetesOperationError(
                 new FunctionRevisionKubernetesOperationRejected("Kubernetes rejected the manifest.")));
@@ -170,7 +170,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
         var consumer = new FunctionRevisionCreatedConsumer(
             new MongoLoadFunctionRevisionProvisioningSubject(DbContext.FunctionApps, DbContext.FunctionRevisions)
@@ -214,7 +214,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -258,7 +258,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -306,7 +306,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         FunctionRevisionKubernetesOperationError dependencyFailure = secretProjectionPending
             ? new FunctionRevisionSecretsUnavailable("Secret projection is not ready.")
             : new FunctionRevisionGatewaySourceUnavailable("The Function gateway source is not configured.");
@@ -375,7 +375,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId))).RequireSuccess();
+                Data.TenantId, Data.User))).RequireSuccess();
         var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
         var loadApp = Services.GetRequiredService<LoadFunctionAppById>();
         var consumer = new FunctionRevisionCreatedConsumer(

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { fetchPostgresConnectionString, rotatePostgresPassword, validationMessage } from '../../api'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
-import { useApiScope } from '../../data/useApiScope'
+import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { PostgresCluster } from '../../types'
@@ -21,7 +21,7 @@ export function PostgresCredentials({
   onChanged: () => Promise<void>
 }) {
   const { api, notifications } = useAppServices()
-  const origin = useApiScope(api)
+  const origin = useProviderInvalidation(api)
   const scopeKey = `${origin.identity}:${cluster.id}`
   const reveal = useScopedMutation(scopeKey)
   const rotate = useScopedMutation(scopeKey)
@@ -83,8 +83,11 @@ export function PostgresCredentials({
                     api.tenantId,
                     signal,
                   ),
-                (value) => {
-                  if (origin.isCurrent()) setConnection(value.connectionString)
+                async (value) => {
+                  if (!origin.isCurrent()) return
+                  setConnection(value.connectionString)
+                  // The read is recorded before the response, so the activity timeline can show it now.
+                  await origin.invalidate([['audit-records']])
                 },
               )
               .catch(() => {})

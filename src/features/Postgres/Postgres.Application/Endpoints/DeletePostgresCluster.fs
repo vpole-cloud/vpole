@@ -13,6 +13,7 @@ open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
+open Pole.Features.Audit.Contracts
 open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Domain
 open Pole.Features.Postgres.Application.Common
@@ -37,7 +38,8 @@ type DeletePostgresClusterRequest =
     { [<FromRoute>]
       ClusterId: string
       [<Pole.ASP.Helpers.FromTenantHeader>]
-      TenantId: string }
+      TenantId: string
+      User: CurrentUser }
 
     interface IMediatorRequest<DeletePostgresClusterOutcome>
 
@@ -131,6 +133,8 @@ module private DeletePostgresClusterWorkflow =
         (beginDeletion: BeginPostgresClusterDeletion)
         (requestDeploymentDeletion: RequestResourceDeploymentDeletion)
         (timeProvider: TimeProvider)
+        (appendAuditRecord: AppendTenantAuditRecord)
+        (actor: AuditActor)
         (plan: DeletePostgresClusterPlan)
         cancellationToken
         =
@@ -180,6 +184,13 @@ module private DeletePostgresClusterWorkflow =
                                         DeletePostgresClusterRejected(DeletePostgresClusterDeployment error)
                                     )
                             | Ok deployment ->
+                                do!
+                                    appendAuditRecord.Invoke(
+                                        PostgresAudit.record plan.Cluster PostgresAudit.DeletionRequested actor [],
+                                        transaction.Session,
+                                        transactionCancellationToken
+                                    )
+
                                 return
                                     transaction.Commit(
                                         PostgresClusterDeletionAccepted(
@@ -200,7 +211,8 @@ type DeletePostgresClusterHandler
         requestDeploymentDeletion: RequestResourceDeploymentDeletion,
         loadDeployment: LoadResourceDeployment,
         loadDeploymentCompute: LoadCurrentResourceDeploymentCompute,
-        timeProvider: TimeProvider
+        timeProvider: TimeProvider,
+        appendAuditRecord: AppendTenantAuditRecord
     ) =
     interface IMediatorOutcomeHandler<DeletePostgresClusterRequest, DeletePostgresClusterOutcome> with
         member _.HandleAsync(request, cancellationToken) =
@@ -222,6 +234,8 @@ type DeletePostgresClusterHandler
                             beginDeletion
                             requestDeploymentDeletion
                             timeProvider
+                            appendAuditRecord
+                            (PostgresAudit.user request.User)
                             plan
                             cancellationToken
             }
@@ -283,6 +297,7 @@ type DeletePostgresCluster =
                 EndpointHttpMethod.Delete
             )
             .WithName("DeletePostgresCluster")
+            .WithAuditActions(PostgresAudit.DeletionRequested)
             .Produces<DeletePostgresClusterResponse>(StatusCodes.Status202Accepted)
         |> ignore
 

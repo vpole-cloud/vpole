@@ -18,6 +18,7 @@ open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Credentials
 open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.ResourceDeployments.Contracts
+open Pole.Features.Audit.Contracts
 open Pole.Features.Secrets.Contracts
 open Pole.Mediator
 open Pole.Validation
@@ -42,7 +43,8 @@ type UpdatePostgresClusterPasswordRequest =
       [<FromBody>]
       Body: UpdatePostgresClusterPasswordRequestBody
       [<Pole.ASP.Helpers.FromTenantHeader>]
-      TenantId: string }
+      TenantId: string
+      User: CurrentUser }
 
     interface IMediatorRequest<UpdatePostgresClusterPasswordOutcome>
 
@@ -133,6 +135,8 @@ module private UpdatePostgresClusterPasswordWorkflow =
         (runMongoTransaction: RunMongoOutcomeTransaction<UpdatePostgresClusterPasswordOutcome>)
         (persistRotatedCredential: PersistRotatedPostgresCredential)
         (requestDeploymentApply: RequestResourceDeploymentApply)
+        (appendAuditRecord: AppendTenantAuditRecord)
+        (actor: AuditActor)
         (plan: UpdatePostgresClusterPasswordPlan)
         cancellationToken
         =
@@ -167,6 +171,13 @@ module private UpdatePostgresClusterPasswordWorkflow =
                         | Error error ->
                             return transaction.Abort(UpdatePostgresClusterPasswordRejected(PasswordDeployment error))
                         | Ok deployment ->
+                            do!
+                                appendAuditRecord.Invoke(
+                                    PostgresAudit.record plan.Cluster PostgresAudit.PasswordChanged actor [],
+                                    transaction.Session,
+                                    ct
+                                )
+
                             return
                                 transaction.Commit(
                                     PostgresClusterPasswordUpdated(
@@ -186,7 +197,8 @@ type UpdatePostgresClusterPasswordHandler
         persistRotatedCredential: PersistRotatedPostgresCredential,
         loadDeploymentCompute: LoadCurrentResourceDeploymentCompute,
         requestDeploymentApply: RequestResourceDeploymentApply,
-        runMongoTransaction: RunMongoOutcomeTransaction<UpdatePostgresClusterPasswordOutcome>
+        runMongoTransaction: RunMongoOutcomeTransaction<UpdatePostgresClusterPasswordOutcome>,
+        appendAuditRecord: AppendTenantAuditRecord
     ) =
     interface IMediatorOutcomeHandler<UpdatePostgresClusterPasswordRequest, UpdatePostgresClusterPasswordOutcome> with
         member _.HandleAsync(request, cancellationToken) =
@@ -208,6 +220,8 @@ type UpdatePostgresClusterPasswordHandler
                             runMongoTransaction
                             persistRotatedCredential
                             requestDeploymentApply
+                            appendAuditRecord
+                            (PostgresAudit.user request.User)
                             plan
                             cancellationToken
             }
@@ -238,6 +252,7 @@ type UpdatePostgresClusterPassword =
                 EndpointHttpMethod.Patch
             )
             .WithName("UpdatePostgresClusterPassword")
+            .WithAuditActions(PostgresAudit.PasswordChanged)
             .Produces<UpdatePostgresClusterPasswordResponse>(StatusCodes.Status202Accepted)
         |> ignore
 

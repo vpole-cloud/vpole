@@ -92,6 +92,28 @@ beforeEach(() => {
   requests.reset()
   fetchMock.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
+    if (url.pathname.endsWith('/audit-records/resource'))
+      return json({
+        items: [
+          {
+            id: 'audit-1',
+            actionId: 'pole/redis.updated',
+            occurredAtUtc: '2026-01-01T00:00:00Z',
+            actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+            subjects: [
+              {
+                type: 'pole/redis',
+                id: url.searchParams.get('resourceId'),
+                name: 'subject',
+                resourceGroupId: 'group',
+              },
+            ],
+            changes: [{ field: 'storage.sizeGb', values: { before: '5', after: '10' } }],
+            visibility: 'ResourceReaders',
+          },
+        ],
+        nextCursor: null,
+      })
     if (url.pathname.endsWith('/redis-services/')) {
       if (init?.method === 'POST') return json({ redisId: redis.id, placement: redis.placement })
       if (failList) return Promise.resolve(new Response('Catalog unavailable', { status: 503 }))
@@ -276,6 +298,18 @@ async function open() {
   await render()
   await click('orders')
 }
+
+it('shows the Redis service activity from its resource history', async () => {
+  await open()
+  await tab('Activity')
+  const request = fetchMock.mock.calls
+    .map(([url]) => new URL(String(url), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+    .at(-1)
+  expect(text()).toContain('storage.sizeGb: 5 → 10')
+  expect(request?.searchParams.get('resourceType')).toBe('pole/redis')
+  expect(request?.searchParams.get('resourceId')).toBe(redis.id)
+})
 
 it('includes its registered catalog in the generic overview', async () => {
   await render()

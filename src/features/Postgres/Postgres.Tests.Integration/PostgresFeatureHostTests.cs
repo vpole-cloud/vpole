@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Audit.Application;
 using System.Net;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -44,7 +45,9 @@ public sealed class PostgresFeatureHostTests(
             configuration,
             typeof(PostgresFeatureRegistration).Assembly,
             typeof(PostgresClusterCreatedEvent).Assembly,
-            (services, settings) => services.AddPostgresFeature(settings).AddResourceConnectionsFeature(),
+            (services, settings) => services.AddPostgresFeature(settings)
+                .AddResourceConnectionsFeature()
+                .AddAuditFeature(settings),
             endpoints => endpoints.MapPostgresClusterEndpoints(),
             null,
             services =>

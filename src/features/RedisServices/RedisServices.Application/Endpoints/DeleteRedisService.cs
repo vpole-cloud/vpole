@@ -45,6 +45,7 @@ public static class DeleteRedisService
                     QuotaExecutionError error => MapExecutionError(error),
                 }))
             .WithName("DeleteRedisService")
+            .WithAuditActions(RedisAudit.DeletionRequested)
             .Produces(StatusCodes.Status202Accepted);
 
         return app;
@@ -73,7 +74,8 @@ public sealed class DeleteRedisServiceHandler(
     RequestResourceDeploymentDeletion requestDeploymentDeletion,
     LoadResourceDeployment loadDeployment,
     LoadCurrentResourceDeploymentCompute loadDeploymentCompute,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<DeleteRedisServiceRequest, DeleteRedisServiceOutcome>
 {
     public async Task<DeleteRedisServiceOutcome> HandleAsync(
@@ -142,6 +144,11 @@ public sealed class DeleteRedisServiceHandler(
                         return transaction.Abort(deploymentError);
                     var deployment = (PlacementSummaryDto)deploymentResult.Value;
 
+                    await appendAuditRecord(
+                        RedisAudit.Record(redis, RedisAudit.DeletionRequested, RedisAudit.User(request.User)),
+                        transaction.Session,
+                        transactionCancellationToken);
+
                     return transaction.Commit(
                         new DeleteRedisServiceOutcome(new DeleteRedisServiceResponse(request.Id, deployment)));
                 }),
@@ -170,7 +177,8 @@ public sealed class FinalizeRedisServiceDeletionConsumer(
 
 public sealed record DeleteRedisServiceRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteRedisServiceOutcome>, ITenantWriteOperation;
 
 public sealed record DeleteRedisServiceResponse(

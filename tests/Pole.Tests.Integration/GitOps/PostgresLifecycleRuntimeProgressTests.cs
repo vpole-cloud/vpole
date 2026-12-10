@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.Postgres.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -23,8 +24,12 @@ public sealed class PostgresLifecycleRuntimeProgressTests(
     {
         var run = await RemovePostgresDuringRuntimeAsync(progress, null);
         Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
-        Assert.IsType<DeletingPostgresClusterLifecycle>(
-            (await PostgresResources.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Lifecycle);
+        var cluster = await PostgresResources.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.IsType<DeletingPostgresClusterLifecycle>(cluster.Lifecycle);
+        var deletion = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, cluster.Id),
+            record => record.ActionId == "pole/postgresql.deletion-requested");
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, run.Id, null), deletion.Actor);
         Assert.True(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
                 .Find(item =>
@@ -46,8 +51,11 @@ public sealed class PostgresLifecycleRuntimeProgressTests(
     public async Task Postgres_runtime_progress_does_not_authorize_configuration_or_dependency_changes(string change)
     {
         var run = await RemovePostgresDuringRuntimeAsync("complete", change);
-        Assert.IsNotType<DeletingPostgresClusterLifecycle>(
-            (await PostgresResources.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Lifecycle);
+        var cluster = await PostgresResources.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.IsNotType<DeletingPostgresClusterLifecycle>(cluster.Lifecycle);
+        Assert.DoesNotContain(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, cluster.Id),
+            record => record.ActionId == "pole/postgresql.deletion-requested");
         AssertRuntimeApprovalStopped(run, change);
         Assert.False(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()

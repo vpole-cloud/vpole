@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
@@ -105,12 +106,26 @@ public sealed class RedisDriftTests(
                 new UpdateRedisServiceRequest(
                     resource.Id,
                     new UpdateRedisServiceRequestBody(resource.ToDto().Spec, ImmutableHashSet.Create("manual")),
-                    resource.TenantId));
+                    resource.TenantId,
+                    Data.User));
         Assert.IsType<RedisGitOwnedConfiguration>(update.Value);
         var delete = await ActivatorUtilities.CreateInstance<DeleteRedisServiceHandler>(Services)
-            .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId));
+            .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId, Data.User));
         Assert.IsType<RedisGitOwnedConfiguration>(delete.Value);
         Assert.Equal(events, await BusinessEvents());
+
+        // Prepare records the creation; the first configuration changes no recorded field and records
+        // nothing; the repair records what drifted; the no-op run and the refused API changes record nothing.
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, resource.Id);
+        Assert.Equal(["pole/redis.created", "pole/redis.updated"], records.Select(record => record.ActionId));
+        Assert.Equal(
+            [
+                new AutomationAuditActorRecord("pole/gitops-source", source, created.Context!.RunId, null),
+                new AutomationAuditActorRecord("pole/gitops-source", source, repairedRun.Context.RunId, null),
+            ],
+            records.Select(record => record.Actor));
+        Assert.Contains(records[0].Changes, change => change.Field == "storage.sizeGb" && change.Values is not null);
+        Assert.Equal([new AuditChangeRecord("tags", null)], records[1].Changes);
     }
 
     [Fact]
@@ -225,6 +240,10 @@ public sealed class RedisDriftTests(
             0,
             await DbContext.OutboxMessages.CountDocumentsAsync(item =>
                 item.TenantId == Data.TenantId && item.EventType == "pole.redis/v1/redis-service-created"));
+        Assert.False(
+            await Fixture.Database.TenantAuditRecords()
+                .Find(item => item.TenantId == Data.TenantId && item.ActionId.StartsWith("pole/redis."))
+                .AnyAsync());
         var owned = await Inventory.Find(item => item.TenantId == Data.TenantId && item.Kind == "RedisService")
             .SingleAsync();
         Assert.Equal(GitResourceMaterialization.Allocated, owned.Materialization);

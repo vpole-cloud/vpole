@@ -4,7 +4,9 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.Endpoints;
@@ -130,11 +132,34 @@ public sealed class FunctionDriftTests(
                 new UpdateFunctionAppRequest(
                     original.Id,
                     new UpdateFunctionAppRequestBody(manualSpec, ["manual"]),
-                    original.TenantId));
+                    original.TenantId, Data.User));
         Assert.IsType<FunctionAppGitOwnedConfiguration>(Assert.IsType<UpdateFunctionAppError>(updated.Value).Value);
         var deleted = await ActivatorUtilities.CreateInstance<DeleteFunctionAppHandler>(Services)
-            .HandleAsync(new DeleteFunctionAppRequest(original.Id, original.TenantId));
+            .HandleAsync(new DeleteFunctionAppRequest(original.Id, original.TenantId, Data.User));
         Assert.IsType<FunctionAppGitOwnedConfiguration>(Assert.IsType<DeleteFunctionAppError>(deleted.Value).Value);
+
+        // Prepare, the first configuration and the repair each record once; no-op runs and the rejected manual
+        // changes record nothing, and the drifted tag value never reaches a record.
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, original.Id);
+        Assert.Equal(
+            ["pole/function-app.created", "pole/function-app.updated", "pole/function-app.updated"],
+            records.Select(record => record.ActionId));
+        Assert.Equal(
+            [initial.Context!.RunId, initial.Context.RunId, repaired.Context.RunId],
+            records.Select(record => Assert.IsType<AutomationAuditActorRecord>(record.Actor).RunId));
+        Assert.All(
+            records,
+            record => Assert.Equal(
+                ("pole/gitops-source", source),
+                (((AutomationAuditActorRecord)record.Actor).SourceType,
+                    ((AutomationAuditActorRecord)record.Actor).SourceId)));
+        Assert.Equal(["computeProfile"], records[0].Changes.Select(change => change.Field));
+        Assert.Contains(records[1].Changes, change => change.Field == "image.tag" && change.Values!.Before is null);
+        Assert.Equal(["tags"], records[2].Changes.Select(change => change.Field));
+        Assert.DoesNotContain(
+            "private-drift",
+            string.Join('\n', records.Select(record => record.ToBsonDocument().ToJson())),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -349,8 +374,14 @@ public sealed class FunctionDriftTests(
             .ToListAsync();
         Assert.Empty(events);
         Assert.Equal(
+            ["pole/function-app.created"],
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, prepared.Id)).Select(record => record.ActionId));
+        Assert.Equal(
             RepositoryPipelineStatus.ConfigurationApplied,
             (await Pipeline.ResumeAsync(result.Context!)).Status);
+        Assert.Equal(
+            ["pole/function-app.created", "pole/function-app.updated"],
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, prepared.Id)).Select(record => record.ActionId));
         Assert.Equal(2, (await CurrentFunction()).NextRevisionNumber);
         Assert.Equal(
             1,

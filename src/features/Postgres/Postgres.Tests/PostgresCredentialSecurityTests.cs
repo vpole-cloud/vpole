@@ -155,7 +155,7 @@ public sealed class PostgresCredentialSecurityTests
             FSharpOption<PlacementRequest>.None,
             null);
         var result = new CreatePostgresClusterValidator(new PostgresSettings()).Validate(
-            new CreatePostgresClusterRequest(body, TestData.TenantId));
+            new CreatePostgresClusterRequest(body, TestData.TenantId, user: TestData.User));
         Assert.Equal(valid, result.IsValid);
     }
 
@@ -168,7 +168,7 @@ public sealed class PostgresCredentialSecurityTests
         var request = new UpdatePostgresClusterPasswordRequest(
             ClusterId,
             new UpdatePostgresClusterPasswordRequestBody(password),
-            TestData.TenantId);
+            TestData.TenantId, user: TestData.User);
         Assert.True(new UpdatePostgresClusterPasswordRequestValidator().Validate(request).IsValid);
         var result = await rotator.InvokeAsync(TestData.TenantId, ClusterId, Values(), password, default);
         var rejected = Assert

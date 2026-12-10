@@ -63,6 +63,7 @@ public delegate Task<PersistRetriedFunctionInvocationOutcome> RetryFunctionInvoc
     string tenantId,
     string functionAppId,
     string invocationId,
+    AuditActor actor,
     DateTimeOffset nowUtc,
     CancellationToken cancellationToken = default);
 
@@ -70,16 +71,18 @@ internal sealed class MongoRetryFunctionInvocation(
     IMongoCollection<FunctionApp> functionApps,
     IMongoCollection<FunctionInvocation> functionInvocations,
     IMongoCollection<FunctionTimerState> functionTimerStates,
-    RunMongoOutcomeTransaction<PersistRetriedFunctionInvocationOutcome> runTransaction
+    RunMongoOutcomeTransaction<PersistRetriedFunctionInvocationOutcome> runTransaction,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistRetriedFunctionInvocationOutcome> InvokeAsync(
         string tenantId,
         string functionAppId,
         string invocationId,
+        AuditActor actor,
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default) => runTransaction(
-        (transaction, ct) => RetryAsync(transaction, tenantId, functionAppId, invocationId, nowUtc, ct),
+        (transaction, ct) => RetryAsync(transaction, tenantId, functionAppId, invocationId, actor, nowUtc, ct),
         cancellationToken);
 
     private async Task<MongoTransactionDecision<PersistRetriedFunctionInvocationOutcome>> RetryAsync(
@@ -87,6 +90,7 @@ internal sealed class MongoRetryFunctionInvocation(
         string tenantId,
         string functionAppId,
         string invocationId,
+        AuditActor actor,
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken)
     {
@@ -151,6 +155,10 @@ internal sealed class MongoRetryFunctionInvocation(
         if (replaced.ModifiedCount != 1)
             return Reject(transaction, new FunctionInvocationChanged(invocationId));
 
+        await appendAuditRecord(
+            FunctionAudit.InvocationRecord(app, invocation.Id, actor),
+            transaction.Session,
+            cancellationToken);
         PersistRetriedFunctionInvocationOutcome accepted = new FunctionInvocationManualRetry(
             invocation.Id,
             checked(invocation.AttemptNumber + 1));

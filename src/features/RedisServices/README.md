@@ -102,6 +102,8 @@ hierarchy once rather than finding every handler query.
   decision to commit or abort their closed outcome.
 - Expected revision conflicts use named outcome unions. Mongo availability,
   timeout, and unexpected driver exceptions remain exceptions and reach the standard 5xx path.
+- Accepted creation, updates and deletion requests, from the API or GitOps, append one `pole/redis`
+  audit record in the same transaction (see the [Audit README](../Audit/README.md)).
 
 ## DI and raw Mongo access
 

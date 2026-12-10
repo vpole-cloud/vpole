@@ -3,7 +3,7 @@
 Audit owns the tenant audit record: who changed which tenant resource, when, and which fields
 changed. Feature handlers append records through the provider-owned `AppendTenantAuditRecord`
 contract inside the same Mongo transaction as the mutation, so a rolled-back or retried
-mutation leaves no record and a committed one leaves exactly one. Audit also serves the reads:
+mutation leaves no record and a committed change leaves exactly one. Audit also serves the reads:
 a tenant-wide history for Admins and Owners and a timeline per resource for every member.
 
 ## Recording a mutation
@@ -25,7 +25,34 @@ transaction.
 
 A GitOps creation writes two records on purpose: `created` when the resource is prepared and
 `updated` when its configuration and placements are applied. They are separate steps, and only
-the second knows the placements.
+the second knows the placements. A GitOps actor is the source and its run
+(`AuditSourceTypes.GitOpsRun`).
+
+Managed services record their accepted changes the same way:
+
+| Namespace           | Actions                                                                                  | Values stored                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `pole/redis`        | `created`, `updated`, `deletion-requested`                                               | `storage.sizeGb`, `storage.profile`, `computeProfile`                                            |
+| `pole/postgresql`   | `created`, `updated`, `deletion-requested`, `password-changed`, `connection-string-read` | `instances`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `version`, `replicationMode` |
+| `pole/function-app` | `created`, `updated`, `deletion-requested`, `invocation-retried`                         | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
+
+Tags, Function environment variables, Secret references, handlers (including their triggers),
+resources and the other scaling settings are recorded by name only. Compute profiles are compared
+by ID and recorded by display name, so renaming a profile is not a change. A rejected or aborted
+request and a repeated deletion record nothing. An `updated` record is written only when at least
+one field changes: an accepted update that changes none (an identical API request, the first
+GitOps configuration of a Redis or PostgreSQL resource, or a GitOps repair of server-owned
+placement settings such as the replica count) re-applies the deployment without a record. The
+GitOps run history keeps the fields a repair restored. A retried invocation adds a
+`pole/function-invocation` subject named by its ID. Records for restoring a PostgreSQL backup into
+a new cluster are planned in #145; the restore target writes no `created` record today.
+
+Reading a PostgreSQL connection string is an `Administrators` record written in its own
+transaction, which commits before the response is sent. If the record cannot be written, the
+request fails with the standard server error and the credential is not returned. The response
+carries `Cache-Control: no-store`. A client that disconnects after the commit still leaves the
+record, even though it never received the credential: the record means vPole disclosed it, not
+that the caller read it.
 
 Actors are a closed hierarchy:
 
@@ -79,7 +106,8 @@ Resource group scoping (#139) will narrow timelines to visible groups before gro
 are enabled. Until then every member reads every resource timeline of the tenant.
 
 The console shows the tenant history in the Activity view, hidden from Viewers and Members, and a
-resource's timeline in its Activity tab, starting with WebServices. Entries say "Change accepted",
+resource's timeline in its Activity tab for WebServices, Redis and PostgreSQL. Function Apps have
+no console module yet; their records appear in the tenant history. Entries say "Change accepted",
 never "Applied", and fields without a recorded value are shown as changed. A successful change in
 the console refetches open timelines; there is no realtime topic.
 
@@ -102,3 +130,10 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
 - `tests/Pole.Tests.Integration/WebServices/WebServiceAudit*Tests`: WebService actions through
   the API and mediator, actor types, secret markers, idempotent token revocation and records
   surviving deletion.
+- `RedisAuditTests`, `PostgresIntegrationTests.Audit_*` and `PostgresCredentialReadHttpTests` in the
+  feature integration suites, and `FunctionAppIntegrationTests` and `FunctionInvocationApiTests`
+  centrally: managed-service actions, rejected and repeated requests, values, secret markers, the
+  credential-read visibility, `no-store` header and forced write failure.
+- `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
+  `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
+  steps, and one `deletion-requested` record per accepted removal.

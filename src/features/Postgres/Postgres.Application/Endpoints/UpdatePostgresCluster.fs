@@ -11,6 +11,7 @@ open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
+open Pole.Features.Audit.Contracts
 open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Domain
@@ -44,7 +45,8 @@ type UpdatePostgresClusterRequest =
       [<FromBody>]
       Body: UpdatePostgresClusterRequestBody
       [<Pole.ASP.Helpers.FromTenantHeader>]
-      TenantId: string }
+      TenantId: string
+      User: CurrentUser }
 
     interface IMediatorRequest<UpdatePostgresClusterOutcome>
 
@@ -246,6 +248,8 @@ module private UpdatePostgresClusterWorkflow =
         (persistUpdatedCluster: PersistUpdatedPostgresCluster)
         (requestDeploymentApply: RequestExactResourceDeploymentApply)
         (loadPlanning: LoadResourceDeploymentPlanningSnapshot)
+        (appendAuditRecord: AppendTenantAuditRecord)
+        (actor: AuditActor)
         (plan: UpdatePostgresClusterPlan)
         cancellationToken
         =
@@ -277,6 +281,26 @@ module private UpdatePostgresClusterWorkflow =
                             | Error error ->
                                 return transaction.Abort(UpdatePostgresClusterRejected(UpdateDeployment error))
                             | Ok deployment ->
+                                let computeBefore =
+                                    plan.CurrentCompute.Compute.Profile.ComputeProfileId,
+                                    plan.CurrentCompute.Compute.DisplayName
+
+                                let computeAfter =
+                                    plan.ReplacementDeploymentCompute
+                                    |> Option.map (fun compute -> compute.ComputeProfileId, compute.DisplayName)
+                                    |> Option.defaultValue computeBefore
+
+                                let changes =
+                                    PostgresAudit.updateChanges plan.Cluster plan.UpdatedCluster computeBefore computeAfter
+
+                                if not changes.IsEmpty then
+                                    do!
+                                        appendAuditRecord.Invoke(
+                                            PostgresAudit.record plan.UpdatedCluster PostgresAudit.Updated actor changes,
+                                            transaction.Session,
+                                            ct
+                                        )
+
                                 return
                                     transaction.Commit(
                                         PostgresClusterUpdated(
@@ -298,7 +322,8 @@ type UpdatePostgresClusterHandler
         resolveComputeProfile: ResolveComputeProfile,
         loadDeploymentCompute: LoadCurrentResourceDeploymentCompute,
         requestDeploymentApply: RequestExactResourceDeploymentApply,
-        loadPlanning: LoadResourceDeploymentPlanningSnapshot
+        loadPlanning: LoadResourceDeploymentPlanningSnapshot,
+        appendAuditRecord: AppendTenantAuditRecord
     ) =
     interface IMediatorOutcomeHandler<UpdatePostgresClusterRequest, UpdatePostgresClusterOutcome> with
         member _.HandleAsync(request, cancellationToken) =
@@ -321,6 +346,8 @@ type UpdatePostgresClusterHandler
                             persistUpdatedCluster
                             requestDeploymentApply
                             loadPlanning
+                            appendAuditRecord
+                            (PostgresAudit.user request.User)
                             plan
                             cancellationToken
             }
@@ -383,6 +410,7 @@ type UpdatePostgresCluster =
                 EndpointHttpMethod.Put
             )
             .WithName("UpdatePostgresCluster")
+            .WithAuditActions(PostgresAudit.Updated)
             .Produces<UpdatePostgresClusterResponse>(StatusCodes.Status202Accepted)
         |> ignore
 

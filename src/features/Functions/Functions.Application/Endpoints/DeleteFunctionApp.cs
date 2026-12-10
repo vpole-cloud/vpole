@@ -41,6 +41,7 @@ public static class DeleteFunctionApp
                     });
                 })
             .WithName("DeleteFunctionApp")
+            .WithAuditActions(FunctionAudit.DeletionRequested)
             .Produces<DeleteFunctionAppResponse>(StatusCodes.Status202Accepted);
         return app;
     }
@@ -60,7 +61,8 @@ public static class DeleteFunctionApp
 
 public sealed record DeleteFunctionAppRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteFunctionAppOutcome>, ITenantWriteOperation;
 
 public sealed record DeleteFunctionAppResponse(
@@ -133,7 +135,8 @@ public sealed class DeleteFunctionAppHandler(
                                 new ComputeProfileReference(
                                     deployment.Compute.ComputeProfileId,
                                     deployment.Compute.ComputeProfileRevision),
-                                ResourceRevision: app.NextRevisionNumber)),
+                                ResourceRevision: app.NextRevisionNumber),
+                            FunctionAudit.User(request.User)),
                         transaction.Session,
                         ct);
                     if (deleted is FunctionSecretBindingRemovalRequired bindings)

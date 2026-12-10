@@ -117,7 +117,13 @@ export function NewRedisView({
                   api.tenantId,
                   signal,
                 )
-                await origin.invalidate([['redis'], ['resource-groups'], ['overview'], ['search']])
+                await origin.invalidate([
+                  ['redis'],
+                  ['resource-groups'],
+                  ['overview'],
+                  ['search'],
+                  ['audit-records'],
+                ])
                 return created
               },
               (created) => {

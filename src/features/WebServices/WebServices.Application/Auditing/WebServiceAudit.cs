@@ -45,7 +45,7 @@ internal static class WebServiceAudit
     /// <summary>Subject type of a WebService's physical deployment on one deployment target.</summary>
     public const string DeploymentSubjectType = "pole/resource-deployment";
 
-    public const string GitOpsSourceType = "pole/gitops-source";
+    public const string GitOpsSourceType = AuditSourceTypes.GitOps;
     public const string SourceBuildType = "pole/source-build-configuration";
     public const string DeploymentTokenType = "pole/web-service-deployment-token";
 
@@ -89,8 +89,7 @@ internal static class WebServiceAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AuditActor GitOps(string sourceId, string runId) =>
-        new AuditAutomationActor(GitOpsSourceType, sourceId, runId, null);
+    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
 
     /// <summary>A source-build configuration; the requesting user is kept when the build had one.</summary>
     public static AuditActor SourceBuild(string configurationId, string buildJobId, string? userId, string? email) =>

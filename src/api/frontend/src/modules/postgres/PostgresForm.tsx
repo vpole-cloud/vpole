@@ -167,6 +167,7 @@ export function NewPostgresView({
                   ['resource-groups'],
                   ['overview'],
                   ['search'],
+                  ['audit-records'],
                 ])
                 return created
               },
