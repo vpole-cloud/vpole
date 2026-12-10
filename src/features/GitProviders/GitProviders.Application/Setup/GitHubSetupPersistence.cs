@@ -126,10 +126,13 @@ internal sealed class GitHubSetupPersistence(
                             AccountType = installation.AccountType,
                             RepositorySelection = installation.RepositorySelection,
                         };
-                        await appendAuditRecord(
-                            GitProviderAudit.ConnectedRecord(existing, relinked, GitProviderAudit.SetupUser(attempt)),
-                            tx.Session,
-                            ct);
+                        // Repeating setup without a recorded account change only refreshes the timestamp.
+                        var record = GitProviderAudit.ConnectedRecord(
+                            existing,
+                            relinked,
+                            GitProviderAudit.SetupUser(attempt));
+                        if (record.Changes.Count > 0)
+                            await appendAuditRecord(record, tx.Session, ct);
                     }
 
                     return tx.Commit(new LinkedGitProviderConnection(existing.Id));

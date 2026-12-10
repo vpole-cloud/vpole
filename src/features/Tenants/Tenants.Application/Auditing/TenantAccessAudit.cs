@@ -92,15 +92,17 @@ internal static class TenantAccessAudit
         AuditActor actor) => new(invitation.TenantId, InvitationRevoked, actor, [Subject(invitation)], []);
 
     /// <summary>The accepting user is the actor; the new member is named after the invitation.</summary>
+    /// <summary>A member who already belonged to the tenant keeps their role, so no role change is stored.</summary>
     public static AppendTenantAuditRecordRequest InvitationAcceptedRecord(
         TenantInvitation invitation,
         TenantMember member,
+        bool addsMember,
         AuditActor actor) => new(
         invitation.TenantId,
         InvitationAccepted,
         actor,
         [Subject(invitation), Subject(member)],
-        [AuditChange.WithValues(RoleField, null, member.Role.ToString())]);
+        addsMember ? [AuditChange.WithValues(RoleField, null, member.Role.ToString())] : []);
 
     private static AuditSubject Subject(TenantMember member) => new(MemberNamespace, member.Id, member.Email, null);
 

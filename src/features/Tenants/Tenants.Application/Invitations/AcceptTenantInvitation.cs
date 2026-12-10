@@ -98,6 +98,7 @@ internal sealed class MongoAcceptTenantInvitation(
                     return context.Abort(new InvitationIdentityConflict());
 
                 var member = tenant.Members.FirstOrDefault(item => item.UserId == request.Subject);
+                var addsMember = member is null;
                 if (member is null)
                 {
                     member = TenantFactory.CreateMember(
@@ -145,6 +146,7 @@ internal sealed class MongoAcceptTenantInvitation(
                     TenantAccessAudit.InvitationAcceptedRecord(
                         invitation,
                         member,
+                        addsMember,
                         new AuditUserActor(request.Subject, email)),
                     context.Session,
                     ct);

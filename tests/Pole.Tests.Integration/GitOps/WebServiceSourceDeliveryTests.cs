@@ -25,7 +25,8 @@ public sealed class WebServiceSourceDeliveryTests(
     {
         await SeedApplicationConnectionAsync();
         var files = SourceDeliverySnapshot();
-        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var applied = await Apply(files);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, applied.Status);
         var service = await WebServices.Find(item => item.TenantId == Data.TenantId && item.Name == "demo-api")
             .SingleAsync();
         var configuration = await DbContext.SourceBuildConfigurations
@@ -41,8 +42,9 @@ public sealed class WebServiceSourceDeliveryTests(
         var created = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id));
         Assert.Equal("pole/source-build-configuration.created", created.ActionId);
         var actor = Assert.IsType<AutomationAuditActorRecord>(created.Actor);
-        Assert.Equal("pole/gitops-source", actor.SourceType);
-        Assert.NotNull(actor.RunId);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, applied.Context!.RunId, null),
+            actor);
         var linked = Assert.Single(
             await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.SourceRepositoryId));
         Assert.Equal("pole/source-repository.linked", linked.ActionId);

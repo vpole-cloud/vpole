@@ -135,6 +135,40 @@ public sealed class GitOpsSourceAuditTests(
             record.Changes);
     }
 
+    [Fact]
+    public async Task Pausing_a_paused_source_that_still_has_work_is_recorded()
+    {
+        var source = await Create();
+        await Run(source.Id);
+        await Ok(Client.PostAsJsonAsync(
+            $"{Root}/{source.Id}/pause",
+            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+        repository.Publish("repo", []);
+        using var created = await Client.PostAsJsonAsync(
+            $"{Root}/{source.Id}/previews",
+            new { intent = "ResourceChanges", expectedRevision = await RevisionAsync(source.Id) });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var preview = (await created.Content.ReadFromJsonAsync<LifecyclePreviewView>())!;
+        using (var approved = await Client.PostAsJsonAsync(
+                   $"{Root}/{source.Id}/previews/{preview.Id}/confirm",
+                   new { expectedRevision = preview.Revision }))
+            Assert.Equal(HttpStatusCode.Accepted, approved.StatusCode);
+
+        // The second pause stops the confirmed work, so it is a recorded change.
+        await Ok(Client.PostAsJsonAsync(
+            $"{Root}/{source.Id}/pause",
+            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+
+        Assert.Equal(
+            [
+                "pole/gitops-source.created",
+                "pole/gitops-source.paused",
+                "pole/gitops-source.preview-confirmed",
+                "pole/gitops-source.paused",
+            ],
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, source.Id)).Select(record => record.ActionId));
+    }
+
     private async Task<long> RevisionAsync(string source) => (await Read(source))!.Revision;
 
     private static async Task Ok(Task<HttpResponseMessage> request)

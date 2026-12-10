@@ -106,8 +106,10 @@ public sealed class TenantAccessAuditTests(
         Assert.All(stored, document => Assert.DoesNotContain("TokenHash", document));
     }
 
-    [Fact]
-    public async Task Accepted_invitation_is_recorded_once_with_the_accepting_user_as_actor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Accepted_invitation_is_recorded_once_with_the_accepting_user_as_actor(bool alreadyMember)
     {
         using var created = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
@@ -115,6 +117,12 @@ public sealed class TenantAccessAuditTests(
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitation = (await created.Content.ReadFromJsonAsync<InvitationDto>())!;
         var token = await TokenAsync(invitation.Id);
+        if (alreadyMember)
+            await Fixture.DbContext.Tenants.UpdateOneAsync(
+                item => item.Id == Data.TenantId,
+                Builders<Tenant>.Update.Push(
+                    item => item.Members,
+                    TenantFactory.CreateMember(Data.TenantId, "recipient", InvitedEmail, TenantRole.Admin)));
         Client.DefaultRequestHeaders.Remove(TestAuthenticationHandler.UserHeader);
         Client.DefaultRequestHeaders.Add(TestAuthenticationHandler.UserHeader, "recipient");
         Client.DefaultRequestHeaders.Remove(TestAuthenticationHandler.EmailHeader);
@@ -142,7 +150,11 @@ public sealed class TenantAccessAuditTests(
                 new AuditSubjectRecord("pole/tenant-member", member.Id, InvitedEmail, null),
             ],
             record.Subjects);
-        Assert.Equal([new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Viewer"))], record.Changes);
+        // An existing member keeps their role, so the acceptance grants none.
+        Assert.Equal(alreadyMember ? TenantRole.Admin : TenantRole.Viewer, member.Role);
+        Assert.Equal(
+            alreadyMember ? [] : [new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Viewer"))],
+            record.Changes);
     }
 
     [Fact]

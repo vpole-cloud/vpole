@@ -107,7 +107,8 @@ Tenant access is recorded with `Administrators` visibility:
 
 Members and invitations belong to the tenant, not a group, and are named by email. Updating an
 invitation without changing its role only issues a new link, so it is recorded as `resent`. The
-accepting user is the actor of `accepted`, whose record also names the new member. Invitation
+accepting user is the actor of `accepted`, whose record also names the member and, when the
+acceptance adds them, their role; an existing member keeps their role and no role is stored. Invitation
 tokens and their hashes are never stored. Unchanged roles, the last-Owner refusal, stale revisions,
 repeated acceptance and the realtime session, invitation preview and onboarding endpoints record
 nothing. A grant record names the target resource (by its ID once no longer registered) and then
@@ -125,7 +126,8 @@ A source belongs to the tenant, not a group, and is named by its repository disp
 records appear in the tenant history. A retry names the run it retries, and a confirmed preview
 its intent and the run it starts; a relocation also records the repository before and after.
 Idempotent replays of creation, Sync, Retry and confirmation, unchanged policies, pausing a paused
-source, deleting a deleted source and creating a preview record nothing. Runs of the source are the
+source with no work in flight, deleting a deleted source and creating a preview record nothing.
+Pausing a paused source that still has a run or pending request stops that work and is recorded. Runs of the source are the
 automation actor of the changes they make in other features.
 
 Source delivery is recorded with `ResourceReaders` visibility:
@@ -139,7 +141,7 @@ Source delivery is recorded with `ResourceReaders` visibility:
 These records belong to the tenant, not a group, and name each subject by its technical name. A
 completed GitHub setup records `connected` with the user who started it; setup attempts keep no
 email. Completing setup for an installation already linked to the tenant records only the changed
-fields. GitHub tokens, setup state and webhook payloads are never recorded. A Dockerfile change is
+fields; repeating setup with no such change records nothing. GitHub tokens, setup state and webhook payloads are never recorded. A Dockerfile change is
 recorded by field name only. A manual build records the branch and commit it builds; build
 progress, recovery and promotion are not recorded. GitOps declarations of
 repositories and build configurations record the source run as the actor. Repository analysis,

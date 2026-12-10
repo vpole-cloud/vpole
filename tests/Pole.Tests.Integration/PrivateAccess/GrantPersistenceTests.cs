@@ -287,6 +287,7 @@ public sealed class GrantPersistenceTests(
     public async Task SessionTicket_IsStoredHashedAndRedeemsOnlyOnce()
     {
         var grant = await CreateGrantAsync();
+        var tenantRecords = await Fixture.Database.TenantAuditRecords().CountDocumentsAsync(_ => true);
         var issued = Assert.IsType<PrivateAccessSessionIssued>(
             (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, grant.Id, SubjectId)).Value);
         var stored = await Fixture.Database
@@ -325,6 +326,8 @@ public sealed class GrantPersistenceTests(
         Assert.Contains(audit, item => item.State is PrivateAccessSessionStartedAudit);
         Assert.Contains(audit, item => item.State is PrivateAccessSessionClosedAudit);
         Assert.All(audit, item => Assert.DoesNotContain(issued.Ticket, item.ToBson().ToJson()));
+        // Session issue, redemption, renewal and closure stay in the session audit only.
+        Assert.Equal(tenantRecords, await Fixture.Database.TenantAuditRecords().CountDocumentsAsync(_ => true));
     }
 
     [Fact]

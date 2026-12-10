@@ -61,7 +61,7 @@ public sealed class GitSourceLifecycleStore(
         AuditActor actor,
         CancellationToken ct) => ChangeActivityAsync(request, GitSourceActivity.Active, actor, ct);
 
-    // Stopping the work of a source that is already paused changes no recorded state.
+    // Pausing a paused source with work in flight still stops that work, so it is recorded too.
     private Task<ChangeGitSourceActivityOutcome> ChangeActivityAsync(
         ChangeGitSourceActivity request,
         GitSourceActivity activity,
@@ -115,14 +115,13 @@ public sealed class GitSourceLifecycleStore(
                 cancellationToken: token);
             if (activity == GitSourceActivity.Active)
                 await repositorySources.WakeAsync(next, tx.Session, token);
-            if (source.Activity != activity)
-                await appendAuditRecord(
-                    GitOpsSourceAudit.Record(
-                        activity == GitSourceActivity.Active ? GitOpsSourceAudit.Resumed : GitOpsSourceAudit.Paused,
-                        next,
-                        actor),
-                    tx.Session,
-                    token);
+            await appendAuditRecord(
+                GitOpsSourceAudit.Record(
+                    activity == GitSourceActivity.Active ? GitOpsSourceAudit.Resumed : GitOpsSourceAudit.Paused,
+                    next,
+                    actor),
+                tx.Session,
+                token);
 
             return tx.Commit(next);
         },

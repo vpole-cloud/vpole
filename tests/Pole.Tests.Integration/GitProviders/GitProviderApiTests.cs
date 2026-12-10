@@ -261,6 +261,10 @@ public sealed class GitProviderApiTests(
         var updated = Assert.Single(connections);
         Assert.Equal(existing.Id, updated.Id);
         Assert.Equal("lsbV", updated.AccountLogin);
+
+        // Repeating setup with unchanged account metadata only refreshes the connection timestamp.
+        var repeated = await BeginOAuthAsync();
+        AssertRedirect(await Client.GetAsync(OAuthCallbackUrl(repeated.OAuthState)), "connectionId", existing.Id);
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, existing.Id));
         Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
         Assert.Contains(new AuditChangeRecord("account", new AuditChangeValuesRecord("old-login", "lsbV")), record.Changes);
