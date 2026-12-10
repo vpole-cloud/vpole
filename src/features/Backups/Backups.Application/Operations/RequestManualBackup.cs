@@ -17,7 +17,8 @@ namespace Pole.Features.Backups.Application.Operations;
 public sealed record ManualBackupCommand(
     string TenantId,
     string Key,
-    string PolicyId
+    string PolicyId,
+    AuditActor Actor
 );
 
 public sealed record BackupPolicyChangedDuringBackupRequest;
@@ -36,7 +37,8 @@ public sealed class RequestManualBackup(
     IMongoCollection<BackupOperation> operations,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
-    TimeProvider clock
+    TimeProvider clock,
+    BackupAuditTrail audit
 )
 {
     public async Task<RequestManualBackupOutcome> ExecuteAsync(ManualBackupCommand command, CancellationToken ct)
@@ -90,6 +92,7 @@ public sealed class RequestManualBackup(
                         transaction.Session,
                         [BackupWorkRequests.OperationChanged(operation), BackupWorkRequests.Operation(operation)],
                         token);
+                    await audit.BackupRequestedAsync(policy, archive, command.Actor, transaction.Session, token);
                     return transaction.Commit(new RequestManualBackupOutcome(operation));
                 },
                 ct);

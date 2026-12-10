@@ -183,12 +183,16 @@ internal sealed class DeclarativeBackupPolicyProvider(
 
     protected override async Task<GitOperationResult> ApplyResolvedAsync(
         BackupConfigurationWrite<BackupPolicyInput> write,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
         if (write.ExpectedRevision == 0)
         {
-            var result = await writes.CreateAcceptedAsync(new(write.TenantId, write.Id, write.Input), session, ct);
+            var result = await writes.CreateAcceptedAsync(
+                new(write.TenantId, write.Id, write.Input, actor),
+                session,
+                ct);
             return result switch
             {
                 BackupPolicy policy => new GitOperationResult(policy.Id, Changed: true),
@@ -217,7 +221,7 @@ internal sealed class DeclarativeBackupPolicyProvider(
         }
 
         var updated = await writes.UpdateAcceptedAsync(
-            new(write.TenantId, write.Id, write.ExpectedRevision, write.Input),
+            new(write.TenantId, write.Id, write.ExpectedRevision, write.Input, actor),
             session,
             ct);
         return updated switch
@@ -253,10 +257,11 @@ internal sealed class DeclarativeBackupPolicyProvider(
         string tenantId,
         string id,
         long revision,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var result = await deletion.ExecuteAcceptedAsync(new(tenantId, id, revision), session, ct);
+        var result = await deletion.ExecuteRequestedAsync(new(tenantId, id, revision), actor, session, ct);
         return result switch
         {
             BackupPolicyDeletionRequested => new GitLifecycleRemovalRequested(),

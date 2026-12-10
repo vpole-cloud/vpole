@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Backups.Domain;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.Secrets.Application.Values;
@@ -73,6 +74,31 @@ public sealed class BackupPolicyDeclarationTests(
         var retained = await archives.Find(a => a.TenantId == Data.TenantId).ToListAsync();
         Assert.False(retained.Single(a => a.Id == policy.ArchiveId).Active);
         Assert.True(retained.Single(a => a.Id == moved.ArchiveId).Active);
+
+        // The source repository's runs are the actors; the business-write-free resync records nothing.
+        var policyRecords = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, policy.Id);
+        Assert.Equal(
+            ["pole/backup-policy.created", "pole/backup-policy.updated"],
+            policyRecords.Select(record => record.ActionId));
+        Assert.All(
+            policyRecords,
+            record =>
+            {
+                var actor = Assert.IsType<AutomationAuditActorRecord>(record.Actor);
+                Assert.Equal(("pole/gitops-source", backupRepository), (actor.SourceType, actor.SourceId));
+            });
+        Assert.Contains(
+            new AuditChangeRecord("destination", new AuditChangeValuesRecord("archives", "new-archive")),
+            policyRecords[1].Changes);
+        Assert.Equal(cluster.Id, policyRecords[0].Subjects[1].Id);
+        var destinationRecords = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, policy.DestinationId))
+            .Where(record => record.ActionId.StartsWith("pole/backup-destination.", StringComparison.Ordinal))
+            .ToList();
+        var destinationCreated = Assert.Single(destinationRecords);
+        Assert.Equal("pole/backup-destination.created", destinationCreated.ActionId);
+        Assert.Equal(
+            backupRepository,
+            Assert.IsType<AutomationAuditActorRecord>(destinationCreated.Actor).SourceId);
 
         async Task AssertApplied(ManifestFile[] snapshot)
         {

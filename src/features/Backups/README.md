@@ -76,6 +76,13 @@ publish a child Backup after Pole's snapshot. Configuration changes use an async
 the receipt describes the observed native set rather than a transactional scheduler acknowledgement.
 Catalog availability and the verified outcome of a restore remain separate signals.
 
+Destination and policy changes from the API or GitOps, and manual backup, restore and
+archive-forget requests from the API, append at most one tenant audit record in the same
+transaction. Unchanged updates (including every destination update), idempotent replays and
+repeated deletions record nothing. Policy records name the source resource, so they appear on its
+Activity timeline; credential references are recorded by field name only (see the
+[Audit README](../Audit/README.md)).
+
 ## PostgreSQL restore
 
 An Owner or Admin of the selected tenant, or a platform administrator acting in that tenant, confirms the archive, target and new resource name. Supply exactly one of `backupId` and `targetTime`. A backup ID restores the consistent state at the end of that specific copy. A timestamp includes an explicit UTC offset and supports microsecond precision. The provider checks for a suitable base backup before requesting WAL replay to the selected time. An absent WAL segment or an unreachable target is a failed restore. Recovery succeeds after the new primary reaches the target and is ready.

@@ -55,6 +55,7 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
 
     protected abstract Task<GitOperationResult> ApplyResolvedAsync(
         BackupConfigurationWrite<TInput> write,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct);
 
@@ -62,6 +63,7 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         string tenantId,
         string id,
         long revision,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct);
 
@@ -212,6 +214,7 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
             var revision = current?.Revision ?? 0;
             return await ApplyResolvedAsync(
                 new(operation.Context.TenantId, operation.ResourceId, revision, desired.Input),
+                BackupAudit.GitOps(operation.Context.SourceId, operation.Context.RunId),
                 session,
                 token);
         },
@@ -263,6 +266,7 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
             request.Authority.TenantId,
             request.Resource.ResourceId,
             version.Revision,
+            BackupAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
             session,
             ct);
     }

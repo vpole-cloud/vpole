@@ -16,7 +16,8 @@ namespace Pole.Features.Backups.Application.Destinations;
 public sealed record DeleteBackupDestinationCommand(
     string TenantId,
     string Id,
-    long ExpectedRevision
+    long ExpectedRevision,
+    AuditActor Actor
 );
 
 public sealed record BackupDestinationDeleted;
@@ -50,7 +51,8 @@ public sealed class DeleteBackupDestination(
     StoreOutboxWrites outbox,
     IResourceRegistrar registrar,
     GetResourceDeploymentFinalizationReadiness readiness,
-    PurgeDeletedResourceDeployments purge
+    PurgeDeletedResourceDeployments purge,
+    BackupAuditTrail audit
 )
 {
     public Task<DeleteManualBackupDestinationOutcome> ExecuteAsync(
@@ -129,6 +131,7 @@ public sealed class DeleteBackupDestination(
             return new BackupDestinationRevisionConflict();
 
         await outbox(session, [BackupConfigurationNotifications.DestinationRemoved(current)], ct);
+        await audit.DestinationDeletedAsync(current, command.Actor, session, ct);
         return new BackupDestinationDeleted();
     }
 }

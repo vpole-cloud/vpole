@@ -34,7 +34,8 @@ public sealed record RestoreBackupBody(
 public sealed record RestoreBackupRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
-    [FromBody] RestoreBackupBody Body
+    [FromBody] RestoreBackupBody Body,
+    CurrentUser User
 ) : IMediatorRequest<RestoreBackupOutcome>, ITenantWriteOperation;
 
 public union RestoreBackupOutcome(
@@ -117,7 +118,8 @@ public sealed class RestoreBackupHandler(
                 request.Id,
                 selection,
                 request.Body.Name,
-                request.Body.StorageGiB),
+                request.Body.StorageGiB,
+                BackupAudit.User(request.User)),
             ct);
         return answer switch
         {
@@ -165,6 +167,7 @@ public static class RestoreBackupEndpoint
                     BackupRestoreSelectionInvalid error => MapRestoreSelectionInvalid(error),
                 }))
             .WithName("Backups.RestoreBackup")
+            .WithAuditActions(BackupAudit.RestoreRequested)
             .Produces<BackupOperationDto>(StatusCodes.Status202Accepted);
         return endpoints;
     }

@@ -32,6 +32,9 @@ public static class BackupsFeature
         services.AddBackupDeclarations();
         services.AddScoped<IIsolationScopeReferenceGuard, BackupDestinationScopeGuard>();
         services.AddScoped<BackupProviderCatalog>();
+        services.AddSingleton(BackupAudit.DestinationActions);
+        services.AddSingleton(BackupAudit.PolicyActions);
+        services.AddScoped<BackupAuditTrail>();
         services.AddScoped<BackupDestinationWrites>();
         services.AddScoped<BeginBackupPolicyDeletion>();
         services.AddScoped<DeleteBackupDestination>();

@@ -35,11 +35,12 @@ public sealed class BeginBackupPolicyDeletion(
     MongoRunTransaction transactions,
     IGitOpsMutations git,
     StoreOutboxWrites outbox,
-    TimeProvider clock
+    TimeProvider clock,
+    BackupAuditTrail audit
 )
 {
     public Task<DeleteManualBackupPolicyOutcome>
-        ExecuteAsync(DeleteBackupPolicyCommand command, CancellationToken ct) =>
+        ExecuteAsync(DeleteBackupPolicyCommand command, AuditActor actor, CancellationToken ct) =>
         transactions.InvokeOutcomeAsync<DeleteManualBackupPolicyOutcome>(
             async (transaction, token) =>
             {
@@ -49,7 +50,7 @@ public sealed class BeginBackupPolicyDeletion(
                         token))
                     return transaction.Abort(new DeleteManualBackupPolicyOutcome(new BackupPolicyGitOwned()));
 
-                var accepted = await ExecuteAcceptedAsync(command, transaction.Session, token);
+                var accepted = await ExecuteRequestedAsync(command, actor, transaction.Session, token);
                 DeleteManualBackupPolicyOutcome result = accepted switch
                 {
                     BackupPolicyDeletionRequested success => success,
@@ -60,7 +61,29 @@ public sealed class BeginBackupPolicyDeletion(
             },
             ct);
 
+    /// <summary>
+    ///     A requested deletion, from the API or GitOps: the first request that starts stopping the policy is
+    ///     recorded; a repeated request is not.
+    /// </summary>
+    public async Task<DeleteAcceptedBackupPolicyOutcome> ExecuteRequestedAsync(
+        DeleteBackupPolicyCommand command,
+        AuditActor actor,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var (result, started) = await BeginAsync(command, session, ct);
+        if (started is not null)
+            await audit.PolicyDeletionRequestedAsync(started, actor, session, ct);
+        return result;
+    }
+
+    /// <summary>An automatic deletion, such as the source resource being unregistered; it is not recorded.</summary>
     public async Task<DeleteAcceptedBackupPolicyOutcome> ExecuteAcceptedAsync(
+        DeleteBackupPolicyCommand command,
+        IClientSessionHandle session,
+        CancellationToken ct) => (await BeginAsync(command, session, ct)).Result;
+
+    private async Task<(DeleteAcceptedBackupPolicyOutcome Result, BackupPolicy? Started)> BeginAsync(
         DeleteBackupPolicyCommand command,
         IClientSessionHandle session,
         CancellationToken ct)
@@ -72,11 +95,11 @@ public sealed class BeginBackupPolicyDeletion(
         var current = await policies.Find(session, BackupsFilters<BackupPolicy>.ById(command.TenantId, command.Id))
             .SingleOrDefaultAsync(ct);
         if (current is null)
-            return new BackupPolicyMissing();
+            return (new BackupPolicyMissing(), null);
         if (current.Revision != command.ExpectedRevision)
-            return new BackupPolicyRevisionConflict();
+            return (new BackupPolicyRevisionConflict(), null);
         if (current.Deleting)
-            return new BackupPolicyDeletionRequested();
+            return (new BackupPolicyDeletionRequested(), null);
 
         var eventCore = EventCore.Create(command.TenantId);
         var retiring = current.BeginStopping(
@@ -84,9 +107,9 @@ public sealed class BeginBackupPolicyDeletion(
             clock.GetUtcNow().UtcDateTime);
         var saved = await policies.ReplaceOneAsync(session, filter, retiring, cancellationToken: ct);
         if (saved.MatchedCount != 1)
-            return new BackupPolicyRevisionConflict();
+            return (new BackupPolicyRevisionConflict(), null);
 
         await outbox(session, BackupPolicyNotifications.Changed(retiring), ct);
-        return new BackupPolicyDeletionRequested();
+        return (new BackupPolicyDeletionRequested(), retiring);
     }
 }

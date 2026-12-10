@@ -104,6 +104,7 @@ public sealed class BackupDeletionTests(
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => deletion.ExecuteAsync(
             new(policy.TenantId, policy.Id, policy.Revision),
+            BackupTestSetup.Actor,
             default));
         Assert.Equal(before, await policies.Find(p => p.Id == policy.Id).SingleAsync());
         Assert.Equal(baseline, await outbox.CountDocumentsAsync(_ => true));
@@ -145,7 +146,7 @@ public sealed class BackupDeletionTests(
         var deletion = scope.ServiceProvider.GetRequiredService<DeleteBackupDestination>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => deletion.ExecuteAsync(
-            new(destination.TenantId, destination.Id, destination.Revision),
+            new(destination.TenantId, destination.Id, destination.Revision, BackupTestSetup.Actor),
             default));
         Assert.Equal(destination, await destinations.Find(d => d.Id == destination.Id).SingleAsync());
         Assert.NotNull(

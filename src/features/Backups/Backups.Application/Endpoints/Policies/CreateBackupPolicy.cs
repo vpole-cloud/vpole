@@ -44,7 +44,8 @@ public sealed record CreateBackupPolicyBody(
 
 public sealed record CreateBackupPolicyRequest(
     [FromTenantHeader] string TenantId,
-    [FromBody] CreateBackupPolicyBody Body
+    [FromBody] CreateBackupPolicyBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateBackupPolicyOutcome>, ITenantCreateOperation;
 
 public union CreateBackupPolicyOutcome(
@@ -95,7 +96,9 @@ public sealed class CreateBackupPolicyHandler(
         CancellationToken ct = default)
     {
         var input = request.Body.ToInput();
-        var answer = await writes.CreateAsync(new(request.TenantId, ObjectId.GenerateNewId().ToString(), input), ct);
+        var answer = await writes.CreateAsync(
+            new(request.TenantId, ObjectId.GenerateNewId().ToString(), input, BackupAudit.User(request.User)),
+            ct);
         return answer switch
         {
             BackupPolicy policy => BackupViews.From(policy, policy.ReportSchedule(clock.GetUtcNow())),
@@ -134,6 +137,7 @@ public static class CreateBackupPolicyEndpoint
                     BackupPolicySourceAlreadyBound error => MapPolicySourceBound(error),
                 }))
             .WithName("Backups.CreateBackupPolicy")
+            .WithAuditActions(BackupAudit.PolicyCreated)
             .Produces<BackupPolicyDto>(StatusCodes.Status201Created);
         return endpoints;
     }

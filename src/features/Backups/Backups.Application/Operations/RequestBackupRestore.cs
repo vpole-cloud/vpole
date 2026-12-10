@@ -20,7 +20,8 @@ public sealed record RestoreArchiveCommand(
     string ArchiveId,
     BackupRestoreSelection Selection,
     string Name,
-    int? StorageGiB
+    int? StorageGiB,
+    AuditActor Actor
 );
 
 public union RequestBackupRestoreOutcome(
@@ -44,7 +45,8 @@ public sealed class RequestBackupRestore(
     VerifyBackupRestoreTarget verify,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
-    TimeProvider clock
+    TimeProvider clock,
+    BackupAuditTrail audit
 )
 {
     public async Task<RequestBackupRestoreOutcome> ExecuteAsync(RestoreArchiveCommand command, CancellationToken ct)
@@ -78,6 +80,10 @@ public sealed class RequestBackupRestore(
         async Task<RequestBackupRestoreOutcome> PersistAsync()
         {
             var core = EventCore.Create(command.TenantId);
+            var target = new BackupRestoreResource(
+                ObjectId.GenerateNewId().ToString(),
+                command.Name,
+                command.StorageGiB);
             var operation = BackupOperation.RequestRestore(
                 ObjectId.GenerateNewId().ToString(),
                 command.TenantId,
@@ -85,7 +91,7 @@ public sealed class RequestBackupRestore(
                 archive.PolicyId,
                 archive.Id,
                 command.Selection,
-                new BackupRestoreResource(ObjectId.GenerateNewId().ToString(), command.Name, command.StorageGiB),
+                target,
                 clock.GetUtcNow().UtcDateTime,
                 new(core.TraceId, core.CorrelationId));
             try
@@ -105,6 +111,13 @@ public sealed class RequestBackupRestore(
                         await outbox(
                             transaction.Session,
                             [BackupWorkRequests.OperationChanged(operation), BackupWorkRequests.Operation(operation)],
+                            token);
+                        await audit.RestoreRequestedAsync(
+                            archive,
+                            command.Selection,
+                            target,
+                            command.Actor,
+                            transaction.Session,
                             token);
                         return transaction.Commit(new RequestBackupRestoreOutcome(operation));
                     },

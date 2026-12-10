@@ -136,6 +136,7 @@ public static class UpdateBackupDestinationEndpoint
                     BackupDestinationGitOwned error => MapDestinationGitOwned(error),
                 }))
             .WithName("Backups.UpdateBackupDestination")
+            .WithoutAudit("A destination's identity is immutable: an accepted update changes nothing.")
             .Produces<BackupDestinationDto>();
         return endpoints;
     }

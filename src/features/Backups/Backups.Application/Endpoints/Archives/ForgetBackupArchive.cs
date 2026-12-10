@@ -19,7 +19,8 @@ namespace Pole.Features.Backups.Application.Endpoints.Archives;
 public sealed record ForgetBackupArchiveRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
-    [FromQuery] bool Confirmed
+    [FromQuery] bool Confirmed,
+    CurrentUser User
 ) : IMediatorRequest<ForgetBackupArchiveOutcome>, ITenantWriteOperation;
 
 public union ForgetBackupArchiveOutcome(
@@ -49,7 +50,7 @@ public sealed class ForgetBackupArchiveHandler(
     {
         if (tenant.Current is not { } current || (!current.IsPlatformAdmin && !current.Role.CanManageMembers()))
             return new BackupAdministrationRequired();
-        return (await archives.ExecuteAsync(request.TenantId, request.Id, ct)) switch
+        return (await archives.ExecuteAsync(request.TenantId, request.Id, BackupAudit.User(request.User), ct)) switch
         {
             BackupArchiveForgotten forgotten => forgotten,
             BackupArchiveMissing missing => missing,
@@ -76,6 +77,7 @@ public static class ForgetBackupArchiveEndpoint
                     BackupAdministrationRequired error => MapAdministrationRequired(error)
                 }))
             .WithName("Backups.ForgetBackupArchive")
+            .WithAuditActions(BackupAudit.ArchiveForgotten)
             .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
