@@ -23,7 +23,8 @@ public sealed record CreatePrivateAccessGrantCommand(
     string ResourceId,
     string ResourceDeploymentId,
     string EndpointId,
-    DateTime ExpiresAtUtc
+    DateTime ExpiresAtUtc,
+    AuditActor Actor
 );
 
 public sealed record PrivateAccessManageRoleRequired;
@@ -55,8 +56,8 @@ internal sealed class MongoCreatePrivateAccessGrant(
     LoadExactResourceDeploymentAccessPlacement loadPlacement,
     PrivateAccessEndpointCatalog endpointCatalog,
     IMongoCollection<PrivateAccessGrant> grants,
-    IMongoCollection<PrivateAccessAudit> audit,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 )
 {
@@ -132,16 +133,6 @@ internal sealed class MongoCreatePrivateAccessGrant(
                 now,
                 command.ExpiresAtUtc);
             await grants.InsertOneAsync(transaction.Session, grant, cancellationToken: ct);
-            await audit.InsertOneAsync(
-                transaction.Session,
-                PrivateAccessAuditFactory.Create(
-                    command.TenantId,
-                    grant.Id,
-                    null,
-                    command.ActorUserId,
-                    now,
-                    new PrivateAccessGrantCreatedAudit()),
-                cancellationToken: ct);
             await storeOutboxWrites(
                 transaction.Session,
                 [
@@ -155,6 +146,10 @@ internal sealed class MongoCreatePrivateAccessGrant(
                             EventCore = EventCore.Create(command.TenantId),
                         }),
                 ],
+                ct);
+            await appendAuditRecord(
+                PrivateAccessGrantAudit.CreatedRecord(grant, registered, command.Actor),
+                transaction.Session,
                 ct);
             return transaction.Commit(new CreatePrivateAccessGrantPersistenceOutcome(grant));
         },

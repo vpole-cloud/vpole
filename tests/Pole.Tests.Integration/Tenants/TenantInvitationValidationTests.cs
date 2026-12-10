@@ -35,11 +35,11 @@ public sealed class TenantInvitationValidationTests
         var body = new InvitationRevisionBody(1);
         Assert.Equal(
             valid,
-            new RevokeTenantInvitationValidator().Validate(new RevokeTenantInvitationRequest(TenantId, id, body, actor))
+            new RevokeTenantInvitationValidator().Validate(new RevokeTenantInvitationRequest(TenantId, id, body, actor, new CurrentUser("test-user", null)))
                 .IsValid);
         Assert.Equal(
             valid,
-            new ResendTenantInvitationValidator().Validate(new ResendTenantInvitationRequest(TenantId, id, body, actor))
+            new ResendTenantInvitationValidator().Validate(new ResendTenantInvitationRequest(TenantId, id, body, actor, new CurrentUser("test-user", null)))
                 .IsValid);
         Assert.Equal(
             valid,
@@ -48,7 +48,8 @@ public sealed class TenantInvitationValidationTests
                         TenantId,
                         id,
                         new UpdateTenantInvitationBody(TenantRole.Member, 1),
-                        actor))
+                        actor,
+                        new CurrentUser("test-user", null)))
                 .IsValid);
     }
 

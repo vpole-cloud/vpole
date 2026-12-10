@@ -129,6 +129,7 @@ public static class CreateRealtimeSessionEndpoint
                     });
                 })
             .WithoutTenantContext()
+            .WithoutAudit("A realtime connection cookie changes no tenant state.")
             .Produces<RealtimeSessionCreated>();
         if (enabled)
             endpoint.RequireAuthorization(policy =>

@@ -24,7 +24,8 @@ public sealed record CreateTenantInvitationBody(
 public sealed record CreateTenantInvitationRequest(
     [FromRoute] string TenantId,
     [FromBody] CreateTenantInvitationBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
+    CurrentUser User
 ) : IMediatorRequest<CreateTenantInvitationOutcome>, ITenantMemberRoleOperation
 {
     public TenantRole Role => Body.Role;
@@ -51,7 +52,8 @@ public sealed class CreateTenantInvitationHandler(
                 request.TenantId,
                 request.Body.Email,
                 request.Body.Role,
-                new InvitationActor(request.CurrentUserId)),
+                new InvitationActor(request.CurrentUserId),
+                TenantAccessAudit.User(request.User)),
             cancellationToken);
     }
 }
@@ -90,6 +92,7 @@ public static class CreateTenantInvitationEndpoint
                     });
                 })
             .WithName("CreateTenantInvitation")
+            .WithAuditActions(TenantAccessAudit.InvitationCreated)
             .Produces<InvitationDto>(StatusCodes.Status201Created);
         return app;
     }

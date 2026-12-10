@@ -33,6 +33,7 @@ internal sealed class MongoAcceptTenantInvitation(
     IMongoCollection<TenantInvitationAcceptance> receipts,
     JoinInvitedUser joinInvitedUser,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     MongoRunTransaction transaction,
     TimeProvider timeProvider
 )
@@ -140,6 +141,13 @@ internal sealed class MongoAcceptTenantInvitation(
                         defaultTenantId,
                         now),
                     cancellationToken: ct);
+                await appendAuditRecord(
+                    TenantAccessAudit.InvitationAcceptedRecord(
+                        invitation,
+                        member,
+                        new AuditUserActor(request.Subject, email)),
+                    context.Session,
+                    ct);
                 return context.Commit(new InvitationAcceptedDto(tenant.Id, defaultTenantId));
             },
             cancellationToken);

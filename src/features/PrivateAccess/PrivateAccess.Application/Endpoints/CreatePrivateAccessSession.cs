@@ -98,6 +98,7 @@ public static class CreatePrivateAccessSessionEndpoint
                     });
                 })
             .WithName("CreatePrivateAccessSession")
+            .WithoutAudit("Session issue, redemption and closure are recorded in the Private Access session audit.")
             .Produces<CreatePrivateAccessSessionResponse>(StatusCodes.Status201Created);
         return app;
     }

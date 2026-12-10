@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
@@ -43,7 +44,8 @@ public sealed class TenantMembershipOutboxTests(
                 tenant.Id,
                 selected.Id,
                 TenantRole.Admin,
-                new TenantMemberActor("test-admin", true)));
+                new TenantMemberActor("test-admin", true),
+                new AuditUserActor("test-user", null)));
 
         Assert.Equal(TenantRole.Admin, Assert.IsType<TenantMember>(result.Value).Role);
         var stored = await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
@@ -71,15 +73,17 @@ public sealed class TenantMembershipOutboxTests(
                 tenant.Id,
                 member.Id,
                 TenantRole.Viewer,
-                new TenantMemberActor("test-admin", true)));
+                new TenantMemberActor("test-admin", true),
+                new AuditUserActor("test-user", null)));
         await update(
             new UpdateTenantMemberRole(
                 tenant.Id,
                 member.Id,
                 TenantRole.Viewer,
-                new TenantMemberActor("test-admin", true)));
+                new TenantMemberActor("test-admin", true),
+                new AuditUserActor("test-user", null)));
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
-            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true)));
+            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true), new AuditUserActor("test-user", null)));
         var records = await DbContext.OutboxMessages.Find(message => message.EventType == EventType).ToListAsync();
         Assert.Equal(3, records.Count);
         Assert.All(
@@ -153,12 +157,13 @@ public sealed class TenantMembershipOutboxTests(
                         tenant.Id,
                         member.Id,
                         TenantRole.Viewer,
-                        new TenantMemberActor("test-admin", true)));
+                        new TenantMemberActor("test-admin", true),
+                        new AuditUserActor("test-user", null)));
             },
             "remove" => async () =>
             {
                 await scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>()(
-                    new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true)));
+                    new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true), new AuditUserActor("test-user", null)));
             },
             _ => throw new ArgumentException(nameof(operation)),
         };
@@ -189,13 +194,15 @@ public sealed class TenantMembershipOutboxTests(
                     tenant.Id,
                     tenant.Members[0].Id,
                     TenantRole.Viewer,
-                    new TenantMemberActor("test-admin", true))),
+                    new TenantMemberActor("test-admin", true),
+                    new AuditUserActor("test-user", null))),
             secondScope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>()(
                 new UpdateTenantMemberRole(
                     tenant.Id,
                     second.Id,
                     TenantRole.Viewer,
-                    new TenantMemberActor("test-admin", true))));
+                    new TenantMemberActor("test-admin", true),
+                    new AuditUserActor("test-user", null))));
         Assert.Single(outcomes, outcome => outcome.Value is TenantMember);
         Assert.Single(outcomes, outcome => outcome.Value is TenantLastOwner);
         Assert.Single(

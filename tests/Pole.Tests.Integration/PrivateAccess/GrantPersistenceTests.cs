@@ -2,13 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.PrivateAccess.Application;
@@ -74,6 +79,7 @@ public sealed class GrantPersistenceTests(
         services.AddSingleton<StoreOutboxWrites>(Fixture.StoreOutboxWrites);
         services.AddTenantsFeature();
         services.AddPrivateAccessFeature();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddSingleton<FenceRegisteredResource>((
             request, session,
             _) =>
@@ -201,7 +207,7 @@ public sealed class GrantPersistenceTests(
     }
 
     [Fact]
-    public async Task Create_WritesGrantAuditAndOutboxAtomically()
+    public async Task Create_WritesGrantTenantAuditAndOutboxAtomically()
     {
         var outcome = await provider.GetRequiredService<PersistPrivateAccessGrant>()(Command());
         var grant = Assert.IsType<PrivateAccessGrant>(outcome.Value);
@@ -212,20 +218,30 @@ public sealed class GrantPersistenceTests(
                 .GetCollection<PrivateAccessGrant>("PrivateAccessGrants")
                 .Find(Builders<PrivateAccessGrant>.Filter.Empty)
                 .ToListAsync());
-        var audit = Assert.Single(
+        Assert.Equal(
+            0,
             await Fixture.Database
                 .GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
-                .Find(Builders<PrivateAccessAudit>.Filter.Empty)
-                .ToListAsync());
-        Assert.Equal(grant.Id, audit.GrantId);
-        Assert.IsType<PrivateAccessGrantCreatedAudit>(audit.State);
-        var storedAudit = await Fixture.Database
-            .GetCollection<BsonDocument>("PrivateAccessAudit")
-            .Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(audit.Id)))
-            .SingleAsync();
-        Assert.True(storedAudit.Contains("State"));
-        Assert.False(storedAudit.Contains("Action"));
-        Assert.False(storedAudit.Contains("Reason"));
+                .CountDocumentsAsync(Builders<PrivateAccessAudit>.Filter.Empty));
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(TenantId, grant.Id));
+        Assert.Equal("pole/private-access-grant.created", record.ActionId);
+        Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
+        Assert.Equal(new UserAuditActorRecord(ActorId, "actor@example.com"), record.Actor);
+        Assert.Equal(
+            [
+                new AuditSubjectRecord(ResourceType.Value, ResourceId, "Redis", GroupId),
+                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", GroupId),
+            ],
+            record.Subjects);
+        Assert.Equal(
+            [
+                new AuditChangeRecord("user", new AuditChangeValuesRecord(null, SubjectId)),
+                new AuditChangeRecord("endpoint", new AuditChangeValuesRecord(null, "redis")),
+                new AuditChangeRecord(
+                    "expiresAt",
+                    new AuditChangeValuesRecord(null, grant.ExpiresAtUtc.ToString("O", CultureInfo.InvariantCulture))),
+            ],
+            record.Changes);
         Assert.Equal(
             1,
             await Fixture.DbContext.OutboxMessages.CountDocumentsAsync(Builders<OutboxMessage>.Filter.Empty));
@@ -747,7 +763,8 @@ public sealed class GrantPersistenceTests(
         ResourceId,
         DeploymentId,
         "redis",
-        DateTime.UtcNow.AddHours(1));
+        DateTime.UtcNow.AddHours(1),
+        new AuditUserActor(ActorId, "actor@example.com"));
 
     private sealed class EndpointCapability : IResourceConnectionDestinationCapability
     {

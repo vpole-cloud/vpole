@@ -35,7 +35,7 @@ it('names every actor kind', () => {
       },
       types,
     ),
-  ).toBe('pole/source-build-configuration b1, requested by dev@example.test')
+  ).toBe('source build b1, requested by dev@example.test')
   expect(actorLabel({ kind: 'System', component: 'pole/retention' }, types)).toBe(
     'vPole (pole/retention)',
   )
@@ -56,5 +56,6 @@ it('describes changes with and without recorded values', () => {
 
 it('names a deployment subject by its target', () => {
   expect(resourceTypeLabel('pole/resource-deployment', types)).toBe('deployment target')
+  expect(resourceTypeLabel('pole/tenant-invitation', types)).toBe('invitation')
   expect(resourceTypeLabel('pole/unregistered', types)).toBe('pole/unregistered')
 })

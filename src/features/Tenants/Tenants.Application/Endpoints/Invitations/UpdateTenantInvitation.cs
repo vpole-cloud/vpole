@@ -24,7 +24,8 @@ public sealed record UpdateTenantInvitationRequest(
     [FromRoute] string TenantId,
     [FromRoute] string InvitationId,
     [FromBody] UpdateTenantInvitationBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateTenantInvitationOutcome>, ITenantMemberRoleOperation
 {
     public TenantRole Role => Body.Role;
@@ -62,7 +63,8 @@ public sealed class UpdateTenantInvitationHandler(
                 request.TenantId,
                 request.InvitationId,
                 request.Body.ExpectedRevision,
-                new InvitationActor(request.CurrentUserId)),
+                new InvitationActor(request.CurrentUserId),
+                TenantAccessAudit.User(request.User)),
             request.Role,
             cancellationToken);
         return result switch
@@ -99,6 +101,7 @@ public static class UpdateTenantInvitationEndpoint
                     });
                 })
             .WithName("UpdateTenantInvitation")
+            .WithAuditActions(TenantAccessAudit.InvitationUpdated, TenantAccessAudit.InvitationResent)
             .Produces<InvitationDto>();
         return app;
     }

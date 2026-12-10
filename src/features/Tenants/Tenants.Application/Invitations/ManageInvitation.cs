@@ -18,7 +18,8 @@ public sealed record ManageInvitationRequest(
     string TenantId,
     string InvitationId,
     long ExpectedRevision,
-    InvitationActor Actor
+    InvitationActor Actor,
+    AuditActor AuditActor
 );
 
 public sealed class ManageInvitation(
@@ -26,6 +27,7 @@ public sealed class ManageInvitation(
     IMongoCollection<TenantInvitation> invitations,
     IEnvelopeEncryptionService encryption,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     MongoRunTransaction transaction,
     TimeProvider timeProvider
 )
@@ -65,6 +67,10 @@ public sealed class ManageInvitation(
                 if (replaced.MatchedCount == 0)
                     return context.Abort(new InvitationRevisionConflict());
                 await storeOutboxWrites(context.Session, [Changed(tenant.Id)], cancellationToken);
+                await appendAuditRecord(
+                    TenantAccessAudit.InvitationRevokedRecord(revoked, request.AuditActor),
+                    context.Session,
+                    cancellationToken);
                 return context.Commit(InvitationDto.From(revoked));
             },
             ct);
@@ -136,6 +142,10 @@ public sealed class ManageInvitation(
                         new TenantInvitationDeliveryRequested(updated.Id, revision, EventCore.Create(tenant.Id))),
                     Changed(tenant.Id)
                 ],
+                cancellationToken);
+            await appendAuditRecord(
+                TenantAccessAudit.InvitationRotatedRecord(invitation, updated, request.AuditActor),
+                context.Session,
                 cancellationToken);
             return context.Commit(InvitationDto.From(updated));
         },

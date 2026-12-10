@@ -52,6 +52,7 @@ public static class DeleteRealtimeSessionEndpoint
                         outcome switch { RealtimeSessionDeleted => Results.NoContent() });
                 })
             .WithoutTenantContext()
+            .WithoutAudit("Closing a realtime connection changes no tenant state.")
             .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(RealtimeFeature.CookieScheme).RequireAuthenticatedUser());
         return endpoints;

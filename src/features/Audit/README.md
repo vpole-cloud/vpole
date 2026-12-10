@@ -97,6 +97,24 @@ possibly already deleted, and its destination. Idempotent replays of manual back
 unchanged policy updates, repeated deletion requests and the automatic retirement of a policy whose
 source is deleted record nothing.
 
+Tenant access is recorded with `Administrators` visibility:
+
+| Namespace                   | Actions                                               | Values stored                   |
+| --------------------------- | ----------------------------------------------------- | ------------------------------- |
+| `pole/tenant-member`        | `role-changed`, `removed`                             | `role`                          |
+| `pole/tenant-invitation`    | `created`, `updated`, `resent`, `revoked`, `accepted` | `role`                          |
+| `pole/private-access-grant` | `created`, `revoked`                                  | `user`, `endpoint`, `expiresAt` |
+
+Members and invitations belong to the tenant, not a group, and are named by email. Updating an
+invitation without changing its role only issues a new link, so it is recorded as `resent`. The
+accepting user is the actor of `accepted`, whose record also names the new member. Invitation
+tokens and their hashes are never stored. Unchanged roles, the last-Owner refusal, stale revisions,
+repeated acceptance and the realtime session, invitation preview and onboarding endpoints record
+nothing. A grant record names the target resource (by its ID once no longer registered) and then
+the grant, named by its endpoint; the granted user is stored by ID. Revoking a revoked grant
+records nothing. Private Access session issue, redemption, closure and cleanup stay in the
+feature's own `PrivateAccessAudit` records.
+
 Reading a PostgreSQL connection string is an `Administrators` record written in its own
 transaction, which commits before the response is sent. If the record cannot be written, the
 request fails with the standard server error and the credential is not returned. The response
@@ -194,6 +212,10 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
 - `BackupAuditTests` and `BackupApiTests.Retained_placement_*` in `Backups.Tests.Integration`, and
   `GitOps/BackupPolicyDeclarationTests` centrally: backup actions, values, refused, unchanged,
   replayed and automatic requests, credential references and GitOps actors.
+- `Tenants/TenantAccessAuditTests`, `PrivateAccess/GrantPersistenceTests` and
+  `PrivateAccessGrantApiTests.Revoke_*`: member and invitation actions, the accepting actor,
+  unchanged, refused and repeated requests, stored documents free of invitation tokens, and grant
+  records outside the session audit.
 - `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
   `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
   steps, and one `deletion-requested` record per accepted removal.

@@ -97,6 +97,10 @@ Aspire supplies the `pole-mail` Mailpit container to both Pole and Keycloak. Its
 receives mail; the `http` endpoint exposes the local inbox and JSON API. E2E instances use isolated
 ports and container ownership. Mailpit is a development/test inbox, not a production relay.
 
+Accepted member and invitation changes are recorded in the tenant audit log for administrators, in
+the same transaction, with the role as the only value; tokens are never recorded. See
+[the audit README](../Audit/README.md#recording-a-mutation).
+
 ## Verification
 
 `TenantInvitationTransactionTests` proves Mongo acceptance, retries, concurrent first joins,

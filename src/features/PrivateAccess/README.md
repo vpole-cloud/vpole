@@ -30,7 +30,9 @@ one-use ticket once with `Cache-Control: no-store`. Only its SHA-256 hash is per
 
 Grant writes verify the actor's actual current tenant role, including when the caller also has a
 platform administrator claim. Creation write-fences membership, registration, and exact deployment
-inside one Mongo transaction before writing the grant, audit row, and outbox event. A grant has
+inside one Mongo transaction before writing the grant, its tenant audit record, and outbox event.
+Grant creation and revocation are tenant audit actions for administrators; the feature's own audit
+rows record only session activity. A grant has
 explicit Active and Revoked BSON states and a monotonically increasing revision.
 
 Session issuance binds the current grant revision, subject, exact deployment revision and

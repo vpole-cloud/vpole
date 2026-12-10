@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using Pole.Features.Audit.Contracts;
 using Pole.Tests.Integration.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -479,7 +480,8 @@ public sealed class TenantInvitationHttpTests(
                         original.TenantId,
                         original.Id,
                         original.Revision,
-                        new InvitationActor(Data.UserId)),
+                        new InvitationActor(Data.UserId),
+                        new AuditUserActor("test-user", null)),
                     CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();

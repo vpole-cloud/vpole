@@ -28,7 +28,8 @@ public sealed record CreatePrivateAccessGrantBody(
 public sealed record CreatePrivateAccessGrantRequest(
     [FromBody] CreatePrivateAccessGrantBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue ActorUserId
+    [FromClaim(Claims.UserId)] ClaimValue ActorUserId,
+    CurrentUser User
 ) : IMediatorRequest<CreatePrivateAccessGrantOutcome>, ITenantCreateOperation;
 
 public sealed record PrivateAccessGrantDto(
@@ -70,7 +71,8 @@ public sealed class CreatePrivateAccessGrantHandler(
                 body.ResourceId,
                 body.ResourceDeploymentId,
                 body.EndpointId,
-                body.ExpiresAtUtc),
+                body.ExpiresAtUtc,
+                PrivateAccessGrantAudit.User(request.User)),
             cancellationToken);
         return persisted switch
         {
@@ -124,6 +126,7 @@ public static class CreatePrivateAccessGrantEndpoint
                         PrivateAccessGrantExpiryInvalid error => PrivateAccessHttpProblemMappings.Map(error),
                     }))
             .WithName("CreatePrivateAccessGrant")
+            .WithAuditActions(PrivateAccessGrantAudit.Created)
             .Produces<PrivateAccessGrantDto>(StatusCodes.Status201Created);
         return app;
     }

@@ -18,7 +18,8 @@ public sealed record RevokeTenantInvitationRequest(
     [FromRoute] string TenantId,
     [FromRoute] string InvitationId,
     [FromBody] InvitationRevisionBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
+    CurrentUser User
 ) : IMediatorRequest<RevokeTenantInvitationOutcome>, ITenantMemberManageOperation;
 
 public union RevokeTenantInvitationOutcome(
@@ -49,7 +50,8 @@ public sealed class RevokeTenantInvitationHandler(
             request.TenantId,
             request.InvitationId,
             request.Body.ExpectedRevision,
-            new InvitationActor(request.CurrentUserId)),
+            new InvitationActor(request.CurrentUserId),
+            TenantAccessAudit.User(request.User)),
         cancellationToken);
 }
 
@@ -74,6 +76,7 @@ public static class RevokeTenantInvitationEndpoint
                     });
                 })
             .WithName("RevokeTenantInvitation")
+            .WithAuditActions(TenantAccessAudit.InvitationRevoked)
             .Produces<InvitationDto>();
         return app;
     }

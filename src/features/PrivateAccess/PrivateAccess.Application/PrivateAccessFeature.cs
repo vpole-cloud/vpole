@@ -30,6 +30,7 @@ public static class PrivateAccessFeature
             .GetCollection<PrivateAccessSession>("PrivateAccessSessions"));
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<PrivateAccessAudit>("PrivateAccessAudit"));
+        services.AddSingleton(PrivateAccessGrantAudit.Actions);
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<PrivateAccessGateway>("PrivateAccessGateways"));
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
