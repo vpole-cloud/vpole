@@ -41,7 +41,8 @@ public sealed class WebServiceDriftTests(
                 service.Id,
                 WebServiceResourceDeployment.ResourceType,
                 service.Id,
-                "http"));
+                "http"),
+            Data.Actor);
         var connection = Assert.IsType<ResourceConnection>(connectionResult.Value);
         var connectionReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty.Add(
             "SELF_HOST",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.ASP.Helpers;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.ResourceGroups.Application.Endpoints;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.WebServices.Application.Endpoints;
@@ -17,6 +18,9 @@ public sealed class IntegrationTestData(
     public string UserId => scope.UserId;
     public string UserEmail => scope.UserEmail;
     public CurrentUser User => scope.User;
+
+    /// <summary>The signed-in test user as the actor of an audited workflow.</summary>
+    public AuditActor Actor => new AuditUserActor(UserId, UserEmail);
     public string Hostname(string label = "app") => scope.Hostname(label);
 
     public CreateResourceGroupRequest CreateResourceGroupRequest(

@@ -12,6 +12,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Realtime.Contracts;
+using Pole.Features.ResourceConnections.Application.Auditing;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Declarations;
 using Pole.Features.ResourceConnections.Application.Endpoints;
@@ -31,6 +32,7 @@ public static class ResourceConnectionsFeature
     public static IServiceCollection AddResourceConnectionsFeature(this IServiceCollection services)
     {
         services.AddSingleton(new RealtimeTopic("resource-connections", RealtimeScope.Tenant));
+        services.AddSingleton(ResourceConnectionAudit.Actions);
         services.TryAddSingleton(provider => provider
             .GetRequiredService<IMongoDatabase>()
             .GetCollection<ResourceConnection>("ResourceConnections"));

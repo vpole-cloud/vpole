@@ -5,11 +5,13 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Application.Mongo;
 using Pole.Features.Secrets.Application.References;
 using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Domain;
 using Pole.Features.Secrets.Events;
+using Pole.Workloads;
 
 namespace Pole.Features.Secrets.Application.Bindings;
 
@@ -17,6 +19,7 @@ public delegate Task<RemoveSecretBindingResult> RemoveSecretBinding(
     string tenantId,
     string id,
     string bindingId,
+    AuditActor actor,
     CancellationToken ct);
 
 public union RemoveSecretBindingResult(
@@ -29,6 +32,7 @@ public sealed record RemoveSecretBindingMutation(
     string TenantId,
     string SecretId,
     string BindingId,
+    AuditActor Actor,
     DeclarationVersionToken? Expected,
     GitLifecycleAuthority? Authority
 );
@@ -38,20 +42,29 @@ internal sealed class MongoRemoveSecretBinding(
     MongoRunTransaction transactions,
     StoreSecretChange publish,
     TimeProvider clock,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    LoadResourceRegistrationPlanningSnapshot loadRegistration,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<RemoveSecretBindingResult> InvokeAsync(
         string tenantId,
         string id,
         string bindingId,
+        AuditActor actor,
         CancellationToken ct)
     {
         return transactions.InvokeOutcomeAsync<RemoveSecretBindingResult>(
             async (tx, token) =>
             {
                 var result = await ExecuteAsync(
-                    new RemoveSecretBindingMutation(tenantId, id, SecretIdentity.ObjectId(bindingId), null, null),
+                    new RemoveSecretBindingMutation(
+                        tenantId,
+                        id,
+                        SecretIdentity.ObjectId(bindingId),
+                        actor,
+                        null,
+                        null),
                     tx.Session,
                     token);
                 return result is Secret ? tx.Commit(result) : tx.Abort(result);
@@ -97,6 +110,18 @@ internal sealed class MongoRemoveSecretBinding(
         if (replaced.ModifiedCount != 1)
             return new SecretGitOwned();
         await publish(session, detached, new SecretBindingRemoved(request.BindingId), ct);
+        var binding = current.Bindings.Single(item => item.Id == request.BindingId);
+        var consumer = await loadRegistration(
+            new LoadRegisteredResourceRequest(
+                current.TenantId,
+                ResourceTypeId.Create(binding.Consumer.ResourceType),
+                binding.Consumer.ResourceId),
+            session,
+            ct);
+        await appendAuditRecord(
+            SecretAudit.BindingRecord(detached, binding, SecretAudit.Detached, request.Actor, consumer?.Resource),
+            session,
+            ct);
         return detached;
     }
 }

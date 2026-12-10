@@ -94,6 +94,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
                     host.Owner.ResourceId,
                     new AllSecretDeployments(),
                     []),
+                Data.Actor,
                 default)).Value);
         session.StartTransaction();
         var repeated = Assert.IsType<PostgresManagedDatabaseReference>(

@@ -6,6 +6,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Endpoints;
@@ -28,7 +29,7 @@ public sealed class ResourceConnectionCapabilityTests
             [new ResourceConnectionSourceCapability(CustomType)],
             [new CustomDestinationCapability()]);
         var handler = new CreateResourceConnectionHandler(
-            (command, _) =>
+            (command, _, _) =>
             {
                 called = true;
                 Assert.Equal(CustomType, command.SourceResourceType);
@@ -46,7 +47,8 @@ public sealed class ResourceConnectionCapabilityTests
                     CustomType.Value,
                     "destination-id",
                     "queue"),
-                "tenant-id"));
+                "tenant-id",
+                new CurrentUser("test-user", null)));
 
         Assert.True(called);
         Assert.IsType<ConnectionResourceMissing>(result.Value);

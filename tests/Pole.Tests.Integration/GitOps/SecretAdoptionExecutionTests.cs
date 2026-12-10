@@ -53,6 +53,7 @@ public sealed class SecretAdoptionExecutionTests(
                 "manual-secret",
                 "test purpose",
                 new Dictionary<string, string> { ["token"] = syntheticValue },
+                Data.Actor,
                 default)).Value);
         var secrets = Fixture.Database.GetCollection<Secret>("Secrets");
         secret = await secrets.Find(item => item.Id == secret.Id).SingleAsync();

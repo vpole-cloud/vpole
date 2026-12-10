@@ -81,7 +81,8 @@ public abstract partial class DeclarativePipelineTestBase
                             postgres.Id,
                             PostgresResourceDeployment.ResourceType,
                             postgres.Id,
-                            "postgres"))).Value);
+                            "postgres"),
+                        Data.Actor)).Value);
             else
                 await ChangeRuntimeApprovalAsync(change, owner, postgres.Id);
         };

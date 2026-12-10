@@ -21,7 +21,9 @@ internal sealed class SecretBindingExecution(
     AdmitResourceScopeReference admitScope,
     AdmitResourceDeploymentReferences admitDeployments,
     StoreSecretChange publish,
-    TimeProvider clock
+    TimeProvider clock,
+    LoadResourceRegistrationPlanningSnapshot loadRegistration,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     private ResourceTypeId ConsumerType(SecretBindingDeclaration spec) =>
@@ -133,6 +135,18 @@ internal sealed class SecretBindingExecution(
                     updated,
                     cancellationToken: token);
                 await publish(session, updated, new SecretBindingAdded(binding.Id), token);
+                var consumer = await loadRegistration(
+                    new LoadRegisteredResourceRequest(context.TenantId, ConsumerType(spec), consumerId),
+                    session,
+                    token);
+                var declared = updated.Bindings.Single(item => item.Id == binding.Id);
+                var actor = SecretAudit.GitOps(context.SourceId, context.RunId);
+                await appendAuditRecord(
+                    secret.Bindings.Any(item => item.Id == binding.Id)
+                        ? SecretAudit.BindingUpdatedRecord(updated, declared, actor, consumer?.Resource)
+                        : SecretAudit.BindingRecord(updated, declared, SecretAudit.Bound, actor, consumer?.Resource),
+                    session,
+                    token);
 
                 return new GitOperationResult(operation.ResourceId, Changed: true);
             }

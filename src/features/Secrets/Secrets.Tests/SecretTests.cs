@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
+using Pole.ASP.Helpers;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Endpoints;
@@ -278,7 +279,11 @@ public sealed class SecretTests
         Assert.DoesNotContain("synthetic-sensitive-value", body.ToString());
         Assert.DoesNotContain(
             "synthetic-sensitive-value",
-            new RotateSecretRequest(ObjectId.GenerateNewId().ToString(), body, "tenant").ToString());
+            new RotateSecretRequest(
+                ObjectId.GenerateNewId().ToString(),
+                body,
+                "tenant",
+                new CurrentUser("test-user", null)).ToString());
     }
 
     [Fact]
@@ -294,7 +299,8 @@ public sealed class SecretTests
                 {
                     ["invalid/key"] = "synthetic-sensitive-value",
                 }),
-            id);
+            id,
+            new CurrentUser("test-user", null));
         var errors = validator.Validate(bad);
         Assert.False(errors.IsValid);
         Assert.DoesNotContain("synthetic-sensitive-value", string.Join(" ", errors.Errors.Select(x => x.ErrorMessage)));
@@ -303,7 +309,8 @@ public sealed class SecretTests
                     new BindSecretRequest(
                         id,
                         new BindSecretBody("pole/web-service", id, true, [id], new Dictionary<string, string>()),
-                        id))
+                        id,
+                        new CurrentUser("test-user", null)))
                 .IsValid);
         Assert.True(
             validator.Validate(
@@ -315,7 +322,8 @@ public sealed class SecretTests
                             {
                                 ["password"] = "value",
                             }),
-                        id))
+                        id,
+                        new CurrentUser("test-user", null)))
                 .IsValid);
     }
 
@@ -326,7 +334,8 @@ public sealed class SecretTests
         var request = new BindSecretRequest(
             id,
             new BindSecretBody("pole/web-service", id, false, [id, id.ToUpperInvariant()]),
-            id);
+            id,
+            new CurrentUser("test-user", null));
         Assert.False(new BindSecretValidator().Validate(request).IsValid);
     }
 

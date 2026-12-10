@@ -25,7 +25,8 @@ public union DetachSecretBindingOutcome(
 public sealed record DetachSecretBindingRequest(
     [FromRoute] string Id,
     [FromRoute] string BindingId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DetachSecretBindingOutcome>, ITenantWriteOperation;
 
 public sealed class DetachSecretBindingValidator : AbstractValidator<DetachSecretBindingRequest>
@@ -47,6 +48,7 @@ public sealed class DetachSecretBindingHandler(
             request.TenantId,
             request.Id,
             request.BindingId,
+            SecretAudit.User(request.User),
             cancellationToken) switch
         {
             Secret secret => SecretMetadata.From(secret),
@@ -72,6 +74,7 @@ public static class DetachSecretBindingEndpoint
                     SecretManagedByProvider error => MapManagedByProvider(error),
                 }))
             .WithName("DetachSecretBinding")
+            .WithAuditActions(SecretAudit.Detached)
             .Produces<SecretMetadata>();
 
         return app;

@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
@@ -50,8 +51,21 @@ public sealed class ResourceConnectionPlanningTests(
 
         var deletion = await Services.GetRequiredService<BeginResourceConnectionDeletion>()(
             connection.TenantId,
-            connection.Id);
+            connection.Id,
+            Data.Actor);
         Assert.IsType<ResourceConnectionGitOwned>(deletion.Value);
+        // The run records the creation once; a loopback names its resource once. A refused deletion records nothing.
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, connection.Id));
+        Assert.Equal("pole/resource-connection.created", record.ActionId);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, created.Context!.RunId, null),
+            record.Actor);
+        Assert.Equal(
+            [
+                new AuditSubjectRecord("pole/web-service", service.Id, service.Name, service.ResourceGroupId),
+                new AuditSubjectRecord("pole/resource-connection", connection.Id, "api-loopback", null),
+            ],
+            record.Subjects);
         var detail = (await Mediator.Send(new GetResourceConnectionRequest(connection.Id, connection.TenantId)))
             .AssertHandlerOutcome();
         Assert.NotNull(Assert.IsType<ResourceConnectionDto>(detail.Value).GitOps);

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.GitOps.Application;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Connections;
@@ -15,6 +16,7 @@ using Pole.Features.ResourceConnections.Application.Jobs;
 using Pole.Features.ResourceConnections.Application.Kubernetes;
 using Pole.Features.ResourceConnections.Application.Reconciliation;
 using Pole.Features.ResourceConnections.Domain;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -46,6 +48,10 @@ public sealed class ResourceConnectionReconciliationTests(
         collection.AddSingleton<MongoRunTransaction>();
         collection.AddSingleton<StoreOutboxWrites>(Fixture.StoreOutboxWrites);
         collection.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        // Reconciliation is under test here; audit records of the deletion request are covered elsewhere.
+        collection.AddSingleton<LoadResourceRegistrationPlanningSnapshot>((_, _, _) =>
+            Task.FromResult<ResourceRegistrationPlanningSnapshot?>(null));
+        collection.AddSingleton<AppendTenantAuditRecord>((_, _, _) => Task.CompletedTask);
         collection.AddGitOpsFeature();
         collection.AddResourceConnectionsFeature();
         collection.RemoveAll<IResourceConnectionPolicyTarget>();
@@ -99,7 +105,8 @@ public sealed class ResourceConnectionReconciliationTests(
         await Connections.InsertOneAsync(connection);
         var deletion = await scope.ServiceProvider.GetRequiredService<BeginResourceConnectionDeletion>()(
             connection.TenantId,
-            connection.Id);
+            connection.Id,
+            Data.Actor);
         var deleting = Assert.IsType<ResourceConnection>(deletion.Value);
         policy.CleanupFailureTarget = "target-2";
 

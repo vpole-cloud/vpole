@@ -14,7 +14,7 @@ export function actionLabel(actionId: string) {
 
 // Subjects without a registered console resource type. A deployment is named by its target ID, a
 // function invocation by its ID and a runtime cell by its namespace; Function Apps have no console
-// module yet, and domain zones open from their own Domains view.
+// module yet, domain zones open from their own Domains view and connections from their resources.
 const subjectLabels: Record<string, string> = {
   'pole/resource-deployment': 'deployment target',
   'pole/function-app': 'Function App',
@@ -22,6 +22,7 @@ const subjectLabels: Record<string, string> = {
   'pole/isolation-scope': 'isolation scope',
   'pole/runtime-cell': 'runtime cell',
   'pole/domain-zone': 'domain zone',
+  'pole/resource-connection': 'connection',
 }
 
 export function resourceTypeLabel(

@@ -35,7 +35,8 @@ public sealed record RotateSecretBody(
 public sealed record RotateSecretRequest(
     [FromRoute] string Id,
     [FromBody] RotateSecretBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RotateSecretOutcome>, ITenantWriteOperation;
 
 public sealed class RotateSecretValidator : AbstractValidator<RotateSecretRequest>
@@ -67,6 +68,7 @@ public sealed class RotateSecretHandler(
             request.Id,
             request.Body.ExpectedVersion,
             request.Body.Values,
+            SecretAudit.User(request.User),
             cancellationToken) switch
         {
             Secret secret => SecretMetadata.From(secret),
@@ -96,6 +98,7 @@ public static class RotateSecretEndpoint
                     SecretManagedByProvider error => MapManagedByProvider(error),
                 }))
             .WithName("RotateSecret")
+            .WithAuditActions(SecretAudit.Rotated)
             .Produces<SecretMetadata>();
 
         return app;

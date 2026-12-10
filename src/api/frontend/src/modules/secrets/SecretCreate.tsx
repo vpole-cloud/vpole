@@ -108,6 +108,7 @@ function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection
                   ['resource-groups'],
                   ['overview'],
                   ['search'],
+                  ['audit-records'],
                 ])
                 if (!origin.isCurrent()) return
                 actions.created(created.id, created.name)

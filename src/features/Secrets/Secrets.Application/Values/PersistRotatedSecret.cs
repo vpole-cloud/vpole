@@ -14,6 +14,7 @@ public delegate Task<PersistRotatedSecretResult> PersistRotatedSecret(
     string id,
     long expectedVersion,
     Dictionary<string, string> values,
+    AuditActor actor,
     CancellationToken ct);
 
 public union PersistRotatedSecretResult(
@@ -30,7 +31,8 @@ internal sealed class MongoPersistRotatedSecret(
     MongoRunTransaction transactions,
     EncryptSecretVersion encrypt,
     StoreSecretChange publish,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistRotatedSecretResult> InvokeAsync(
@@ -38,6 +40,7 @@ internal sealed class MongoPersistRotatedSecret(
         string id,
         long expectedVersion,
         Dictionary<string, string> values,
+        AuditActor actor,
         CancellationToken ct) => transactions.InvokeOutcomeAsync<PersistRotatedSecretResult>(
         async (tx, token) =>
         {
@@ -67,6 +70,7 @@ internal sealed class MongoPersistRotatedSecret(
                 cancellationToken: token);
             await versions.InsertOneAsync(tx.Session, version, cancellationToken: token);
             await publish(tx.Session, rotated, new SecretRotated(), token);
+            await appendAuditRecord(SecretAudit.RotatedRecord(current, rotated, actor), tx.Session, token);
             return tx.Commit(rotated);
         },
         ct);

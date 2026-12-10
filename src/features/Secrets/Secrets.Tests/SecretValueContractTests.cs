@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.ASP.Helpers;
 using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Contracts;
 using Xunit;
@@ -13,7 +14,8 @@ public sealed class SecretValueContractTests
             new RotateSecretRequest(
                 "507f1f77bcf86cd799439011",
                 new RotateSecretBody(0, values),
-                "507f1f77bcf86cd799439012"))
+                "507f1f77bcf86cd799439012",
+                new CurrentUser("test-user", null)))
         .IsValid;
 
     [Theory]

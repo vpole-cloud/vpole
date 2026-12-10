@@ -4,8 +4,10 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceConnections.Application.Auditing;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Application.Topology;
 using Pole.Features.ResourceConnections.Domain;
@@ -57,6 +59,7 @@ public union CreateResourceConnectionPersistenceOutcome(
 
 public delegate Task<CreateResourceConnectionPersistenceOutcome> PersistResourceConnectionCreation(
     CreateResourceConnectionCommand command,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoCreateResourceConnection(
@@ -64,16 +67,18 @@ internal sealed class MongoCreateResourceConnection(
     FenceRegisteredResource fenceRegistration,
     ResourceConnectionTopologyAdmission admission,
     IMongoCollection<ResourceConnection> connections,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<CreateResourceConnectionPersistenceOutcome> InvokeAsync(
         CreateResourceConnectionCommand command,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => transactions(
         async (transaction, ct) =>
         {
             var result = await CreateAsync(
-                new CreateResourceConnectionInSession(ObjectId.GenerateNewId().ToString(), command),
+                new CreateResourceConnectionInSession(ObjectId.GenerateNewId().ToString(), command, actor),
                 transaction.Session,
                 ct);
             return result is ResourceConnection ? transaction.Commit(result) : transaction.Abort(result);
@@ -102,9 +107,13 @@ internal sealed class MongoCreateResourceConnection(
             }.Distinct()
             .OrderBy(item => item.ResourceTypeId.Value, StringComparer.Ordinal)
             .ThenBy(item => item.ResourceId, StringComparer.Ordinal);
+        var resources = new List<RegisteredResource>();
         foreach (var reference in references)
-            if (await fenceRegistration(reference, session, cancellationToken) is null)
+        {
+            if (await fenceRegistration(reference, session, cancellationToken) is not { } resource)
                 return new ConnectionResourceMissing();
+            resources.Add(resource);
+        }
 
         var admitted = await admission.ReadAsync(command, session, cancellationToken);
         return admitted switch
@@ -150,6 +159,10 @@ internal sealed class MongoCreateResourceConnection(
                             { EventCore = EventCore.Create(command.TenantId) }),
                 ],
                 cancellationToken);
+            await appendAuditRecord(
+                ResourceConnectionAudit.Record(connection, ResourceConnectionAudit.Created, request.Actor, resources),
+                session,
+                cancellationToken);
             return connection;
         }
     }
@@ -157,5 +170,6 @@ internal sealed class MongoCreateResourceConnection(
 
 internal sealed record CreateResourceConnectionInSession(
     string Id,
-    CreateResourceConnectionCommand Command
+    CreateResourceConnectionCommand Command,
+    AuditActor Actor
 );

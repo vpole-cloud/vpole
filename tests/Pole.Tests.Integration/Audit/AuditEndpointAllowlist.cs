@@ -12,7 +12,7 @@ internal static class AuditEndpointAllowlist
 {
     public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        // #145 Resource groups, domains, connections, secrets and backups
+        // #145 Backups
         "Backups.CreateBackupDestination",
         "Backups.CreateBackupPolicy",
         "Backups.DeleteBackupDestination",
@@ -22,13 +22,6 @@ internal static class AuditEndpointAllowlist
         "Backups.RunBackup",
         "Backups.UpdateBackupDestination",
         "Backups.UpdateBackupPolicy",
-        "BindSecret",
-        "CreateResourceConnection",
-        "CreateSecret",
-        "DeleteResourceConnection",
-        "DeleteSecret",
-        "DetachSecretBinding",
-        "RotateSecret",
         // #146 Membership, GitOps, source delivery and Private Access
         "AcceptTenantInvitation",
         "AnalyzeProviderRepository",

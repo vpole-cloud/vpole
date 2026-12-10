@@ -37,6 +37,7 @@ public sealed class BackupPolicyDeclarationTests(
             secret.Id,
             secret.CurrentVersion,
             new Dictionary<string, string> { ["access"] = "test-id", ["secret"] = "test-key" },
+            Data.Actor,
             default);
         Assert.IsType<Secret>(result.Value);
         await AssertApplied(files);

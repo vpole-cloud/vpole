@@ -47,13 +47,15 @@ GitOps run history keeps the fields a repair restored. A retried invocation adds
 `pole/function-invocation` subject named by its ID. Records for restoring a PostgreSQL backup into
 a new cluster are planned in #145; the restore target writes no `created` record today.
 
-Tenant structure is recorded the same way:
+Tenant structure, connections and Secrets are recorded the same way:
 
 | Namespace                  | Actions                                                                                                                             | Values stored     |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `pole/resource-group`      | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`       |
 | `pole/resource-deployment` | `retried`                                                                                                                           | `operation`       |
 | `pole/domain-zone`         | `created`, `deleted`                                                                                                                | `domain`, `label` |
+| `pole/resource-connection` | `created`, `deletion-requested`                                                                                                     | none              |
+| `pole/secret`              | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`         |
 
 Isolation scopes and runtime cells have no page of their own, so their records name the group
 first and the scope (`pole/isolation-scope`) or cell (`pole/runtime-cell`, named by its namespace)
@@ -66,6 +68,19 @@ group; platform-generated zones are never recorded. A GitOps hostname binding re
 `pole/web-service.hostname-added` and `hostname-removed` actions as the hostname API, with the run
 as the actor, once for each hostname its ingress write changes. Automatic work never records: runtime cell reconciliation and deletion progress,
 group finalization and placement fences.
+
+A connection record names its source and destination resources (once for a loopback) and then the
+connection, which belongs to no group, so it appears on both resource timelines. A connection
+removed because its resource is deleted records nothing; nor does a repeated deletion request.
+Secret records never hold values, key names or key mappings: `version` is the only stored value (0
+for a declared secret whose values are not supplied yet), and a changed purpose, key names or key
+mappings is recorded by field name. Binding actions name the consumer after the Secret; a consumer
+that is no longer registered is named by its ID. `binding-updated` is a GitOps change to the key
+mappings of an existing binding. The lifecycle of a provider-managed credential (its creation,
+rotation and release by the owning resource), consumer reference admission, GitOps adoption of an
+existing binding and the cleanup of an unregistered consumer's bindings record nothing, and neither
+does detaching a binding that is already gone. A user's binding to a shareable managed credential is
+recorded like any other.
 
 Reading a PostgreSQL connection string is an `Administrators` record written in its own
 transaction, which commits before the response is sent. If the record cannot be written, the
@@ -157,6 +172,10 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
 - `ResourceGroups/ResourceGroupAuditTests`, `RetryResourceDeploymentTests`, `DomainZoneApiTests`,
   `GitOps/ResourceGroupGitOpsAuditTests`, `DomainZoneGitOpsTests` and `HostnameBindingGitOpsTests`:
   tenant-structure actions, unchanged and repeated requests, GitOps actors and lifecycle removal.
+- `SecretIntegrationTests.Accepted_secret_changes_*`, `ResourceConnectionMutationIntegrationTests`,
+  `GitOps/SecretDriftTests`, `FunctionDriftTests`, `ResourceConnectionPlanningTests` and
+  `ConnectionLifecycleGraphTests`: Secret and connection actions, refused and repeated requests,
+  stored documents free of values and key names, consumer timelines, cascades and GitOps actors.
 - `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
   `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
   steps, and one `deletion-requested` record per accepted removal.

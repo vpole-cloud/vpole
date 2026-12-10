@@ -204,6 +204,31 @@ beforeEach(() => {
     if (url.pathname.endsWith('/deployment-targets/available'))
       return json([{ id: 'target', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/bindings')) return json(secret)
+    if (url.pathname.endsWith('/audit-records/resource'))
+      return json({
+        items: [
+          {
+            id: 'audit-1',
+            actionId: 'pole/secret.rotated',
+            occurredAtUtc: '2026-01-01T00:00:00Z',
+            actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+            subjects: [
+              {
+                type: 'pole/secret',
+                id: url.searchParams.get('resourceId'),
+                name: 'api',
+                resourceGroupId: 'group',
+              },
+            ],
+            changes: [
+              { field: 'version', values: { before: '1', after: '2' } },
+              { field: 'keyNames', values: null },
+            ],
+            visibility: 'ResourceReaders',
+          },
+        ],
+        nextCursor: null,
+      })
     return requests.unhandled(input, init)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -344,6 +369,19 @@ it('requires explicit current-version review after a conflict and clears values 
   await click('Overview')
   await click('Rotate values')
   expect(field('Value 1').value).toBe('')
+})
+
+it('shows secret activity with the version change and key names by name only', async () => {
+  await open('Activity')
+  const request = fetchMock.mock.calls
+    .map(([url]) => new URL(String(url), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+    .at(-1)
+  expect(request?.searchParams.get('resourceType')).toBe('pole/secret')
+  expect(request?.searchParams.get('resourceId')).toBe('secret')
+  expect(text()).toContain('Rotated')
+  expect(text()).toContain('ada@example.com')
+  expect(new URLSearchParams(window.location.search).get('section')).toBe('activity')
 })
 
 it('labels bootstrap grants without promising runtime projections', async () => {

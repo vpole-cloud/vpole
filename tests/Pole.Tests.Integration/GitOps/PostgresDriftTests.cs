@@ -86,8 +86,14 @@ public sealed class PostgresDriftTests(
 
         // Prepare records the creation. The first configuration and the repair of the replica count change no
         // recorded field, and the no-op run changes nothing, so none of them adds a record; the run history
-        // keeps the repaired field.
-        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, resource.Id));
+        // keeps the repaired field. The declared credential binding names the cluster as its consumer.
+        var timeline = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, resource.Id);
+        var record = Assert.Single(
+            timeline,
+            item => item.ActionId.StartsWith("pole/postgresql.", StringComparison.Ordinal));
+        Assert.Equal(
+            ["pole/secret.bound"],
+            timeline.Where(item => item != record).Select(item => item.ActionId));
         Assert.Equal("pole/postgresql.created", record.ActionId);
         Assert.Equal("pole/gitops-source", Assert.IsType<AutomationAuditActorRecord>(record.Actor).SourceType);
         Assert.Contains(record.Changes, change => change.Field == "version" && change.Values is not null);
@@ -147,6 +153,7 @@ public sealed class PostgresDriftTests(
                 sourceSecret.Id,
                 sourceSecret.CurrentVersion,
                 new Dictionary<string, string> { ["password"] = "later-source-value" },
+                Data.Actor,
                 default)).Value);
         var versionDocuments = Fixture.Database.GetCollection<BsonDocument>("SecretVersions");
         var versionFilter = new BsonDocument { ["SecretId"] = bootstrap.CredentialId, ["Version"] = prepared.Version };

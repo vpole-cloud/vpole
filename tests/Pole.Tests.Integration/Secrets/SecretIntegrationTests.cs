@@ -35,7 +35,7 @@ using Xunit;
 namespace Pole.Tests.Integration.Secrets;
 
 [Collection(IntegrationTestCollection.Tenant4)]
-public sealed class SecretIntegrationTests(
+public sealed partial class SecretIntegrationTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
@@ -691,6 +691,7 @@ public sealed class SecretIntegrationTests(
         registrations.AddSingleton(Services.GetRequiredService<IResourceRegistrar>());
         registrations.AddSingleton(Services.GetRequiredService<IEnvelopeEncryptionService>());
         registrations.AddSingleton(TimeProvider.System);
+        registrations.AddSingleton(Services.GetRequiredService<AppendTenantAuditRecord>());
         registrations.AddSecretsFeature();
         registrations.AddSingleton<StoreOutboxWrites>((
             _, _,
@@ -705,6 +706,7 @@ public sealed class SecretIntegrationTests(
             "rollback",
             "tests",
             Values(),
+            Data.Actor,
             default));
         Assert.Empty((await Services.GetRequiredService<LoadSecretPage>()(group.TenantId, null, 50, default)).Items);
         Assert.Equal(
@@ -989,6 +991,7 @@ public sealed class SecretIntegrationTests(
             name,
             purpose,
             values,
+            Data.Actor,
             ct)).Value;
 
     private async Task<object?> RotateAsync(
@@ -997,26 +1000,33 @@ public sealed class SecretIntegrationTests(
         long expectedVersion,
         Dictionary<string, string> values,
         CancellationToken ct) =>
-        (await Services.GetRequiredService<PersistRotatedSecret>()(tenantId, id, expectedVersion, values, ct)).Value;
+        (await Services.GetRequiredService<PersistRotatedSecret>()(
+            tenantId,
+            id,
+            expectedVersion,
+            values,
+            Data.Actor,
+            ct)).Value;
 
     private async Task<object?> BindAsync(
         string tenantId,
         string id,
         SecretBinding binding,
         CancellationToken ct) =>
-        (await Services.GetRequiredService<PersistSecretBinding>()(tenantId, id, binding, ct)).Value;
+        (await Services.GetRequiredService<PersistSecretBinding>()(tenantId, id, binding, Data.Actor, ct)).Value;
 
     private async Task<object?> DetachAsync(
         string tenantId,
         string id,
         string bindingId,
         CancellationToken ct) =>
-        (await Services.GetRequiredService<RemoveSecretBinding>()(tenantId, id, bindingId, ct)).Value;
+        (await Services.GetRequiredService<RemoveSecretBinding>()(tenantId, id, bindingId, Data.Actor, ct)).Value;
 
     private async Task<object?> DeleteAsync(
         string tenantId,
         string id,
-        CancellationToken ct) => (await Services.GetRequiredService<DeleteStoredSecret>()(tenantId, id, ct)).Value;
+        CancellationToken ct) =>
+        (await Services.GetRequiredService<DeleteStoredSecret>()(tenantId, id, Data.Actor, ct)).Value;
 
     private async Task<SecretUsage[]> UsageAsync(Secret secret, CancellationToken ct)
     {

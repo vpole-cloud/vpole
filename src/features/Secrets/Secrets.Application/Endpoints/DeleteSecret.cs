@@ -27,7 +27,8 @@ public union DeleteSecretOutcome(
 
 public sealed record DeleteSecretRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteSecretOutcome>, ITenantWriteOperation;
 
 public sealed class DeleteSecretValidator : AbstractValidator<DeleteSecretRequest>
@@ -45,7 +46,7 @@ public sealed class DeleteSecretHandler(
     public async Task<DeleteSecretOutcome> HandleAsync(
         DeleteSecretRequest request,
         CancellationToken cancellationToken = default) =>
-        await persist(request.TenantId, request.Id, cancellationToken) switch
+        await persist(request.TenantId, request.Id, SecretAudit.User(request.User), cancellationToken) switch
         {
             Unit => new SecretDeleted(),
             SecretMissing error => error,
@@ -72,6 +73,7 @@ public static class DeleteSecretEndpoint
                     SecretReferenceRejected error => MapReferenceRejected(error),
                 }))
             .WithName("DeleteSecret")
+            .WithAuditActions(SecretAudit.Deleted)
             .Produces(StatusCodes.Status204NoContent);
 
         return app;

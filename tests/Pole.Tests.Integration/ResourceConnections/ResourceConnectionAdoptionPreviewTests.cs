@@ -150,7 +150,8 @@ public sealed class ResourceConnectionAdoptionPreviewTests(
                     source.WebServiceId,
                     WebServiceResourceDeployment.ResourceType,
                     destination.WebServiceId,
-                    "http"))).Value);
+                    "http"),
+                Data.Actor)).Value);
     }
 
     private static PreviewLifecycleAdoptionRequest Request(ResourceConnection connection)

@@ -5,6 +5,7 @@ using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceConnections.Application.Auditing;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Application.Topology;
@@ -264,6 +265,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
             new BeginResourceConnectionDeletionRequest(
                 request.Authority.TenantId,
                 request.Resource.ResourceId,
+                ResourceConnectionAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 expected,
                 request.Authority),
             session,
@@ -359,7 +361,10 @@ internal sealed class DeclarativeResourceConnectionProvider(
                     return new GitOperationResult(operation.ResourceId, new ConnectionDeclarationUnavailable());
 
                 var result = await creation.CreateAsync(
-                    new CreateResourceConnectionInSession(operation.ResourceId, resolved.Command),
+                    new CreateResourceConnectionInSession(
+                        operation.ResourceId,
+                        resolved.Command,
+                        ResourceConnectionAudit.GitOps(operation.Context.SourceId, operation.Context.RunId)),
                     session,
                     ct);
                 return result switch

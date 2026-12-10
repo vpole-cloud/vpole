@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
+import { ResourceActivity } from '../audit/ResourceActivity'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { useEffect, useState } from 'react'
 import {
@@ -23,7 +24,7 @@ import { Tabs, TabPanel } from '../../ui/Tabs'
 import { SecretBindings, SecretProjections } from './SecretBindings'
 import { SecretValues } from './SecretValues'
 import { useClearOnLeave, useWriteOnlyValues, validateValues } from './useWriteOnlyValues'
-import type { SecretSection } from './workspaceState'
+import { secretType, type SecretSection } from './workspaceState'
 
 export function SecretResourceView({
   id,
@@ -82,7 +83,7 @@ export function SecretResourceView({
   const canWrite = tenant.canManage && secret.lifecycle === 'Active'
   const panel = `secret-${id}`
   const changed = async () => {
-    await origin.invalidate([['secrets']])
+    await origin.invalidate([['secrets'], ['audit-records']])
   }
   return (
     <div>
@@ -122,6 +123,7 @@ export function SecretResourceView({
           { id: 'rotate', label: 'Rotate values' },
           { id: 'bindings', label: 'Bindings' },
           { id: 'projections', label: 'Projections' },
+          { id: 'activity', label: 'Activity' },
         ]}
       />
       <TabPanel id={panel} tabId="overview" activeId={section}>
@@ -221,6 +223,11 @@ export function SecretResourceView({
       <TabPanel id={panel} tabId="projections" activeId={section}>
         {active && section === 'projections' && <SecretProjections secret={secret} />}
       </TabPanel>
+      <TabPanel id={panel} tabId="activity" activeId={section}>
+        {active && section === 'activity' && (
+          <ResourceActivity resourceType={secretType} resourceId={id} />
+        )}
+      </TabPanel>
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
       {deleting && canWrite && !secret.managedBy && !secret.gitOps && (
         <ConfirmationDialog
@@ -239,6 +246,7 @@ export function SecretResourceView({
                     ['resource-groups'],
                     ['overview'],
                     ['search'],
+                    ['audit-records'],
                   ])
                   if (!origin.isCurrent()) return
                   setDeleting(false)

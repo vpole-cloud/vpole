@@ -38,7 +38,8 @@ public sealed record BindSecretBody(
 public sealed record BindSecretRequest(
     [FromRoute] string Id,
     [FromBody] BindSecretBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<BindSecretOutcome>, ITenantWriteOperation;
 
 public sealed class BindSecretValidator : AbstractValidator<BindSecretRequest>
@@ -88,6 +89,7 @@ public sealed class BindSecretHandler(
                     ? new AllSecretDeployments()
                     : new SelectedSecretDeployments(request.Body.DeploymentIds.ToImmutableArray()),
                 request.Body.KeyMappings ?? []),
+            SecretAudit.User(request.User),
             cancellationToken) switch
         {
             Secret secret => SecretMetadata.From(secret),
@@ -117,6 +119,7 @@ public static class BindSecretEndpoint
                     SecretReferenceRejected error => MapReferenceRejected(error),
                 }))
             .WithName("BindSecret")
+            .WithAuditActions(SecretAudit.Bound)
             .Produces<SecretMetadata>();
 
         return app;
