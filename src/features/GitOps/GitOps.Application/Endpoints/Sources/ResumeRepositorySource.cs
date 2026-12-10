@@ -26,7 +26,8 @@ public sealed record ResumeRepositorySourceRequest(
     [FromBody] ResumeRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
+    CurrentUser User
 ) : IMediatorRequest<ResumeRepositorySourceOutcome>, ITenantWriteOperation;
 
 public union ResumeRepositorySourceOutcome(
@@ -58,6 +59,7 @@ public sealed class ResumeRepositorySourceHandler(
         var sourceId = ObjectId.Parse(request.Id).ToString();
         var outcome = await lifecycle.ResumeAsync(
             new ChangeGitSourceActivity(tenantId, sourceId, request.Body.ExpectedRevision, request.CurrentUserId.Value),
+            GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {
@@ -88,6 +90,7 @@ public static class ResumeRepositorySourceEndpoint
                     GitSourceInactive inactive => RepositoryHttpMappings.Map(inactive),
                 }))
             .WithName("ResumeGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.Resumed)
             .Produces<RepositorySourceView>()
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;

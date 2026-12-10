@@ -142,6 +142,7 @@ public sealed class ResourceGroupAdoptionConcurrencyTests(
                         new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                         new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                         TestRepositorySnapshots.DisplayUrl),
+                    TestAuditActors.User,
                     ct)).Value);
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
         var preview = Assert.IsType<GitOperationPreview>(
@@ -158,6 +159,7 @@ public sealed class ResourceGroupAdoptionConcurrencyTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 ct)).Value);
         return source;
     }

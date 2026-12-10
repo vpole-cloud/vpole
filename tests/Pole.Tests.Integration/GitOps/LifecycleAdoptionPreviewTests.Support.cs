@@ -10,6 +10,7 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -35,6 +36,7 @@ public abstract partial class DeclarativePipelineTestBase
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(owner.TenantId, owner.Id), default);
@@ -63,6 +65,7 @@ public abstract partial class DeclarativePipelineTestBase
                         new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                         new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                         TestRepositorySnapshots.DisplayUrl),
+                    TestAuditActors.User,
                     default)).Value);
     }
 

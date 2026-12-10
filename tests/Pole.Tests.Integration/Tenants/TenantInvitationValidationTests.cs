@@ -5,6 +5,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.ASP.Helpers;
 using Pole.Features.Tenants.Application.Invitations;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.Tenants;
@@ -35,11 +36,11 @@ public sealed class TenantInvitationValidationTests
         var body = new InvitationRevisionBody(1);
         Assert.Equal(
             valid,
-            new RevokeTenantInvitationValidator().Validate(new RevokeTenantInvitationRequest(TenantId, id, body, actor, new CurrentUser("test-user", null)))
+            new RevokeTenantInvitationValidator().Validate(new RevokeTenantInvitationRequest(TenantId, id, body, actor, TestAuditActors.CurrentUser))
                 .IsValid);
         Assert.Equal(
             valid,
-            new ResendTenantInvitationValidator().Validate(new ResendTenantInvitationRequest(TenantId, id, body, actor, new CurrentUser("test-user", null)))
+            new ResendTenantInvitationValidator().Validate(new ResendTenantInvitationRequest(TenantId, id, body, actor, TestAuditActors.CurrentUser))
                 .IsValid);
         Assert.Equal(
             valid,
@@ -49,7 +50,7 @@ public sealed class TenantInvitationValidationTests
                         id,
                         new UpdateTenantInvitationBody(TenantRole.Member, 1),
                         actor,
-                        new CurrentUser("test-user", null)))
+                        TestAuditActors.CurrentUser))
                 .IsValid);
     }
 

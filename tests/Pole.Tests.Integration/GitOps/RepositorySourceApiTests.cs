@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
@@ -416,6 +417,13 @@ public sealed class RepositorySourceApiCoreTests(
         var run = await Client.GetFromJsonAsync<RepositoryRunView>(
             $"{Root}/{source.Id}/runs/{applied.Synchronization.LatestRunId}");
         Assert.Equal(blocked.Synchronization.LatestRunId, run!.RetryOfRunId);
+        var retryRecord = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, source.Id),
+            record => record.ActionId == "pole/gitops-source.retry-requested");
+        Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), retryRecord.Actor);
+        Assert.Equal(
+            [new AuditChangeRecord("run", new AuditChangeValuesRecord(null, blocked.Synchronization.LatestRunId))],
+            retryRecord.Changes);
         using var synced = await Sync(source.Id);
         Assert.Equal(HttpStatusCode.Accepted, synced.StatusCode);
         Assert.Equal(nextCommit, (await Read(source.Id))!.Synchronization.FullyAppliedCommit);

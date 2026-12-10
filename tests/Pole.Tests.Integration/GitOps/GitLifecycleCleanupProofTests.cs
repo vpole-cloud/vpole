@@ -247,6 +247,7 @@ public sealed class GitLifecycleCleanupProofTests(
                     context.Source.Id,
                     context.Source.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default);
         var state = await Sources.StateAsync(context.Source.TenantId, context.Source.Id, default);
         await FinalizeChild(context.Children[0]);
@@ -363,6 +364,7 @@ public sealed class GitLifecycleCleanupProofTests(
                     new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                     new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                     "https://example.test/repository"),
+                TestAuditActors.User,
                 default)).Value);
         GitResourceIdentity[] resources =
         [
@@ -407,6 +409,7 @@ public sealed class GitLifecycleCleanupProofTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);

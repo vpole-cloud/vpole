@@ -47,18 +47,25 @@ public sealed class GitSourceLifecycleStore(
     IMongoCollection<GitReconciliationRun> runs,
     IMongoCollection<ManagedDeclaration> inventory,
     GitRepositorySources repositorySources,
-    MongoRunTransaction transactions
+    MongoRunTransaction transactions,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
-    public Task<ChangeGitSourceActivityOutcome> PauseAsync(ChangeGitSourceActivity request, CancellationToken ct) =>
-        ChangeActivityAsync(request, GitSourceActivity.Paused, ct);
+    public Task<ChangeGitSourceActivityOutcome> PauseAsync(
+        ChangeGitSourceActivity request,
+        AuditActor actor,
+        CancellationToken ct) => ChangeActivityAsync(request, GitSourceActivity.Paused, actor, ct);
 
-    public Task<ChangeGitSourceActivityOutcome> ResumeAsync(ChangeGitSourceActivity request, CancellationToken ct) =>
-        ChangeActivityAsync(request, GitSourceActivity.Active, ct);
+    public Task<ChangeGitSourceActivityOutcome> ResumeAsync(
+        ChangeGitSourceActivity request,
+        AuditActor actor,
+        CancellationToken ct) => ChangeActivityAsync(request, GitSourceActivity.Active, actor, ct);
 
+    // Stopping the work of a source that is already paused changes no recorded state.
     private Task<ChangeGitSourceActivityOutcome> ChangeActivityAsync(
         ChangeGitSourceActivity request,
         GitSourceActivity activity,
+        AuditActor actor,
         CancellationToken ct) => transactions.InvokeOutcomeAsync<ChangeGitSourceActivityOutcome>(
         async (tx, token) =>
         {
@@ -108,12 +115,20 @@ public sealed class GitSourceLifecycleStore(
                 cancellationToken: token);
             if (activity == GitSourceActivity.Active)
                 await repositorySources.WakeAsync(next, tx.Session, token);
+            if (source.Activity != activity)
+                await appendAuditRecord(
+                    GitOpsSourceAudit.Record(
+                        activity == GitSourceActivity.Active ? GitOpsSourceAudit.Resumed : GitOpsSourceAudit.Paused,
+                        next,
+                        actor),
+                    tx.Session,
+                    token);
 
             return tx.Commit(next);
         },
         ct);
 
-    public Task<DeleteGitSourceOutcome> DeleteAsync(DeleteGitSource request, CancellationToken ct) =>
+    public Task<DeleteGitSourceOutcome> DeleteAsync(DeleteGitSource request, AuditActor actor, CancellationToken ct) =>
         transactions.InvokeOutcomeAsync<DeleteGitSourceOutcome>(
             async (tx, token) =>
             {
@@ -155,6 +170,10 @@ public sealed class GitSourceLifecycleStore(
                     GitRepositoryFilters.Source(source.TenantId, source.Id),
                     source.Delete(owned),
                     cancellationToken: token);
+                await appendAuditRecord(
+                    GitOpsSourceAudit.Record(GitOpsSourceAudit.Deleted, source, actor),
+                    tx.Session,
+                    token);
                 return tx.Commit(new GitSourceDeletionRecorded());
             },
             ct);

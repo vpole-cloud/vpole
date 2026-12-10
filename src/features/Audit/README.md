@@ -115,6 +115,19 @@ the grant, named by its endpoint; the granted user is stored by ID. Revoking a r
 records nothing. Private Access session issue, redemption, closure and cleanup stay in the
 feature's own `PrivateAccessAudit` records.
 
+GitOps sources requested through the API are recorded with `ResourceReaders` visibility:
+
+| Namespace            | Actions                                                                                                        | Values stored                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `pole/gitops-source` | `created`, `updated`, `deleted`, `paused`, `resumed`, `sync-requested`, `retry-requested`, `preview-confirmed` | `branch`, `manifestDirectory`, `pollIntervalSeconds`, `prune`, `run`, `intent`, `repository` |
+
+A source belongs to the tenant, not a group, and is named by its repository display URL, so its
+records appear in the tenant history. A retry names the run it retries, and a confirmed preview
+its intent and the run it starts; a relocation also records the repository before and after.
+Idempotent replays of creation, Sync, Retry and confirmation, unchanged policies, pausing a paused
+source, deleting a deleted source and creating a preview record nothing. Runs of the source are the
+automation actor of the changes they make in other features.
+
 Reading a PostgreSQL connection string is an `Administrators` record written in its own
 transaction, which commits before the response is sent. If the record cannot be written, the
 request fails with the standard server error and the credential is not returned. The response
@@ -216,6 +229,8 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
   `PrivateAccessGrantApiTests.Revoke_*`: member and invitation actions, the accepting actor,
   unchanged, refused and repeated requests, stored documents free of invitation tokens, and grant
   records outside the session audit.
+- `GitOps/GitOpsSourceAuditTests` and `RepositorySourceApiCoreTests.Retry_*`: source actions, the
+  requesting user, replays, unchanged policies, repeated pause and delete, and preview confirmation.
 - `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
   `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
   steps, and one `deletion-requested` record per accepted removal.

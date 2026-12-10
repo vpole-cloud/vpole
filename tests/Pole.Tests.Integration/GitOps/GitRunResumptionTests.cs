@@ -252,6 +252,7 @@ public sealed class GitRunResumptionTests(
                     new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                     new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                     "https://example.test/repository"),
+                TestAuditActors.User,
                 default)).Value);
         return Assert.IsType<GitWorkClaim>(
             (await Store.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "original", default)).Value);

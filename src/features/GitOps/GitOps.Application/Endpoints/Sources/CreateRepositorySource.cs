@@ -34,7 +34,8 @@ public sealed record CreateRepositorySourceBody(
 public sealed record CreateRepositorySourceRequest(
     [FromBody] CreateRepositorySourceBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
+    CurrentUser User
 ) : IMediatorRequest<CreateRepositorySourceOutcome>, ITenantCreateOperation;
 
 public union CreateRepositorySourceOutcome(
@@ -113,6 +114,7 @@ public sealed class CreateRepositorySourceHandler(
                 new GitSourceAudit(request.CurrentUserId.Value, clock.GetUtcNow().UtcDateTime),
                 granted.DisplayUrl,
                 body.Prune),
+            GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {
@@ -145,6 +147,7 @@ public static class CreateRepositorySourceEndpoint
                     RepositoryTemporarilyUnavailable unavailable => RepositoryHttpMappings.Map(unavailable),
                 }))
             .WithName("CreateGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.Created)
             .Produces<RepositorySourceView>(StatusCodes.Status201Created)
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;

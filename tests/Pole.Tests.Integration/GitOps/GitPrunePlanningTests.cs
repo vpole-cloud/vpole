@@ -171,6 +171,7 @@ public sealed partial class GitPrunePlanningTests(
             (await Services.GetRequiredService<GitLifecyclePreviews>()
                 .ConfirmAsync(
                     new ConfirmLifecyclePreview(new GitSourceIdentity(source.TenantId, source.Id), id, 1, Data.UserId),
+                    TestAuditActors.User,
                     default)).Value);
         Assert.IsType<GitRetryNotAvailable>(
             (await Sources.RetryAsync(
@@ -182,6 +183,7 @@ public sealed partial class GitPrunePlanningTests(
                         "retry",
                         new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
                     run.Id),
+                TestAuditActors.User,
                 default)).Value);
         Assert.Equal(1, await widgets.Documents.CountDocumentsAsync(_ => true));
     }
@@ -210,6 +212,7 @@ public sealed partial class GitPrunePlanningTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
         var run = (await Sources.RunAsync(source.TenantId, source.Id, scheduled.RunId, default))!;
@@ -302,6 +305,7 @@ public sealed partial class GitPrunePlanningTests(
                     new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                     "https://example.test/repo",
                     prune),
+                TestAuditActors.User,
                 default)).Value);
     }
 

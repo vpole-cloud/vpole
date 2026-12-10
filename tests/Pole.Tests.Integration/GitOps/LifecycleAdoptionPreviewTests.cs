@@ -95,6 +95,7 @@ public sealed class LifecycleAdoptionPreviewTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         if (external)
             await Secrets.UpdateOneAsync(

@@ -8,6 +8,7 @@
     </PropertyGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Tests.Integration"/>
+        <ProjectReference Include="../../Audit/Audit.Contracts/Audit.Contracts.csproj"/>
         <ProjectReference Include="../GitOps.Contracts/GitOps.Contracts.csproj"/>
         <ProjectReference Include="../GitOps.Compiler/GitOps.Compiler.csproj"/>
         <ProjectReference Include="../GitOps.Domain/GitOps.Domain.csproj"/>

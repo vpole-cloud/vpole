@@ -27,7 +27,8 @@ public sealed record SyncRepositorySourceRequest(
     [FromBody] SyncRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<SyncRepositorySourceOutcome>, ITenantWriteOperation;
 
 public union SyncRepositorySourceOutcome(
@@ -70,7 +71,10 @@ public sealed class SyncRepositorySourceHandler(
             request.Body.ExpectedRevision,
             request.Body.IdempotencyKey.ToString("D"),
             new GitRunInitiator(GitRunTrigger.Manual, request.CurrentUserId.Value));
-        var outcome = await sources.RequestSyncAsync(command, cancellationToken);
+        var outcome = await sources.RequestSyncAsync(
+            command,
+            GitOpsSourceAudit.User(request.User),
+            cancellationToken);
         return outcome switch
         {
             GitSourceScheduled value => value,
@@ -99,6 +103,7 @@ public static class SyncRepositorySourceEndpoint
                     GitSourceIdempotencyConflict value => RepositoryHttpMappings.Map(value),
                 }))
             .WithName("SyncGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.SyncRequested)
             .Produces<GitSourceScheduled>(StatusCodes.Status202Accepted)
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;

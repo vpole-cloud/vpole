@@ -121,6 +121,7 @@ public sealed class GitRunLeaseTests(
             (await Store.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "first", default)).Value);
         await Sources.ChangePolicyAsync(
             new ChangeGitSourcePolicy(source.TenantId, source.Id, 1, new GitSyncPolicy(TimeSpan.FromMinutes(10))),
+            TestAuditActors.User,
             default);
         Assert.False(await Store.HeartbeatAsync(first.Handle, default));
         Assert.False(await Store.PinAsync(first.Handle, Commit, default));
@@ -152,6 +153,7 @@ public sealed class GitRunLeaseTests(
                     1,
                     Guid.NewGuid().ToString("D"),
                     new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
+                TestAuditActors.User,
                 default);
         Assert.True(await Store.CompleteAsync(claim.Handle, GitRunCompletion.ConfigurationApplied, [], default));
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
@@ -234,8 +236,8 @@ public sealed class GitRunLeaseTests(
             Guid.NewGuid().ToString("D"),
             new GitRunInitiator(GitRunTrigger.Manual, Data.UserId));
         Assert.IsType<GitSourceScheduled>(
-            (await Sources.RetryAsync(new RetryGitSourceCommand(request, first.Run.Id), default)).Value);
-        await Sources.RequestSyncAsync(request with { RequestKey = Guid.NewGuid().ToString("D") }, default);
+            (await Sources.RetryAsync(new RetryGitSourceCommand(request, first.Run.Id), TestAuditActors.User, default)).Value);
+        await Sources.RequestSyncAsync(request with { RequestKey = Guid.NewGuid().ToString("D") }, TestAuditActors.User, default);
         var retry = Assert.IsType<GitWorkClaim>(
             (await Store.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "retry", default)).Value);
         Assert.Equal(first.Run.Id, retry.Run.RetryOfRunId);
@@ -325,5 +327,6 @@ public sealed class GitRunLeaseTests(
                 new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                 new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                 "https://example.test/repository"),
+            TestAuditActors.User,
             default)).Value);
 }

@@ -8,6 +8,7 @@ using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -46,6 +47,7 @@ public sealed partial class GitPrunePlanningTests
                         preview.Id,
                         preview.Revision,
                         Data.UserId),
+                    TestAuditActors.User,
                     default)).Value);
         await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
         var completed = (await Sources.RunAsync(source.TenantId, source.Id, scheduled.RunId, default))!;
@@ -70,6 +72,7 @@ public sealed partial class GitPrunePlanningTests
                 source.Revision,
                 "same-sha-after-retention",
                 new GitRunInitiator(GitRunTrigger.Poll, null)),
+            TestAuditActors.User,
             default);
         Assert.IsType<GitSourceScheduled>(requested.Value);
         await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
@@ -103,6 +106,7 @@ public sealed partial class GitPrunePlanningTests
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         Assert.Equal(0, widgets.ApplyCalls);
         Assert.Equal(1, await widgets.Documents.CountDocumentsAsync(_ => true));

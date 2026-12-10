@@ -50,6 +50,7 @@ public static class GitOpsFeature
             .ValidateOnStart();
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<GitOpsWorkerOptions>>().Value);
         services.AddScoped<RepositoryProviderRegistry>();
+        services.AddSingleton(GitOpsSourceAudit.Actions);
         services.AddScoped<GitRepositorySources>();
         services.AddScoped<GitSourceLifecycleStore>();
         services.AddScoped<GitSourceScheduling>();

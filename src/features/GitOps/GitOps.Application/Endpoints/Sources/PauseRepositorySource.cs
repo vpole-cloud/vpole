@@ -26,7 +26,8 @@ public sealed record PauseRepositorySourceRequest(
     [FromBody] PauseRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
+    CurrentUser User
 ) : IMediatorRequest<PauseRepositorySourceOutcome>, ITenantWriteOperation;
 
 public union PauseRepositorySourceOutcome(
@@ -58,6 +59,7 @@ public sealed class PauseRepositorySourceHandler(
         var sourceId = ObjectId.Parse(request.Id).ToString();
         var outcome = await lifecycle.PauseAsync(
             new ChangeGitSourceActivity(tenantId, sourceId, request.Body.ExpectedRevision, request.CurrentUserId.Value),
+            GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {
@@ -88,6 +90,7 @@ public static class PauseRepositorySourceEndpoint
                     GitSourceInactive inactive => RepositoryHttpMappings.Map(inactive),
                 }))
             .WithName("PauseGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.Paused)
             .Produces<RepositorySourceView>()
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;

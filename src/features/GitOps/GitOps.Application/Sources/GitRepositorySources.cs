@@ -22,7 +22,8 @@ public sealed class GitRepositorySources(
     IMongoCollection<GitReconciliationRun> runs,
     IMongoCollection<GitSourceRequestReceipt> requests,
     MongoRunTransaction transactions,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<RepositorySource?> LoadAsync(
@@ -43,6 +44,7 @@ public sealed class GitRepositorySources(
 
     public async Task<CreateGitRepositorySourceOutcome> CreateAsync(
         CreateGitRepositorySource request,
+        AuditActor actor,
         CancellationToken ct)
     {
         var hash = Hash(new { request.Repository, request.Sync, request.Prune });
@@ -80,6 +82,7 @@ public sealed class GitRepositorySources(
                     await sources.InsertOneAsync(tx.Session, candidate, cancellationToken: token);
                     await states.InsertOneAsync(tx.Session, state, cancellationToken: token);
                     await WakeAsync(candidate, tx.Session, token);
+                    await appendAuditRecord(GitOpsSourceAudit.CreatedRecord(candidate, actor), tx.Session, token);
                     return tx.Commit(candidate);
                 },
                 ct);
@@ -95,9 +98,12 @@ public sealed class GitRepositorySources(
         }
     }
 
-    public async Task<RequestGitSourceSyncOutcome> RequestSyncAsync(GitSourceCommand request, CancellationToken ct)
+    public async Task<RequestGitSourceSyncOutcome> RequestSyncAsync(
+        GitSourceCommand request,
+        AuditActor actor,
+        CancellationToken ct)
     {
-        var outcome = await RequestAsync(request, null, ct);
+        var outcome = await RequestAsync(request, null, actor, ct);
         return outcome switch
         {
             GitSourceScheduled scheduled => scheduled,
@@ -110,12 +116,15 @@ public sealed class GitRepositorySources(
         };
     }
 
-    public Task<RetryGitSourceOutcome> RetryAsync(RetryGitSourceCommand request, CancellationToken ct) =>
-        RequestAsync(request.Source, request.RunId, ct);
+    public Task<RetryGitSourceOutcome> RetryAsync(
+        RetryGitSourceCommand request,
+        AuditActor actor,
+        CancellationToken ct) => RequestAsync(request.Source, request.RunId, actor, ct);
 
     private async Task<RetryGitSourceOutcome> RequestAsync(
         GitSourceCommand request,
         string? retryOfRunId,
+        AuditActor actor,
         CancellationToken ct)
     {
         var key = $"{request.TenantId}/{request.SourceId}/{request.RequestKey}";
@@ -209,6 +218,12 @@ public sealed class GitRepositorySources(
                             now),
                         cancellationToken: token);
                     await WakeAsync(source, tx.Session, token);
+                    await appendAuditRecord(
+                        retryOfRunId is null
+                            ? GitOpsSourceAudit.Record(GitOpsSourceAudit.SyncRequested, source, actor)
+                            : GitOpsSourceAudit.RetryRequestedRecord(source, retryOfRunId, actor),
+                        tx.Session,
+                        token);
                     return tx.Commit(new GitSourceScheduled(source.Id, next.RequestedGeneration));
                 },
                 ct);
@@ -226,7 +241,10 @@ public sealed class GitRepositorySources(
         }
     }
 
-    public Task<ChangeGitSourcePolicyOutcome> ChangePolicyAsync(ChangeGitSourcePolicy request, CancellationToken ct) =>
+    public Task<ChangeGitSourcePolicyOutcome> ChangePolicyAsync(
+        ChangeGitSourcePolicy request,
+        AuditActor actor,
+        CancellationToken ct) =>
         transactions.InvokeOutcomeAsync<ChangeGitSourcePolicyOutcome>(
             async (tx, token) =>
             {
@@ -290,6 +308,7 @@ public sealed class GitRepositorySources(
                     cancellationToken: token);
                 if (next.Activity == GitSourceActivity.Active)
                     await WakeAsync(next, tx.Session, token);
+                await appendAuditRecord(GitOpsSourceAudit.UpdatedRecord(source, next, actor), tx.Session, token);
                 return tx.Commit(next);
             },
             ct);

@@ -139,6 +139,7 @@ public sealed partial class GitLifecyclePreviewProjectionTests(
                     new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                     new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                     "https://example.test/source"),
+                TestAuditActors.User,
                 default)).Value);
     }
 
@@ -192,6 +193,7 @@ public sealed partial class GitLifecyclePreviewProjectionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);

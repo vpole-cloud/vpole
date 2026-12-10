@@ -91,6 +91,7 @@ public sealed class SecretAdoptionExecutionTests(
                     new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                     new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                     TestRepositorySnapshots.DisplayUrl),
+                TestAuditActors.User,
                 default)).Value);
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
         var preview = Assert.IsType<GitOperationPreview>(
@@ -107,6 +108,7 @@ public sealed class SecretAdoptionExecutionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         if (scopeChanged)
             await DbContext.IsolationScopes.UpdateOneAsync(
