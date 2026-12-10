@@ -273,8 +273,16 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
     }))
   }
   api.on('GET', '/api/v1/audit-records/resource', (request) => {
-    const service = services.find((item) => item.id === request.query.get('resourceId'))
-    return { body: { items: service ? [auditRecord(service)] : [], nextCursor: null } }
+    const id = request.query.get('resourceId')
+    const service = services.find((item) => item.id === id)
+    const items = service
+      ? [auditRecord(service)]
+      : id === group.id
+        ? [groupAuditRecord(group)]
+        : id === domainZone.id
+          ? [domainZoneAuditRecord]
+          : []
+    return { body: { items, nextCursor: null } }
   })
   api.json('GET', '/api/v1/compute-profiles/available', [])
   api.json('GET', '/api/v1/deployment-targets/available', [])
@@ -409,6 +417,41 @@ export const storageProfile = {
   tenantAccess: { mode: 'AllTenants', tenantIds: [] as string[] },
   sizeLimits: { minSizeGb: 1, maxSizeGb: 500 },
   revision: 1,
+}
+
+/** An isolation scope created in `group`; scope records appear on the group's timeline. */
+export const groupAuditRecord = (group: { id: string; name: string }) => ({
+  id: `${group.id}-audit-1`,
+  actionId: 'pole/resource-group.isolation-scope-created',
+  occurredAtUtc: created,
+  actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+  subjects: [
+    { type: 'pole/resource-group', id: group.id, name: group.name, resourceGroupId: group.id },
+    {
+      type: 'pole/isolation-scope',
+      id: `${group.id}-scope`,
+      name: 'edge-' + 'regional-'.repeat(3) + 'scope',
+      resourceGroupId: group.id,
+    },
+  ],
+  changes: [],
+  visibility: 'ResourceReaders',
+})
+
+/** The reservation of `domainZone`, with its long domain as a recorded value. */
+export const domainZoneAuditRecord = {
+  id: `${domainZone.id}-audit-1`,
+  actionId: 'pole/domain-zone.created',
+  occurredAtUtc: created,
+  actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+  subjects: [
+    { type: 'pole/domain-zone', id: domainZone.id, name: domainZone.domain, resourceGroupId: null },
+  ],
+  changes: [
+    { field: 'domain', values: { before: null, after: domainZone.domain } },
+    { field: 'label', values: { before: null, after: domainZone.label } },
+  ],
+  visibility: 'ResourceReaders',
 }
 
 /** An accepted image tag change of `service` by ada; `changes` vary the action, actor or fields. */

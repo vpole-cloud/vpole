@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
 using Pole.Features.GitOps.Primitives;
@@ -83,6 +84,30 @@ public sealed class HostnameBindingGitOpsGlobalTests(
         Assert.Equal(events, await BusinessEvents());
         Assert.Equal(releaseCount + 2, await Releases());
 
+        // The accepting run and the repairing run add the hostname; the no-op runs record nothing.
+        var hostnameRecords = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id))
+            .Where(record => record.ActionId == "pole/web-service.hostname-added")
+            .ToList();
+        Assert.Equal(2, hostnameRecords.Count);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, accepted.Context.RunId, null),
+            hostnameRecords[0].Actor);
+        Assert.All(
+            hostnameRecords,
+            record =>
+            {
+                Assert.Equal(
+                    [new AuditChangeRecord("hostname", new AuditChangeValuesRecord(null, binding.Hostname))],
+                    record.Changes);
+                Assert.Equal(
+                    new AuditSubjectRecord(
+                        "pole/resource-deployment",
+                        binding.ResourceDeploymentId,
+                        TestData.DefaultDeploymentTargetId,
+                        service.ResourceGroupId),
+                    record.Subjects[1]);
+            });
+
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(workload, workloadSource)).Status);
         Assert.Contains(
             binding.Hostname,
@@ -105,6 +130,19 @@ public sealed class HostnameBindingGitOpsGlobalTests(
             session);
         Assert.IsType<CustomHostnameBindingGitOwned>(delete.Value);
         await session.AbortTransactionAsync();
+
+        var removal = await ConfirmRemovalAsync(DomainZoneSnapshot(), "remove-binding");
+        Assert.DoesNotContain(
+            binding.Hostname,
+            (await DbContext.ResourceDeployments.Find(item => item.Id == placement.Id).SingleAsync()).ResolvedPlacement
+            .Ingress!.Hostnames);
+        var removed = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id),
+            record => record.ActionId == "pole/web-service.hostname-removed");
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, removal.Id, null), removed.Actor);
+        Assert.Equal(
+            [new AuditChangeRecord("hostname", new AuditChangeValuesRecord(binding.Hostname, null))],
+            removed.Changes);
     }
 
     [Fact]

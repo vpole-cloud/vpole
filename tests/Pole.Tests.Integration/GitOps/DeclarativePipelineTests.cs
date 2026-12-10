@@ -536,7 +536,8 @@ public sealed class DeclarativePipelineCoreTests(
             new UpdateResourceGroupRequest(
                 current.ResourceGroupId,
                 new UpdateResourceGroupRequestBody("manual change", []),
-                current.TenantId));
+                current.TenantId,
+                Data.User));
         var groupError = Assert.IsType<UpdateResourceGroupError>(groupUpdate.AssertHandlerOutcome().Value);
         Assert.Equal(
             ResourceGroupRevisionConflictReason.GitOwnedConfiguration,

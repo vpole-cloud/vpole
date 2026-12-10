@@ -16,8 +16,11 @@ import { Button, ConfirmationDialog, EmptyState, Notice } from '../../ui/compone
 import { TabPanel, Tabs } from '../../ui/Tabs'
 import type { ResourceGroup } from '../../types'
 import { GroupResources } from './GroupResources'
+import { ResourceActivity } from '../audit/ResourceActivity'
 import { groupInterests } from '../../realtime/resourceInterests'
 import type { GroupSection } from './workspaceState'
+
+const resourceGroupType = 'pole/resource-group'
 
 export function GroupResourceView({
   id,
@@ -119,6 +122,7 @@ export function GroupResourceView({
           { id: 'resources', label: 'Resources' },
           { id: 'operations', label: 'Operations' },
           { id: 'configuration', label: 'Configuration' },
+          { id: 'activity', label: 'Activity' },
         ]}
       />
       <TabPanel id={panelId} tabId="resources" activeId={section}>
@@ -161,7 +165,13 @@ export function GroupResourceView({
               onSubmit={async (input) => {
                 const updated = await manager.update(id, input)
                 if (!updated || !origin.isCurrent()) return
-                await details.refreshAfterWrite()
+                await Promise.all([
+                  details.refreshAfterWrite(),
+                  origin.session.client.invalidateQueries({
+                    queryKey: origin.key(['audit-records']),
+                    refetchType: 'active',
+                  }),
+                ])
                 if (!origin.isCurrent()) return
                 onChanged()
                 notifications.publish(`Metadata saved for ${group.name}.`)
@@ -176,6 +186,11 @@ export function GroupResourceView({
               }
             />
           ))}
+      </TabPanel>
+      <TabPanel id={panelId} tabId="activity" activeId={section}>
+        {active && section === 'activity' && (
+          <ResourceActivity resourceType={resourceGroupType} resourceId={id} />
+        )}
       </TabPanel>
       {discarding && (
         <ConfirmationDialog

@@ -21,7 +21,11 @@ public sealed class IntegrationTestData(
 
     public CreateResourceGroupRequest CreateResourceGroupRequest(
         string name = "alpha",
-        string description = "primary group") => TestData.CreateResourceGroupRequest(TenantId, name, description);
+        string description = "primary group") => TestData.CreateResourceGroupRequest(
+        TenantId,
+        User,
+        name,
+        description);
 
     public CreateWebServiceRequest CreateWebServiceRequest(
         string resourceGroupId,

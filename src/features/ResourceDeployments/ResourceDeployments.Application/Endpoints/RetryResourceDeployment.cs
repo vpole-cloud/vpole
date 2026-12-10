@@ -9,10 +9,13 @@ using Microsoft.AspNetCore.Routing;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceDeployments.Application.Auditing;
 using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -52,13 +55,16 @@ public delegate Task<RetryResourceDeploymentOutcome> RetryResourceDeployment(
 public sealed record RetryResourceDeploymentRequest(
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId,
+    CurrentUser User,
     [FromQuery] long? ExpectedRevision = null,
     [FromQuery] string? ExpectedOperation = null
 ) : IMediatorRequest<RetryResourceDeploymentOutcome>, ITenantWriteOperation;
 
 public sealed class RetryResourceDeploymentHandler(
     RunMongoOutcomeTransaction<RetryResourceDeploymentOutcome> runMongoTransaction,
-    RetryResourceDeployment retryResourceDeployment
+    RetryResourceDeployment retryResourceDeployment,
+    LoadResourceRegistrationPlanningSnapshot loadRegistration,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<RetryResourceDeploymentRequest, RetryResourceDeploymentOutcome>
 {
     public Task<RetryResourceDeploymentOutcome> HandleAsync(
@@ -66,20 +72,53 @@ public sealed class RetryResourceDeploymentHandler(
         CancellationToken cancellationToken = default) => runMongoTransaction(
         async (transaction, ct) =>
         {
+            var operation = Enum.Parse<ResourceDeploymentOperation>(request.ExpectedOperation!);
             var result = await retryResourceDeployment(
                 request.TenantId,
                 request.DeploymentId,
                 request.ExpectedRevision!.Value,
-                Enum.Parse<ResourceDeploymentOperation>(request.ExpectedOperation!),
+                operation,
                 transaction.Session,
                 ct);
             return result switch
             {
-                ResourceDeploymentDto deployment => transaction.Commit(deployment),
+                ResourceDeploymentDto deployment => transaction.Commit(
+                    await RecordAsync(request, deployment, operation, transaction.Session, ct)),
                 RetryResourceDeploymentError error => Abort(transaction, error),
             };
         },
         cancellationToken);
+
+    private async Task<ResourceDeploymentDto> RecordAsync(
+        RetryResourceDeploymentRequest request,
+        ResourceDeploymentDto deployment,
+        ResourceDeploymentOperation operation,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var owner = await loadRegistration(
+            new LoadRegisteredResourceRequest(
+                request.TenantId,
+                ResourceTypeId.Create(deployment.ResourceType),
+                deployment.ResourceId),
+            session,
+            ct);
+        await appendAuditRecord(
+            ResourceDeploymentAudit.RetryRecord(
+                request.TenantId,
+                deployment,
+                owner?.Resource,
+                operation switch
+                {
+                    ResourceDeploymentOperation.Apply => "apply",
+                    ResourceDeploymentOperation.Delete => "delete",
+                    _ => throw new InvalidOperationException($"Unsupported deployment operation '{operation}'."),
+                },
+                ResourceDeploymentAudit.User(request.User)),
+            session,
+            ct);
+        return deployment;
+    }
 
     private static MongoTransactionDecision<RetryResourceDeploymentOutcome> Abort(
         MongoTransactionContext<RetryResourceDeploymentOutcome> transaction,
@@ -114,6 +153,7 @@ public static class RetryResourceDeploymentEndpoint
                     });
                 })
             .WithName("RetryResourceDeployment")
+            .WithAuditActions(ResourceDeploymentAudit.Retried)
             .WithSummary("Requests another attempt for a failed resource deployment.")
             .Produces<ResourceDeploymentDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status404NotFound)

@@ -30,6 +30,10 @@ retry eligibility. This is current durable state, not an audit history. Closing 
 stops observation without cancelling server work. Builds and releases retain their own feature
 state and are displayed separately in the WebService Operations section.
 
+An accepted retry through `POST /resource-deployments/{deploymentId}/retry` appends one
+`pole/resource-deployment.retried` audit record in the same transaction, naming the owning
+resource and the deployment (see the [Audit README](../Audit/README.md)).
+
 `GET /resource-deployments/{deploymentId}/observation` resolves only that tenant-owned persisted
 placement. Providers contribute `IResourceDeploymentObserver` through a validated descriptor
 catalog; the platform never switches on built-in resource types. WebServices select Deployments,

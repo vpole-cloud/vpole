@@ -36,6 +36,7 @@ public static class CreateResourceGroup
                     });
                 })
             .WithName("CreateResourceGroup")
+            .WithAuditActions(ResourceGroupAudit.Created)
             .WithSummary("Creates a new resource group.")
             .WithDescription("Creates a new resource group with the specified details.")
             .Produces<ResourceGroupDto>(StatusCodes.Status201Created);
@@ -46,7 +47,8 @@ public static class CreateResourceGroup
 
 public sealed record CreateResourceGroupRequest(
     [FromBody] CreateResourceGroupRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateResourceGroupOutcome>, ITenantCreateOperation;
 
 public union CreateResourceGroupOutcome(ResourceGroupDto, ResourceGroupNameAlreadyExists);
@@ -78,7 +80,11 @@ public sealed class CreateResourceGroupHandler(
             request.TenantId,
             resourceGroup.Id,
             new IsolationScopeFactory.CreateOptions(resourceGroup.DefaultIsolationScopeId, resourceGroup.CreatedAtUtc));
-        var persisted = await persistCreatedResourceGroup(resourceGroup, defaultScope, cancellationToken);
+        var persisted = await persistCreatedResourceGroup(
+            resourceGroup,
+            defaultScope,
+            ResourceGroupAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             ResourceGroup value => value.ToDto(resourceCount: 0),

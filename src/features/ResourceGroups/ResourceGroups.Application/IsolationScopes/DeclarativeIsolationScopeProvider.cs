@@ -29,7 +29,8 @@ internal sealed class DeclarativeIsolationScopeProvider(
     FenceResourceGroupPlanningSnapshot fenceGroup,
     StoreOutboxWrites outbox,
     TimeProvider clock,
-    MongoBeginIsolationScopeDeletion deletion
+    MongoBeginIsolationScopeDeletion deletion,
+    AppendTenantAuditRecord appendAuditRecord
 ) : ITransactionalDeclarativeResourceProvider, IDeclarativeResourceLifecycleProvider,
     IDeclarativeAdoptionPreviewProvider
 {
@@ -123,6 +124,7 @@ internal sealed class DeclarativeIsolationScopeProvider(
                 request.Authority.TenantId,
                 current.ResourceGroupId,
                 current.Id,
+                ResourceGroupAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority),
             session,
             cancellationToken);
@@ -237,6 +239,18 @@ internal sealed class DeclarativeIsolationScopeProvider(
                 }
 
                 await outbox(session, [OutboxWrite.Create(created.ToCreatedEvent())], ct);
+                var group = await groups.Find(
+                        session,
+                        ResourceGroupFilters.ByTenantAndId(parent.TenantId, parent.ResourceGroupId))
+                    .SingleAsync(ct);
+                await appendAuditRecord(
+                    ResourceGroupAudit.ScopeRecord(
+                        group,
+                        created,
+                        ResourceGroupAudit.IsolationScopeCreated,
+                        ResourceGroupAudit.GitOps(operation.Context.SourceId, operation.Context.RunId)),
+                    session,
+                    ct);
                 return new GitOperationResult(operation.ResourceId, Changed: true);
             },
             cancellationToken);

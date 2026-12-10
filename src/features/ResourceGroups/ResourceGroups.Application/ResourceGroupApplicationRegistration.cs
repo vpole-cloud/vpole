@@ -176,6 +176,7 @@ public static class ResourceGroupApplicationRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadRuntimeCell, LoadRuntimeCell>(implementation => implementation.InvokeAsync);
         services.AddCapability<MongoLoadRuntimeCells, LoadRuntimeCells>(implementation => implementation.InvokeAsync);
+        services.AddSingleton(ResourceGroupAudit.Actions);
         services.AddCapability<MongoPersistCreatedResourceGroup, PersistCreatedResourceGroup>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoPersistUpdatedResourceGroup, PersistUpdatedResourceGroup>(implementation =>

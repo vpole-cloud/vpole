@@ -4,10 +4,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.ResourceDeployments.Application.Endpoints;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceDeployments.Events;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -48,6 +50,7 @@ public sealed class RetryResourceDeploymentTests(
             new RetryResourceDeploymentRequest(
                 DeploymentId,
                 OtherTenantId,
+                Data.User,
                 deployment.Revision,
                 deployment.DesiredOperation.ToString()));
 
@@ -57,6 +60,7 @@ public sealed class RetryResourceDeploymentTests(
         Assert.Equal(deployment.Revision, persisted.Revision);
         Assert.IsType<FailedResourceDeploymentState>(persisted.State);
         Assert.Equal(0, await DbContext.OutboxMessages.CountDocumentsAsync(CaseOutbox));
+        Assert.Empty(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
     }
 
     [Fact]
@@ -69,6 +73,7 @@ public sealed class RetryResourceDeploymentTests(
             new RetryResourceDeploymentRequest(
                 DeploymentId,
                 TenantId,
+                Data.User,
                 deployment.Revision,
                 deployment.DesiredOperation.ToString()));
 
@@ -78,6 +83,7 @@ public sealed class RetryResourceDeploymentTests(
         Assert.Equal(deployment.Revision, persisted.Revision);
         Assert.IsType<FailedResourceDeploymentState>(persisted.State);
         Assert.Equal(0, await DbContext.OutboxMessages.CountDocumentsAsync(CaseOutbox));
+        Assert.Empty(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
     }
 
     [Fact]
@@ -90,6 +96,7 @@ public sealed class RetryResourceDeploymentTests(
             new RetryResourceDeploymentRequest(
                 DeploymentId,
                 TenantId,
+                Data.User,
                 deployment.Revision,
                 deployment.DesiredOperation.ToString()));
 
@@ -106,6 +113,50 @@ public sealed class RetryResourceDeploymentTests(
         Assert.Equal(
             ResourceDeploymentPendingKey.Apply(DeploymentId, deployment.DesiredGeneration),
             message.PendingKey);
+
+        // The owner is not registered in this case, so the record names it by its ID.
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
+        Assert.Equal("pole/resource-deployment.retried", record.ActionId);
+        Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
+        Assert.Equal(
+            [
+                new AuditSubjectRecord(TestResourceType.Value, ResourceId, ResourceId, ResourceGroupId),
+                new AuditSubjectRecord("pole/resource-deployment", DeploymentId, TargetId, ResourceGroupId),
+            ],
+            record.Subjects);
+        Assert.Equal(
+            [new AuditChangeRecord("operation", new AuditChangeValuesRecord(null, "apply"))],
+            record.Changes);
+    }
+
+    [Fact]
+    public async Task Retry_names_a_registered_owner_by_its_display_name()
+    {
+        var deployment = CreateFailedDeployment(retryable: true);
+        await DbContext.ResourceDeployments.InsertOneAsync(deployment);
+        await DbContext.ResourceRegistrations.InsertOneAsync(
+            ResourceRegistrationFactory.Create(
+                TenantId,
+                ResourceGroupId,
+                TestResourceType,
+                ResourceId,
+                "orders-cache",
+                owningPluginId: null,
+                new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), CreatedAtUtc)));
+
+        var result = await Mediator.Send(
+            new RetryResourceDeploymentRequest(
+                DeploymentId,
+                TenantId,
+                Data.User,
+                deployment.Revision,
+                deployment.DesiredOperation.ToString()));
+
+        AssertRetrySuccess(result);
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
+        Assert.Equal(
+            new AuditSubjectRecord(TestResourceType.Value, ResourceId, "orders-cache", ResourceGroupId),
+            record.Subjects[0]);
     }
 
     [Fact]
@@ -135,12 +186,14 @@ public sealed class RetryResourceDeploymentTests(
             new RetryResourceDeploymentRequest(
                 DeploymentId,
                 TenantId,
+                Data.User,
                 staleRevision ? deployment.Revision + 1 : deployment.Revision,
                 staleRevision ? "Apply" : "Delete"));
         AssertRetryError<ResourceDeploymentRetryConflict>(result);
         Assert.Equal(deployment.Revision, (await LoadDeploymentAsync()).Revision);
         Assert.IsType<FailedResourceDeploymentState>((await LoadDeploymentAsync()).State);
         Assert.Equal(0, await DbContext.OutboxMessages.CountDocumentsAsync(CaseOutbox));
+        Assert.Empty(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
     }
 
     private Task<ResourceDeployment> LoadDeploymentAsync() => DbContext.ResourceDeployments

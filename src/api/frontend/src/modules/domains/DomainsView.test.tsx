@@ -246,6 +246,28 @@ beforeEach(() => {
       )
     if (url.pathname.endsWith('/resource-groups/group'))
       return json({ id: 'group', name: 'Production' })
+    if (url.pathname.endsWith('/audit-records/resource'))
+      return json({
+        items: [
+          {
+            id: 'audit-zone',
+            actionId: 'pole/domain-zone.created',
+            occurredAtUtc: '2026-01-01T00:00:00Z',
+            actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+            subjects: [
+              {
+                type: 'pole/domain-zone',
+                id: url.searchParams.get('resourceId'),
+                name: 'company',
+                resourceGroupId: null,
+              },
+            ],
+            changes: [{ field: 'label', values: { before: null, after: 'company' } }],
+            visibility: 'ResourceReaders',
+          },
+        ],
+        nextCursor: null,
+      })
     if (url.pathname.endsWith('/deployments/failed/hostnames')) return json([])
     if (url.pathname.endsWith('/deployments/dep/hostnames')) {
       if (init?.method === 'POST' && attachFails)
@@ -400,6 +422,23 @@ it('separates create and ownership, links resource/group and shows target failur
   expect(
     fetchMock.mock.calls.some(([url]) => String(url).includes('pageNumber=2&pageSize=25')),
   ).toBe(true)
+})
+
+it('shows zone activity from the zone timeline', async () => {
+  await render()
+  await click(zone.domain)
+  await click('Activity')
+  const request = fetchMock.mock.calls
+    .map(([url]) => new URL(String(url), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+    .at(-1)
+  expect(request?.searchParams.get('resourceType')).toBe('pole/domain-zone')
+  expect(request?.searchParams.get('resourceId')).toBe(zone.id)
+  expect(text()).toContain('label set to company')
+  const owners = [...container.querySelectorAll('h2')].find(
+    (item) => item.textContent === 'Hostname owners',
+  )!
+  expect(visible(owners)).toBe(false)
 })
 
 it('retains a dirty reservation across workspace tabs and exposes safe conflict guidance', async () => {

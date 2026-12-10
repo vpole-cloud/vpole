@@ -19,7 +19,8 @@ namespace Pole.Features.ResourceGroups.Application.Endpoints;
 public sealed record RetryRuntimeCellRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string CellId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RetryRuntimeCellOutcome>, ITenantWriteOperation;
 
 public union RetryRuntimeCellError(
@@ -41,6 +42,7 @@ public sealed class RetryRuntimeCellHandler(
             request.TenantId,
             request.ResourceGroupId,
             request.CellId,
+            ResourceGroupAudit.User(request.User),
             cancellationToken);
         return retried switch
         {
@@ -79,6 +81,7 @@ public static class RetryRuntimeCellEndpoint
                     });
                 })
             .WithName("RetryRuntimeCell")
+            .WithAuditActions(ResourceGroupAudit.RuntimeCellRetried)
             .WithSummary("Requests another attempt for a failed runtime cell.")
             .Produces<RuntimeCellDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status404NotFound)

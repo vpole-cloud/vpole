@@ -38,6 +38,7 @@ public static class UpdateResourceGroup
                     });
                 })
             .WithName("UpdateResourceGroup")
+            .WithAuditActions(ResourceGroupAudit.Updated)
             .WithSummary("Updates a resource group by its ID.")
             .WithDescription("Updates the resource group's metadata while preserving its ownership identity.")
             .Produces<ResourceGroupDto>()
@@ -51,7 +52,8 @@ public static class UpdateResourceGroup
 public sealed record UpdateResourceGroupRequest(
     [FromRoute] string Id,
     [FromBody] UpdateResourceGroupRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateResourceGroupOutcome>, ITenantWriteOperation;
 
 public union UpdateResourceGroupError(ResourceGroupNotFound, ResourceGroupRevisionConflict);
@@ -85,7 +87,12 @@ public sealed class UpdateResourceGroupHandler(
             timeProvider.GetUtcNow().UtcDateTime);
         var changes = GetChanges(resourceGroup, updated);
 
-        var persisted = await persistUpdatedResourceGroup(resourceGroup, updated, changes, cancellationToken);
+        var persisted = await persistUpdatedResourceGroup(
+            resourceGroup,
+            updated,
+            changes,
+            ResourceGroupAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             ResourceGroup success => success.ToDto(

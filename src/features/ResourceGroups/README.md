@@ -40,6 +40,12 @@ in the resource owner's transaction. Repeated no-ops and typed conflicts emit no
 realtime consumers translate committed events into group and workspace-inventory invalidations;
 HTTP remains authoritative for names, counts and resource details.
 
+Accepted group creation, metadata changes and deletion requests and isolation-scope creation and
+deletion requests, from the API or GitOps, and runtime-cell retries from the API append one
+`pole/resource-group` audit record in the same transaction. Repeated deletion requests and the
+automatic deletion, finalization and recovery work record nothing (see the
+[Audit README](../Audit/README.md)).
+
 ## RuntimeCell deletion progress
 
 An owned namespace that still exists after DELETE leaves its RuntimeCell in `Deleting` at the

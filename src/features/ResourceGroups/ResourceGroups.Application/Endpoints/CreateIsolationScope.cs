@@ -21,7 +21,8 @@ namespace Pole.Features.ResourceGroups.Application.Endpoints;
 public sealed record CreateIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromBody] CreateIsolationScopeRequestBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateIsolationScopeOutcome>, ITenantCreateOperation;
 
 public union CreateIsolationScopeError(
@@ -63,7 +64,11 @@ public sealed class CreateIsolationScopeHandler(
             {
                 CreatedAtUtc = timeProvider.GetUtcNow().UtcDateTime,
             });
-        var persisted = await persistCreatedIsolationScope(resourceGroup, scope, cancellationToken);
+        var persisted = await persistCreatedIsolationScope(
+            resourceGroup,
+            scope,
+            ResourceGroupAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             IsolationScope success => success.ToDto(),
@@ -119,6 +124,7 @@ public static class CreateIsolationScopeEndpoint
                     });
                 })
             .WithName("CreateIsolationScope")
+            .WithAuditActions(ResourceGroupAudit.IsolationScopeCreated)
             .WithSummary("Creates an additional isolation scope.")
             .Produces<IsolationScopeDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)

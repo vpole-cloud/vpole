@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.ASP.Helpers;
 using Pole.Features.ResourceGroups.Application.Endpoints;
 using Xunit;
 
@@ -17,7 +18,8 @@ public sealed class GitOpsConsoleFixtureTests
         var result = new CreateResourceGroupValidator().Validate(
             new CreateResourceGroupRequest(
                 new CreateResourceGroupRequestBody(name, "Manual console adoption", ImmutableHashSet<string>.Empty),
-                "507f1f77bcf86cd799439011"));
+                "507f1f77bcf86cd799439011",
+                new CurrentUser("validation-user", null)));
 
         Assert.True(
             result.IsValid,

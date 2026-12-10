@@ -76,3 +76,8 @@ own GitOps ownership. The ordinary dependency cleanup remains available as a saf
 
 The attachment capability receives the invoking declaration's source, run and immutable commit as explicit provenance.
 A release belongs to that invocation even when the workload is owned by another source; no actor identity is invented.
+An attachment that changes the workload's hostnames records the owner's hostname audit action with that run as the actor.
+
+Creating and deleting a managed zone, from the API or GitOps, appends one `pole/domain-zone` audit record in the same
+transaction. Generated zones and refused or repeated requests record nothing (see the
+[Audit README](../Audit/README.md)).

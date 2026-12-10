@@ -28,7 +28,8 @@ public sealed record CreateManagedDomainZoneCommand(
     string TechnicalName,
     string Label,
     string PublicBaseDomain,
-    long ExpectedWorkloadConfigurationRevision
+    long ExpectedWorkloadConfigurationRevision,
+    AuditActor Actor
 );
 
 public sealed record ManagedDomainZoneDeploymentTargetChanged(
@@ -56,7 +57,8 @@ internal sealed class MongoCreateManagedDomainZoneReservation(
     ApplyDeploymentTargetReferenceChanges applyDeploymentTargetReferenceChanges,
     FenceDeploymentTargetWorkloadConfigurations fenceDeploymentTargetWorkloadConfigurations,
     TimeProvider timeProvider,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<CreateManagedDomainZoneOutcome> InvokeAsync(
@@ -113,6 +115,7 @@ internal sealed class MongoCreateManagedDomainZoneReservation(
         if (registered is not DeploymentTargetReferencesChanged)
             return new ManagedDomainZoneReferenceRejected(request.DeploymentTargetId);
         await outbox(session, [OutboxWrite.Create(zone.ToChangedEvent())], cancellationToken);
+        await appendAuditRecord(DomainZoneAudit.CreatedRecord(zone, request.Actor), session, cancellationToken);
         return zone.ToSnapshot();
     }
 }

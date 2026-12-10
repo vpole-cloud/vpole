@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Dns;
+using Pole.Features.Audit.Domain;
 using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.Domains.Application.DomainZones;
 using Pole.Features.Domains.Application.Endpoints;
@@ -42,9 +43,33 @@ public sealed class DomainZoneGitOpsGlobalTests(
 
         var detail = (await Mediator.Send(new GetDomainZoneRequest(zone.Id, Data.TenantId))).AssertHandlerOutcome();
         Assert.NotNull(Assert.IsType<DomainZoneDto>(detail.Value).GitOps);
-        var deletion = (await Mediator.Send(new DeleteDomainZoneRequest(zone.Id, Data.TenantId)))
+        var deletion = (await Mediator.Send(new DeleteDomainZoneRequest(zone.Id, Data.TenantId, Data.User)))
             .AssertHandlerOutcome();
         Assert.IsType<DomainZoneGitOwned>(deletion.Value);
+
+        // The creating run records the zone; the no-op run and the refused API deletion record nothing.
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, zone.Id));
+        Assert.Equal("pole/domain-zone.created", record.ActionId);
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, created.Context!.RunId, null),
+            record.Actor);
+    }
+
+    [Fact]
+    public async Task DomainZoneRemovalIsRecordedOnceByTheConfirmedRun()
+    {
+        await EnablePublicWebTargetAsync();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(DomainZoneSnapshot())).Status);
+        var zone = await DomainZones.Find(Builders<TenantDomainZone>.Filter.Empty).SingleAsync();
+
+        var removal = await ConfirmRemovalAsync([], "remove-zone");
+
+        Assert.Equal(0, await DomainZones.CountDocumentsAsync(item => item.Id == zone.Id));
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, zone.Id);
+        Assert.Equal(["pole/domain-zone.created", "pole/domain-zone.deleted"], records.Select(item => item.ActionId));
+        Assert.Equal(
+            new AutomationAuditActorRecord("pole/gitops-source", source, removal.Id, null),
+            records[1].Actor);
     }
 
     [Fact]

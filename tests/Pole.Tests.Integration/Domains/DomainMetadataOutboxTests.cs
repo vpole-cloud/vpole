@@ -6,6 +6,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Dns;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Domains.Application;
 using Pole.Features.Domains.Application.DomainZones;
@@ -97,7 +98,8 @@ public sealed class DomainMetadataOutboxTests(
                     "aborted",
                     "aborted",
                     "example.test",
-                    1),
+                    1,
+                    new AuditUserActor(Data.UserId, Data.UserEmail)),
                 tx.Session,
                 ct);
             Assert.IsType<TenantDomainZoneSnapshot>(result.Value);
@@ -120,7 +122,8 @@ public sealed class DomainMetadataOutboxTests(
                             "failed",
                             "failed",
                             "example.test",
-                            1),
+                            1,
+                            new AuditUserActor(Data.UserId, Data.UserEmail)),
                         tx.Session,
                         ct))));
         Assert.Equal(0, await DbContext.CountAllOutboxMessagesAsync(EventName));
@@ -245,7 +248,8 @@ public sealed class DomainMetadataOutboxTests(
             await Fixture.StoreOutboxWrites(session, writes, ct);
             if (fail)
                 throw new InvalidOperationException("Injected outbox failure.");
-        });
+        },
+        Services.GetRequiredService<AppendTenantAuditRecord>());
 
     private static Task<ApplyDeploymentTargetReferenceChangesOutcome> References(
         ApplyDeploymentTargetReferenceChangesRequest request,

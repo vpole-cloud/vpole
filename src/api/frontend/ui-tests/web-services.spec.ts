@@ -276,6 +276,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     groups: { url: '/?view=resource-groups', heading: 'Environment boundaries' },
     'group resources': { url: groupResource('resources'), heading: 'Group resources' },
     'group configuration': { url: groupResource('configuration'), heading: 'Edit resource group' },
+    'group activity': { url: groupResource('activity'), heading: 'Activity' },
   }
 
   for (const theme of ['light', 'dark'] as const)

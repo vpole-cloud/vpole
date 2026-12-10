@@ -18,19 +18,22 @@ public delegate Task<PersistUpdatedResourceGroupOutcome> PersistUpdatedResourceG
     ResourceGroup current,
     ResourceGroup replacement,
     ResourceGroupUpdatedEventChanges changes,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistUpdatedResourceGroup(
     IMongoCollection<ResourceGroup> resourceGroups,
     StoreOutboxWrites storeOutboxWrites,
     RunMongoOutcomeTransaction<PersistUpdatedResourceGroupOutcome> runMongoTransaction,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistUpdatedResourceGroupOutcome> InvokeAsync(
         ResourceGroup current,
         ResourceGroup replacement,
         ResourceGroupUpdatedEventChanges changes,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(current);
@@ -89,6 +92,12 @@ internal sealed class MongoPersistUpdatedResourceGroup(
                             }),
                     ],
                     ct);
+                var auditChanges = ResourceGroupAudit.UpdateChanges(current, replacement);
+                if (auditChanges.Count > 0)
+                    await appendAuditRecord(
+                        ResourceGroupAudit.Record(replacement, ResourceGroupAudit.Updated, actor, auditChanges),
+                        transaction.Session,
+                        ct);
                 return transaction.Commit(replacement);
             },
             cancellationToken);

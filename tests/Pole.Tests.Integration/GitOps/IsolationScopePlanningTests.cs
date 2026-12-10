@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Contracts;
@@ -49,7 +50,8 @@ public sealed class IsolationScopePlanningTests(
             .AssertHandlerOutcome();
         Assert.NotNull(Assert.IsType<IsolationScopeDto>(detail.Value).GitOps);
         var deletion
-            = (await Mediator.Send(new DeleteIsolationScopeRequest(scope.ResourceGroupId, scope.Id, scope.TenantId)))
+            = (await Mediator.Send(
+                new DeleteIsolationScopeRequest(scope.ResourceGroupId, scope.Id, scope.TenantId, Data.User)))
             .AssertHandlerOutcome();
         var error = Assert.IsType<IsolationScopeDeletionError>(deletion.Value);
         Assert.Equal(
@@ -95,7 +97,10 @@ public sealed class IsolationScopePlanningTests(
         files = [files[0] with { Content = files[0].Content.Split("---")[0] }];
         var applied = await Apply(files);
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, applied.Status);
-        var result = await Services.GetRequiredService<BeginResourceGroupDeletion>()(group.TenantId, group.Id);
+        var result = await Services.GetRequiredService<BeginResourceGroupDeletion>()(
+            group.TenantId,
+            group.Id,
+            new AuditUserActor(Data.UserId, Data.UserEmail));
         var error = Assert.IsType<ResourceGroupDeletionError>(result.Value);
         Assert.Equal(
             ResourceGroupRevisionConflictReason.GitOwnedConfiguration,

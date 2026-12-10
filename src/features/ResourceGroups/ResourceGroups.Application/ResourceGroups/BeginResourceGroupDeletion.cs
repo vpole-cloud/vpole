@@ -30,11 +30,13 @@ public union BeginResourceGroupDeletionOutcome(
 public delegate Task<BeginResourceGroupDeletionOutcome> BeginResourceGroupDeletion(
     string tenantId,
     string resourceGroupId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 public sealed record BeginResourceGroupDeletionRequest(
     string TenantId,
     string ResourceGroupId,
+    AuditActor Actor,
     GitLifecycleAuthority? Lifecycle = null
 );
 
@@ -47,17 +49,19 @@ internal sealed class MongoBeginResourceGroupDeletion(
     StoreOutboxWrites storeOutboxWrites,
     RunMongoOutcomeTransaction<BeginResourceGroupDeletionOutcome> runMongoTransaction,
     TimeProvider timeProvider,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<BeginResourceGroupDeletionOutcome> InvokeAsync(
         string tenantId,
         string resourceGroupId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => runMongoTransaction(
         async (transaction, ct) =>
         {
             var outcome = await ExecuteAsync(
-                new BeginResourceGroupDeletionRequest(tenantId, resourceGroupId),
+                new BeginResourceGroupDeletionRequest(tenantId, resourceGroupId, actor),
                 transaction.Session,
                 ct);
             return outcome is ResourceGroupDeletionCompleted or ResourceGroupDeletionRequested
@@ -162,6 +166,7 @@ internal sealed class MongoBeginResourceGroupDeletion(
                             request.ResourceGroupId,
                             ResourceGroupRevisionConflictReason.ExpectedRevisionConflict)));
             await storeOutboxWrites(session, [OutboxWrite.Create(resourceGroup.ToDeleteEvent())], ct);
+            await RecordRequestAsync(resourceGroup, request.Actor, session, ct);
             return new BeginResourceGroupDeletionOutcome(new ResourceGroupDeletionCompleted());
         }
 
@@ -231,6 +236,21 @@ internal sealed class MongoBeginResourceGroupDeletion(
         if (outboxWrites.Count > 0)
             await storeOutboxWrites(session, outboxWrites, ct);
 
+        await RecordRequestAsync(resourceGroup, request.Actor, session, ct);
         return new BeginResourceGroupDeletionOutcome(new ResourceGroupDeletionRequested());
+    }
+
+    /// <summary>A repeated request for a group that is already deleting changes nothing the user asked for.</summary>
+    private async Task RecordRequestAsync(
+        ResourceGroup before,
+        AuditActor actor,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        if (before.Lifecycle is ActiveResourceGroupLifecycleState)
+            await appendAuditRecord(
+                ResourceGroupAudit.Record(before, ResourceGroupAudit.DeletionRequested, actor),
+                session,
+                ct);
     }
 }

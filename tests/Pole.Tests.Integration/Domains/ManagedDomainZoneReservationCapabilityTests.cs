@@ -4,6 +4,7 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Domains.Application.DomainZones;
 using Pole.Features.Domains.Contracts;
@@ -119,7 +120,8 @@ public sealed class ManagedDomainZoneReservationCapabilityTests(
             coordinator.ApplyChangesOutcomeAsync,
             coordinator.FenceManyOutcomeAsync,
             TimeProvider.System,
-            Fixture.StoreOutboxWrites);
+            Fixture.StoreOutboxWrites,
+            (_, _, _) => Task.CompletedTask);
         var transaction = new MongoRunTransaction(Fixture.Client);
         tenantId ??= ObjectId.GenerateNewId().ToString();
         targetId ??= ObjectId.GenerateNewId().ToString();
@@ -135,7 +137,8 @@ public sealed class ManagedDomainZoneReservationCapabilityTests(
                         "zone-" + ObjectId.GenerateNewId(),
                         label,
                         "apps.example.test",
-                        1),
+                        1,
+                        new AuditUserActor("zone-test-user", null)),
                     context.Session,
                     cancellationToken);
 

@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
@@ -56,7 +57,12 @@ public sealed class ResourceGroupAdoptionConcurrencyTests(
             UpdateLog<ImmutableHashSet<string>>.Of(group.Tags, replacement.Tags));
         var eventType = EventTypeIdentity.GetRequiredName(typeof(ResourceGroupUpdatedEvent));
         var eventCount = await DbContext.CountOutboxMessagesAsync(Data.TenantId, eventType);
-        var manual = update.InvokeAsync(group, replacement, changes, ct);
+        var manual = update.InvokeAsync(
+            group,
+            replacement,
+            changes,
+            new AuditUserActor(Data.UserId, Data.UserEmail),
+            ct);
         await mutations.ManualAuthorized.Task.WaitAsync(ct);
 
         var snapshots = ActivatorUtilities.CreateInstance<GitAcceptedSnapshotExecutor>(Services, mutations);
