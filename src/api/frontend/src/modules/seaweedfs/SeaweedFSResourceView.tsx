@@ -23,6 +23,8 @@ import { PlacementSummary } from '../../ui/PlacementSummary'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
+import { Tabs, TabPanel } from '../../ui/Tabs'
+import { ResourceActivity } from '../audit/ResourceActivity'
 import type { SeaweedFSSection } from './SeaweedFSView'
 import { seaweedFSType, type SeaweedFSBucket } from './types'
 
@@ -93,6 +95,8 @@ function Credentials({ id, bucketId }: { id: string; bucketId: string | null }) 
 type InstanceProps = {
   id: string
   active: boolean
+  section: SeaweedFSSection
+  onSection: (section: SeaweedFSSection) => void
   actions: WorkspaceActions<SeaweedFSSection>
 }
 
@@ -107,7 +111,7 @@ export function SeaweedFSResourceView(props: InstanceProps) {
   )
 }
 
-function InstanceDetails({ id, active, actions }: InstanceProps) {
+function InstanceDetails({ id, active, section, onSection, actions }: InstanceProps) {
   const { api, tenant, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scope = [api.baseUrl, api.tenantId]
@@ -273,160 +277,178 @@ function InstanceDetails({ id, active, actions }: InstanceProps) {
           .
         </p>
       )}
-      <GitOwnershipNotice status={instance.gitOps} />
-      {instance.lifecycle === 'Prepared' && (
-        <Notice>Configuration is pending. No workload is running yet.</Notice>
-      )}
-      {available && canEditInstance ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!tags) return
-            run(
-              (signal) =>
-                updateSeaweedFSTags(
-                  context(),
-                  id,
-                  tags.revision,
-                  [
-                    ...new Set(
-                      tags.value
-                        .split(',')
-                        .map((tag) => tag.trim())
-                        .filter(Boolean),
-                    ),
-                  ],
-                  signal,
-                ),
-              () => setTags(null),
-            )
-          }}
-        >
-          <Field label="Tags">
-            <input
-              className="field__control"
-              value={tags?.value ?? instance.tags.join(', ')}
-              onChange={(event) =>
-                setTags({
-                  revision: tags?.revision ?? instance.revision,
-                  value: event.target.value,
-                })
-              }
-            />
-          </Field>
-          <Button
-            type="submit"
-            disabled={mutation.busy || tags === null || tags.revision !== instance.revision}
+      <Tabs
+        id={`seaweedfs-${id}`}
+        label={`${instance.name} sections`}
+        variant="section"
+        activeId={section}
+        onSelect={(value) => onSection(value as SeaweedFSSection)}
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'activity', label: 'Activity' },
+        ]}
+      />
+      <TabPanel id={`seaweedfs-${id}`} tabId="overview" activeId={section}>
+        <GitOwnershipNotice status={instance.gitOps} />
+        {instance.lifecycle === 'Prepared' && (
+          <Notice>Configuration is pending. No workload is running yet.</Notice>
+        )}
+        {available && canEditInstance ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!tags) return
+              run(
+                (signal) =>
+                  updateSeaweedFSTags(
+                    context(),
+                    id,
+                    tags.revision,
+                    [
+                      ...new Set(
+                        tags.value
+                          .split(',')
+                          .map((tag) => tag.trim())
+                          .filter(Boolean),
+                      ),
+                    ],
+                    signal,
+                  ),
+                () => setTags(null),
+              )
+            }}
           >
-            Save tags
-          </Button>
-          {tags && <Button onClick={() => setTags(null)}>Discard tag changes</Button>}
-        </form>
-      ) : (
-        instance.tags.length > 0 && <p>Tags · {instance.tags.join(', ')}</p>
-      )}
-      {instance.deletionDeadlineUtc && (
-        <p>
-          Scheduled for permanent deletion at{' '}
-          {new Date(instance.deletionDeadlineUtc).toLocaleString()}.
-        </p>
-      )}
-      {detail.error && <Notice tone="error">Could not refresh the instance.</Notice>}
-      {instance.placement && (
-        <>
-          <PlacementSummary placement={instance.placement} />
-          {available && (
-            <ResourceHealth
-              placements={[instance.placement]}
-              active={active}
-              resourceType={seaweedFSType}
-            />
-          )}
-        </>
-      )}
-      {available && (
-        <>
-          <ResourceEndpoints resourceType={seaweedFSType} resourceId={id} active={active} />
+            <Field label="Tags">
+              <input
+                className="field__control"
+                value={tags?.value ?? instance.tags.join(', ')}
+                onChange={(event) =>
+                  setTags({
+                    revision: tags?.revision ?? instance.revision,
+                    value: event.target.value,
+                  })
+                }
+              />
+            </Field>
+            <Button
+              type="submit"
+              disabled={mutation.busy || tags === null || tags.revision !== instance.revision}
+            >
+              Save tags
+            </Button>
+            {tags && <Button onClick={() => setTags(null)}>Discard tag changes</Button>}
+          </form>
+        ) : (
+          instance.tags.length > 0 && <p>Tags · {instance.tags.join(', ')}</p>
+        )}
+        {instance.deletionDeadlineUtc && (
           <p>
-            With a Private Access grant, open a local tunnel using{' '}
-            <code>pole forward seaweedfs/{instance.name}</code>.
+            Scheduled for permanent deletion at{' '}
+            {new Date(instance.deletionDeadlineUtc).toLocaleString()}.
           </p>
-          {credential(null)}
-        </>
-      )}
-      <h2>Buckets</h2>
-      {available && canManage && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            run(
-              (signal) => createSeaweedFSBucket(context(), id, name.trim(), signal),
-              () => setName(''),
-            )
-          }}
-        >
-          <Field label="Bucket name">
-            <input
-              className="field__control"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              required
-              minLength={3}
-              maxLength={63}
-            />
-          </Field>
-          <Button type="submit" disabled={mutation.busy}>
-            Create bucket
-          </Button>
-        </form>
-      )}
-      {buckets.error && <Notice tone="error">Could not load the bucket list.</Notice>}
-      {buckets.status === 'success' && buckets.resource?.length === 0 && <p>No buckets yet.</p>}
-      {buckets.resource?.map((bucket) => (
-        <section key={bucket.id} className="panel">
-          <h3>{bucket.name}</h3>
-          <p>{bucket.lifecycle}</p>
-          {bucket.deletionDeadlineUtc && (
+        )}
+        {detail.error && <Notice tone="error">Could not refresh the instance.</Notice>}
+        {instance.placement && (
+          <>
+            <PlacementSummary placement={instance.placement} />
+            {available && (
+              <ResourceHealth
+                placements={[instance.placement]}
+                active={active}
+                resourceType={seaweedFSType}
+              />
+            )}
+          </>
+        )}
+        {available && (
+          <>
+            <ResourceEndpoints resourceType={seaweedFSType} resourceId={id} active={active} />
             <p>
-              Scheduled for permanent deletion at{' '}
-              {new Date(bucket.deletionDeadlineUtc).toLocaleString()}.
+              With a Private Access grant, open a local tunnel using{' '}
+              <code>pole forward seaweedfs/{instance.name}</code>.
             </p>
-          )}
-          {credential(bucket)}
-          <div className="row-actions">
-            {available && bucket.lifecycle === 'Active' && (
-              <>
-                <Button
-                  onClick={() =>
-                    navigation.openResource({
-                      resourceTypeId: 'pole/secret',
-                      resourceId: bucket.secretId,
-                    })
-                  }
-                >
-                  Open workload Secret
-                </Button>
-                {canManage && (
+            {credential(null)}
+          </>
+        )}
+        <h2>Buckets</h2>
+        {available && canManage && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              run(
+                (signal) => createSeaweedFSBucket(context(), id, name.trim(), signal),
+                () => setName(''),
+              )
+            }}
+          >
+            <Field label="Bucket name">
+              <input
+                className="field__control"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+                minLength={3}
+                maxLength={63}
+              />
+            </Field>
+            <Button type="submit" disabled={mutation.busy}>
+              Create bucket
+            </Button>
+          </form>
+        )}
+        {buckets.error && <Notice tone="error">Could not load the bucket list.</Notice>}
+        {buckets.status === 'success' && buckets.resource?.length === 0 && <p>No buckets yet.</p>}
+        {buckets.resource?.map((bucket) => (
+          <section key={bucket.id} className="panel">
+            <h3>{bucket.name}</h3>
+            <p>{bucket.lifecycle}</p>
+            {bucket.deletionDeadlineUtc && (
+              <p>
+                Scheduled for permanent deletion at{' '}
+                {new Date(bucket.deletionDeadlineUtc).toLocaleString()}.
+              </p>
+            )}
+            {credential(bucket)}
+            <div className="row-actions">
+              {available && bucket.lifecycle === 'Active' && (
+                <>
                   <Button
-                    disabled={mutation.busy || !buckets.isCurrent}
                     onClick={() =>
-                      setPending({
-                        operation: 'rotate',
-                        name: bucket.name,
-                        bucketId: bucket.id,
-                        revision: bucket.revision,
+                      navigation.openResource({
+                        resourceTypeId: 'pole/secret',
+                        resourceId: bucket.secretId,
                       })
                     }
                   >
-                    Rotate key
+                    Open workload Secret
                   </Button>
-                )}
-              </>
-            )}
-            {lifecycleAction(bucket, true)}
-          </div>
-        </section>
-      ))}
+                  {canManage && (
+                    <Button
+                      disabled={mutation.busy || !buckets.isCurrent}
+                      onClick={() =>
+                        setPending({
+                          operation: 'rotate',
+                          name: bucket.name,
+                          bucketId: bucket.id,
+                          revision: bucket.revision,
+                        })
+                      }
+                    >
+                      Rotate key
+                    </Button>
+                  )}
+                </>
+              )}
+              {lifecycleAction(bucket, true)}
+            </div>
+          </section>
+        ))}
+      </TabPanel>
+      <TabPanel id={`seaweedfs-${id}`} tabId="activity" activeId={section}>
+        {active && section === 'activity' && (
+          <ResourceActivity resourceType={seaweedFSType} resourceId={id} />
+        )}
+      </TabPanel>
       {Boolean(mutation.error) && (
         <Notice tone="error">The request failed. Refresh the instance before retrying.</Notice>
       )}

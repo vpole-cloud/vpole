@@ -30,11 +30,13 @@ the second knows the placements. A GitOps actor is the source and its run
 
 Managed services record their accepted changes the same way:
 
-| Namespace           | Actions                                                                                  | Values stored                                                                                    |
-| ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `pole/redis`        | `created`, `updated`, `deletion-requested`                                               | `storage.sizeGb`, `storage.profile`, `computeProfile`                                            |
-| `pole/postgresql`   | `created`, `updated`, `deletion-requested`, `password-changed`, `connection-string-read` | `instances`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `version`, `replicationMode` |
-| `pole/function-app` | `created`, `updated`, `deletion-requested`, `invocation-retried`                         | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
+| Namespace               | Actions                                                                                          | Values stored                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `pole/redis`            | `created`, `updated`, `deletion-requested`                                                       | `storage.sizeGb`, `storage.profile`, `computeProfile`                                            |
+| `pole/postgresql`       | `created`, `updated`, `deletion-requested`, `password-changed`, `connection-string-read`         | `instances`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `version`, `replicationMode` |
+| `pole/function-app`     | `created`, `updated`, `deletion-requested`, `invocation-retried`                                 | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
+| `pole/seaweedfs`        | `created`, `updated`, `deletion-requested`, `restored`, `purged`, `credentials-read`             | `mode`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `metadata`                        |
+| `pole/seaweedfs-bucket` | `created`, `deletion-requested`, `restored`, `purged`, `credentials-rotated`, `credentials-read` | `version`                                                                                        |
 
 Tags, Function environment variables, Secret references, handlers (including their triggers),
 resources and the other scaling settings are recorded by name only. Compute profiles are compared
@@ -47,6 +49,14 @@ GitOps run history keeps the fields a repair restored. A retried invocation adds
 `pole/function-invocation` subject named by its ID. Restoring a PostgreSQL backup into a new
 cluster is recorded as `pole/backup-policy.restore-requested` (see below); the restore target
 writes no `created` record of its own.
+
+A SeaweedFS instance records only tag changes as `updated`; its `metadata` value is `embedded`,
+`dedicated-postgresql` or `existing-postgresql`. Bucket records name the bucket first and its
+instance second, so they appear on the instance's timeline. Retention records the final `purged`
+of a bucket or an instance with the `pole/seaweedfs-retention` system actor, once the data is gone;
+a retried purge records nothing. Revealing the administrator or a bucket credential and rotating a
+bucket key are visible to administrators only; the record and the read commit together, so a
+failed record returns no credential.
 
 Tenant structure, connections, Secrets and backups are recorded the same way:
 

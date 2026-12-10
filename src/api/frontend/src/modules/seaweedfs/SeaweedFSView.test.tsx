@@ -96,6 +96,34 @@ beforeEach(() => {
         { id: 'bucket', name: 'assets', revision: 1, lifecycle: 'Active', secretId: 'secret' },
       ])
     if (path.endsWith('/instance/credentials')) return reveal
+    if (path.endsWith('/audit-records/resource'))
+      return json({
+        items: [
+          {
+            id: 'audit-1',
+            actionId: 'pole/seaweedfs-bucket.credentials-rotated',
+            occurredAtUtc: '2026-01-01T00:00:00Z',
+            actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+            subjects: [
+              {
+                type: 'pole/seaweedfs-bucket',
+                id: 'bucket',
+                name: 'assets',
+                resourceGroupId: 'group',
+              },
+              {
+                type: 'pole/seaweedfs',
+                id: url.searchParams.get('resourceId'),
+                name: 'media',
+                resourceGroupId: 'group',
+              },
+            ],
+            changes: [{ field: 'version', values: { before: '1', after: '2' } }],
+            visibility: 'Administrators',
+          },
+        ],
+        nextCursor: null,
+      })
     if (path.endsWith('/resource-connections/endpoints'))
       return json({
         availability: 'Supported',
@@ -172,6 +200,23 @@ it('discards an outstanding administrator reveal when authorization changes', as
   })
   expect(container.textContent).not.toContain('former-owner-value')
   expect(button('Show administrator credentials')).toBeUndefined()
+})
+
+it('shows the instance activity, including its bucket records', async () => {
+  await render('Owner')
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+      .find((element) => element.getAttribute('title') === 'Activity')!
+      .click(),
+  )
+  const request = requests.fetch.mock.calls
+    .map(([url]) => new URL(String(url), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+    .at(-1)
+  expect(request?.searchParams.get('resourceType')).toBe('pole/seaweedfs')
+  expect(request?.searchParams.get('resourceId')).toBe('instance')
+  expect(container.textContent).toContain('version: 1 → 2')
+  expect(container.textContent).toContain('bucket assets')
 })
 
 it('defaults to dedicated metadata and clears an existing cluster selection when the target changes', async () => {

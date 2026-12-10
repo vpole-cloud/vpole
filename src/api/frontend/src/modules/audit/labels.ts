@@ -15,7 +15,8 @@ export function actionLabel(actionId: string) {
 // Subjects without a registered console resource type. A deployment is named by its target ID, a
 // function invocation by its ID and a runtime cell by its namespace; Function Apps have no console
 // module yet, domain zones open from their own Domains view and connections from their resources.
-// Members and invitations are named by email and a Private Access grant by its endpoint.
+// Members and invitations are named by email, a Private Access grant by its endpoint and a SeaweedFS bucket
+// by its name; bucket records also name their instance.
 const subjectLabels: Record<string, string> = {
   'pole/resource-deployment': 'deployment target',
   'pole/function-app': 'Function App',
@@ -31,6 +32,7 @@ const subjectLabels: Record<string, string> = {
   'pole/git-provider-connection': 'Git provider connection',
   'pole/source-repository': 'source repository',
   'pole/source-build-configuration': 'source build',
+  'pole/seaweedfs-bucket': 'bucket',
 }
 
 export function resourceTypeLabel(
