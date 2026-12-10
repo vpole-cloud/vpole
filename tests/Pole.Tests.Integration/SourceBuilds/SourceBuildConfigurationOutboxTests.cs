@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitProviders.Contracts;
@@ -36,16 +37,17 @@ public sealed class SourceBuildConfigurationOutboxTests(
         var configuration = Configuration();
         var create = scope.ServiceProvider.GetRequiredService<CreateSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfiguration>(
-            (await create(new CreateSourceBuildConfigurationCommand(configuration, 1))).Value);
+            (await create(new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User))).Value);
         Assert.IsType<SourceBuildConfigurationNameConflict>(
             (await create(
                 new CreateSourceBuildConfigurationCommand(
                     configuration with { Id = ObjectId.GenerateNewId().ToString() },
-                    1))).Value);
+                    1,
+                    TestAuditActors.User))).Value);
         var stored = await DbContext.SourceBuildConfigurations.Find(row => row.Id == configuration.Id).SingleAsync();
         var update = scope.ServiceProvider.GetRequiredService<UpdateSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfiguration>(
-            (await update(new UpdateSourceBuildConfigurationCommand(stored, stored.Recipe, stored.UpdatedAtUtc)))
+            (await update(new UpdateSourceBuildConfigurationCommand(stored, stored.Recipe, stored.UpdatedAtUtc, TestAuditActors.User)))
             .Value);
         var next = Assert.IsType<SourceBuildConfiguration>(
             (await update(
@@ -55,15 +57,16 @@ public sealed class SourceBuildConfigurationOutboxTests(
                     {
                         Dockerfile = "private-recipe-content",
                     },
-                    stored.UpdatedAtUtc.AddSeconds(1)))).Value);
+                    stored.UpdatedAtUtc.AddSeconds(1),
+                    TestAuditActors.User))).Value);
         Assert.IsType<SourceBuildConfigurationUpdateConflict>(
             (await update(
-                new UpdateSourceBuildConfigurationCommand(stored, stored.Recipe, next.UpdatedAtUtc.AddSeconds(1))))
+                new UpdateSourceBuildConfigurationCommand(stored, stored.Recipe, next.UpdatedAtUtc.AddSeconds(1), TestAuditActors.User)))
             .Value);
         var delete = scope.ServiceProvider.GetRequiredService<DeleteSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfigurationRemovalRecorded>(
-            (await delete(configuration.TenantId, configuration.Id)).Value);
-        Assert.IsType<SourceBuildConfigurationNotFound>((await delete(configuration.TenantId, configuration.Id)).Value);
+            (await delete(configuration.TenantId, configuration.Id, TestAuditActors.User)).Value);
+        Assert.IsType<SourceBuildConfigurationNotFound>((await delete(configuration.TenantId, configuration.Id, TestAuditActors.User)).Value);
         var rows = await DbContext.OutboxMessages
             .Find(row => row.TenantId == Data.TenantId && row.EventType == EventName)
             .ToListAsync();
@@ -144,15 +147,17 @@ public sealed class SourceBuildConfigurationOutboxTests(
                     {
                         Dockerfile = "changed",
                     },
-                    configuration.UpdatedAtUtc.AddSeconds(1))),
+                    configuration.UpdatedAtUtc.AddSeconds(1),
+                    TestAuditActors.User)),
             "delete" => scope.ServiceProvider.GetRequiredService<DeleteSourceBuildConfiguration>()(
                 configuration.TenantId,
-                configuration.Id),
+                configuration.Id,
+                TestAuditActors.User),
             "cleanup" => scope.ServiceProvider.GetRequiredService<CleanupSourceBuildConfigurations>()(
                 configuration.TenantId,
                 configuration.WebServiceId),
             _ => scope.ServiceProvider.GetRequiredService<CreateSourceBuildConfiguration>()(
-                new CreateSourceBuildConfigurationCommand(configuration, 1)),
+                new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User)),
         });
         var after = await DbContext.SourceBuildConfigurations
             .Find(row => row.Id == configuration.Id)
@@ -184,6 +189,7 @@ public sealed class SourceBuildConfigurationOutboxTests(
             return Task.FromResult<LoadSourceBuildTargetOutcome>(
                 new SourceBuildWebServiceNotFound(request.WebServiceId));
         });
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddSourceBuildsFeature(new ConfigurationBuilder().Build());
         services.AddSingleton<AdmitSourceBuildWebService>((
             request, session,

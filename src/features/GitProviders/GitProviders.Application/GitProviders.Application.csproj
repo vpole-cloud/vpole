@@ -20,6 +20,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Contracts\Audit.Contracts.csproj"/>
         <ProjectReference Include="..\..\GitOps\GitOps.Contracts\GitOps.Contracts.csproj"/>
         <ProjectReference Include="..\..\Tenants\Tenants.Contracts\Tenants.Contracts.csproj"/>
         <ProjectReference Include="..\GitProviders.Contracts\GitProviders.Contracts.csproj"/>

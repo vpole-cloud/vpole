@@ -107,6 +107,7 @@ public sealed class StartManualSourceBuildHandler(
         var queued = await queueSourceBuildJob(
             build,
             new SourceBuildRequestedEvent(build.Id) { EventCore = EventCore.Create(request.TenantId) },
+            new AuditUserActor(request.CurrentUserId.Value, request.CurrentUserEmail.Value),
             cancellationToken);
         return queued switch
         {
@@ -152,6 +153,7 @@ public static class StartManualSourceBuildEndpoint
                     });
                 })
             .WithName("StartManualSourceBuild")
+            .WithAuditActions(SourceBuildAudit.BuildStarted)
             .Produces<SourceBuildJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Primitives;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.GitHub;
@@ -181,6 +182,26 @@ public sealed class GitProviderApiTests(
         Assert.Equal(Data.TenantId, connection.TenantId);
         Assert.Equal("42", connection.ExternalInstallationId);
         Assert.Equal("lsbV", connection.AccountLogin);
+
+        // The setup attempt keeps no email, and the spent OAuth state records nothing more.
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, connectionId));
+        Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
+        Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
+        Assert.Equal(new UserAuditActorRecord(Data.UserId, null), record.Actor);
+        Assert.Equal(
+            [new AuditSubjectRecord("pole/git-provider-connection", connectionId, connection.TechnicalName, null)],
+            record.Subjects);
+        Assert.Equal(
+            [
+                new AuditChangeRecord("account", new AuditChangeValuesRecord(null, "lsbV")),
+                new AuditChangeRecord(
+                    "accountType",
+                    new AuditChangeValuesRecord(null, connection.AccountType.ToString())),
+                new AuditChangeRecord(
+                    "repositorySelection",
+                    new AuditChangeValuesRecord(null, connection.RepositorySelection.ToString())),
+            ],
+            record.Changes);
     }
 
     [Fact]
@@ -240,6 +261,9 @@ public sealed class GitProviderApiTests(
         var updated = Assert.Single(connections);
         Assert.Equal(existing.Id, updated.Id);
         Assert.Equal("lsbV", updated.AccountLogin);
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, existing.Id));
+        Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
+        Assert.Contains(new AuditChangeRecord("account", new AuditChangeValuesRecord("old-login", "lsbV")), record.Changes);
     }
 
     [Fact]
@@ -322,6 +346,32 @@ public sealed class GitProviderApiTests(
         Assert.Equal(
             HttpStatusCode.NoContent,
             (await Client.DeleteAsync($"/api/v1/git-provider-connections/{connection.Id}")).StatusCode);
+
+        // Analysis, reanalysis and the rejected disconnect record nothing.
+        var user = new UserAuditActorRecord(Data.UserId, Data.UserEmail);
+        var repositoryRecords = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, linked.Id);
+        Assert.Equal(
+            ["pole/source-repository.linked", "pole/source-repository.removed"],
+            repositoryRecords.Select(record => record.ActionId));
+        Assert.All(repositoryRecords, record =>
+        {
+            Assert.Equal(user, record.Actor);
+            Assert.Equal(
+                [new AuditSubjectRecord("pole/source-repository", linked.Id, "application", null)],
+                record.Subjects);
+        });
+        Assert.Equal(
+            [
+                new AuditChangeRecord("repository", new AuditChangeValuesRecord(null, "lsbV/pole-dotnet-sample")),
+                new AuditChangeRecord("branch", new AuditChangeValuesRecord(null, "main")),
+            ],
+            repositoryRecords[0].Changes);
+        var disconnected = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, connection.Id));
+        Assert.Equal("pole/git-provider-connection.deleted", disconnected.ActionId);
+        Assert.Equal(user, disconnected.Actor);
+        Assert.Equal(
+            [new AuditChangeRecord("account", new AuditChangeValuesRecord(connection.AccountLogin, null))],
+            disconnected.Changes);
     }
 
     [Fact]

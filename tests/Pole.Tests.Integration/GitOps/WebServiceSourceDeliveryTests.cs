@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.SourceBuilds.Domain;
@@ -37,6 +38,15 @@ public sealed class WebServiceSourceDeliveryTests(
         Assert.Equal(service.ActiveRevision, placement.ResourceRevision);
         Assert.Equal(0, await Releases());
         Assert.Equal(0, await DbContext.SourceBuildJobs.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        var created = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id));
+        Assert.Equal("pole/source-build-configuration.created", created.ActionId);
+        var actor = Assert.IsType<AutomationAuditActorRecord>(created.Actor);
+        Assert.Equal("pole/gitops-source", actor.SourceType);
+        Assert.NotNull(actor.RunId);
+        var linked = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.SourceRepositoryId));
+        Assert.Equal("pole/source-repository.linked", linked.ActionId);
+        Assert.Equal(actor, linked.Actor);
 
         var events = await BusinessEvents();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
@@ -46,6 +56,7 @@ public sealed class WebServiceSourceDeliveryTests(
         Assert.Equal(events, await BusinessEvents());
         Assert.Equal(0, await Releases());
         Assert.Equal(0, await DbContext.SourceBuildJobs.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id));
     }
 
     [Fact]

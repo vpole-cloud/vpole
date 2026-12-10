@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
+using Pole.ASP.Helpers;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.Webhooks;
 using Pole.Features.GitProviders.Domain;
@@ -131,6 +132,7 @@ internal static class ReceiveGitHubWebhook
         .MapPost("/api/v1/integrations/github/webhook", HandleAsync)
         .AllowAnonymous()
         .WithName("ReceiveGitHubWebhook")
+        .WithoutAudit("A provider push only schedules synchronization; its payload is never recorded.")
         .Produces(StatusCodes.Status202Accepted);
 
     private static async Task<IResult> HandleAsync(

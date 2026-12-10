@@ -79,6 +79,7 @@ public static class ReanalyzeSourceRepositoryEndpoint
                     });
                 })
             .WithName("ReanalyzeSourceRepository")
+            .WithoutAudit("Analysis reads the repository and stores nothing.")
             .Produces<RepositoryAnalysisDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

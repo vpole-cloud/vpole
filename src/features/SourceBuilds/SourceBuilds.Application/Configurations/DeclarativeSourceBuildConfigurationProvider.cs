@@ -209,6 +209,7 @@ internal sealed class DeclarativeSourceBuildConfigurationProvider(
                 request.Authority.TenantId,
                 request.Resource.ResourceId,
                 request.Authority),
+            SourceBuildAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
             session,
             cancellationToken);
         return result switch
@@ -303,6 +304,7 @@ internal sealed class DeclarativeSourceBuildConfigurationProvider(
                         SourceBuildConfigurationFilters.ById(operation.Context.TenantId, operation.ResourceId))
                     .FirstOrDefaultAsync(ct);
                 var recipe = SourceBuildRecipe.Create(declaration.Recipe.Dockerfile);
+                var actor = SourceBuildAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
                 if (current is null)
                 {
                     var created = SourceBuildConfigurationFactory.Create(
@@ -316,7 +318,7 @@ internal sealed class DeclarativeSourceBuildConfigurationProvider(
                             operation.ResourceId,
                             timeProvider.GetUtcNow().UtcDateTime));
                     return await create.InsertAsync(
-                        new CreateSourceBuildConfigurationCommand(created, references.Repository.Revision),
+                        new CreateSourceBuildConfigurationCommand(created, references.Repository.Revision, actor),
                         session,
                         ct) is SourceBuildConfiguration
                         ? new GitOperationResult(operation.ResourceId, Changed: true)
@@ -324,7 +326,11 @@ internal sealed class DeclarativeSourceBuildConfigurationProvider(
                 }
 
                 return await update.UpdateAsync(
-                    new UpdateSourceBuildConfigurationCommand(current, recipe, timeProvider.GetUtcNow().UtcDateTime),
+                    new UpdateSourceBuildConfigurationCommand(
+                        current,
+                        recipe,
+                        timeProvider.GetUtcNow().UtcDateTime,
+                        actor),
                     session,
                     ct) is SourceBuildConfiguration
                     ? new GitOperationResult(operation.ResourceId, Changed: current.Recipe != recipe)

@@ -92,6 +92,7 @@ public static class BeginGitHubInstallationEndpoint
                     });
                 })
             .WithName("BeginGitHubInstallation")
+            .WithoutAudit("A setup attempt changes no connection; the completed connection is recorded.")
             .Produces<BeginGitHubInstallationResponse>()
             .ProducesProblem(StatusCodes.Status409Conflict);
         return app;

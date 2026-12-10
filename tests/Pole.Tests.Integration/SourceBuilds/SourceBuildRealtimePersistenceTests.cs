@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.Realtime.Contracts;
@@ -54,9 +55,9 @@ public sealed class SourceBuildRealtimePersistenceTests(
         await SourceBuildTestData.SeedRepositoryAsync(DbContext, configuration, Data.UserId);
         Assert.IsType<SourceBuildConfiguration>(
             (await Services.GetRequiredService<CreateSourceBuildConfiguration>()(
-                new CreateSourceBuildConfigurationCommand(configuration, 1))).Value);
+                new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User))).Value);
         var requested = new SourceBuildRequestedEvent(job.Id) { EventCore = EventCore.Create(job.TenantId) };
-        Assert.IsType<SourceBuildJob>((await Services.GetRequiredService<QueueSourceBuildJob>()(job, requested)).Value);
+        Assert.IsType<SourceBuildJob>((await Services.GetRequiredService<QueueSourceBuildJob>()(job, requested, TestAuditActors.User)).Value);
         var claim = Services.GetRequiredService<ClaimQueuedSourceBuildJob>();
         var results = await Task.WhenAll(
             claim(new ClaimSourceBuildJobRequest(job.Id, Guid.NewGuid().ToString("N"))),
@@ -251,6 +252,7 @@ public sealed class SourceBuildRealtimePersistenceTests(
             await Fixture.StoreOutboxWrites(session, writes, ct);
             throw new InvalidOperationException("Injected outbox failure.");
         });
+        registrations.AddAuditFeature(new ConfigurationBuilder().Build());
         registrations.AddSourceBuildsFeature(new ConfigurationBuilder().Build());
         return registrations.BuildServiceProvider();
     }

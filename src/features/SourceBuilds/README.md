@@ -106,6 +106,14 @@ Sanitizer carry is bounded; oversized known inputs disable raw capture with an e
 This is not perfect sanitization of arbitrary application output or arbitrary encodings. Application
 logs can contain other sensitive data, and authorized readers should treat captured output accordingly.
 
+## Audit
+
+Creating, updating, deleting a build configuration and starting a manual build write a tenant audit
+record in the transaction of the change. A recipe change records the `dockerfile` field name, never
+its content. A manual build records its branch and commit. GitOps declarations record the source run
+as the actor. Rejected deletions, unchanged recipes, build progress, recovery and promotion record
+nothing. See the [tenant audit log](../Audit/README.md) for the catalog.
+
 ## Validation
 
 `SourceBuildDeletionTests` covers active-build rejection with rollback, deletion-window admission,

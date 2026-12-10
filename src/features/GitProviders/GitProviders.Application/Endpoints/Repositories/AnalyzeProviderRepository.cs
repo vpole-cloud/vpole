@@ -76,6 +76,7 @@ public static class AnalyzeProviderRepositoryEndpoint
                     });
                 })
             .WithName("AnalyzeProviderRepository")
+            .WithoutAudit("Analysis reads the repository and stores nothing.")
             .Produces<RepositoryAnalysisDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)

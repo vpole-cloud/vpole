@@ -18,7 +18,8 @@ namespace Pole.Features.GitProviders.Application.Endpoints.Connections;
 
 public sealed record DeleteGitProviderConnectionRequest(
     [FromRoute] string ConnectionId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteGitProviderConnectionOutcome>, ITenantWriteOperation;
 
 public union DeleteGitProviderConnectionOutcome(
@@ -40,7 +41,11 @@ public sealed class DeleteGitProviderConnectionHandler(
         DeleteGitProviderConnectionRequest request,
         CancellationToken cancellationToken = default)
     {
-        var deleted = await deleteGitProviderConnection(request.TenantId, request.ConnectionId, cancellationToken);
+        var deleted = await deleteGitProviderConnection(
+            request.TenantId,
+            request.ConnectionId,
+            GitProviderAudit.User(request.User),
+            cancellationToken);
         return deleted switch
         {
             GitProviderConnectionDeleted => request.ConnectionId,
@@ -69,6 +74,7 @@ public static class DeleteGitProviderConnectionEndpoint
                     });
                 })
             .WithName("DeleteGitProviderConnection")
+            .WithAuditActions(GitProviderAudit.ConnectionDeleted)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

@@ -4,6 +4,7 @@
 using System.Net;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitProviders.Domain;
 using Pole.Features.Request;
 using Pole.Features.SourceBuilds.Application.Common;
@@ -143,6 +144,31 @@ public sealed class SourceBuildApiTests(
         Assert.Equal(
             HttpStatusCode.NoContent,
             (await Client.DeleteAsync($"/api/v1/source-repositories/{sourceRepository.Id}")).StatusCode);
+
+        // Rejected deletions record nothing; the Dockerfile itself is never recorded.
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id);
+        Assert.Equal(
+            [
+                "pole/source-build-configuration.created",
+                "pole/source-build-configuration.build-started",
+                "pole/source-build-configuration.deleted",
+            ],
+            records.Select(record => record.ActionId));
+        Assert.All(records, record =>
+        {
+            Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
+            Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
+            Assert.Equal(
+                [new AuditSubjectRecord("pole/source-build-configuration", configuration.Id, "api-build", null)],
+                record.Subjects);
+        });
+        Assert.Empty(records[0].Changes);
+        Assert.Equal(
+            [
+                new AuditChangeRecord("branch", new AuditChangeValuesRecord(null, storedBuild.Branch)),
+                new AuditChangeRecord("commit", new AuditChangeValuesRecord(null, build.CommitSha)),
+            ],
+            records[1].Changes);
     }
 
     [Fact]
@@ -226,6 +252,15 @@ public sealed class SourceBuildApiTests(
             $"/api/v1/source-build-configurations/{configuration.Id}",
             new UpdateSourceBuildConfigurationBody(new SourceBuildRecipeDto("FROM scratch"), 1));
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var unchanged = await Client.PutAsJsonAsync(
+            $"/api/v1/source-build-configurations/{configuration.Id}",
+            new UpdateSourceBuildConfigurationBody(switchedCandidate, 2));
+        Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
+
+        var updates = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id))
+            .Where(record => record.ActionId == "pole/source-build-configuration.updated")
+            .ToList();
+        Assert.Equal([new AuditChangeRecord("dockerfile", null)], Assert.Single(updates).Changes);
     }
 
     private async Task<WebService> CreateTargetAsync()

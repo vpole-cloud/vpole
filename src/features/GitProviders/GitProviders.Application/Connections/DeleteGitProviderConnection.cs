@@ -20,18 +20,21 @@ public union PersistDeletedGitProviderConnectionOutcome(
 public delegate Task<PersistDeletedGitProviderConnectionOutcome> DeleteGitProviderConnection(
     string tenantId,
     string connectionId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoDeleteGitProviderConnection(
     IMongoCollection<GitProviderConnection> gitProviderConnections,
     IMongoCollection<SourceRepository> sourceRepositories,
     MongoRunTransaction transactions,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<PersistDeletedGitProviderConnectionOutcome> InvokeAsync(
         string tenantId,
         string connectionId,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         var connections = gitProviderConnections;
@@ -56,6 +59,7 @@ internal sealed class MongoDeleteGitProviderConnection(
                 if (deleted is null)
                     return tx.Abort(new GitProviderConnectionNotFound(connectionId));
                 await outbox(tx.Session, [OutboxWrite.Create(deleted.ToChangedEvent())], ct);
+                await appendAuditRecord(GitProviderAudit.ConnectionDeletedRecord(deleted, actor), tx.Session, ct);
                 return tx.Commit(new GitProviderConnectionDeleted());
             },
             cancellationToken);

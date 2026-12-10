@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.Connections;
@@ -73,25 +74,27 @@ public sealed class GitMetadataOutboxTests(
         var repository = Repository();
         await SeedConnection(repository);
         var link = Link(Fixture.StoreOutboxWrites);
-        Assert.IsType<SourceRepository>((await link.InvokeAsync(repository)).Value);
+        Assert.IsType<SourceRepository>((await link.InvokeAsync(repository, TestAuditActors.User)).Value);
         Assert.IsType<SourceRepositoryNameConflict>(
             (await link.InvokeAsync(
                 repository with
                 {
                     Id = ObjectId.GenerateNewId().ToString(),
                     Branch = "another",
-                })).Value);
+                },
+                TestAuditActors.User)).Value);
         Assert.IsType<SourceRepositoryAlreadyLinked>(
             (await link.InvokeAsync(
                 repository with
                 {
                     Id = ObjectId.GenerateNewId().ToString(),
                     TechnicalName = "another",
-                })).Value);
+                },
+                TestAuditActors.User)).Value);
         var stored = await DbContext.SourceRepositories.Find(row => row.Id == repository.Id).SingleAsync();
         var delete = Delete(Fixture.StoreOutboxWrites);
-        Assert.IsType<SourceRepositoryDeleted>((await delete.InvokeAsync(stored.TenantId, stored.Id)).Value);
-        Assert.IsType<SourceRepositoryNotFound>((await delete.InvokeAsync(stored.TenantId, stored.Id)).Value);
+        Assert.IsType<SourceRepositoryDeleted>((await delete.InvokeAsync(stored.TenantId, stored.Id, TestAuditActors.User)).Value);
+        Assert.IsType<SourceRepositoryNotFound>((await delete.InvokeAsync(stored.TenantId, stored.Id, TestAuditActors.User)).Value);
         Assert.Equal(2, await DbContext.CountAllOutboxMessagesAsync(RepositoryEvent));
         Assert.All(
             await DbContext.OutboxMessages.Find(row => row.EventType == RepositoryEvent).ToListAsync(),
@@ -113,7 +116,8 @@ public sealed class GitMetadataOutboxTests(
                 .Select(index =>
                     Link(Fixture.StoreOutboxWrites)
                         .InvokeAsync(
-                            repository with { Id = ObjectId.GenerateNewId().ToString(), Branch = $"branch-{index}" })));
+                            repository with { Id = ObjectId.GenerateNewId().ToString(), Branch = $"branch-{index}" },
+                            TestAuditActors.User)));
         Assert.Single(outcomes, outcome => outcome.Value is SourceRepository);
         Assert.Equal(3, outcomes.Count(outcome => outcome.Value is SourceRepositoryNameConflict));
         Assert.Equal(1, await DbContext.SourceRepositories.CountDocumentsAsync(_ => true));
@@ -166,9 +170,13 @@ public sealed class GitMetadataOutboxTests(
                 Fixture.DbContext.GitProviderConnections,
                 Fixture.DbContext.SourceRepositories,
                 Transactions,
-                failing).InvokeAsync(attempt.TenantId, connectionId!),
-            "repository-create" => Link(failing).InvokeAsync(repository),
-            _ => Delete(failing).InvokeAsync(repository.TenantId, repository.Id),
+                failing,
+                Services.GetRequiredService<AppendTenantAuditRecord>()).InvokeAsync(
+                attempt.TenantId,
+                connectionId!,
+                TestAuditActors.User),
+            "repository-create" => Link(failing).InvokeAsync(repository, TestAuditActors.User),
+            _ => Delete(failing).InvokeAsync(repository.TenantId, repository.Id, TestAuditActors.User),
         });
         Assert.Equal(before, await State());
         Assert.Equal(beforeCount, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
@@ -205,18 +213,21 @@ public sealed class GitMetadataOutboxTests(
         Fixture.Database.GetCollection<GitHubSetupAttempt>("GitHubSetupAttempts"),
         DbContext.GitProviderConnections,
         Transactions,
-        outbox);
+        outbox,
+        Services.GetRequiredService<AppendTenantAuditRecord>());
 
     private MongoPersistLinkedSourceRepository Link(StoreOutboxWrites outbox) => new(
         DbContext.SourceRepositories,
         DbContext.GitProviderConnections,
         Transactions,
-        outbox);
+        outbox,
+        Services.GetRequiredService<AppendTenantAuditRecord>());
 
     private MongoDeleteSourceRepository Delete(StoreOutboxWrites outbox) => new(
         DbContext.SourceRepositories,
         Transactions,
         outbox,
+        Services.GetRequiredService<AppendTenantAuditRecord>(),
         Services.GetRequiredService<EnsureNoSourceRepositoryBuildConfiguration>(),
         Services.GetRequiredService<IGitOpsMutations>());
 

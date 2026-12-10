@@ -30,12 +30,14 @@ public sealed record RemoveSourceRepositoryRequest(
 public delegate Task<PersistDeletedSourceRepositoryOutcome> DeleteSourceRepository(
     string tenantId,
     string sourceRepositoryId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoDeleteSourceRepository(
     IMongoCollection<SourceRepository> repositories,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord,
     EnsureNoSourceRepositoryBuildConfiguration ensureNoConfiguration,
     IGitOpsMutations git
 )
@@ -43,12 +45,14 @@ internal sealed class MongoDeleteSourceRepository(
     public Task<PersistDeletedSourceRepositoryOutcome> InvokeAsync(
         string tenantId,
         string sourceRepositoryId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) =>
         transactions.InvokeOutcomeAsync<PersistDeletedSourceRepositoryOutcome>(
             async (tx, ct) =>
             {
                 var outcome = await ExecuteAsync(
                     new RemoveSourceRepositoryRequest(tenantId, sourceRepositoryId),
+                    actor,
                     tx.Session,
                     ct);
                 return outcome is SourceRepositoryDeleted ? tx.Commit(outcome) : tx.Abort(outcome);
@@ -57,6 +61,7 @@ internal sealed class MongoDeleteSourceRepository(
 
     internal async Task<PersistDeletedSourceRepositoryOutcome> ExecuteAsync(
         RemoveSourceRepositoryRequest request,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
@@ -101,6 +106,7 @@ internal sealed class MongoDeleteSourceRepository(
         if (removed.DeletedCount != 1)
             return new SourceRepositoryNotFound(current.Id);
         await outbox(session, [OutboxWrite.Create(repository.ToChangedEvent())], ct);
+        await appendAuditRecord(GitProviderAudit.RepositoryRemovedRecord(repository, actor), session, ct);
         return new SourceRepositoryDeleted();
     }
 }

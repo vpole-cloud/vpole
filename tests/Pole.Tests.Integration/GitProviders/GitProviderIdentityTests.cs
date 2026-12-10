@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.GitProviders.Application.Mongo;
 using Pole.Features.GitProviders.Application.Setup;
@@ -97,7 +98,8 @@ public sealed class GitProviderIdentityTests(
         Fixture.Database.GetCollection<GitHubSetupAttempt>("GitHubSetupAttempts"),
         DbContext.GitProviderConnections,
         Services.GetRequiredService<MongoRunTransaction>(),
-        Fixture.StoreOutboxWrites);
+        Fixture.StoreOutboxWrites,
+        Services.GetRequiredService<AppendTenantAuditRecord>());
 
     private Task Indexes() => DbContext.GitProviderConnections.Indexes.CreateManyAsync(
     [

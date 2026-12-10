@@ -78,7 +78,7 @@ public sealed class SourceRepositoryDeclarativeTests(
         var run = await new RepositoryPipelineDriver(Services, Fixture, Data, snapshots).LatestAsync(sourceId);
         Assert.Equal(GitRunCompletion.AlreadyCurrent, Assert.IsType<GitRunFinished>(run.State).Completion);
         Assert.IsType<SourceRepositoryGitOwned>(
-            (await Services.GetRequiredService<DeleteSourceRepository>()(original.TenantId, original.Id)).Value);
+            (await Services.GetRequiredService<DeleteSourceRepository>()(original.TenantId, original.Id, TestAuditActors.User)).Value);
 
         accessDenied = true;
         Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply()).Status);

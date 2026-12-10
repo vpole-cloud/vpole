@@ -19,6 +19,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Contracts\Audit.Contracts.csproj"/>
         <ProjectReference Include="..\GitProviders.Application\GitProviders.Application.csproj"/>
         <ProjectReference Include="..\GitProviders.Domain\GitProviders.Domain.csproj"/>
     </ItemGroup>
