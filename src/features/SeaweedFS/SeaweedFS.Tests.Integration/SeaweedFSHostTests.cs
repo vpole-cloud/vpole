@@ -7,9 +7,9 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
-using Pole.Features.Outbox.Domain;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -95,15 +95,16 @@ public sealed class SeaweedFSHostTests(
         Assert.True(revealed.Headers.CacheControl?.NoStore);
         var credentials = (await revealed.Content.ReadFromJsonAsync<SeaweedFSCredentialsDto>(Json))!;
         Assert.False(string.IsNullOrWhiteSpace(credentials.AccessKey));
-        var audits = await Case.Collection<OutboxMessage>("OutboxMessages")
-            .Find(x => x.TenantId == Case.TenantId && x.EventType == "pole.seaweedfs/v1/credentials-revealed")
-            .ToListAsync();
-        var audit = Assert.Single(audits);
+        var audit = Assert.Single(
+            await Case.AuditRecordsAsync(),
+            record => record.ActionId == "pole/seaweedfs.credentials-read");
+        Assert.Equal(AuditRecordVisibility.Administrators, audit.Visibility);
+        Assert.Equal(new UserAuditActorRecord(Case.User.UserId, Case.User.Email), audit.Actor);
+        var stored = audit.ToBsonDocument().ToJson();
+        Assert.DoesNotContain(credentials.AccessKey, stored, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.SecretKey, stored, StringComparison.Ordinal);
         var tenants = Case.Collection<Tenant>("Tenants");
         var tenant = await tenants.Find(x => x.Id == Case.TenantId).SingleAsync();
-        Assert.Contains(Case.UserId, audit.PayloadJson, StringComparison.Ordinal);
-        Assert.DoesNotContain(credentials.AccessKey, audit.PayloadJson, StringComparison.Ordinal);
-        Assert.DoesNotContain(credentials.SecretKey, audit.PayloadJson, StringComparison.Ordinal);
         await tenants.ReplaceOneAsync(
             x => x.Id == tenant.Id,
             tenant with
@@ -202,6 +203,7 @@ public sealed class SeaweedFSHostTests(
     {
         var instance = await Case.SeedInstanceAsync();
         var bucket = await Case.SeedBucketAsync(instance.Id);
+        var recorded = (await Case.AuditRecordsAsync()).Count;
         await Case.SetRoleAsync(TenantRole.Viewer);
         var target = Route + path.Replace("{id}", instance.Id, StringComparison.Ordinal)
             .Replace("{bucket}", bucket.Id, StringComparison.Ordinal);
@@ -225,7 +227,7 @@ public sealed class SeaweedFSHostTests(
 
         Assert.Equal(2, (await Case.LoadInstanceAsync(instance.Id)).Revision);
         Assert.Equal(bucket, await Case.LoadBucketAsync(bucket.Id));
-        Assert.Equal(0, await Case.CountEventsAsync("pole.seaweedfs/v1/credentials-revealed"));
+        Assert.Equal(recorded, (await Case.AuditRecordsAsync()).Count);
     }
 
     private HttpRequestMessage Request(string method, string target)

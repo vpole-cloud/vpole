@@ -18,7 +18,8 @@ public sealed class SeaweedFSServiceMutations(
     MongoRunTransaction transactions,
     IGitOpsMutations git,
     IOptions<SeaweedFSSettings> settings,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<SeaweedFSServiceMutationOutcome> UpdateTagsAsync(
@@ -26,11 +27,14 @@ public sealed class SeaweedFSServiceMutations(
         string id,
         long expectedRevision,
         ImmutableHashSet<string> tags,
+        AuditActor actor,
         CancellationToken ct) => MutateAsync(
         tenant,
         id,
         expectedRevision,
         SeaweedFSChangeOperations.Updated,
+        SeaweedFSAudit.Updated,
+        actor,
         (service, _) => service.IsActive ? service.ReplaceTags(tags) : SeaweedFSConflict.Lifecycle,
         service => service.IsActive && service.Tags.SetEquals(tags),
         ct);
@@ -39,11 +43,14 @@ public sealed class SeaweedFSServiceMutations(
         string tenant,
         string id,
         long expectedRevision,
+        AuditActor actor,
         CancellationToken ct) => MutateAsync(
         tenant,
         id,
         expectedRevision,
         SeaweedFSChangeOperations.Deleted,
+        SeaweedFSAudit.DeletionRequested,
+        actor,
         (service, now) => service.Lifecycle is ActiveSeaweedFSLifecycle or PreparedSeaweedFSLifecycle
             ? service.BeginDeletion(now, settings.Value.DeletionRetention)
             : SeaweedFSConflict.Lifecycle,
@@ -54,11 +61,14 @@ public sealed class SeaweedFSServiceMutations(
         string tenant,
         string id,
         long expectedRevision,
+        AuditActor actor,
         CancellationToken ct) => MutateAsync(
         tenant,
         id,
         expectedRevision,
         SeaweedFSChangeOperations.Restored,
+        SeaweedFSAudit.Restored,
+        actor,
         (service, now) => service.Lifecycle.IsRestorable(now)
             ? service.Restore(now)
             : SeaweedFSConflict.RestoreUnavailable,
@@ -70,6 +80,8 @@ public sealed class SeaweedFSServiceMutations(
         string id,
         long expectedRevision,
         string operation,
+        string actionId,
+        AuditActor actor,
         Func<SeaweedFSService, DateTime, SeaweedFSServiceTransition> transition,
         Func<SeaweedFSService, bool>? unchanged,
         CancellationToken ct)
@@ -110,6 +122,10 @@ public sealed class SeaweedFSServiceMutations(
                 if (next is SeaweedFSConflict rejected)
                     return tx.Abort(rejected);
                 var replacement = (SeaweedFSService)next.Value;
+                var audited = actionId == SeaweedFSAudit.Updated ? SeaweedFSAudit.TagChanges(service, replacement) : [];
+                var record = actionId != SeaweedFSAudit.Updated || audited.Count > 0
+                    ? SeaweedFSAudit.Record(replacement, actionId, actor, audited)
+                    : null;
 
                 if (service.Lifecycle is PreparedSeaweedFSLifecycle)
                 {
@@ -119,9 +135,11 @@ public sealed class SeaweedFSServiceMutations(
                         replacement,
                         operation,
                         token);
-                    return retired is { } conflict
-                        ? tx.Abort(conflict)
-                        : tx.Commit(replacement.ToDto(placement));
+                    if (retired is { } conflict)
+                        return tx.Abort(conflict);
+                    if (record is not null)
+                        await appendAuditRecord(record, tx.Session, token);
+                    return tx.Commit(replacement.ToDto(placement));
                 }
 
                 var committed = await changes.CommitAsync(
@@ -132,9 +150,11 @@ public sealed class SeaweedFSServiceMutations(
                     operation,
                     bucketId: null,
                     token);
-                return committed is PlacementSummaryDto applied
-                    ? tx.Commit(replacement.ToDto(applied))
-                    : tx.Abort((SeaweedFSConflict)committed.Value);
+                if (committed is not PlacementSummaryDto applied)
+                    return tx.Abort((SeaweedFSConflict)committed.Value);
+                if (record is not null)
+                    await appendAuditRecord(record, tx.Session, token);
+                return tx.Commit(replacement.ToDto(applied));
             },
             ct);
     }

@@ -41,7 +41,8 @@ public sealed class SeaweedFSBucketMutations(
     ReadManagedSecret readSecret,
     RotateManagedSecret rotateSecret,
     IOptions<SeaweedFSSettings> settings,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     private const string BucketNameIndex = "UX_SeaweedFSBuckets_Tenant_Service_Name";
@@ -50,6 +51,7 @@ public sealed class SeaweedFSBucketMutations(
         string tenant,
         string id,
         string name,
+        AuditActor actor,
         CancellationToken ct)
     {
         var secretId = ObjectId.GenerateNewId().ToString();
@@ -93,9 +95,13 @@ public sealed class SeaweedFSBucketMutations(
                     SeaweedFSChangeOperations.BucketCreated,
                     bucket,
                     token);
-                return committed is SeaweedFSConflict conflict
-                    ? tx.Abort(conflict)
-                    : tx.Commit(bucket.ToDto());
+                if (committed is SeaweedFSConflict conflict)
+                    return tx.Abort(conflict);
+                await appendAuditRecord(
+                    SeaweedFSAudit.BucketRecord(service, bucket, SeaweedFSAudit.BucketCreated, actor),
+                    tx.Session,
+                    token);
+                return tx.Commit(bucket.ToDto());
             },
             ct);
     }
@@ -105,12 +111,15 @@ public sealed class SeaweedFSBucketMutations(
         string id,
         string bucketId,
         long expectedRevision,
+        AuditActor actor,
         CancellationToken ct) => ChangeLifecycleAsync(
         tenant,
         id,
         bucketId,
         expectedRevision,
         SeaweedFSChangeOperations.BucketDeleted,
+        SeaweedFSAudit.BucketDeletionRequested,
+        actor,
         (bucket, now) => bucket.IsActive
             ? bucket.BeginDeletion(now, settings.Value.DeletionRetention)
             : SeaweedFSConflict.Lifecycle,
@@ -121,12 +130,15 @@ public sealed class SeaweedFSBucketMutations(
         string id,
         string bucketId,
         long expectedRevision,
+        AuditActor actor,
         CancellationToken ct) => ChangeLifecycleAsync(
         tenant,
         id,
         bucketId,
         expectedRevision,
         SeaweedFSChangeOperations.BucketRestored,
+        SeaweedFSAudit.BucketRestored,
+        actor,
         (bucket, now) => bucket.Lifecycle.IsRestorable(now)
             ? bucket.Restore(now)
             : SeaweedFSConflict.RestoreUnavailable,
@@ -137,6 +149,7 @@ public sealed class SeaweedFSBucketMutations(
         string id,
         string bucketId,
         long expectedRevision,
+        AuditActor actor,
         CancellationToken ct)
     {
         // A missing or finished bucket has no credential, so classify it before reading one. The transaction repeats
@@ -191,9 +204,18 @@ public sealed class SeaweedFSBucketMutations(
                     SeaweedFSChangeOperations.BucketCredentialsRotated,
                     rotated,
                     token);
-                return committed is SeaweedFSConflict conflict
-                    ? tx.Abort(conflict)
-                    : tx.Commit(rotated.ToDto());
+                if (committed is SeaweedFSConflict conflict)
+                    return tx.Abort(conflict);
+                await appendAuditRecord(
+                    SeaweedFSAudit.BucketRecord(
+                        service,
+                        rotated,
+                        SeaweedFSAudit.BucketCredentialsRotated,
+                        actor,
+                        SeaweedFSAudit.RotationChanges(current.Version)),
+                    tx.Session,
+                    token);
+                return tx.Commit(rotated.ToDto());
             },
             ct);
     }
@@ -204,6 +226,8 @@ public sealed class SeaweedFSBucketMutations(
         string bucketId,
         long expectedRevision,
         string operation,
+        string actionId,
+        AuditActor actor,
         Func<SeaweedFSBucket, DateTime, SeaweedFSBucketTransition> transition,
         CancellationToken ct)
     {
@@ -227,9 +251,13 @@ public sealed class SeaweedFSBucketMutations(
                     return tx.Abort(SeaweedFSConflict.Revision);
 
                 var committed = await CommitAsync(tx.Session, service, placement!, operation, replacement, token);
-                return committed is SeaweedFSConflict conflict
-                    ? tx.Abort(conflict)
-                    : tx.Commit(replacement.ToDto());
+                if (committed is SeaweedFSConflict conflict)
+                    return tx.Abort(conflict);
+                await appendAuditRecord(
+                    SeaweedFSAudit.BucketRecord(service, replacement, actionId, actor),
+                    tx.Session,
+                    token);
+                return tx.Commit(replacement.ToDto());
             },
             ct);
     }

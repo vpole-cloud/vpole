@@ -29,7 +29,8 @@ public union CreateSeaweedFSBucketOutcome(
 public sealed record CreateSeaweedFSBucketRequest(
     [FromRoute] string Id,
     [FromBody] CreateSeaweedFSBucketBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<CreateSeaweedFSBucketOutcome>, ITenantWriteOperation;
 
 public sealed class CreateSeaweedFSBucketValidator : AbstractValidator<CreateSeaweedFSBucketRequest>
@@ -67,6 +68,7 @@ public sealed class CreateSeaweedFSBucketHandler(
             request.TenantId,
             request.Id,
             request.Body.Name,
+            SeaweedFSAudit.User(request.User),
             cancellationToken);
         return result switch
         {
@@ -103,6 +105,7 @@ public static class CreateSeaweedFSBucketEndpoint
                         "Credential operation unavailable")
                 }))
             .WithName("CreateSeaweedFSBucket")
+            .WithAuditActions(SeaweedFSAudit.BucketCreated)
             .Produces<SeaweedFSBucketDto>();
         return app;
     }

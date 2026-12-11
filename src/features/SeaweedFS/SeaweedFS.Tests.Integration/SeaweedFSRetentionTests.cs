@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.ResourceDeployments.Domain;
@@ -64,6 +65,8 @@ public sealed class SeaweedFSRetentionTests(
             .SingleAsync();
         Assert.IsType<PurgingSeaweedFSLifecycle>(stored.Lifecycle);
         Assert.True(stored.ReservesName);
+        // A retryable purge has not removed the bucket yet, so it records nothing.
+        Assert.Equal(0, await Case.CountAuditRecordsAsync("pole/seaweedfs-bucket.purged"));
         using var restore = await client.PostAsJsonAsync(
             bucketRoute + "/" + bucket.Id + "/restore",
             new { expectedRevision = stored.Revision },
@@ -78,6 +81,16 @@ public sealed class SeaweedFSRetentionTests(
             .SingleAsync();
         Assert.IsType<DeletedSeaweedFSLifecycle>(stored.Lifecycle);
         Assert.False(stored.ReservesName);
+        var purged = Assert.Single(
+            await Case.AuditRecordsAsync(),
+            record => record.ActionId == "pole/seaweedfs-bucket.purged");
+        Assert.Equal(new SystemAuditActorRecord("pole/seaweedfs-retention"), purged.Actor);
+        Assert.Equal(
+            [
+                new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id),
+                new AuditSubjectRecord("pole/seaweedfs", service.SeaweedFSId, "seaweedfs-main", Case.Group.Id),
+            ],
+            purged.Subjects);
         using var reused = await client.PostAsJsonAsync(bucketRoute, new { name = "assets" }, Json);
         Assert.True(reused.StatusCode == HttpStatusCode.OK, await reused.Content.ReadAsStringAsync());
         var replacement = (await reused.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!;
@@ -252,6 +265,7 @@ public sealed class SeaweedFSRetentionTests(
         service = await services.Find(x => x.Id == serviceId).SingleAsync();
         Assert.IsType<PurgingSeaweedFSLifecycle>(service.Lifecycle);
         Assert.True(service.ReservesName);
+        Assert.Equal(0, await Case.CountAuditRecordsAsync("pole/seaweedfs.purged"));
         var usage = await Case.Collection<TenantQuotaUsage>("TenantQuotaUsages")
             .Find(x => x.TenantId == Case.TenantId)
             .SingleAsync();
@@ -261,6 +275,13 @@ public sealed class SeaweedFSRetentionTests(
         service = await services.Find(x => x.Id == serviceId).SingleAsync();
         Assert.IsType<DeletedSeaweedFSLifecycle>(service.Lifecycle);
         Assert.False(service.ReservesName);
+        var purged = Assert.Single(
+            await Case.AuditRecordsAsync(),
+            record => record.ActionId == "pole/seaweedfs.purged");
+        Assert.Equal(new SystemAuditActorRecord("pole/seaweedfs-retention"), purged.Actor);
+        Assert.Equal(
+            [new AuditSubjectRecord("pole/seaweedfs", serviceId, "seaweedfs-main", Case.Group.Id)],
+            purged.Subjects);
         usage = await Case.Collection<TenantQuotaUsage>("TenantQuotaUsages")
             .Find(x => x.TenantId == Case.TenantId)
             .SingleAsync();
@@ -273,6 +294,37 @@ public sealed class SeaweedFSRetentionTests(
         Assert.Empty(page.Items);
         using var reused = await client.PostAsJsonAsync(Route, body, Json);
         Assert.True(reused.StatusCode == HttpStatusCode.Accepted, await reused.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_failed_purge_record_keeps_the_bucket_purging_until_a_later_run_records_it()
+    {
+        Case.Fakes.PurgeBucket = (_, _) =>
+            Task.FromResult<PurgeSeaweedFSBucketDataOutcome>(new SeaweedFSBucketDataPurged());
+        using var client = Case.CreateClient();
+        var serviceId = (await Case.CreateInstanceAsync(client)).SeaweedFSId;
+        using var createdBucket = await client.PostAsJsonAsync(
+            Route + serviceId + "/buckets",
+            new { name = "assets" },
+            Json);
+        var bucket = await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto>(createdBucket, HttpStatusCode.OK);
+        using var deleted = await client.DeleteAsync(Route + serviceId + "/buckets/" + bucket.Id + "?expectedRevision=1");
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        Clock.Now = Clock.Now.AddSeconds(2);
+        using var scope = Case.Host.Services.CreateScope();
+        var retention = scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>();
+
+        Case.Fakes.FailAuditWrites = true;
+        await retention.ProcessAsync(CancellationToken.None);
+
+        Assert.IsType<PurgingSeaweedFSLifecycle>((await Case.LoadBucketAsync(bucket.Id)).Lifecycle);
+        Assert.Equal(0, await Case.CountAuditRecordsAsync("pole/seaweedfs-bucket.purged"));
+
+        Case.Fakes.FailAuditWrites = false;
+        await retention.ProcessAsync(CancellationToken.None);
+
+        Assert.IsType<DeletedSeaweedFSLifecycle>((await Case.LoadBucketAsync(bucket.Id)).Lifecycle);
+        Assert.Equal(1, await Case.CountAuditRecordsAsync("pole/seaweedfs-bucket.purged"));
     }
 
     protected override Task<SeaweedFSTestHost> LoadHostAsync(SeaweedFSHostFixture hosts) => hosts.RetentionAsync();

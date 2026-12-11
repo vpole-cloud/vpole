@@ -28,7 +28,8 @@ public union RestoreSeaweedFSServiceOutcome(
 public sealed record RestoreSeaweedFSServiceRequest(
     [FromRoute] string Id,
     [FromBody] RestoreSeaweedFSServiceBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RestoreSeaweedFSServiceOutcome>, ITenantWriteOperation;
 
 public sealed class RestoreSeaweedFSServiceValidator : AbstractValidator<RestoreSeaweedFSServiceRequest>
@@ -52,6 +53,7 @@ public sealed class RestoreSeaweedFSServiceHandler(
             request.TenantId,
             request.Id,
             request.Body.ExpectedRevision,
+            SeaweedFSAudit.User(request.User),
             cancellationToken);
         return result switch
         {
@@ -83,6 +85,7 @@ public static class RestoreSeaweedFSServiceEndpoint
                         "SeaweedFS resource changed or operation unavailable")
                 }))
             .WithName("RestoreSeaweedFSService")
+            .WithAuditActions(SeaweedFSAudit.Restored)
             .Produces<SeaweedFSServiceDto>();
         return app;
     }

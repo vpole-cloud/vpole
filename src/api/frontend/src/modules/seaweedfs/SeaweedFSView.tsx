@@ -13,7 +13,7 @@ import { InventorySearch, Pagination } from '../../ui/InventoryControls'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewSeaweedFSView } from './SeaweedFSForm'
 import { SeaweedFSResourceView } from './SeaweedFSResourceView'
-const seaweedFSSections = ['overview'] as const
+const seaweedFSSections = ['overview', 'activity'] as const
 export type SeaweedFSSection = (typeof seaweedFSSections)[number]
 
 export function SeaweedFSView() {

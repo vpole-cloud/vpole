@@ -52,6 +52,12 @@ public sealed class SeaweedFSTenantFakes
 
     public CreateBoundManagedSecret? CreateSecret { get; set; }
 
+    /// <summary>
+    ///     Makes this tenant's audit writes fail after appending, so a test proves that the caller's transaction
+    ///     rolls the record back rather than that nothing was written.
+    /// </summary>
+    public bool FailAuditWrites { get; set; }
+
     /// <summary>Replaces the mediator result of this tenant's next requests, to prove only its HTTP mapping.</summary>
     public object? MediatorOutcome { get; set; }
 

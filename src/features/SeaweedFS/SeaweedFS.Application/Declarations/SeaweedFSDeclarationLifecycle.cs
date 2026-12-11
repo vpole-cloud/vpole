@@ -28,7 +28,8 @@ internal sealed class SeaweedFSDeclarationLifecycle(
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascade,
     IOptions<SeaweedFSSettings> settings,
-    TimeProvider clock
+    TimeProvider clock,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public const string RetainedUntilDeadlineWarning = "SeaweedFSDataRetainedUntilDeletionDeadline";
@@ -103,15 +104,22 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             return new DeclarationPreconditionsChanged();
 
         var deleting = current.BeginDeletion(clock.GetUtcNow().UtcDateTime, settings.Value.DeletionRetention);
+        var record = SeaweedFSAudit.Record(
+            deleting,
+            SeaweedFSAudit.DeletionRequested,
+            SeaweedFSAudit.GitOps(request.Authority.SourceId, request.Authority.RunId));
         if (!current.IsActive)
-            return await changes.CommitWithoutApplyAsync(
-                session,
-                current,
-                deleting,
-                SeaweedFSChangeOperations.Deleted,
-                ct) is null
-                ? new GitLifecycleRemovalRequested()
-                : new DeclarationPreconditionsChanged();
+        {
+            if (await changes.CommitWithoutApplyAsync(
+                    session,
+                    current,
+                    deleting,
+                    SeaweedFSChangeOperations.Deleted,
+                    ct) is not null)
+                return new DeclarationPreconditionsChanged();
+            await appendAuditRecord(record, session, ct);
+            return new GitLifecycleRemovalRequested();
+        }
 
         // An active instance closes its S3 gateway through an apply fenced on the placement read in this session.
         var placement = placed.Items[0];
@@ -128,9 +136,10 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             SeaweedFSChangeOperations.Deleted,
             null,
             ct);
-        return committed is PlacementSummaryDto
-            ? new GitLifecycleRemovalRequested()
-            : new DeclarationPreconditionsChanged();
+        if (committed is not PlacementSummaryDto)
+            return new DeclarationPreconditionsChanged();
+        await appendAuditRecord(record, session, ct);
+        return new GitLifecycleRemovalRequested();
     }
 
     /// <summary>ResourceConnections to the instance must be removed by the same approved plan.</summary>

@@ -29,7 +29,7 @@ public sealed record GetSeaweedFSBucketCredentialsRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue ActorUserId
+    CurrentUser User
 ) : IMediatorRequest<GetSeaweedFSBucketCredentialsOutcome>, ITenantWriteOperation;
 
 public sealed class GetSeaweedFSBucketCredentialsValidator : AbstractValidator<GetSeaweedFSBucketCredentialsRequest>
@@ -46,7 +46,7 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
     ReadManagedSecret read,
     LoadSeaweedFSBuckets buckets,
     LoadTenantMember loadTenantMember,
-    SeaweedFSAudit audit
+    SeaweedFSCredentialReveal reveal
 ) : IMediatorOutcomeHandler<GetSeaweedFSBucketCredentialsRequest, GetSeaweedFSBucketCredentialsOutcome>
 {
     public async Task<GetSeaweedFSBucketCredentialsOutcome> HandleAsync(
@@ -57,7 +57,7 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
         if (service is null || service.Lifecycle is not ActiveSeaweedFSLifecycle)
             return new SeaweedFSNotFound();
         if (await loadTenantMember(
-                new(request.TenantId, request.ActorUserId.Value),
+                new(request.TenantId, request.User.UserId),
                 cancellationToken: cancellationToken) is not TenantMemberSnapshot
             {
                 Role: >= TenantMembershipRole.Member
@@ -74,12 +74,12 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
         if (!values.Values.TryGetValue(SeaweedFSCredentials.AccessKey, out var access) ||
             !values.Values.TryGetValue(SeaweedFSCredentials.SecretKey, out var secret))
             return new SeaweedFSCredentialFailure();
-        if (!await audit.RevealAsync(
+        if (!await reveal.RevealAsync(
                 request.TenantId,
                 request.Id,
                 request.BucketId,
                 bucket.Revision,
-                request.ActorUserId.Value,
+                SeaweedFSAudit.User(request.User),
                 cancellationToken))
             return SeaweedFSConflict.Revision;
         return new SeaweedFSCredentialsDto(access, secret);
@@ -119,6 +119,7 @@ public static class GetSeaweedFSBucketCredentialsEndpoint
                     });
                 })
             .WithName("GetSeaweedFSBucketCredentials")
+            .WithAuditActions(SeaweedFSAudit.BucketCredentialsRead)
             .Produces<SeaweedFSCredentialsDto>();
         return app;
     }

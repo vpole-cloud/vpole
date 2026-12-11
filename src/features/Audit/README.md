@@ -23,30 +23,40 @@ deployment target ID, and the console shows them as "deployment target <ID>". Th
 rejects a call outside a transaction and throws on invalid input, which aborts the caller's
 transaction.
 
-A GitOps creation writes two records on purpose: `created` when the resource is prepared and
-`updated` when its configuration and placements are applied. They are separate steps, and only
+A GitOps creation can write two records: `created` when the resource is prepared and `updated`
+when applying its configuration and placements changes a recorded field. They are separate steps, and only
 the second knows the placements. A GitOps actor is the source and its run
 (`AuditSourceTypes.GitOpsRun`).
 
 Managed services record their accepted changes the same way:
 
-| Namespace           | Actions                                                                                  | Values stored                                                                                    |
-| ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `pole/redis`        | `created`, `updated`, `deletion-requested`                                               | `storage.sizeGb`, `storage.profile`, `computeProfile`                                            |
-| `pole/postgresql`   | `created`, `updated`, `deletion-requested`, `password-changed`, `connection-string-read` | `instances`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `version`, `replicationMode` |
-| `pole/function-app` | `created`, `updated`, `deletion-requested`, `invocation-retried`                         | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
+| Namespace               | Actions                                                                                          | Values stored                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `pole/redis`            | `created`, `updated`, `deletion-requested`                                                       | `storage.sizeGb`, `storage.profile`, `computeProfile`                                            |
+| `pole/postgresql`       | `created`, `updated`, `deletion-requested`, `password-changed`, `connection-string-read`         | `instances`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `version`, `replicationMode` |
+| `pole/function-app`     | `created`, `updated`, `deletion-requested`, `invocation-retried`                                 | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
+| `pole/seaweedfs`        | `created`, `updated`, `deletion-requested`, `restored`, `purged`, `credentials-read`             | `mode`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `metadata`                        |
+| `pole/seaweedfs-bucket` | `created`, `deletion-requested`, `restored`, `purged`, `credentials-rotated`, `credentials-read` | `version`                                                                                        |
 
 Tags, Function environment variables, Secret references, handlers (including their triggers),
 resources and the other scaling settings are recorded by name only. Compute profiles are compared
 by ID and recorded by display name, so renaming a profile is not a change. A rejected or aborted
 request and a repeated deletion record nothing. An `updated` record is written only when at least
 one field changes: an accepted update that changes none (an identical API request, the first
-GitOps configuration of a Redis or PostgreSQL resource, or a GitOps repair of server-owned
+GitOps configuration of a Redis, PostgreSQL or SeaweedFS resource, or a GitOps repair of server-owned
 placement settings such as the replica count) re-applies the deployment without a record. The
 GitOps run history keeps the fields a repair restored. A retried invocation adds a
 `pole/function-invocation` subject named by its ID. Restoring a PostgreSQL backup into a new
 cluster is recorded as `pole/backup-policy.restore-requested` (see below); the restore target
 writes no `created` record of its own.
+
+A SeaweedFS instance records only tag changes as `updated`; its `metadata` value is `embedded`,
+`dedicated-postgresql` or `existing-postgresql`. Bucket records name the bucket first and its
+instance second, so they appear on the instance's timeline. Retention records the final `purged`
+of a bucket or an instance with the `pole/seaweedfs-retention` system actor, once the data is gone;
+a retried purge records nothing. Revealing the administrator or a bucket credential and rotating a
+bucket key are visible to administrators only; the record and the read commit together, so a
+failed record returns no credential.
 
 Tenant structure, connections, Secrets and backups are recorded the same way:
 

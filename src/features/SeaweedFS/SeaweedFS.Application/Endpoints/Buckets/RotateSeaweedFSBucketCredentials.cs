@@ -30,7 +30,8 @@ public sealed record RotateSeaweedFSBucketCredentialsRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromBody] RotateSeaweedFSBucketCredentialsBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RotateSeaweedFSBucketCredentialsOutcome>, ITenantWriteOperation;
 
 public sealed class RotateSeaweedFSBucketCredentialsValidator
@@ -57,6 +58,7 @@ public sealed class RotateSeaweedFSBucketCredentialsHandler(
             request.Id,
             request.BucketId,
             request.Body.ExpectedRevision,
+            SeaweedFSAudit.User(request.User),
             cancellationToken);
         return result switch
         {
@@ -93,6 +95,7 @@ public static class RotateSeaweedFSBucketCredentialsEndpoint
                         "Credential operation unavailable")
                 }))
             .WithName("RotateSeaweedFSBucketCredentials")
+            .WithAuditActions(SeaweedFSAudit.BucketCredentialsRotated)
             .Produces<SeaweedFSBucketDto>();
         return app;
     }

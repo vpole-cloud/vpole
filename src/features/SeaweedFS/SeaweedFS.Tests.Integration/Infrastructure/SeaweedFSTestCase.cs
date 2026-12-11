@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
@@ -40,6 +41,8 @@ public sealed class SeaweedFSTestCase(
     public SeaweedFSTestHost Host { get; } = host;
     public string TenantId { get; } = tenantId;
     public string UserId { get; } = userId;
+    /// <summary>The signed-in user, with the email the test authentication issues.</summary>
+    public CurrentUser User => new(UserId, TestPlatformDefaults.UserEmail);
     public TestResourceGroup Group { get; } = group;
     public SeaweedFSTenantFakes Fakes { get; } = host.Fakes.Add(tenantId);
 
@@ -78,14 +81,14 @@ public sealed class SeaweedFSTestCase(
     public async Task<SeaweedFSService> SeedInstanceAsync(string name = "seaweedfs-main")
     {
         var outcome = await Create<CreateSeaweedFSServiceHandler>()
-            .HandleAsync(new CreateSeaweedFSServiceRequest(CreateBody(name), TenantId));
+            .HandleAsync(new CreateSeaweedFSServiceRequest(CreateBody(name), TenantId, User));
         return await LoadInstanceAsync(Assert.IsType<CreateSeaweedFSServiceResponse>(outcome.Value).SeaweedFSId);
     }
 
     public async Task<SeaweedFSBucket> SeedBucketAsync(string instanceId, string name = "assets")
     {
         var outcome = await Create<CreateSeaweedFSBucketHandler>()
-            .HandleAsync(new CreateSeaweedFSBucketRequest(instanceId, new(name), TenantId));
+            .HandleAsync(new CreateSeaweedFSBucketRequest(instanceId, new(name), TenantId, User));
         return await LoadBucketAsync(Assert.IsType<SeaweedFSBucketDto>(outcome.Value).Id);
     }
 
@@ -103,6 +106,16 @@ public sealed class SeaweedFSTestCase(
 
     public Task<long> CountEventsAsync(string eventType) => Collection<OutboxMessage>("OutboxMessages")
         .CountDocumentsAsync(message => message.TenantId == TenantId && message.EventType == eventType);
+
+    /// <summary>This tenant's audit records, oldest first.</summary>
+    public Task<List<TenantAuditRecord>> AuditRecordsAsync() => Collection<TenantAuditRecord>("TenantAuditRecords")
+        .Find(record => record.TenantId == TenantId)
+        .SortBy(record => record.OccurredAtUtc)
+        .ThenBy(record => record.Id)
+        .ToListAsync();
+
+    public Task<long> CountAuditRecordsAsync(string actionId) => Collection<TenantAuditRecord>("TenantAuditRecords")
+        .CountDocumentsAsync(record => record.TenantId == TenantId && record.ActionId == actionId);
 
     /// <summary>Counts every document an accepted create writes for this tenant.</summary>
     public async Task<IReadOnlyList<(string Collection, long Count)>> CountCreatedDocumentsAsync()

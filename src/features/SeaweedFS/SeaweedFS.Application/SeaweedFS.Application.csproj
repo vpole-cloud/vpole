@@ -12,6 +12,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Features.SeaweedFS.Tests"/>
         <InternalsVisibleTo Include="Pole.Features.SeaweedFS.Tests.Integration"/>
+        <ProjectReference Include="../../Audit/Audit.Contracts/Audit.Contracts.csproj"/>
         <ProjectReference Include="../../GitOps/GitOps.Contracts/GitOps.Contracts.csproj"/>
         <ProjectReference Include="../../Tenants/Tenants.Contracts/Tenants.Contracts.csproj"/>
         <ProjectReference Include="../../Postgres/Postgres.Contracts/Postgres.Contracts.csproj"/>

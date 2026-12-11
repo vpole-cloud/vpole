@@ -4,7 +4,7 @@
 namespace Pole.Tests.Integration.Audit;
 
 /// <summary>
-///     Mutating endpoints whose features are not yet audited (#147, #157). Remove an entry when
+///     Mutating endpoints whose features are not yet audited (#147). Remove an entry when
 ///     its endpoint declares audit actions or an exemption; the coverage check fails on stale entries.
 ///     Parent epic: #3. The list must be empty when the epic is complete.
 /// </summary>
@@ -29,14 +29,5 @@ internal static class AuditEndpointAllowlist
         "UpdateStorageProfile",
         "UpsertTenantQuotaPolicy",
         "ValidateDeploymentTarget",
-        // SeaweedFS (#157)
-        "CreateSeaweedFSBucket",
-        "CreateSeaweedFSService",
-        "DeleteSeaweedFSBucket",
-        "DeleteSeaweedFSService",
-        "RestoreSeaweedFSBucket",
-        "RestoreSeaweedFSService",
-        "RotateSeaweedFSBucketCredentials",
-        "UpdateSeaweedFSService",
     };
 }

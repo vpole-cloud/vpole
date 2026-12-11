@@ -7,6 +7,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.ResourceConnections.Application;
@@ -78,7 +80,9 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
             configuration,
             typeof(SeaweedFSFeatureRegistration).Assembly,
             typeof(SeaweedFSServiceCreatedEvent).Assembly,
-            (services, _) => services.AddSeaweedFSFeature().AddResourceConnectionsFeature(),
+            (services, configuration) => services.AddSeaweedFSFeature()
+                .AddResourceConnectionsFeature()
+                .AddAuditFeature(configuration),
             endpoints =>
             {
                 endpoints.MapSeaweedFSEndpoints();
@@ -149,5 +153,20 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
                 request, session,
                 ct) => (fakes.For(request.Prepared.TenantId).CreateSecret ?? original)(request, session, ct);
         });
+
+        var appendAudit = services.Last(descriptor => descriptor.ServiceType == typeof(AppendTenantAuditRecord));
+        services.Add(new ServiceDescriptor(
+            typeof(AppendTenantAuditRecord),
+            provider =>
+            {
+                var original = (AppendTenantAuditRecord)appendAudit.ImplementationFactory!(provider);
+                return (AppendTenantAuditRecord)(async (request, session, ct) =>
+                {
+                    await original(request, session, ct);
+                    if (fakes.Find(request.TenantId)?.FailAuditWrites == true)
+                        throw new InvalidOperationException("The audit store is unavailable.");
+                });
+            },
+            appendAudit.Lifetime));
     }
 }

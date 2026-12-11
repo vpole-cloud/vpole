@@ -44,7 +44,7 @@ public static class SeaweedFSFeatureRegistration
         services.AddScoped<SeaweedFSServiceMutations>();
         services.AddScoped<SeaweedFSBucketMutations>();
         services.AddScoped<SeaweedFSQueries>();
-        services.AddScoped<SeaweedFSAudit>();
+        services.AddScoped<SeaweedFSCredentialReveal>();
         services.AddScoped<SeaweedFSRetentionJob>();
         services.AddOptions<SeaweedFSSettings>()
             .Configure<IConfiguration>((options, configuration) => configuration.GetSection("SeaweedFS").Bind(options))
@@ -57,6 +57,8 @@ public static class SeaweedFSFeatureRegistration
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(new RealtimeTopic(SeaweedFSRealtime.Topic, RealtimeScope.Tenant));
+        services.AddSingleton(SeaweedFSAudit.Actions);
+        services.AddSingleton(SeaweedFSAudit.BucketActions);
         services.AddSeaweedFSDeclarations();
         services.AddSeaweedFSRuntime();
         services.AddSeaweedFSConnections();
