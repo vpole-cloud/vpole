@@ -24,7 +24,8 @@ public sealed record LinkProviderRepositoryRequest(
     [FromRoute] string ConnectionId,
     [FromRoute] string RepositoryId,
     [FromTenantHeader] string TenantId,
-    [FromBody] LinkSourceRepositoryRequestBody Body
+    [FromBody] LinkSourceRepositoryRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<LinkProviderRepositoryOutcome>, ITenantWriteOperation;
 
 public union LinkProviderRepositoryOutcome(
@@ -79,7 +80,10 @@ public sealed class LinkProviderRepositoryHandler(
             resolved.Repository.IsPrivate,
             request.Body.Branch,
             SourceRepositoryFactory.DefaultOptions);
-        var inserted = await persistLinkedSourceRepository(repository, cancellationToken);
+        var inserted = await persistLinkedSourceRepository(
+            repository,
+            GitProviderAudit.User(request.User),
+            cancellationToken);
         return inserted switch
         {
             SourceRepository success => success.ToDto(),
@@ -128,6 +132,7 @@ public static class LinkProviderRepositoryEndpoint
                     });
                 })
             .WithName("LinkProviderRepository")
+            .WithAuditActions(GitProviderAudit.RepositoryLinked)
             .Produces<SourceRepositoryDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)

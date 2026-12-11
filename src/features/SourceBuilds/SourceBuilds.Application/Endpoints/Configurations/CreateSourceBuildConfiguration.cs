@@ -24,7 +24,7 @@ namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 public sealed record CreateSourceBuildConfigurationRequest(
     [FromBody] CreateSourceBuildConfigurationBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    CurrentUser User
 ) : IMediatorRequest<CreateSourceBuildConfigurationOutcome>, ITenantWriteOperation;
 
 public sealed record CreateSourceBuildConfigurationBody(
@@ -82,10 +82,13 @@ public sealed class CreateSourceBuildConfigurationHandler(
             sourceRepository.Id,
             request.Body.WebServiceId,
             request.Body.Recipe.ToDomain(),
-            new ManualSourceBuildConfigurationOrigin(request.CurrentUserId.Value),
+            new ManualSourceBuildConfigurationOrigin(request.User.UserId),
             new SourceBuildConfigurationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
         var created = await createSourceBuildConfiguration(
-            new CreateSourceBuildConfigurationCommand(configuration, sourceRepository.Revision),
+            new CreateSourceBuildConfigurationCommand(
+                configuration,
+                sourceRepository.Revision,
+                SourceBuildAudit.User(request.User)),
             cancellationToken);
         return created switch
         {
@@ -142,6 +145,7 @@ public static class CreateSourceBuildConfigurationEndpoint
                     });
                 })
             .WithName("CreateSourceBuildConfiguration")
+            .WithAuditActions(SourceBuildAudit.Created)
             .Produces<SourceBuildConfigurationDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

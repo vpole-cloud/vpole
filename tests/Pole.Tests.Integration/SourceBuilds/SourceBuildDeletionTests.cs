@@ -52,7 +52,7 @@ public sealed class SourceBuildDeletionTests(
         await DbContext.SourceBuildJobs.InsertOneAsync(Job(other));
         var job = Job(configuration);
         var queue = Services.GetRequiredService<QueueSourceBuildJob>();
-        Assert.IsType<SourceBuildJob>((await queue(job, Requested(job))).Value);
+        Assert.IsType<SourceBuildJob>((await queue(job, Requested(job), TestAuditActors.User)).Value);
         var before = await Fixture.Database.WebServices().Find(x => x.Id == service.WebServiceId).SingleAsync();
         var outboxBefore = await DbContext.OutboxMessages.CountDocumentsAsync(item => item.TenantId == Data.TenantId);
         var outcome = (await Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User)))
@@ -78,7 +78,7 @@ public sealed class SourceBuildDeletionTests(
 
         // Configuration remains until final deletion, but the target already rejects admission.
         var deniedJob = Job(configuration) with { InputVersion = new SourceBuildInputVersion(1, 1, 2) };
-        var denied = await queue(deniedJob, Requested(deniedJob));
+        var denied = await queue(deniedJob, Requested(deniedJob), TestAuditActors.User);
         Assert.IsType<SourceBuildWebServiceNotFound>(denied.Value);
         Assert.Equal(1, await DbContext.SourceBuildJobs.CountDocumentsAsync(x => x.TenantId == Data.TenantId));
         var placement = await DbContext.ResourceDeployments
@@ -122,7 +122,7 @@ public sealed class SourceBuildDeletionTests(
             .Id);
 
         var missingJob = Job(configuration);
-        Assert.IsType<SourceBuildConfigurationUpdateConflict>((await queue(missingJob, Requested(missingJob))).Value);
+        Assert.IsType<SourceBuildConfigurationUpdateConflict>((await queue(missingJob, Requested(missingJob), TestAuditActors.User)).Value);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class SourceBuildDeletionTests(
         var snapshot = await Fixture.Database.WebServices().Find(x => x.Id == configuration.WebServiceId).SingleAsync();
         var job = Job(configuration);
         Assert.IsType<SourceBuildJob>(
-            (await Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job))).Value);
+            (await Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job), TestAuditActors.User)).Value);
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var staleDeletion = await Services.GetRequiredService<BeginWebServiceDeletionOutcome>()(
@@ -159,7 +159,7 @@ public sealed class SourceBuildDeletionTests(
         var configuration = Configuration(service.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var job = Job(configuration);
-        var queue = Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job));
+        var queue = Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job), TestAuditActors.User);
         var deletion = Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User));
         await Task.WhenAll(queue, deletion);
         var stored = await Fixture.Database.WebServices().Find(x => x.Id == service.WebServiceId).SingleAsync();
@@ -173,7 +173,7 @@ public sealed class SourceBuildDeletionTests(
         await SourceBuildTestData.SeedRepositoryAsync(DbContext, configuration, Data.UserId);
         Assert.IsType<SourceBuildConfiguration>(
             (await Services.GetRequiredService<CreateSourceBuildConfiguration>()(
-                new CreateSourceBuildConfigurationCommand(configuration, 1))).Value);
+                new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User))).Value);
     }
 
     private SourceBuildConfiguration Configuration(string serviceId) => SourceBuildConfigurationFactory.Create(

@@ -105,6 +105,7 @@ public sealed class RepositorySchedulingGlobalTests(
                 1,
                 Guid.NewGuid().ToString(),
                 new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
+            TestAuditActors.User,
             default);
         var ignored = signal with { SignalId = "values-2" };
         await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Scheduler.WakeDependencyAsync(ignored, default)));

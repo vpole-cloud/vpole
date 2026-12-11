@@ -97,6 +97,57 @@ possibly already deleted, and its destination. Idempotent replays of manual back
 unchanged policy updates, repeated deletion requests and the automatic retirement of a policy whose
 source is deleted record nothing.
 
+Tenant access is recorded with `Administrators` visibility:
+
+| Namespace                   | Actions                                               | Values stored                   |
+| --------------------------- | ----------------------------------------------------- | ------------------------------- |
+| `pole/tenant-member`        | `role-changed`, `removed`                             | `role`                          |
+| `pole/tenant-invitation`    | `created`, `updated`, `resent`, `revoked`, `accepted` | `role`                          |
+| `pole/private-access-grant` | `created`, `revoked`                                  | `user`, `endpoint`, `expiresAt` |
+
+Members and invitations belong to the tenant, not a group, and are named by email. Updating an
+invitation without changing its role only issues a new link, so it is recorded as `resent`. The
+accepting user is the actor of `accepted`, whose record also names the member and, when the
+acceptance adds them, their role; an existing member keeps their role and no role is stored. Invitation
+tokens and their hashes are never stored. Unchanged roles, the last-Owner refusal, stale revisions,
+repeated acceptance and the realtime session, invitation preview and onboarding endpoints record
+nothing. A grant record names the target resource (by its ID once no longer registered) and then
+the grant, named by its endpoint; the granted user is stored by ID. Revoking a revoked grant
+records nothing. Private Access session issue, redemption, closure and cleanup stay in the
+feature's own `PrivateAccessAudit` records.
+
+GitOps sources requested through the API are recorded with `ResourceReaders` visibility:
+
+| Namespace            | Actions                                                                                                        | Values stored                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `pole/gitops-source` | `created`, `updated`, `deleted`, `paused`, `resumed`, `sync-requested`, `retry-requested`, `preview-confirmed` | `branch`, `manifestDirectory`, `pollIntervalSeconds`, `prune`, `run`, `intent`, `repository` |
+
+A source belongs to the tenant, not a group, and is named by its repository display URL, so its
+records appear in the tenant history. A retry names the run it retries, and a confirmed preview
+its intent and the run it starts; a relocation also records the repository before and after.
+Idempotent replays of creation, Sync, Retry and confirmation, unchanged policies, pausing a paused
+source with no work in flight, deleting a deleted source and creating a preview record nothing.
+Pausing a paused source that still has a run or pending request stops that work and is recorded. Runs of the source are the
+automation actor of the changes they make in other features.
+
+Source delivery is recorded with `ResourceReaders` visibility:
+
+| Namespace                         | Actions                                          | Values stored                                   |
+| --------------------------------- | ------------------------------------------------ | ----------------------------------------------- |
+| `pole/git-provider-connection`    | `connected`, `deleted`                           | `account`, `accountType`, `repositorySelection` |
+| `pole/source-repository`          | `linked`, `removed`                              | `repository`, `branch`                          |
+| `pole/source-build-configuration` | `created`, `updated`, `deleted`, `build-started` | `dockerfile` (name only), `branch`, `commit`    |
+
+These records belong to the tenant, not a group, and name each subject by its technical name. A
+completed GitHub setup records `connected` with the user who started it; setup attempts keep no
+email. Completing setup for an installation already linked to the tenant records only the changed
+fields; repeating setup with no such change records nothing. GitHub tokens, setup state and webhook payloads are never recorded. A Dockerfile change is
+recorded by field name only. A manual build records the branch and commit it builds; build
+progress, recovery and promotion are not recorded. GitOps declarations of
+repositories and build configurations record the source run as the actor. Repository analysis,
+starting a GitHub setup, provider webhooks, rejected deletions and unchanged recipes record
+nothing.
+
 Reading a PostgreSQL connection string is an `Administrators` record written in its own
 transaction, which commits before the response is sent. If the record cannot be written, the
 request fails with the standard server error and the credential is not returned. The response
@@ -194,6 +245,16 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
 - `BackupAuditTests` and `BackupApiTests.Retained_placement_*` in `Backups.Tests.Integration`, and
   `GitOps/BackupPolicyDeclarationTests` centrally: backup actions, values, refused, unchanged,
   replayed and automatic requests, credential references and GitOps actors.
+- `Tenants/TenantAccessAuditTests`, `PrivateAccess/GrantPersistenceTests` and
+  `PrivateAccessGrantApiTests.Revoke_*`: member and invitation actions, the accepting actor,
+  unchanged, refused and repeated requests, stored documents free of invitation tokens, and grant
+  records outside the session audit.
+- `GitOps/GitOpsSourceAuditTests` and `RepositorySourceApiCoreTests.Retry_*`: source actions, the
+  requesting user, replays, unchanged policies, repeated pause and delete, and preview confirmation.
+- `GitProviders/GitProviderApiTests`, `SourceBuilds/SourceBuildApiTests` and
+  `GitOps/WebServiceSourceDeliveryTests.BuildOwned*`: connection setup and relinking, repository
+  link and removal, configuration and manual build actions, rejected and unchanged requests, and
+  GitOps actors.
 - `GitOps/RedisDriftTests`, `PostgresDriftTests`, `FunctionDriftTests` and the
   `*LifecycleRuntimeProgressTests`: GitOps actors, no records for no-op runs or rolled-back
   steps, and one `deletion-requested` record per accepted removal.

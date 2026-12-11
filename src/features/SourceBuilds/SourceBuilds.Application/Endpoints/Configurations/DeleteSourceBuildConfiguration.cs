@@ -18,7 +18,8 @@ namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 
 public sealed record DeleteSourceBuildConfigurationRequest(
     [FromRoute] string ConfigurationId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteSourceBuildConfigurationOutcome>, ITenantWriteOperation;
 
 public sealed record SourceBuildConfigurationDeleted(
@@ -43,6 +44,7 @@ public sealed class DeleteSourceBuildConfigurationHandler(
         var deleted = await deleteSourceBuildConfiguration(
             request.TenantId,
             request.ConfigurationId,
+            SourceBuildAudit.User(request.User),
             cancellationToken);
         return deleted switch
         {
@@ -83,6 +85,7 @@ public static class DeleteSourceBuildConfigurationEndpoint
                     });
                 })
             .WithName("DeleteSourceBuildConfiguration")
+            .WithAuditActions(SourceBuildAudit.Deleted)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

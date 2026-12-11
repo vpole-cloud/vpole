@@ -31,7 +31,7 @@ public sealed class TenantInvitationValidationTests
     public void AllManagementValidatorsRequireTheSameCanonicalInvitationId(string id, bool valid)
     {
         Assert.Equal(64, ValidInvitationId.Length);
-        var actor = new ClaimValue("actor");
+        var actor = new CurrentUser("actor", null);
         var body = new InvitationRevisionBody(1);
         Assert.Equal(
             valid,

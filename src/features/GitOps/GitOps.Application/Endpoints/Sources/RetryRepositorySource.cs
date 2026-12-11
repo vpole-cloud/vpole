@@ -27,8 +27,8 @@ public sealed record RetryRepositorySourceBody(
 public sealed record RetryRepositorySourceRequest(
     [FromBody] RetryRepositorySourceBody Body,
     [FromRoute] string Id,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<RetryRepositorySourceOutcome>, ITenantWriteOperation;
 
 public union RetryRepositorySourceOutcome(
@@ -74,8 +74,11 @@ public sealed class RetryRepositorySourceHandler(
             sourceId,
             request.Body.ExpectedRevision,
             request.Body.IdempotencyKey.ToString("D"),
-            new GitRunInitiator(GitRunTrigger.Manual, request.CurrentUserId.Value));
-        var outcome = await sources.RetryAsync(new RetryGitSourceCommand(command, runId), cancellationToken);
+            new GitRunInitiator(GitRunTrigger.Manual, request.User.UserId));
+        var outcome = await sources.RetryAsync(
+            new RetryGitSourceCommand(command, runId),
+            GitOpsSourceAudit.User(request.User),
+            cancellationToken);
         return outcome switch
         {
             GitSourceScheduled value => value,
@@ -108,6 +111,7 @@ public static class RetryRepositorySourceEndpoint
                     GitRetryNotAvailable value => RepositoryHttpMappings.Map(value),
                 }))
             .WithName("RetryGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.RetryRequested)
             .Produces<GitSourceScheduled>(StatusCodes.Status202Accepted)
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;

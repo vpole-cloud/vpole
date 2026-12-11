@@ -13,7 +13,8 @@ namespace Pole.Features.SourceBuilds.Application.Configurations;
 public sealed record UpdateSourceBuildConfigurationCommand(
     SourceBuildConfiguration Current,
     SourceBuildRecipe Recipe,
-    DateTime UpdatedAtUtc
+    DateTime UpdatedAtUtc,
+    AuditActor Actor
 );
 
 public union PersistUpdatedSourceBuildConfigurationOutcome(
@@ -30,7 +31,8 @@ internal sealed class MongoUpdateSourceBuildConfiguration(
     IMongoCollection<SourceBuildConfiguration> configurations,
     MongoRunTransaction transactions,
     IGitOpsMutations git,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistUpdatedSourceBuildConfigurationOutcome> InvokeAsync(
@@ -80,7 +82,10 @@ internal sealed class MongoUpdateSourceBuildConfiguration(
                 : new SourceBuildConfigurationUpdateConflict(current.Id);
 
         if (current.Recipe != command.Recipe)
+        {
             await outbox(session, [OutboxWrite.Create(stored!.ToChangedEvent())], cancellationToken);
+            await appendAuditRecord(SourceBuildAudit.UpdatedRecord(stored, command.Actor), session, cancellationToken);
+        }
 
         return stored!;
     }

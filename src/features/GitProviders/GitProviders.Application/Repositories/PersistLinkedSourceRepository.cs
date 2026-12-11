@@ -18,28 +18,32 @@ public union PersistLinkedSourceRepositoryOutcome(
 
 public delegate Task<PersistLinkedSourceRepositoryOutcome> PersistLinkedSourceRepository(
     SourceRepository repository,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistLinkedSourceRepository(
     IMongoCollection<SourceRepository> repositories,
     IMongoCollection<GitProviderConnection> connections,
     MongoRunTransaction transactions,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistLinkedSourceRepositoryOutcome> InvokeAsync(
         SourceRepository repository,
+        AuditActor actor,
         CancellationToken cancellationToken = default) =>
         transactions.InvokeOutcomeAsync<PersistLinkedSourceRepositoryOutcome>(
             async (tx, ct) =>
             {
-                var result = await CreateAsync(repository, tx.Session, ct);
+                var result = await CreateAsync(repository, actor, tx.Session, ct);
                 return result is SourceRepository ? tx.Commit(result) : tx.Abort(result);
             },
             cancellationToken);
 
     public async Task<PersistLinkedSourceRepositoryOutcome> CreateAsync(
         SourceRepository repository,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
@@ -74,6 +78,7 @@ internal sealed class MongoPersistLinkedSourceRepository(
         }
 
         await outbox(session, [OutboxWrite.Create(repository.ToChangedEvent())], cancellationToken);
+        await appendAuditRecord(GitProviderAudit.RepositoryLinkedRecord(repository, actor), session, cancellationToken);
         return repository;
     }
 }

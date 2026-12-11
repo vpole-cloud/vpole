@@ -60,6 +60,7 @@ public sealed class RedisAdoptionExecutionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
 
         var claim = Assert.IsType<GitWorkClaim>(

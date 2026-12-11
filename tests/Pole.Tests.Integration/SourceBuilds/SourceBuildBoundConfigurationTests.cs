@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.SourceBuilds.Application;
 using Pole.Features.SourceBuilds.Application.Common;
@@ -55,9 +56,10 @@ public sealed class SourceBuildBoundConfigurationTests(
                         ? new SourceBuildTargetSnapshot(current.TenantId, current.WebServiceId, 1, current.Id)
                         : new SourceBuildWebServiceNotFound(current.WebServiceId));
             })
+            .AddAuditFeature(new ConfigurationBuilder().Build())
             .AddSourceBuildsFeature(new ConfigurationBuilder().Build())
             .BuildServiceProvider();
-        var result = await services.GetRequiredService<DeleteSourceBuildConfiguration>()(current.TenantId, current.Id);
+        var result = await services.GetRequiredService<DeleteSourceBuildConfiguration>()(current.TenantId, current.Id, TestAuditActors.User);
         if (bound)
         {
             var inUse = Assert.IsType<SourceBuildConfigurationInUse>(result.Value);

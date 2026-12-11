@@ -21,8 +21,8 @@ public sealed record UpdateTenantMemberRequest(
     [FromRoute] string TenantId,
     [FromRoute] string MemberId,
     [FromBody] UpdateTenantMemberRequestBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
-    [FromClaim(Claims.Roles)] ClaimValue<List<string>?> CurrentRoles
+    [FromClaim(Claims.Roles)] ClaimValue<List<string>?> CurrentRoles,
+    CurrentUser User
 ) : IMediatorRequest<UpdateTenantMemberOutcome>, ITenantMemberRoleOperation, ITenantMemberTargetOperation
 {
     public TenantRole Role => Body.Role;
@@ -62,7 +62,8 @@ public sealed class UpdateTenantMemberHandler(
                 request.TenantId,
                 request.MemberId,
                 request.Body.Role,
-                TenantMemberActor.From(request.CurrentUserId, request.CurrentRoles.Value)),
+                TenantMemberActor.From(request.User.UserId, request.CurrentRoles.Value),
+                TenantAccessAudit.User(request.User)),
             cancellationToken);
         return persisted switch
         {
@@ -96,6 +97,7 @@ public static class UpdateTenantMemberEndpoint
                     });
                 })
             .WithName("UpdateTenantMember")
+            .WithAuditActions(TenantAccessAudit.MemberRoleChanged)
             .Produces<TenantMemberDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

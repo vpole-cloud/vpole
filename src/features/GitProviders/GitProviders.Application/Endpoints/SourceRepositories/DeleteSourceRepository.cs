@@ -18,7 +18,8 @@ namespace Pole.Features.GitProviders.Application.Endpoints.SourceRepositories;
 
 public sealed record DeleteSourceRepositoryRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteSourceRepositoryOutcome>, ITenantWriteOperation;
 
 public union DeleteSourceRepositoryOutcome(
@@ -41,7 +42,11 @@ public sealed class DeleteSourceRepositoryHandler(
         DeleteSourceRepositoryRequest request,
         CancellationToken cancellationToken = default)
     {
-        var deleted = await deleteSourceRepository(request.TenantId, request.Id, cancellationToken);
+        var deleted = await deleteSourceRepository(
+            request.TenantId,
+            request.Id,
+            GitProviderAudit.User(request.User),
+            cancellationToken);
         return deleted switch
         {
             SourceRepositoryDeleted => request.Id,
@@ -72,6 +77,7 @@ public static class DeleteSourceRepositoryEndpoint
                     });
                 })
             .WithName("DeleteSourceRepository")
+            .WithAuditActions(GitProviderAudit.RepositoryRemoved)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.Repositories;
@@ -76,7 +77,7 @@ public sealed class SourceRepositoryReferenceTests(
                 admission,
                 default)).Value);
         var deletion = Delete();
-        Assert.IsType<SourceRepositoryDeleted>((await deletion.InvokeAsync(repository.TenantId, repository.Id)).Value);
+        Assert.IsType<SourceRepositoryDeleted>((await deletion.InvokeAsync(repository.TenantId, repository.Id, TestAuditActors.User)).Value);
 
         var error = await Assert.ThrowsAsync<MongoCommandException>(() => references.FenceAsync(
             new FenceSourceRepositoryRequest(repository.TenantId, repository.Id, repository.Revision),
@@ -115,7 +116,7 @@ public sealed class SourceRepositoryReferenceTests(
         var before = await DbContext.SourceRepositories.Find(item => item.Id == repository.Id).SingleAsync();
 
         Assert.IsType<SourceRepositoryHasBuildConfiguration>(
-            (await Delete().InvokeAsync(repository.TenantId, repository.Id)).Value);
+            (await Delete().InvokeAsync(repository.TenantId, repository.Id, TestAuditActors.User)).Value);
         Assert.Equal(before, await DbContext.SourceRepositories.Find(item => item.Id == repository.Id).SingleAsync());
         Assert.Equal(0, await DbContext.CountAllOutboxMessagesAsync("pole.git-providers/v1/source-repository-changed"));
     }
@@ -206,6 +207,7 @@ public sealed class SourceRepositoryReferenceTests(
         DbContext.SourceRepositories,
         Services.GetRequiredService<MongoRunTransaction>(),
         Fixture.StoreOutboxWrites,
+        Services.GetRequiredService<AppendTenantAuditRecord>(),
         Services.GetRequiredService<EnsureNoSourceRepositoryBuildConfiguration>(),
         Services.GetRequiredService<IGitOpsMutations>());
 

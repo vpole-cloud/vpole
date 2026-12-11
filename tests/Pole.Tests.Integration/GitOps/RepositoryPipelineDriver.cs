@@ -77,6 +77,7 @@ internal sealed class RepositoryPipelineDriver(
                     source.Revision,
                     Guid.NewGuid().ToString("D"),
                     new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
+                TestAuditActors.User,
                 default)).Value);
         return await RecoverAsync(identity);
     }
@@ -99,6 +100,7 @@ internal sealed class RepositoryPipelineDriver(
                         Guid.NewGuid().ToString("D"),
                         new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
                     context.RunId),
+                TestAuditActors.User,
                 default);
             if (retry is not GitSourceScheduled)
                 return Stale();

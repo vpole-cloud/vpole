@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Net;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Application.Endpoints;
 using Pole.Features.PrivateAccess.Domain;
@@ -166,6 +167,41 @@ public sealed class PrivateAccessGrantApiTests(
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Contains("private-access.subject-mismatch", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Revoke_records_once_and_names_an_unregistered_resource_by_its_id()
+    {
+        var grant = Grant(Data.TenantId, "someone-else");
+        await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertOneAsync(grant);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var response = await Client.DeleteAsync($"/api/v1/private-access/grants/{grant.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, grant.Id));
+        Assert.Equal("pole/private-access-grant.revoked", record.ActionId);
+        Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
+        Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
+        Assert.Equal(
+            [
+                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, null),
+                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", null),
+            ],
+            record.Subjects);
+        Assert.Equal(
+            [
+                new AuditChangeRecord("user", new AuditChangeValuesRecord("someone-else", null)),
+                new AuditChangeRecord("endpoint", new AuditChangeValuesRecord("redis", null)),
+            ],
+            record.Changes);
+        Assert.Equal(
+            0,
+            await Fixture.Database
+                .GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
+                .CountDocumentsAsync(Builders<PrivateAccessAudit>.Filter.Empty));
     }
 
     private Task SetViewerAsync()

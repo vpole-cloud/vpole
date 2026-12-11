@@ -8,6 +8,7 @@ using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -138,6 +139,7 @@ public sealed partial class GitPrunePlanningTests
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
     }
 

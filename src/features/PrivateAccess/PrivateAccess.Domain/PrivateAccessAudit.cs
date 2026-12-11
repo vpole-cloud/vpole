@@ -35,9 +35,8 @@ public static class PrivateAccessAuditFactory
         ArgumentNullException.ThrowIfNull(state);
         if (atUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("Audit time must be UTC.", nameof(atUtc));
-        var requiresSession = state is PrivateAccessSessionIssuedAudit or PrivateAccessSessionRedeemedAudit
-            or PrivateAccessSessionDeniedAudit or PrivateAccessSessionStartedAudit or PrivateAccessSessionClosedAudit
-            or PrivateAccessCleanupClaimedAudit or PrivateAccessCleanupCompletedAudit;
+        // Only a refused session issue has no session yet.
+        var requiresSession = state is not PrivateAccessSessionIssueDeniedAudit;
         if (requiresSession == string.IsNullOrWhiteSpace(sessionId))
             throw new ArgumentException("Audit session identity does not match its state.", nameof(sessionId));
 
@@ -54,8 +53,6 @@ public static class PrivateAccessAuditFactory
 
 [BsonDiscriminator(RootClass = true)]
 [BsonKnownTypes(
-    typeof(PrivateAccessGrantCreatedAudit),
-    typeof(PrivateAccessGrantRevokedAudit),
     typeof(PrivateAccessSessionIssuedAudit),
     typeof(PrivateAccessSessionIssueDeniedAudit),
     typeof(PrivateAccessSessionRedeemedAudit),
@@ -65,12 +62,6 @@ public static class PrivateAccessAuditFactory
     typeof(PrivateAccessCleanupClaimedAudit),
     typeof(PrivateAccessCleanupCompletedAudit))]
 public closed record PrivateAccessAuditState;
-
-[BsonDiscriminator("GrantCreated")]
-public sealed record PrivateAccessGrantCreatedAudit : PrivateAccessAuditState;
-
-[BsonDiscriminator("GrantRevoked")]
-public sealed record PrivateAccessGrantRevokedAudit : PrivateAccessAuditState;
 
 [BsonDiscriminator("SessionIssued")]
 public sealed record PrivateAccessSessionIssuedAudit : PrivateAccessAuditState;

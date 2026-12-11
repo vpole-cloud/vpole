@@ -6,6 +6,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Application.Tenants;
@@ -37,6 +38,7 @@ public sealed class TenantFeatureProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
 
         Assert.DoesNotContain(
             services,
@@ -65,6 +67,7 @@ public sealed class TenantFeatureProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddPoleMediator();
 
         var pipelineTypes = services.Where(descriptor => descriptor.ServiceType == typeof(IPipelineBehavior<,>))
@@ -89,6 +92,7 @@ public sealed class TenantFeatureProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
         var ensureTenantsExist = scope.ServiceProvider.GetRequiredService<EnsureTenantsExist>();
@@ -107,6 +111,7 @@ public sealed class TenantFeatureProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
         var ensure = scope.ServiceProvider.GetRequiredService<EnsureTenantsExist>();
@@ -134,6 +139,7 @@ public sealed class TenantFeatureProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider();
         var mappings = provider.GetServices<HttpProblemMapping>().ToArray();
 

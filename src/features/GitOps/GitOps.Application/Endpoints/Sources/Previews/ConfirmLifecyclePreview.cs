@@ -28,7 +28,7 @@ public sealed record ConfirmLifecyclePreviewRequest(
     [FromRoute] string PreviewId,
     [FromBody] ConfirmLifecyclePreviewBody Body,
     [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    CurrentUser User
 ) : IMediatorRequest<ConfirmLifecyclePreviewOutcome>, ITenantWriteOperation;
 
 public sealed record ConfirmLifecyclePreviewResponse(
@@ -69,7 +69,8 @@ public sealed class ConfirmLifecyclePreviewHandler(
                     ObjectId.Parse(request.Id).ToString()),
                 ObjectId.Parse(request.PreviewId).ToString(),
                 request.Body.ExpectedRevision,
-                request.CurrentUserId.Value),
+                request.User.UserId),
+            GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return result switch
         {
@@ -103,6 +104,7 @@ public static class ConfirmLifecyclePreviewEndpoint
                     GitPreviewReadFailed failed => LifecycleHttpMappings.Map(failed),
                 }))
             .WithName("ConfirmGitLifecyclePreview")
+            .WithAuditActions(GitOpsSourceAudit.PreviewConfirmed)
             .Produces<ConfirmLifecyclePreviewResponse>(StatusCodes.Status202Accepted);
         return app;
     }

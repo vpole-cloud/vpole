@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.GitProviders.Contracts;
 using Pole.Features.SourceBuilds.Application;
 using Pole.Features.SourceBuilds.Application.Common;
@@ -65,10 +66,11 @@ public sealed class SourceBuildConfigurationIdentityTests(
                 return Task.FromResult<AdmitSourceBuildWebServiceOutcome>(
                     new SourceBuildWebServiceNotFound(request.WebServiceId));
             })
+            .AddAuditFeature(new ConfigurationBuilder().Build())
             .AddSourceBuildsFeature(new ConfigurationBuilder().Build())
             .BuildServiceProvider();
         var result = await services.GetRequiredService<CreateSourceBuildConfiguration>()(
-            new CreateSourceBuildConfigurationCommand(incoming, 1));
+            new CreateSourceBuildConfigurationCommand(incoming, 1, TestAuditActors.User));
         if (sameName)
             Assert.IsType<SourceBuildConfigurationNameConflict>(result.Value);
         else
@@ -124,12 +126,13 @@ public sealed class SourceBuildConfigurationIdentityTests(
                 await admitted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
                 return new SourceBuildWebServiceAdmitted();
             })
+            .AddAuditFeature(new ConfigurationBuilder().Build())
             .AddSourceBuildsFeature(new ConfigurationBuilder().Build())
             .BuildServiceProvider();
         var create = services.GetRequiredService<CreateSourceBuildConfiguration>();
         var results = await Task.WhenAll(
-            create(new CreateSourceBuildConfigurationCommand(first, 1)),
-            create(new CreateSourceBuildConfigurationCommand(second, 1)));
+            create(new CreateSourceBuildConfigurationCommand(first, 1, TestAuditActors.User)),
+            create(new CreateSourceBuildConfigurationCommand(second, 1, TestAuditActors.User)));
         Assert.Single(results, item => item is SourceBuildConfiguration);
         if (sameName)
             Assert.Single(results, item => item is SourceBuildConfigurationNameConflict);

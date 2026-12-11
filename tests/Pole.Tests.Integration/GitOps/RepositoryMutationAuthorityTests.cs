@@ -43,6 +43,7 @@ public sealed class RepositoryMutationAuthorityTests(
                 1,
                 Guid.NewGuid().ToString(),
                 new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
+            TestAuditActors.User,
             default);
         var store = Services.GetRequiredService<GitRunStore>();
         var claim = Assert.IsType<GitWorkClaim>(

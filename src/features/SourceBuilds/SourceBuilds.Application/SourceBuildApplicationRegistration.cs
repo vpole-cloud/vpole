@@ -36,6 +36,7 @@ public static class SourceBuildApplicationRegistration
         services.AddScoped<IDeclarativeLifecycleDependencyProvider>(provider =>
             provider.GetRequiredService<DeclarativeSourceBuildConfigurationProvider>());
         services.AddSingleton(new RealtimeTopic("source-builds", RealtimeScope.Tenant));
+        services.AddSingleton(SourceBuildAudit.Actions);
         services.Configure<SourceBuildExecutionOptions>(
             configuration.GetSection(SourceBuildExecutionOptions.SectionName));
         services.TryAddSingleton(provider =>

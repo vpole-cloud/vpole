@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Pole.ASP.Helpers;
 using Pole.Features.GitProviders.Application.GitHub;
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Callbacks;
@@ -16,6 +17,7 @@ internal static class CompleteGitHubOAuthVerification
         app.MapGet("/api/v1/integrations/github/oauth-callback", HandleAsync)
             .AllowAnonymous()
             .WithName("CompleteGitHubOAuthVerification")
+            .WithAuditActions(GitProviderAudit.ConnectionConnected)
             .Produces(StatusCodes.Status302Found);
         return app;
     }

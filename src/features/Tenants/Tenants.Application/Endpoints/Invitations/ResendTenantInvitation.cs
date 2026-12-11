@@ -18,7 +18,7 @@ public sealed record ResendTenantInvitationRequest(
     [FromRoute] string TenantId,
     [FromRoute] string InvitationId,
     [FromBody] InvitationRevisionBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
+    CurrentUser User
 ) : IMediatorRequest<ResendTenantInvitationOutcome>, ITenantMemberManageOperation;
 
 public union ResendTenantInvitationOutcome(
@@ -50,7 +50,8 @@ public sealed class ResendTenantInvitationHandler(
             request.TenantId,
             request.InvitationId,
             request.Body.ExpectedRevision,
-            new InvitationActor(request.CurrentUserId)),
+            new InvitationActor(request.User.UserId),
+            TenantAccessAudit.User(request.User)),
         cancellationToken);
 }
 
@@ -76,6 +77,7 @@ public static class ResendTenantInvitationEndpoint
                     });
                 })
             .WithName("ResendTenantInvitation")
+            .WithAuditActions(TenantAccessAudit.InvitationResent)
             .Produces<InvitationDto>();
         return app;
     }

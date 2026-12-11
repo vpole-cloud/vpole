@@ -15,7 +15,8 @@ namespace Pole.Features.Tenants.Application.Members;
 public sealed record RemoveTenantMember(
     string TenantId,
     string MemberId,
-    TenantMemberActor Actor
+    TenantMemberActor Actor,
+    AuditActor AuditActor
 );
 
 public sealed record TenantMemberRemoved(
@@ -36,6 +37,7 @@ public delegate Task<PersistRemovedTenantMemberOutcome> PersistRemovedTenantMemb
 internal sealed class MongoPersistRemovedTenantMember(
     IMongoCollection<Tenant> _tenants,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     RunMongoOutcomeTransaction<PersistRemovedTenantMemberOutcome> runTransaction,
     ReconcileUserDefaultTenant reconcileDefault
 )
@@ -90,6 +92,10 @@ internal sealed class MongoPersistRemovedTenantMember(
                 await storeOutboxWrites(
                     transaction.Session,
                     [TenantAccessEventExtensions.MembershipChanged(request.TenantId, existingMember.UserId)],
+                    ct);
+                await appendAuditRecord(
+                    TenantAccessAudit.RemovedRecord(existingMember, request.AuditActor),
+                    transaction.Session,
                     ct);
                 return transaction.Commit(new TenantMemberRemoved(request.MemberId));
             }

@@ -3,6 +3,7 @@
 
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
+using Pole.ASP.Helpers;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.Endpoints.Repositories;
 using Pole.Features.GitProviders.Application.Endpoints.SourceRepositories;
@@ -63,7 +64,7 @@ public sealed class SourceRepositoryIdentityTests
                 return Task.FromResult<ResolveProviderRepositoryOutcome>(
                     new ResolvedProviderRepository(Remote, Commit));
             },
-            (repository, _) =>
+            (repository, _, _) =>
             {
                 persisted = repository;
                 return Task.FromResult<PersistLinkedSourceRepositoryOutcome>(repository);
@@ -73,7 +74,8 @@ public sealed class SourceRepositoryIdentityTests
                 "connection",
                 "42",
                 "tenant",
-                new LinkSourceRepositoryRequestBody("application", "feature/api")));
+                new LinkSourceRepositoryRequestBody("application", "feature/api"),
+                new CurrentUser("user", null)));
         var dto = Assert.IsType<SourceRepositoryDto>(result.Value);
         Assert.Equal("application", dto.TechnicalName);
         Assert.Equal("feature/api", dto.Branch);
@@ -85,13 +87,14 @@ public sealed class SourceRepositoryIdentityTests
     {
         var handler = new LinkProviderRepositoryHandler(
             (_, _) => Task.FromResult<ResolveProviderRepositoryOutcome>(new SourceRepositoryBranchNotFound("missing")),
-            (_, _) => throw new InvalidOperationException("Persistence must not run after failed resolution."));
+            (_, _, _) => throw new InvalidOperationException("Persistence must not run after failed resolution."));
         var result = await handler.HandleAsync(
             new LinkProviderRepositoryRequest(
                 "connection",
                 "42",
                 "tenant",
-                new LinkSourceRepositoryRequestBody("application", "missing")));
+                new LinkSourceRepositoryRequestBody("application", "missing"),
+                new CurrentUser("user", null)));
         Assert.IsType<SourceRepositoryBranchNotFound>(result.Value);
     }
 

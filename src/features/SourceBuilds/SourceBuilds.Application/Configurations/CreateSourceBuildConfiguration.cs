@@ -13,7 +13,8 @@ namespace Pole.Features.SourceBuilds.Application.Configurations;
 
 public sealed record CreateSourceBuildConfigurationCommand(
     SourceBuildConfiguration Configuration,
-    long RepositoryRevision
+    long RepositoryRevision,
+    AuditActor Actor
 );
 
 public union PersistCreatedSourceBuildConfigurationOutcome(
@@ -32,7 +33,8 @@ internal sealed class MongoCreateSourceBuildConfiguration(
     MongoRunTransaction transactions,
     FenceSourceRepository fenceRepository,
     AdmitSourceBuildWebService admitWebService,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistCreatedSourceBuildConfigurationOutcome> InvokeAsync(
@@ -103,6 +105,10 @@ internal sealed class MongoCreateSourceBuildConfiguration(
         }
 
         await outbox(session, [OutboxWrite.Create(configuration.ToChangedEvent())], cancellationToken);
+        await appendAuditRecord(
+            SourceBuildAudit.CreatedRecord(configuration, command.Actor),
+            session,
+            cancellationToken);
         return configuration;
     }
 }

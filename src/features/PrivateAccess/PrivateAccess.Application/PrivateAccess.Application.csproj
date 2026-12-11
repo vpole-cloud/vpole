@@ -11,6 +11,7 @@
         <ProjectReference Include="../PrivateAccess.Domain/PrivateAccess.Domain.csproj"/>
         <ProjectReference Include="../PrivateAccess.Contracts/PrivateAccess.Contracts.csproj"/>
         <ProjectReference Include="../PrivateAccess.Events/PrivateAccess.Events.csproj"/>
+        <ProjectReference Include="../../Audit/Audit.Contracts/Audit.Contracts.csproj"/>
         <ProjectReference Include="../../Tenants/Tenants.Contracts/Tenants.Contracts.csproj"/>
         <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
         <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>

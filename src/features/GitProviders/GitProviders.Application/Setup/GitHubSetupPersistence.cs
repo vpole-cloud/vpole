@@ -18,7 +18,8 @@ internal sealed class GitHubSetupPersistence(
     IMongoCollection<GitHubSetupAttempt> _attempts,
     IMongoCollection<GitProviderConnection> _connections,
     MongoRunTransaction transactions,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     internal async Task<GitHubSetupAttempt?> FindAwaitingInstallationAsync(
@@ -116,7 +117,24 @@ internal sealed class GitHubSetupPersistence(
                             .Set(item => item.UpdatedAtUtc, now),
                         cancellationToken: ct);
                     if (changed.ModifiedCount == 1)
+                    {
                         await outbox(tx.Session, [OutboxWrite.Create(existing.ToChangedEvent())], ct);
+                        var relinked = existing with
+                        {
+                            AccountId = installation.AccountId,
+                            AccountLogin = installation.AccountLogin,
+                            AccountType = installation.AccountType,
+                            RepositorySelection = installation.RepositorySelection,
+                        };
+                        // Repeating setup without a recorded account change only refreshes the timestamp.
+                        var record = GitProviderAudit.ConnectedRecord(
+                            existing,
+                            relinked,
+                            GitProviderAudit.SetupUser(attempt));
+                        if (record.Changes.Count > 0)
+                            await appendAuditRecord(record, tx.Session, ct);
+                    }
+
                     return tx.Commit(new LinkedGitProviderConnection(existing.Id));
                 }
 
@@ -138,6 +156,10 @@ internal sealed class GitHubSetupPersistence(
                 await _connections.InsertOneAsync(tx.Session, connection, cancellationToken: ct);
 
                 await outbox(tx.Session, [OutboxWrite.Create(connection.ToChangedEvent())], ct);
+                await appendAuditRecord(
+                    GitProviderAudit.ConnectedRecord(null, connection, GitProviderAudit.SetupUser(attempt)),
+                    tx.Session,
+                    ct);
                 return tx.Commit(new LinkedGitProviderConnection(connection.Id));
             },
             cancellationToken);

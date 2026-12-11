@@ -479,7 +479,8 @@ public sealed class TenantInvitationHttpTests(
                         original.TenantId,
                         original.Id,
                         original.Revision,
-                        new InvitationActor(Data.UserId)),
+                        new InvitationActor(Data.UserId),
+                        TestAuditActors.User),
                     CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();

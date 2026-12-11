@@ -18,7 +18,8 @@ namespace Pole.Features.GitOps.Application.Endpoints.Sources;
 public sealed record DeleteRepositorySourceRequest(
     [FromRoute] string Id,
     [FromQuery] long ExpectedRevision,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<DeleteRepositorySourceOutcome>, ITenantWriteOperation;
 
 public union DeleteRepositorySourceOutcome(
@@ -50,6 +51,7 @@ public sealed class DeleteRepositorySourceHandler(
                 ObjectId.Parse(request.TenantId).ToString(),
                 ObjectId.Parse(request.Id).ToString(),
                 request.ExpectedRevision),
+            GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {
@@ -79,6 +81,7 @@ public static class DeleteRepositorySourceEndpoint
                     GitSourceBusy busy => RepositoryHttpMappings.Map(busy),
                 }))
             .WithName("DeleteGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.Deleted)
             .Produces(StatusCodes.Status204NoContent);
         return app;
     }

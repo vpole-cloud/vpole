@@ -121,7 +121,7 @@ it.each(['Owner', 'Admin'] as const)('shows tenant activity to %s', async (role)
   await render(role)
   expect(navLabels()).toContain('Activity')
   expect(text()).toContain('Deletion requested')
-  expect(text()).toContain('pole/gitops-source src-1')
+  expect(text()).toContain('GitOps source src-1')
   expect(text()).toContain('Web service legacy')
 })
 

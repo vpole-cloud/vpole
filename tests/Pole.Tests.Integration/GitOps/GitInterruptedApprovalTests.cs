@@ -7,6 +7,7 @@ using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -68,6 +69,7 @@ public sealed partial class GitPrunePlanningTests
                             preview.Id,
                             preview.Revision,
                             Data.UserId),
+                        TestAuditActors.User,
                         default)).Value);
             Assert.NotEqual(scheduled.RunId, next.RunId);
             await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
@@ -90,6 +92,7 @@ public sealed partial class GitPrunePlanningTests
                 resumed.Revision,
                 "later-sync",
                 new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
+            TestAuditActors.User,
             default);
         await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
         var later = await Latest(resumed);
@@ -131,10 +134,12 @@ public sealed partial class GitPrunePlanningTests
         var paused = Assert.IsType<RepositorySource>(
             (await lifecycle.PauseAsync(
                 new ChangeGitSourceActivity(source.TenantId, source.Id, source.Revision, Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         return Assert.IsType<RepositorySource>(
             (await lifecycle.ResumeAsync(
                 new ChangeGitSourceActivity(source.TenantId, source.Id, paused.Revision, Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
     }
 }

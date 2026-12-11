@@ -91,6 +91,7 @@ public sealed class GitLifecycleExecutionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         Assert.Equal(1, await Inventory.CountDocumentsAsync(_ => true));
         Assert.Equal(1, (await Sources.StateAsync(source.TenantId, source.Id, default)).RequestedGeneration);
@@ -104,6 +105,7 @@ public sealed class GitLifecycleExecutionTests(
                     fresh.Id,
                     fresh.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
     }
 
@@ -125,6 +127,7 @@ public sealed class GitLifecycleExecutionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
     }
 
@@ -274,6 +277,7 @@ public sealed class GitLifecycleExecutionTests(
                     new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                     new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                     "https://example.test/repository"),
+                TestAuditActors.User,
                 default)).Value);
 
     private async Task Own(
@@ -323,6 +327,7 @@ public sealed class GitLifecycleExecutionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
 
     private sealed class Repository : IRepositorySnapshotProvider

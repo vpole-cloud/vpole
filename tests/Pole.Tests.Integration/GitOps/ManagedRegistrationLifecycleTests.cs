@@ -67,6 +67,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                         preview.Id,
                         preview.Revision,
                         Data.UserId),
+                    TestAuditActors.User,
                     default)).Value);
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(owner.TenantId, owner.Id), default);
@@ -298,6 +299,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                         preview.Id,
                         preview.Revision,
                         Data.UserId),
+                    TestAuditActors.User,
                     default)).Value);
     }
 

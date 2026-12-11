@@ -57,6 +57,7 @@ public static class PreviewTenantInvitationEndpoint
             .WithoutTenantContext()
             .AllowAnonymous()
             .WithName("PreviewTenantInvitation")
+            .WithoutAudit("Reading an invitation by its link changes nothing.")
             .Produces<InvitationPreviewDto>();
         return app;
     }

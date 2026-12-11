@@ -8,7 +8,9 @@ using Pole.Features.Outbox.Contracts;
 using Pole.Features.PrivateAccess.Application.Mongo;
 using Pole.Features.PrivateAccess.Domain;
 using Pole.Features.PrivateAccess.Events;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Contracts;
+using Pole.Workloads;
 
 namespace Pole.Features.PrivateAccess.Application.Grants;
 
@@ -25,14 +27,16 @@ public delegate Task<PersistRevokePrivateAccessGrantOutcome> RevokePrivateAccess
     string tenantId,
     string grantId,
     string actorUserId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoRevokePrivateAccessGrant(
     RunMongoOutcomeTransaction<PersistRevokePrivateAccessGrantOutcome> transactions,
     LoadTenantMember loadTenantMember,
     IMongoCollection<PrivateAccessGrant> grants,
-    IMongoCollection<PrivateAccessAudit> audit,
+    LoadRegisteredResource loadResource,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 )
 {
@@ -40,14 +44,15 @@ internal sealed class MongoRevokePrivateAccessGrant(
         string tenantId,
         string grantId,
         string actorUserId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => transactions(
         async (transaction, ct) =>
         {
-            var actor = await loadTenantMember(
+            var member = await loadTenantMember(
                 new LoadTenantMemberRequest(TenantId: tenantId, UserId: actorUserId),
                 session: transaction.Session,
                 cancellationToken: ct);
-            if (actor is not TenantMemberSnapshot { Role: >= TenantMembershipRole.Admin })
+            if (member is not TenantMemberSnapshot { Role: >= TenantMembershipRole.Admin })
                 return transaction.Abort(
                     new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessManageRoleRequired()));
 
@@ -67,16 +72,6 @@ internal sealed class MongoRevokePrivateAccessGrant(
                 cancellationToken: ct);
             if (changed.ModifiedCount != 1)
                 throw new InvalidOperationException("Grant changed during revocation transaction.");
-            await audit.InsertOneAsync(
-                transaction.Session,
-                PrivateAccessAuditFactory.Create(
-                    tenantId,
-                    grantId,
-                    null,
-                    actorUserId,
-                    now,
-                    new PrivateAccessGrantRevokedAudit()),
-                cancellationToken: ct);
             await storeOutboxWrites(
                 transaction.Session,
                 [
@@ -86,6 +81,16 @@ internal sealed class MongoRevokePrivateAccessGrant(
                             EventCore = EventCore.Create(tenantId),
                         }),
                 ],
+                ct);
+            var resource = await loadResource(
+                new LoadRegisteredResourceRequest(
+                    tenantId,
+                    ResourceTypeId.Create(grant.ResourceType),
+                    grant.ResourceId),
+                ct);
+            await appendAuditRecord(
+                PrivateAccessGrantAudit.RevokedRecord(updated, resource, actor),
+                transaction.Session,
                 ct);
             return transaction.Commit(new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessGrantRevoked()));
         },

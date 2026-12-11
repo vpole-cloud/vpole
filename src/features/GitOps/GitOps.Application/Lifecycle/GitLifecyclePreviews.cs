@@ -74,7 +74,8 @@ public sealed class GitLifecyclePreviews(
     GitLifecyclePreviewReferences previewReferences,
     RepositoryProviderRegistry repositories,
     MongoRunTransaction transactions,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public async Task<CreateLifecyclePreviewOutcome> CreateAsync(CreateLifecyclePreview request, CancellationToken ct)
@@ -156,6 +157,7 @@ public sealed class GitLifecyclePreviews(
 
     public async Task<ConfirmLifecyclePreviewOutcome> ConfirmAsync(
         ConfirmLifecyclePreview request,
+        AuditActor actor,
         CancellationToken ct)
     {
         var visibleSource = await sources
@@ -334,6 +336,10 @@ public sealed class GitLifecyclePreviews(
                 await outbox(
                     tx.Session,
                     [OutboxWrite.Create(new GitSourceWorkRequested(source.Id, EventCore.Create(source.TenantId)))],
+                    token);
+                await appendAuditRecord(
+                    GitOpsSourceAudit.PreviewConfirmedRecord(source, nextSource, currentPreview.Intent, runId, actor),
+                    tx.Session,
                     token);
                 return tx.Commit(new GitLifecycleScheduled(runId));
             },

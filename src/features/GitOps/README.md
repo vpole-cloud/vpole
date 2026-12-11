@@ -157,6 +157,10 @@ failed or partially applied run prevents this reuse optimization.
 The former manual snapshot/resume routes are removed. There is no public YAML apply API.
 Responses do not expose raw manifests, accepted specs, credentials or Secret values.
 
+Accepted source requests are recorded in the tenant audit log with the requesting user as actor;
+replays, unchanged policies and repeated pause or delete requests record nothing, and creating a
+preview is exempt. See [the audit README](../Audit/README.md#recording-a-mutation).
+
 ## Console workflow
 
 The tenant-scoped **GitOps** workspace owns source catalog/create and source tabs for Overview,

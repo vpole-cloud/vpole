@@ -18,6 +18,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Contracts\Audit.Contracts.csproj"/>
         <ProjectReference Include="..\Tenants.Contracts\Tenants.Contracts.csproj"/>
         <ProjectReference Include="..\Tenants.Domain\Tenants.Domain.csproj"/>
         <ProjectReference Include="..\Tenants.Events\Tenants.Events.csproj"/>

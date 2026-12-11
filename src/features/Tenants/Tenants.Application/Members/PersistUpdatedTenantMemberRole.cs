@@ -15,7 +15,8 @@ public sealed record UpdateTenantMemberRole(
     string TenantId,
     string MemberId,
     TenantRole Role,
-    TenantMemberActor Actor
+    TenantMemberActor Actor,
+    AuditActor AuditActor
 );
 
 public union PersistUpdatedTenantMemberRoleOutcome(
@@ -32,6 +33,7 @@ public delegate Task<PersistUpdatedTenantMemberRoleOutcome> PersistUpdatedTenant
 internal sealed class MongoPersistUpdatedTenantMemberRole(
     IMongoCollection<Tenant> _tenants,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     RunMongoOutcomeTransaction<PersistUpdatedTenantMemberRoleOutcome> runTransaction
 )
 {
@@ -74,6 +76,10 @@ internal sealed class MongoPersistUpdatedTenantMemberRole(
                 await storeOutboxWrites(
                     transaction.Session,
                     [TenantAccessEventExtensions.MembershipChanged(request.TenantId, updatedMember.UserId)],
+                    ct);
+                await appendAuditRecord(
+                    TenantAccessAudit.RoleChangedRecord(existingMember, updatedMember, request.AuditActor),
+                    transaction.Session,
                     ct);
                 return transaction.Commit(updatedMember);
             }

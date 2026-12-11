@@ -272,6 +272,7 @@ public static class CreateLifecyclePreviewEndpoint
                     GitPreviewRejected blocked => LifecycleHttpMappings.Map(blocked),
                 }))
             .WithName("CreateGitLifecyclePreview")
+            .WithoutAudit("A preview only proposes a change; its confirmation is recorded.")
             .Produces<LifecyclePreviewView>(StatusCodes.Status201Created)
             .WithMetadata(new RequestSizeLimitAttribute(128 * 1024));
         return app;

@@ -114,6 +114,7 @@ public sealed class WebServiceAdoptionExecutionTests(
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         if (change == "web-fence")
             await WebServices.UpdateOneAsync(
@@ -187,6 +188,7 @@ public sealed class WebServiceAdoptionExecutionTests(
                         new GitSyncPolicy(TimeSpan.FromMinutes(5)),
                         new GitSourceAudit(Data.UserId, DateTime.UtcNow),
                         TestRepositorySnapshots.DisplayUrl),
+                    TestAuditActors.User,
                     default)).Value);
     }
 

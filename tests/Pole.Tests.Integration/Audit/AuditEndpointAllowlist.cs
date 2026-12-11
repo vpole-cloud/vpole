@@ -4,7 +4,7 @@
 namespace Pole.Tests.Integration.Audit;
 
 /// <summary>
-///     Mutating endpoints whose features are not yet audited (#146, #147). Remove an entry when
+///     Mutating endpoints whose features are not yet audited (#147, #157). Remove an entry when
 ///     its endpoint declares audit actions or an exemption; the coverage check fails on stale entries.
 ///     Parent epic: #3. The list must be empty when the epic is complete.
 /// </summary>
@@ -12,41 +12,6 @@ internal static class AuditEndpointAllowlist
 {
     public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        // #146 Membership, GitOps, source delivery and Private Access
-        "AcceptTenantInvitation",
-        "AnalyzeProviderRepository",
-        "BeginGitHubInstallation",
-        "ConfirmGitLifecyclePreview",
-        "CreateGitLifecyclePreview",
-        "CreateGitRepositorySource",
-        "CreatePrivateAccessGrant",
-        "CreatePrivateAccessSession",
-        "CreateSourceBuildConfiguration",
-        "CreateTenantInvitation",
-        "DELETE /api/v1/realtime/session",
-        "DeleteGitProviderConnection",
-        "DeleteGitRepositorySource",
-        "DeleteSourceBuildConfiguration",
-        "DeleteSourceRepository",
-        "DeleteTenantMember",
-        "LinkProviderRepository",
-        "POST /api/v1/realtime/session",
-        "PauseGitRepositorySource",
-        "PreviewTenantInvitation",
-        "ReanalyzeSourceRepository",
-        "ReceiveGitHubWebhook",
-        "ResendTenantInvitation",
-        "ResumeGitRepositorySource",
-        "RetryGitRepositorySource",
-        "RevokePrivateAccessGrant",
-        "RevokeTenantInvitation",
-        "StartInvitationOnboarding",
-        "StartManualSourceBuild",
-        "SyncGitRepositorySource",
-        "UpdateGitRepositorySource",
-        "UpdateSourceBuildConfiguration",
-        "UpdateTenantInvitation",
-        "UpdateTenantMember",
         // #147 Platform operations
         "CreateComputeProfile",
         "CreateDeploymentTarget",

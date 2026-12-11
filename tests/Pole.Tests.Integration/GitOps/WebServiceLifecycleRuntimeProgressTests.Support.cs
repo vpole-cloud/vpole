@@ -14,6 +14,7 @@ using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Domain;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -105,6 +106,7 @@ public abstract partial class DeclarativePipelineTestBase
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         var advanced = false;
         repository.BeforeAccess = async () =>
@@ -214,6 +216,7 @@ public abstract partial class DeclarativePipelineTestBase
                             owner.Revision,
                             new GitSyncPolicy(TimeSpan.FromMinutes(6)),
                             owner.Prune),
+                        TestAuditActors.User,
                         default);
                 break;
         }

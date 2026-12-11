@@ -185,6 +185,7 @@ internal sealed class DeclarativeSourceRepositoryProvider(
                 request.Authority.TenantId,
                 request.Resource.ResourceId,
                 request.Authority),
+            GitProviderAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
             session,
             cancellationToken);
         return outcome switch
@@ -274,7 +275,11 @@ internal sealed class DeclarativeSourceRepositoryProvider(
                     remote.Repository.IsPrivate,
                     declaration.Branch,
                     new SourceRepositoryFactory.CreateOptions(operation.ResourceId, now, now));
-                var result = await creation.CreateAsync(repository, session, ct);
+                var result = await creation.CreateAsync(
+                    repository,
+                    GitProviderAudit.GitOps(operation.Context.SourceId, operation.Context.RunId),
+                    session,
+                    ct);
                 return result switch
                 {
                     SourceRepository => new GitOperationResult(operation.ResourceId, Changed: true),

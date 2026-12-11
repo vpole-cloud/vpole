@@ -30,6 +30,7 @@ public sealed record RemoveSourceBuildConfigurationRequest(
 public delegate Task<PersistDeletedSourceBuildConfigurationOutcome> DeleteSourceBuildConfiguration(
     string tenantId,
     string configurationId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoDeleteSourceBuildConfiguration(
@@ -38,18 +39,21 @@ internal sealed class MongoDeleteSourceBuildConfiguration(
     MongoRunTransaction transactions,
     IGitOpsMutations git,
     LoadSourceBuildTarget loadTarget,
-    StoreOutboxWrites outbox
+    StoreOutboxWrites outbox,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<PersistDeletedSourceBuildConfigurationOutcome> InvokeAsync(
         string tenantId,
         string configurationId,
+        AuditActor actor,
         CancellationToken cancellationToken = default) =>
         transactions.InvokeOutcomeAsync<PersistDeletedSourceBuildConfigurationOutcome>(
             async (transaction, ct) =>
             {
                 var outcome = await ExecuteAsync(
                     new RemoveSourceBuildConfigurationRequest(tenantId, configurationId),
+                    actor,
                     transaction.Session,
                     ct);
                 return outcome is SourceBuildConfigurationRemovalRecorded
@@ -60,6 +64,7 @@ internal sealed class MongoDeleteSourceBuildConfiguration(
 
     internal async Task<PersistDeletedSourceBuildConfigurationOutcome> ExecuteAsync(
         RemoveSourceBuildConfigurationRequest request,
+        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
@@ -113,7 +118,11 @@ internal sealed class MongoDeleteSourceBuildConfiguration(
             SourceBuildConfigurationFilters.AtPlanningVersion(current),
             cancellationToken: ct);
         if (deleted is not null)
+        {
             await outbox(session, [OutboxWrite.Create(deleted.ToChangedEvent())], ct);
+            await appendAuditRecord(SourceBuildAudit.DeletedRecord(deleted, actor), session, ct);
+        }
+
         PersistDeletedSourceBuildConfigurationOutcome outcome = deleted is not null
             ? new SourceBuildConfigurationRemovalRecorded()
             : new SourceBuildConfigurationNotFound(request.ConfigurationId);

@@ -18,7 +18,8 @@ public sealed record CreateTenantInvitation(
     string TenantId,
     string Email,
     TenantRole Role,
-    InvitationActor Actor
+    InvitationActor Actor,
+    AuditActor AuditActor
 );
 
 public delegate Task<CreateTenantInvitationOutcome> PersistTenantInvitation(
@@ -30,6 +31,7 @@ internal sealed class MongoPersistTenantInvitation(
     IMongoCollection<TenantInvitation> invitations,
     IEnvelopeEncryptionService encryption,
     StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord,
     MongoRunTransaction transaction,
     TimeProvider timeProvider
 )
@@ -93,6 +95,10 @@ internal sealed class MongoPersistTenantInvitation(
                         new TenantInvitationDeliveryRequested(id, revision, EventCore.Create(tenant.Id))),
                     ManageInvitation.Changed(tenant.Id)
                 ],
+                ct);
+            await appendAuditRecord(
+                TenantAccessAudit.InvitationCreatedRecord(invitation, request.AuditActor),
+                context.Session,
                 ct);
             return context.Commit(InvitationDto.From(invitation));
         },

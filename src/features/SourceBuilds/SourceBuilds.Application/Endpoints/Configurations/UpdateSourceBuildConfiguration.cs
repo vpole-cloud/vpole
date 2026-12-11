@@ -20,7 +20,8 @@ namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 public sealed record UpdateSourceBuildConfigurationRequest(
     [FromRoute] string ConfigurationId,
     [FromBody] UpdateSourceBuildConfigurationBody Body,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateSourceBuildConfigurationOutcome>, ITenantWriteOperation;
 
 public sealed record UpdateSourceBuildConfigurationBody(
@@ -54,7 +55,8 @@ public sealed class UpdateSourceBuildConfigurationHandler(
             new UpdateSourceBuildConfigurationCommand(
                 existing,
                 request.Body.Recipe.ToDomain(),
-                timeProvider.GetUtcNow().UtcDateTime),
+                timeProvider.GetUtcNow().UtcDateTime,
+                SourceBuildAudit.User(request.User)),
             cancellationToken);
         return updated switch
         {
@@ -105,6 +107,7 @@ public static class UpdateSourceBuildConfigurationEndpoint
                     });
                 })
             .WithName("UpdateSourceBuildConfiguration")
+            .WithAuditActions(SourceBuildAudit.Updated)
             .Produces<SourceBuildConfigurationDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

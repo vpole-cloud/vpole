@@ -21,6 +21,7 @@ public union QueueSourceBuildJobOutcome(
 public delegate Task<QueueSourceBuildJobOutcome> QueueSourceBuildJob(
     SourceBuildJob job,
     SourceBuildRequestedEvent requestedEvent,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoQueueSourceBuildJob(
@@ -29,12 +30,14 @@ internal sealed class MongoQueueSourceBuildJob(
     FenceSourceRepository fenceRepository,
     MongoRunTransaction transactions,
     AdmitSourceBuildWebService admitWebService,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<QueueSourceBuildJobOutcome> InvokeAsync(
         SourceBuildJob job,
         SourceBuildRequestedEvent requestedEvent,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         if (!string.Equals(job.Id, requestedEvent.BuildJobId, StringComparison.Ordinal) || !string.Equals(
@@ -87,6 +90,13 @@ internal sealed class MongoQueueSourceBuildJob(
                         OutboxWrite.Create(requestedEvent),
                         OutboxWrite.Create(job.ToStateChangedEvent() with { EventCore = requestedEvent.EventCore }),
                     ],
+                    ct);
+                var configuration = await configurations
+                    .Find(transaction.Session, SourceBuildConfigurationFilters.ById(job.TenantId, job.ConfigurationId))
+                    .SingleAsync(ct);
+                await appendAuditRecord(
+                    SourceBuildAudit.BuildStartedRecord(configuration, job, actor),
+                    transaction.Session,
                     ct);
                 QueueSourceBuildJobOutcome accepted = job;
                 return transaction.Commit(accepted);

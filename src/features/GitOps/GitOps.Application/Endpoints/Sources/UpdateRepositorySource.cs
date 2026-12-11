@@ -27,7 +27,8 @@ public sealed record UpdateRepositorySourceBody(
 public sealed record UpdateRepositorySourceRequest(
     [FromBody] UpdateRepositorySourceBody Body,
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    CurrentUser User
 ) : IMediatorRequest<UpdateRepositorySourceOutcome>, ITenantWriteOperation;
 
 public union UpdateRepositorySourceOutcome(
@@ -72,6 +73,7 @@ public sealed class UpdateRepositorySourceHandler(
                 request.Body.ExpectedRevision,
                 new GitSyncPolicy(TimeSpan.FromSeconds(request.Body.PollIntervalSeconds)),
                 request.Body.Prune),
+            GitOpsSourceAudit.User(request.User),
             cancellationToken);
         return outcome switch
         {
@@ -102,6 +104,7 @@ public static class UpdateRepositorySourceEndpoint
                     GitSourceInactive inactive => RepositoryHttpMappings.Map(inactive),
                 }))
             .WithName("UpdateGitRepositorySource")
+            .WithAuditActions(GitOpsSourceAudit.Updated)
             .Produces<RepositorySourceView>()
             .WithMetadata(new RequestSizeLimitAttribute(SnapshotHttpLimits.MaximumSourceRequestBytes));
         return app;

@@ -14,6 +14,7 @@ using Pole.Features.RedisServices.Contracts;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -49,6 +50,7 @@ public abstract partial class DeclarativePipelineTestBase
                     preview.Id,
                     preview.Revision,
                     Data.UserId),
+                TestAuditActors.User,
                 default)).Value);
         var advanced = false;
         repository.BeforeAccess = async () =>
