@@ -159,9 +159,11 @@ automatic formatting exemption. A whitespace-only Git diff is not a proof. Forma
 changes receive normal behavioral verification, not a filename-based waiver.
 
 Documentation classification applies to canonical docs, feature docs, module/package README files
-(including frontend, shared libraries, infrastructure and SDKs) and skill Markdown,
-not arbitrary `.md` fixtures/assets. Generated README text is documentation. Review changed
-commands and agent authority manually; a link or frontmatter check does not validate their intent.
+(including frontend, shared libraries, infrastructure and SDKs), skill Markdown and an explicit
+allowlist of root documents (`AGENTS.md`, `CLAUDE.md`, `README.md`, `CLA.md`, `CODE_OF_CONDUCT.md`,
+`CONTRIBUTING.md`, `PRIVACY.md`, `SECURITY.md`), not arbitrary `.md` fixtures/assets or other root
+Markdown. Generated README text is documentation. Review changed commands, agent authority and
+legal or policy intent manually; a link or frontmatter check does not validate their intent.
 Kubernetes audits are required only for selected Kubernetes lanes; do not start a lab for docs or
 metadata-template Mongo tests.
 

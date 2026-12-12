@@ -72,6 +72,12 @@ def fingerprint(tree):
     return digest.hexdigest()
 
 
+ROOT_DOCUMENTATION = frozenset({
+    "AGENTS.md", "CLAUDE.md", "README.md",
+    "CLA.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "PRIVACY.md", "SECURITY.md",
+})
+
+
 def documentation(name):
     path = Path(name)
     if any(part.casefold() in {"fixtures", "testdata", "snapshots", "__snapshots__"}
@@ -83,7 +89,7 @@ def documentation(name):
         return False
     module_readme = path.name == "README.md" and name.startswith(
         ("src/", "infrastructure/", "tests/", "examples/", ".github/"))
-    return (name in {"AGENTS.md", "CLAUDE.md", "README.md", "templates/feature/README.md"}
+    return (name in ROOT_DOCUMENTATION or name == "templates/feature/README.md"
             or module_readme or name.startswith(("docs/", ".claude/skills/"))
             or (name.startswith("src/features/") and len(path.parts) >= 4 and path.parts[3] == "docs"))
 
