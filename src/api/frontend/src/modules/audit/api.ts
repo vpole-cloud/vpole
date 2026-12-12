@@ -2,24 +2,40 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ApiError, buildHeaders, fetchJson } from '../../api/transport'
-import type { AuditPageResult, AuditRecordPage, TenantAuditFilter } from './types'
+import type {
+  AuditPageResult,
+  AuditRecord,
+  AuditRecordPage,
+  PlatformAuditRecord,
+  TenantAuditFilter,
+} from './types'
 
 const pageSize = '50'
 
+const historyQuery = (filter: TenantAuditFilter, after: string | undefined) => {
+  const query = new URLSearchParams({ pageSize })
+  for (const [name, value] of Object.entries(filter))
+    if (typeof value === 'string' && value.trim()) query.set(name, value.trim())
+  if (after) query.set('after', after)
+  return query
+}
+
 export function auditApi(baseUrl: string, credential: () => string | undefined, tenantId?: string) {
-  const read = async (path: string, query: URLSearchParams, signal: AbortSignal) => {
+  const read = async <TRecord>(
+    path: string,
+    query: URLSearchParams,
+    signal: AbortSignal,
+    // The platform history has no tenant context, so its reads send no tenant header.
+    tenant: string | undefined = tenantId,
+  ): Promise<AuditPageResult<TRecord>> => {
     try {
-      const page = await fetchJson<AuditRecordPage>(
-        `${baseUrl}/api/v1/audit-records${path}?${query}`,
-        {
-          headers: buildHeaders(credential(), tenantId),
-          signal,
-        },
-      )
-      return { kind: 'page', page } satisfies AuditPageResult
+      const page = await fetchJson<AuditRecordPage<TRecord>>(`${baseUrl}/api/v1${path}?${query}`, {
+        headers: buildHeaders(credential(), tenant),
+        signal,
+      })
+      return { kind: 'page', page }
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403)
-        return { kind: 'denied' } satisfies AuditPageResult
+      if (error instanceof ApiError && error.status === 403) return { kind: 'denied' }
       // A cancelled or superseded read stays a cancellation, never an error on the page.
       if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError'))
         throw new DOMException('Aborted', 'AbortError')
@@ -39,18 +55,24 @@ export function auditApi(baseUrl: string, credential: () => string | undefined, 
     ): Promise<AuditPageResult> => {
       const query = new URLSearchParams({ resourceType, resourceId, pageSize })
       if (after) query.set('after', after)
-      return read('/resource', query, signal)
+      return read<AuditRecord>('/audit-records/resource', query, signal)
     },
     tenant: (
       filter: TenantAuditFilter,
       after: string | undefined,
       signal: AbortSignal,
-    ): Promise<AuditPageResult> => {
-      const query = new URLSearchParams({ pageSize })
-      for (const [name, value] of Object.entries(filter))
-        if (typeof value === 'string' && value.trim()) query.set(name, value.trim())
-      if (after) query.set('after', after)
-      return read('', query, signal)
-    },
+    ): Promise<AuditPageResult> =>
+      read<AuditRecord>('/audit-records', historyQuery(filter, after), signal),
+    platform: (
+      filter: TenantAuditFilter,
+      after: string | undefined,
+      signal: AbortSignal,
+    ): Promise<AuditPageResult<PlatformAuditRecord>> =>
+      read<PlatformAuditRecord>(
+        '/platform/audit-records',
+        historyQuery(filter, after),
+        signal,
+        undefined,
+      ),
   }
 }

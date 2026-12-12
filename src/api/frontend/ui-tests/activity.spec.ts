@@ -8,6 +8,7 @@ import { auditRecord, resourceGroup, serviceWorkspace, webService } from './supp
 import { ada, alpha, emptyOverview, memberOf, noResourceGroups } from './support/world'
 
 const history = '/api/v1/audit-records'
+const platformHistory = '/api/v1/platform/audit-records'
 const view = '/?view=activity'
 const group = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
 const service = webService('svc-orders', group, { name: 'orders' })
@@ -102,6 +103,54 @@ test('a refused tenant view explains who can read it', async ({ page, api }) => 
   await expect(page.getByRole('main')).toContainText(
     'Tenant activity is available to tenant Admins',
   )
+})
+
+test('a platform administrator reads platform activity', async ({ page, api, signIn }) => {
+  await signIn({ ...ada, roles: ['pole-platform-admin'] })
+  memberOf(api, alpha)
+  noResourceGroups(api)
+  api.json('GET', platformHistory, {
+    items: [
+      {
+        id: 'platform-quota',
+        actionId: 'pole/tenant-quota.updated',
+        occurredAtUtc: '2026-12-09T10:00:00Z',
+        actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.test' },
+        subjects: [{ type: 'pole/tenant', id: alpha.id, name: alpha.name, resourceGroupId: null }],
+        changes: [{ field: 'limits.webServiceCount', values: { before: 'unlimited', after: '3' } }],
+      },
+    ],
+    nextCursor: null,
+  })
+
+  await page.goto('/?view=platform-activity')
+
+  const entry = page.getByTestId('audit-record-platform-quota')
+  await expect(entry).toContainText('Updated')
+  await expect(entry).toContainText('By ada@example.test on tenant Alpha')
+  await expect(entry).toContainText('limits.webServiceCount: unlimited → 3')
+  await page.getByLabel('Resource type').selectOption('pole/tenant')
+  await page.getByRole('button', { name: 'Apply filters' }).click()
+  await expect
+    .poll(() => api.requestsTo('GET', platformHistory).at(-1)?.query.get('subjectType'))
+    .toBe('pole/tenant')
+  expect(api.requestsTo('GET', platformHistory).at(-1)!.headers['x-pole-tenant-id']).toBeUndefined()
+})
+
+test('a tenant owner has no platform activity view', async ({ page, api }) => {
+  memberOf(api, alpha)
+  noResourceGroups(api)
+  tenantHistory(api)
+
+  await page.goto(view)
+  await expect(page.getByTestId('audit-record-audit-deleted')).toBeVisible()
+
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('button', { name: 'Platform activity' }),
+  ).toHaveCount(0)
+  expect(api.requestsTo('GET', platformHistory)).toHaveLength(0)
 })
 
 test('a web service shows its own activity to a viewer', async ({ page, api }) => {

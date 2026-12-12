@@ -16,7 +16,7 @@ export function actionLabel(actionId: string) {
 // function invocation by its ID and a runtime cell by its namespace; Function Apps have no console
 // module yet, domain zones open from their own Domains view and connections from their resources.
 // Members and invitations are named by email, a Private Access grant by its endpoint and a SeaweedFS bucket
-// by its name; bucket records also name their instance.
+// by its name; bucket records also name their instance. Platform subjects have no console resource type.
 const subjectLabels: Record<string, string> = {
   'pole/resource-deployment': 'deployment target',
   'pole/function-app': 'Function App',
@@ -33,7 +33,24 @@ const subjectLabels: Record<string, string> = {
   'pole/source-repository': 'source repository',
   'pole/source-build-configuration': 'source build',
   'pole/seaweedfs-bucket': 'bucket',
+  'pole/compute-profile': 'compute profile',
+  'pole/storage-profile': 'storage profile',
+  'pole/deployment-target': 'deployment target',
+  'pole/encryption-key': 'encryption key',
+  'pole/user': 'user',
+  'pole/tenant': 'tenant',
 }
+
+/** Subjects of platform records, offered by the platform history's resource type filter. */
+export const platformSubjectTypes: readonly { id: string; label: string }[] = [
+  { id: 'pole/compute-profile', label: 'Compute profile' },
+  { id: 'pole/storage-profile', label: 'Storage profile' },
+  { id: 'pole/deployment-target', label: 'Deployment target' },
+  { id: 'pole/encryption-key', label: 'Encryption key' },
+  { id: 'pole/user', label: 'User' },
+  { id: 'pole/tenant', label: 'Tenant' },
+  { id: 'pole/tenant-member', label: 'Member' },
+]
 
 export function resourceTypeLabel(
   type: string,

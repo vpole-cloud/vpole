@@ -8,6 +8,9 @@ import { canReadTenantActivity } from './access'
 const ActivityView = lazy(() =>
   import('./ActivityView').then((module) => ({ default: module.ActivityView })),
 )
+const PlatformActivityView = lazy(() =>
+  import('./PlatformActivityView').then((module) => ({ default: module.PlatformActivityView })),
+)
 
 export const auditModule: AppModule = {
   id: 'audit',
@@ -18,6 +21,13 @@ export const auditModule: AppModule = {
       component: ActivityView,
       access: 'tenant',
       available: ({ tenant }) => canReadTenantActivity(tenant.active?.role),
+    },
+    {
+      id: 'platform-activity',
+      label: 'Platform activity',
+      component: PlatformActivityView,
+      access: 'authenticated',
+      available: ({ auth }) => auth.isPlatformAdmin,
     },
   ],
 }
