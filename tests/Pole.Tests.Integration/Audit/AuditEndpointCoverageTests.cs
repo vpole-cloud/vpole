@@ -14,9 +14,9 @@ public sealed class AuditEndpointCoverageTests
     [Fact]
     public async Task Every_mutating_endpoint_declares_registered_audit_actions_or_an_exemption()
     {
-        var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
+        var (endpoints, isRegistered) = await AuditEndpointCoverage.ComposeProductionHost();
 
-        var report = AuditEndpointCoverage.Check(endpoints, catalog.IsRegistered, AuditEndpointAllowlist.Entries);
+        var report = AuditEndpointCoverage.Check(endpoints, isRegistered, AuditEndpointAllowlist.Entries);
 
         Assert.True(report.IsClean, report.ToString());
     }
@@ -26,10 +26,10 @@ public sealed class AuditEndpointCoverageTests
     {
         // Any endpoint still on the allowlist; retarget it when #147 audits tenant creation.
         const string endpointName = "CreateTenant";
-        var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
+        var (endpoints, isRegistered) = await AuditEndpointCoverage.ComposeProductionHost();
         var allowlist = AuditEndpointAllowlist.Entries.Where(entry => entry != endpointName).ToHashSet();
 
-        var report = AuditEndpointCoverage.Check(endpoints, catalog.IsRegistered, allowlist);
+        var report = AuditEndpointCoverage.Check(endpoints, isRegistered, allowlist);
 
         Assert.Equal([endpointName], report.Undeclared);
     }
@@ -37,11 +37,11 @@ public sealed class AuditEndpointCoverageTests
     [Fact]
     public async Task Fsharp_endpoint_declarations_are_read_and_checked_against_the_catalog()
     {
-        var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
+        var (endpoints, isRegistered) = await AuditEndpointCoverage.ComposeProductionHost();
 
         var report = AuditEndpointCoverage.Check(
             endpoints,
-            actionId => catalog.IsRegistered(actionId) && !actionId.StartsWith("pole/postgresql.", StringComparison.Ordinal),
+            actionId => isRegistered(actionId) && !actionId.StartsWith("pole/postgresql.", StringComparison.Ordinal),
             AuditEndpointAllowlist.Entries);
 
         Assert.Contains("DeletePostgresCluster -> pole/postgresql.deletion-requested", report.UnknownActions);
@@ -51,10 +51,10 @@ public sealed class AuditEndpointCoverageTests
     [Fact]
     public async Task Stale_allowlist_entry_fails_the_check()
     {
-        var (endpoints, catalog) = await AuditEndpointCoverage.ComposeProductionHost();
+        var (endpoints, isRegistered) = await AuditEndpointCoverage.ComposeProductionHost();
         var allowlist = AuditEndpointAllowlist.Entries.Append("RemovedEndpoint").ToHashSet();
 
-        var report = AuditEndpointCoverage.Check(endpoints, catalog.IsRegistered, allowlist);
+        var report = AuditEndpointCoverage.Check(endpoints, isRegistered, allowlist);
 
         Assert.Equal(["RemovedEndpoint"], report.StaleAllowlistEntries);
     }

@@ -6,4 +6,5 @@ namespace Pole.Features.Audit.Application.Mongo;
 internal static class AuditCollections
 {
     public const string TenantAuditRecords = "TenantAuditRecords";
+    public const string PlatformAuditRecords = "PlatformAuditRecords";
 }

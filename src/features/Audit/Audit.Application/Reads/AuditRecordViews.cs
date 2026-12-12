@@ -22,6 +22,22 @@ public sealed record AuditRecordDto(
     AuditRecordVisibility Visibility
 );
 
+/// <summary>A page of platform audit records, newest first. There are no totals.</summary>
+public sealed record PlatformAuditRecordPage(
+    PlatformAuditRecordDto[] Items,
+    string? NextCursor
+);
+
+/// <summary>A platform operation vPole accepted. It does not say whether the change has been applied.</summary>
+public sealed record PlatformAuditRecordDto(
+    string Id,
+    string ActionId,
+    DateTime OccurredAtUtc,
+    AuditActorDto Actor,
+    AuditSubjectDto[] Subjects,
+    AuditChangeDto[] Changes
+);
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(UserAuditActorDto), "User")]
 [JsonDerivedType(typeof(CredentialAuditActorDto), "Credential")]
@@ -77,20 +93,35 @@ internal static class AuditRecordViews
     public static AuditRecordPage Page(AuditRecordPageResult result) =>
         new(result.Items.Select(From).ToArray(), result.NextCursor);
 
+    public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result) =>
+        new(result.Items.Select(From).ToArray(), result.NextCursor);
+
     private static AuditRecordDto From(TenantAuditRecord record) => new(
         record.Id,
         record.ActionId,
         record.OccurredAtUtc,
         Actor(record.Actor),
-        record.Subjects
-            .Select(subject => new AuditSubjectDto(subject.Type, subject.Id, subject.Name, subject.ResourceGroupId))
-            .ToArray(),
-        record.Changes
-            .Select(change => new AuditChangeDto(
-                change.Field,
-                change.Values is null ? null : new AuditChangeValuesDto(change.Values.Before, change.Values.After)))
-            .ToArray(),
+        Subjects(record.Subjects),
+        Changes(record.Changes),
         record.Visibility);
+
+    private static PlatformAuditRecordDto From(PlatformAuditRecord record) => new(
+        record.Id,
+        record.ActionId,
+        record.OccurredAtUtc,
+        Actor(record.Actor),
+        Subjects(record.Subjects),
+        Changes(record.Changes));
+
+    private static AuditSubjectDto[] Subjects(IEnumerable<AuditSubjectRecord> subjects) => subjects
+        .Select(subject => new AuditSubjectDto(subject.Type, subject.Id, subject.Name, subject.ResourceGroupId))
+        .ToArray();
+
+    private static AuditChangeDto[] Changes(IEnumerable<AuditChangeRecord> changes) => changes
+        .Select(change => new AuditChangeDto(
+            change.Field,
+            change.Values is null ? null : new AuditChangeValuesDto(change.Values.Before, change.Values.After)))
+        .ToArray();
 
     private static AuditActorDto Actor(AuditActorRecord actor) => actor switch
     {

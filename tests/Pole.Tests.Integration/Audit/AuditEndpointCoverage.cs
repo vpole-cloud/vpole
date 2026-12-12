@@ -79,8 +79,11 @@ internal static class AuditEndpointCoverage
         $"{string.Join(",", endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [])} " +
         endpoint.RoutePattern.RawText;
 
-    /// <summary>Composes the production endpoint graph and action catalog without infrastructure.</summary>
-    public static async Task<(RouteEndpoint[] Endpoints, TenantAuditActionCatalog Catalog)> ComposeProductionHost()
+    /// <summary>
+    ///     Composes the production endpoint graph and both action catalogs without infrastructure. An endpoint may
+    ///     declare tenant and platform actions; each must be registered in one of the catalogs.
+    /// </summary>
+    public static async Task<(RouteEndpoint[] Endpoints, Func<string, bool> IsRegistered)> ComposeProductionHost()
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddInMemoryCollection(
@@ -104,7 +107,9 @@ internal static class AuditEndpointCoverage
             .SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>()
             .ToArray();
-        return (endpoints, app.Services.GetRequiredService<TenantAuditActionCatalog>());
+        var tenant = app.Services.GetRequiredService<TenantAuditActionCatalog>();
+        var platform = app.Services.GetRequiredService<PlatformAuditActionCatalog>();
+        return (endpoints, actionId => tenant.IsRegistered(actionId) || platform.IsRegistered(actionId));
     }
 
     private static bool IsMutating(RouteEndpoint endpoint) =>

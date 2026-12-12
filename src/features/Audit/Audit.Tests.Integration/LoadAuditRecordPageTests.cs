@@ -77,7 +77,7 @@ public sealed class LoadAuditRecordPageTests(
         await fixture.Records.InsertManyAsync([current, expired, foreign]);
 
         var timeline = await LoadAsync(Timeline(includeAdministrators: true));
-        var history = await LoadAsync(History(new TenantHistorySelection(null, null, null, null)));
+        var history = await LoadAsync(History(new HistorySelection(null, null, null, null)));
 
         Assert.Equal([current.Id], timeline.Items.Select(record => record.Id));
         Assert.Equal([current.Id], history.Items.Select(record => record.Id));
@@ -102,22 +102,22 @@ public sealed class LoadAuditRecordPageTests(
             subjectType: "pole/other-resource");
         await fixture.Records.InsertManyAsync([early, byUser, byToken, byBuild]);
 
-        async Task<string[]> Ids(TenantHistorySelection selection) =>
+        async Task<string[]> Ids(HistorySelection selection) =>
             (await LoadAsync(History(selection))).Items.Select(record => record.Id).ToArray();
 
         Assert.Equal(
             [byToken.Id, byUser.Id],
-            await Ids(new TenantHistorySelection(Now.AddHours(-2), Now.AddMinutes(-30), null, null)));
+            await Ids(new HistorySelection(Now.AddHours(-2), Now.AddMinutes(-30), null, null)));
         Assert.Equal(
             [byUser.Id],
-            await Ids(new TenantHistorySelection(null, null, new AuditActorFilter(AuditActorKind.User, "user-2"), null)));
+            await Ids(new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.User, "user-2"), null)));
         Assert.Equal(
             [byUser.Id, early.Id],
-            await Ids(new TenantHistorySelection(null, null, new AuditActorFilter(AuditActorKind.User, null), null)));
+            await Ids(new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.User, null), null)));
         Assert.Equal(
             [byToken.Id],
             await Ids(
-                new TenantHistorySelection(
+                new HistorySelection(
                     null,
                     null,
                     new AuditActorFilter(AuditActorKind.Credential, "token-1"),
@@ -125,14 +125,14 @@ public sealed class LoadAuditRecordPageTests(
         Assert.Equal(
             [byBuild.Id],
             await Ids(
-                new TenantHistorySelection(
+                new HistorySelection(
                     null,
                     null,
                     new AuditActorFilter(AuditActorKind.Automation, "build-1"),
                     null)));
         Assert.Empty(
-            await Ids(new TenantHistorySelection(null, null, new AuditActorFilter(AuditActorKind.System, null), null)));
-        Assert.Equal([byBuild.Id], await Ids(new TenantHistorySelection(null, null, null, "pole/other-resource")));
+            await Ids(new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.System, null), null)));
+        Assert.Equal([byBuild.Id], await Ids(new HistorySelection(null, null, null, "pole/other-resource")));
     }
 
     [Fact]
@@ -176,11 +176,11 @@ public sealed class LoadAuditRecordPageTests(
         var query = read switch
         {
             "timeline" => Timeline(includeAdministrators: false),
-            "history" => History(new TenantHistorySelection(null, null, null, null)),
-            "history-time" => History(new TenantHistorySelection(Now.AddHours(-1), Now, null, null)),
+            "history" => History(new HistorySelection(null, null, null, null)),
+            "history-time" => History(new HistorySelection(Now.AddHours(-1), Now, null, null)),
             "history-actor" => History(
-                new TenantHistorySelection(null, null, new AuditActorFilter(AuditActorKind.User, "user-1"), null)),
-            "history-subject" => History(new TenantHistorySelection(null, null, null, ResourceType)),
+                new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.User, "user-1"), null)),
+            "history-subject" => History(new HistorySelection(null, null, null, ResourceType)),
             _ => throw new ArgumentOutOfRangeException(nameof(read)),
         };
         query = query with { After = new AuditRecordCursor(Now.AddMinutes(-3), ObjectId.GenerateNewId().ToString()) };
@@ -242,7 +242,7 @@ public sealed class LoadAuditRecordPageTests(
         null,
         50);
 
-    private static AuditRecordPageQuery History(TenantHistorySelection selection) =>
+    private static AuditRecordPageQuery History(HistorySelection selection) =>
         new(TenantId, selection, true, null, 50);
 
     private static TenantAuditRecord Record(

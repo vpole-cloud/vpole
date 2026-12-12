@@ -35,8 +35,8 @@ public sealed class ListResourceAuditRecordsValidator : AbstractValidator<ListRe
     {
         RuleFor(request => request.ResourceType).NotEmpty().MaximumLength(256);
         RuleFor(request => request.ResourceId).NotEmpty().MaximumLength(256);
-        RuleFor(request => request.PageSize).Must(size => size is null or >= 1 and <= 200);
-        RuleFor(request => request.After).Must(value => value is null || AuditRecordCursor.TryParse(value, out _));
+        RuleFor(request => request.PageSize).Must(AuditQueryParameters.IsPageSize);
+        RuleFor(request => request.After).Must(AuditQueryParameters.IsCursor);
     }
 }
 
@@ -53,21 +53,13 @@ public sealed class ListResourceAuditRecordsHandler(
         if (role is null)
             return new AuditReadDenied(null);
 
-        AuditRecordCursor? after = null;
-        if (request.After is { } encoded)
-        {
-            if (!AuditRecordCursor.TryParse(encoded, out var parsed))
-                throw new InvalidOperationException("An invalid audit cursor passed request validation.");
-            after = parsed;
-        }
-
         var page = await loadPage.LoadAsync(
             new AuditRecordPageQuery(
                 request.TenantId,
                 new ResourceTimelineSelection(request.ResourceType, request.ResourceId),
                 AuditReaders.SeesAdministratorRecords(role.Value),
-                after,
-                request.PageSize ?? 50),
+                AuditQueryParameters.Cursor(request.After),
+                request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
         return AuditRecordViews.Page(page);
     }
