@@ -3,6 +3,7 @@
 
 using MassTransit;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Tenants.Application.Auditing;
 using Pole.Features.Tenants.Application.Tenants;
 using Pole.Features.Tenants.Domain;
 using Pole.Features.Users.Events;
@@ -27,6 +28,6 @@ public sealed class CreateDefaultTenantOnUserCreatedConsumer(
 
         tenant = tenant with { Members = [owner] };
 
-        await ensureDefaultTenant(tenant, cancellationToken);
+        await ensureDefaultTenant(tenant, TenantAudit.PersonalTenantProvisioning, cancellationToken);
     }
 }

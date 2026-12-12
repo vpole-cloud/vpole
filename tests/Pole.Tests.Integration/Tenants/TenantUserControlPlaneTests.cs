@@ -69,8 +69,7 @@ public sealed class TenantUserControlPlaneTests(
         var handler = new CreateTenantHandler(scope.ServiceProvider.GetRequiredService<PersistCreatedTenant>());
         var request = new CreateTenantRequest(
             new CreateTenantRequestBody("personal"),
-            new ClaimValue("user-1"),
-            new ClaimValue("user@example.com"));
+            new CurrentUser("user-1", "user@example.com"));
 
         var result = await handler.HandleAsync(request);
 

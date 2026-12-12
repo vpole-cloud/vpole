@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.Users.Application.Auditing;
 using Pole.Features.Users.Application.Common;
 using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
@@ -38,6 +39,7 @@ public static class CreateUser
                     });
                 })
             .WithName("CreateUser")
+            .WithAuditActions(UserAudit.Created)
             .RequireAuthorization(Policy.Admin)
             .Produces<UserDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -48,7 +50,8 @@ public static class CreateUser
 }
 
 public sealed record CreateUserRequest(
-    [FromBody] CreateUserRequestBody Body
+    [FromBody] CreateUserRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateUserOutcome>;
 
 public sealed record CreateUserRequestBody(
@@ -106,9 +109,20 @@ public sealed class CreateUserHandler(
             defaultTenantId: defaultTenantId,
             createdAtUtc: timeProvider.GetUtcNow().UtcDateTime);
 
-        var persisted = await persistCreatedUser(
-            new PersistCreatedUserRequest(user, defaultTenantName),
-            cancellationToken);
+        PersistCreatedUserOutcome persisted;
+        try
+        {
+            persisted = await persistCreatedUser(
+                new PersistCreatedUserRequest(user, defaultTenantName, UserAudit.User(request.User)),
+                cancellationToken);
+        }
+        catch
+        {
+            // The identity account exists only for this user; remove it before reporting the failure.
+            await DeleteIdentityUserAsync(keycloakUserId, CancellationToken.None);
+            throw;
+        }
+
         return persisted switch
         {
             UserPersisted => user.ToDto(),
@@ -121,17 +135,21 @@ public sealed class CreateUserHandler(
         CreateUserPersistenceError error,
         CancellationToken cancellationToken)
     {
-        var cleanupSucceeded = await identityProvider.DeleteUserAsync(keycloakUserId, cancellationToken);
-        if (!cleanupSucceeded)
-            logger.LogError(
-                "Failed to delete Keycloak user {UserId} after Mongo user creation rollback.",
-                keycloakUserId);
-
+        await DeleteIdentityUserAsync(keycloakUserId, cancellationToken);
         return error switch
         {
             UserEmailAlreadyExists conflict => conflict,
             UserIdentityAlreadyExists conflict => conflict,
         };
+    }
+
+    private async Task DeleteIdentityUserAsync(string keycloakUserId, CancellationToken cancellationToken)
+    {
+        var cleanupSucceeded = await identityProvider.DeleteUserAsync(keycloakUserId, cancellationToken);
+        if (!cleanupSucceeded)
+            logger.LogError(
+                "Failed to delete Keycloak user {UserId} after Mongo user creation rollback.",
+                keycloakUserId);
     }
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();

@@ -3,21 +3,22 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using MongoDB.Driver;
-using MongoDB.Bson;
 using Microsoft.Extensions.Options;
-using Pole.Features.Tenants.Events;
-using Pole.Features.Tenants.Migrations;
-using Pole.Features.Events.Abstractions;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using Pole.Database;
 using Pole.Encryption;
+using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Events.Abstractions;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Domain;
-using Pole.Features.Users.Domain;
+using Pole.Features.Tenants.Events;
+using Pole.Features.Tenants.Migrations;
 using Pole.Features.Users.Application;
+using Pole.Features.Users.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -188,6 +189,7 @@ public sealed class TenantInvitationTransactionTests(
         services.AddSingleton<StoreOutboxWrites>((
             _, _,
             _) => throw new InvalidOperationException("outbox unavailable"));
+        services.AddAuditFeature(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         services.AddTenantsFeature();
         services.AddUsersFeature(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider();

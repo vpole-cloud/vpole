@@ -24,12 +24,15 @@ public sealed class AuditEndpointCoverageTests
     [Fact]
     public async Task Undeclared_endpoint_fails_the_check()
     {
-        // Any endpoint still on the allowlist; retarget it when #147 audits tenant creation.
-        const string endpointName = "CreateTenant";
+        // A mutating endpoint added to the production graph without a declaration.
+        const string endpointName = "UndeclaredSample";
         var (endpoints, isRegistered) = await AuditEndpointCoverage.ComposeProductionHost();
-        var allowlist = AuditEndpointAllowlist.Entries.Where(entry => entry != endpointName).ToHashSet();
+        var undeclared = await Map(app => app.MapPost("/undeclared", () => Results.Ok()).WithName(endpointName));
 
-        var report = AuditEndpointCoverage.Check(endpoints, isRegistered, allowlist);
+        var report = AuditEndpointCoverage.Check(
+            [..endpoints, ..undeclared],
+            isRegistered,
+            AuditEndpointAllowlist.Entries);
 
         Assert.Equal([endpointName], report.Undeclared);
     }

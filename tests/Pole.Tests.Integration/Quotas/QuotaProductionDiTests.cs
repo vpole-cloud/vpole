@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.Quotas.Application;
 using Pole.Features.Quotas.Application.Policies;
 using Pole.Features.Quotas.Application.Reservations;
@@ -29,6 +30,7 @@ public sealed class QuotaProductionDiTests
         services.AddSingleton<MongoRunTransaction>();
         services.AddSingleton(TimeProvider.System);
         var configuration = new ConfigurationBuilder().Build();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddQuotasFeature(configuration);
 
         Assert.DoesNotContain(

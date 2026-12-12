@@ -32,6 +32,7 @@ public static class CreateTenant
                     });
                 })
             .WithName("CreateTenant")
+            .WithAuditActions(TenantAudit.Created)
             .RequireAuthorization(Policy.Admin)
             .Produces<TenantDto>(StatusCodes.Status201Created);
 
@@ -41,8 +42,7 @@ public static class CreateTenant
 
 public sealed record CreateTenantRequest(
     [FromBody] CreateTenantRequestBody Body,
-    [FromClaim(Claims.UserId)] ClaimValue CurrentUserId,
-    [FromClaim(Claims.Email)] ClaimValue CurrentUserEmail
+    CurrentUser User
 ) : IMediatorRequest<CreateTenantOutcome>;
 
 public union CreateTenantOutcome(TenantDto);
@@ -63,12 +63,12 @@ public sealed class CreateTenantHandler(
 
         var owner = TenantFactory.CreateMember(
             tenant.Id,
-            request.CurrentUserId,
-            request.CurrentUserEmail,
+            request.User.UserId,
+            request.User.Email!,
             TenantRole.Owner);
         tenant = tenant with { Members = [owner] };
 
-        await persistCreatedTenant(tenant, cancellationToken);
+        await persistCreatedTenant(tenant, TenantAudit.User(request.User), cancellationToken);
         return tenant.ToDto(TenantRole.Owner);
     }
 }
@@ -78,7 +78,7 @@ public sealed class CreateTenantValidator : AbstractValidator<CreateTenantReques
     public CreateTenantValidator()
     {
         RuleFor(x => x.Body.Name).NotEmpty().MaximumLength(80);
-        RuleFor(x => x.CurrentUserId.Value).NotEmpty().MaximumLength(120);
-        RuleFor(x => x.CurrentUserEmail.Value).NotEmpty().MaximumLength(254);
+        RuleFor(x => x.User.UserId).NotEmpty().MaximumLength(120);
+        RuleFor(x => x.User.Email).NotEmpty().MaximumLength(254);
     }
 }

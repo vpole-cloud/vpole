@@ -40,6 +40,16 @@ internal static class AuditTestPersistence
         .ThenBy(record => record.Id)
         .ToListAsync();
 
+    /// <summary>Platform records of one action about one subject, oldest first.</summary>
+    public static Task<List<PlatformAuditRecord>> PlatformAuditRecordsForAsync(
+        this IMongoDatabase database,
+        string actionId,
+        string subjectId) => database.PlatformAuditRecords()
+        .Find(record => record.ActionId == actionId && record.Subjects.Any(subject => subject.Id == subjectId))
+        .SortBy(record => record.OccurredAtUtc)
+        .ThenBy(record => record.Id)
+        .ToListAsync();
+
     /// <summary>Records whose primary or secondary subject is the resource, oldest first.</summary>
     public static Task<List<TenantAuditRecord>> AuditRecordsForAsync(
         this IMongoDatabase database,

@@ -5,10 +5,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
+using Pole.Features.Users.Application.Auditing;
 using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
-using Pole.Features.Users.Domain;
 using Pole.Features.Users.Contracts;
+using Pole.Features.Users.Domain;
 
 namespace Pole.Features.Users.Application;
 
@@ -38,6 +39,7 @@ public static class UserFeature
         services.TryAddScoped<EnsureUserEmailAvailable>(provider => provider
             .GetRequiredService<MongoEnsureUserEmailAvailable>()
             .InvokeAsync);
+        services.AddSingleton(UserAudit.Actions);
         services.TryAddScoped<MongoPersistCreatedUser>();
         services.TryAddScoped<PersistCreatedUser>(provider => provider
             .GetRequiredService<MongoPersistCreatedUser>()

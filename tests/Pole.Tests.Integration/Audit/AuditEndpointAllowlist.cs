@@ -4,17 +4,11 @@
 namespace Pole.Tests.Integration.Audit;
 
 /// <summary>
-///     Mutating endpoints whose features are not yet audited (#147). Remove an entry when
-///     its endpoint declares audit actions or an exemption; the coverage check fails on stale entries.
-///     Parent epic: #3. The list must be empty when the epic is complete.
+///     Mutating endpoints that may temporarily ship without audit actions or an exemption. Every endpoint is
+///     declared since #147, so the list is empty; an entry needs an issue that audits it, and the coverage check
+///     fails on stale entries.
 /// </summary>
 internal static class AuditEndpointAllowlist
 {
-    public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        // #147 Platform operations
-        "CreateTenant",
-        "CreateUser",
-        "UpsertTenantQuotaPolicy",
-    };
+    public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal);
 }

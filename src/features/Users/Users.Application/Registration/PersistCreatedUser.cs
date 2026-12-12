@@ -3,16 +3,20 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.Users.Application.Auditing;
 using Pole.Features.Users.Application.Mongo;
 using Pole.Features.Users.Domain;
 using Pole.Features.Users.Events;
 
 namespace Pole.Features.Users.Application.Registration;
 
+/// <summary>A created user, the name of its personal tenant and the actor recorded as creating it.</summary>
 public sealed record PersistCreatedUserRequest(
     PoleUser User,
-    string DefaultTenantName
+    string DefaultTenantName,
+    AuditActor Actor
 );
 
 public sealed record UserPersisted;
@@ -26,7 +30,8 @@ public delegate Task<PersistCreatedUserOutcome> PersistCreatedUser(
 internal sealed class MongoPersistCreatedUser(
     IMongoCollection<PoleUser> _users,
     MongoRunTransaction transaction,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public async Task<PersistCreatedUserOutcome> InvokeAsync(
@@ -63,6 +68,10 @@ internal sealed class MongoPersistCreatedUser(
                                     EventCore = EventCore.Create(),
                                 }),
                         ],
+                        transactionCancellationToken);
+                    await appendAuditRecord(
+                        UserAudit.CreatedRecord(request.User, request.Actor),
+                        context.Session,
                         transactionCancellationToken);
                     return context.Commit(new UserPersisted());
                 },

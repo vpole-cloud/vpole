@@ -9,6 +9,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Contracts\Audit.Contracts.csproj"/>
+        <ProjectReference Include="..\..\Tenants\Tenants.Contracts\Tenants.Contracts.csproj"/>
         <ProjectReference Include="..\Quotas.Contracts\Quotas.Contracts.csproj"/>
         <ProjectReference Include="..\Quotas.Contracts.HttpMapping\Quotas.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="..\Quotas.Domain\Quotas.Domain.csproj"/>
