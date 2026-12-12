@@ -33,6 +33,19 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(self.classify("before", "after", name)["behavioral"])
 
+    def test_only_listed_root_governance_documents_are_documentation(self):
+        for name in ["CLA.md", "CONTRIBUTING.md", "SECURITY.md", "PRIVACY.md", "CODE_OF_CONDUCT.md"]:
+            with self.subTest(name=name):
+                self.assertFalse(self.classify("before", "after", name)["behavioral"])
+        for name in ["NOTES.md", "CHANGELOG.md", "nested/CLA.md"]:
+            with self.subTest(name=name):
+                self.assertTrue(self.classify("before", "after", name)["behavioral"])
+
+    def test_root_governance_document_with_code_stays_behavioral(self):
+        old = {"src/main.fs": self.item("let x = 1"), "CONTRIBUTING.md": self.item("old")}
+        new = {"src/main.fs": self.item("let x = 2"), "CONTRIBUTING.md": self.item("new")}
+        self.assertTrue(scope.classify_trees(old, new, proof=lambda _: [])["behavioral"])
+
     def test_executable_markdown_is_never_documentation_even_when_added_or_deleted(self):
         script = self.item("#!/bin/sh\nexit 0\n", "100755")
         for before, after in [({}, {"docs/tool.md": script}), ({"docs/tool.md": script}, {}),
