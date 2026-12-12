@@ -21,6 +21,7 @@ using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
 using Pole.Features.Users.Domain;
 using Pole.Features.Users.Events;
+using Pole.Observability;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Sdk;
@@ -32,6 +33,7 @@ public sealed class UserControlPlaneTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private const string EventCorrelationId = "fedcba9876543210fedcba9876543210";
     private ServiceProvider? _services;
 
     private IServiceProvider Services =>
@@ -112,8 +114,12 @@ public sealed class UserControlPlaneTests(
             storedUser.LastName,
             storedUser.DefaultTenantId,
             $"{storedUser.Email} personal");
-        await consumer.Handle(userCreated);
-        await consumer.Handle(userCreated);
+        // The consume filter pushes the event's trace context; a redelivery carries the same one.
+        using (TraceContext.Push(TraceContext.Create(correlationId: EventCorrelationId)))
+        {
+            await consumer.Handle(userCreated);
+            await consumer.Handle(userCreated);
+        }
 
         var defaultTenant = await Fixture.DbContext
             .Tenants
@@ -145,6 +151,8 @@ public sealed class UserControlPlaneTests(
             await Database.AuditRecordsForAsync(storedUser.DefaultTenantId, storedUser.DefaultTenantId));
         var system = new SystemAuditActorRecord("pole/personal-tenants");
         Assert.Equal(system, platformTenantRecord.Actor);
+        Assert.Equal(EventCorrelationId, platformTenantRecord.CorrelationId);
+        Assert.Equal(EventCorrelationId, tenantRecord.CorrelationId);
         Assert.Equal(system, tenantRecord.Actor);
         Assert.Equal("pole/tenant.created", tenantRecord.ActionId);
         Assert.Equal(AuditRecordVisibility.Administrators, tenantRecord.Visibility);
@@ -267,6 +275,7 @@ public sealed class UserControlPlaneTests(
         services.AddSingleton(Fixture.Client);
         services.AddSingleton(Fixture.Database);
         services.AddSingleton<MongoRunTransaction>();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddUsersFeature(CreateConfiguration());
         var failure = new InvalidOperationException("Injected outbox failure.");
         services.AddSingleton<StoreOutboxWrites>((

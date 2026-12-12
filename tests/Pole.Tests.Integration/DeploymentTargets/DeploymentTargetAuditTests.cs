@@ -164,10 +164,10 @@ public sealed class DeploymentTargetAuditTests(
         var key = ApiServices.GetRequiredService<IEnvelopeEncryptionService>().ActiveKey;
 
         using var rejected = await Client.PostAsJsonAsync(
-            "/api/v1/platform/deployment-target-credentials/rewrap",
+            "/api/v1/platform/encryption/deployment-target-credentials/rewrap",
             RewrapBody(key with { KeyVersion = key.KeyVersion + 1 }));
         using var accepted = await Client.PostAsJsonAsync(
-            "/api/v1/platform/deployment-target-credentials/rewrap",
+            "/api/v1/platform/encryption/deployment-target-credentials/rewrap",
             RewrapBody(key));
 
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);

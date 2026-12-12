@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
+using Pole.Features.ComputeProfiles.Application.Validation;
+using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -18,6 +22,20 @@ public sealed class ComputeProfileAuditTests(
 ) : IsolatedApiIntegrationTestBase(fixture)
 {
     private const string Profiles = "/api/v1/platform/compute-profiles";
+
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(TestData.SeedDeploymentTarget().AttestForTests());
+    }
+
+    // Target mapping validation reaches the cluster; these tests cover only what the persister records.
+    protected override void ConfigureTestServices(IServiceCollection services)
+    {
+        services.RemoveAll<ValidateComputeProfileTargetMappings>();
+        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _) =>
+            Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid()));
+    }
 
     [Fact]
     public async Task Creating_a_default_records_the_profile_and_the_demoted_default_for_the_admin()
@@ -87,7 +105,9 @@ public sealed class ComputeProfileAuditTests(
     private async Task<ComputeProfileDto> CreateAsync()
     {
         using var response = await Client.PostAsJsonAsync(Profiles, CreateBody(isDefault: false));
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Created,
+            await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<ComputeProfileDto>())!;
     }
 

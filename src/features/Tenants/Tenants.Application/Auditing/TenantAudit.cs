@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Domain;
 
 namespace Pole.Features.Tenants.Application.Auditing;
@@ -44,12 +45,13 @@ internal static class TenantAudit
             new AuditSubject(TenantAccessAudit.MemberNamespace, member.Id, member.Email, null)),
     ];
 
-    /// <summary>The name and the role of the owner, the only member of a new tenant.</summary>
-    private static AuditChange[] Changes(Tenant tenant) => tenant.Members is [var owner]
+    /// <summary>The name and the role of the owner, the member who creates the tenant.</summary>
+    private static AuditChange[] Changes(Tenant tenant) => tenant.Members.FirstOrDefault(member =>
+            member.Role == TenantRole.Owner) is { } owner
         ?
         [
             AuditChange.WithValues(NameField, null, tenant.Name),
             AuditChange.WithValues(TenantAccessAudit.RoleField, null, owner.Role.ToString()),
         ]
-        : throw new InvalidOperationException("A new tenant must have exactly one member, its owner.");
+        : [AuditChange.WithValues(NameField, null, tenant.Name)];
 }

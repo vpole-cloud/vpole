@@ -6,6 +6,7 @@ using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Endpoints;
+using Pole.Observability;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -17,17 +18,22 @@ public sealed class StorageProfileAuditTests(
 ) : IsolatedMediatorIntegrationTestBase(fixture, IntegrationSchemaProfile.StorageCatalog)
 {
     private const string Namespace = "pole/storage-profile";
+    private const string CorrelationId = "0123456789abcdef0123456789abcdef";
     private static readonly UserAuditActorRecord Actor = new(TestAuditActors.UserId, null);
 
     [Fact]
     public async Task Creating_a_default_records_the_profile_and_the_demoted_default()
     {
-        var created = await CreateAsync(isDefault: true);
+        // The request pipeline pushes one correlation ID per request; the Mediator call has none of its own.
+        StorageProfileDto created;
+        using (TraceContext.Push(TraceContext.Create(correlationId: CorrelationId)))
+            created = await CreateAsync(isDefault: true);
 
         var record = Assert.Single(await Records($"{Namespace}.created"));
         var demoted = Assert.Single(await Records($"{Namespace}.updated"));
         Assert.Equal(Actor, record.Actor);
         Assert.Equal(record.Actor, demoted.Actor);
+        Assert.Equal(CorrelationId, record.CorrelationId);
         Assert.Equal(record.CorrelationId, demoted.CorrelationId);
         Assert.Equal((Namespace, created.Id, "Audited SSD"), Subject(record));
         Assert.Contains(Value("isDefault", null, "true"), record.Changes);
