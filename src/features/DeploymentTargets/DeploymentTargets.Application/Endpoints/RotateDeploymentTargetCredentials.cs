@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Connections;
@@ -26,7 +27,8 @@ public sealed record RotateDeploymentTargetCredentialsRequestBody(
 
 public sealed record RotateDeploymentTargetCredentialsRequest(
     [FromRoute] string Id,
-    [FromBody] RotateDeploymentTargetCredentialsRequestBody Body
+    [FromBody] RotateDeploymentTargetCredentialsRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<RotateDeploymentTargetCredentialsOutcome>;
 
 public union RotateDeploymentTargetCredentialsOutcome(
@@ -87,7 +89,11 @@ public sealed class RotateDeploymentTargetCredentialsHandler(
                 prepared.Connection.Version,
                 observation.Health,
                 observation.Capabilities);
-            var persistedResult = await persistRotatedDeploymentTargetConnection(target, updated, cancellationToken);
+            var persistedResult = await persistRotatedDeploymentTargetConnection(
+                target,
+                updated,
+                DeploymentTargetAudit.User(request.User),
+                cancellationToken);
             if (persistedResult is DeploymentTargetRevisionConflict persistenceError)
                 return persistenceError;
 
@@ -147,6 +153,7 @@ public static class RotateDeploymentTargetCredentialsEndpoint
                     });
                 })
             .WithName("RotateDeploymentTargetCredentials")
+            .WithAuditActions(DeploymentTargetAudit.CredentialsRotated)
             .Produces<DeploymentTargetDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

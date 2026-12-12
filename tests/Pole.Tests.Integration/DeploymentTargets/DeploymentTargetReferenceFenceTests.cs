@@ -4,6 +4,8 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Endpoints;
 using Pole.Features.DeploymentTargets.Application.References;
@@ -22,6 +24,11 @@ public sealed class DeploymentTargetReferenceFenceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private AppendPlatformAuditRecord? _platformAudit;
+
+    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
+        DeploymentTargetAudit.Actions);
+
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
     public override async Task InitializeAsync() => await base.InitializeAsync();
@@ -50,7 +57,8 @@ public sealed class DeploymentTargetReferenceFenceTests(
         var admission = CreateAdmission();
         var owner = CreateOwner();
 
-        var deletion = deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(target.Id));
+        var deletion = deleteHandler.HandleAsync(
+            new DeleteDeploymentTargetRequest(target.Id, TestAuditActors.CurrentUser));
         ApplyDeploymentTargetReferenceChangesOutcome referenceWrite;
         try
         {
@@ -105,7 +113,8 @@ public sealed class DeploymentTargetReferenceFenceTests(
         try
         {
             await referenceStaged.Task.WaitAsync(TestTimeout);
-            deletion = deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(target.Id));
+            deletion = deleteHandler.HandleAsync(
+                new DeleteDeploymentTargetRequest(target.Id, TestAuditActors.CurrentUser));
             await deleteClock.WaitUntilReadAsync().WaitAsync(TestTimeout);
         }
         finally
@@ -180,7 +189,8 @@ public sealed class DeploymentTargetReferenceFenceTests(
         Assert.IsType<DeploymentTargetReferencesChanged>(created.Value);
 
         var deleteHandler = CreateDeleteHandler(EnsureNoReferences);
-        var vetoed = await deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(target.Id));
+        var vetoed = await deleteHandler.HandleAsync(
+            new DeleteDeploymentTargetRequest(target.Id, TestAuditActors.CurrentUser));
         Assert.True(vetoed is DeleteDeploymentTargetError);
         var pending = await Fixture.DbContext.DeploymentTargets.Find(item => item.Id == target.Id).SingleAsync();
         Assert.NotNull(pending.DeletionRequestedAtUtc);
@@ -189,7 +199,8 @@ public sealed class DeploymentTargetReferenceFenceTests(
         var removed = await ApplyReferencesAsync(admission, owner, [], [target.Id]);
         Assert.IsType<DeploymentTargetReferencesChanged>(removed.Value);
 
-        var retried = AssertDeleted(await deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(target.Id)));
+        var retried = AssertDeleted(
+            await deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(target.Id, TestAuditActors.CurrentUser)));
         Assert.Equal(target.Id, retried.DeploymentTargetId);
         Assert.Equal(0, await Fixture.DbContext.DeploymentTargets.CountDocumentsAsync(item => item.Id == target.Id));
         Assert.Equal(
@@ -274,7 +285,8 @@ public sealed class DeploymentTargetReferenceFenceTests(
                 new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
                 timeProvider ?? TimeProvider.System,
                 new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync)
+                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+                PlatformAudit)
             .InvokeAsync,
         new NoOpClientCache().Invalidate);
 

@@ -5,7 +5,9 @@ using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Application.Admission;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Endpoints;
@@ -25,6 +27,11 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private AppendPlatformAuditRecord? _platformAudit;
+
+    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
+        DeploymentTargetAudit.Actions);
+
     public override async Task InitializeAsync() => await base.InitializeAsync();
 
     public override Task DisposeAsync() => base.DisposeAsync();
@@ -36,11 +43,12 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
             Fixture.DbContext.DeploymentTargets,
             CreateNoOverlappingPublicBaseDomain(),
             new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync);
+            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+            PlatformAudit);
 
         var results = await Task.WhenAll(
-            persistence.InvokeAsync(CreateTarget("example.test")),
-            persistence.InvokeAsync(CreateTarget("apps.example.test")));
+            persistence.InvokeAsync(CreateTarget("example.test"), TestAuditActors.User),
+            persistence.InvokeAsync(CreateTarget("apps.example.test"), TestAuditActors.User));
 
         Assert.Single(results, result => result is DeploymentTarget);
         Assert.Single(results, result => result is PersistCreatedDeploymentTargetError);
@@ -56,11 +64,12 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
             Fixture.DbContext.DeploymentTargets,
             CreateNoOverlappingPublicBaseDomain(),
             new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync);
-        var first = await persistence.InvokeAsync(CreateTarget("example.test"));
+            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+            PlatformAudit);
+        var first = await persistence.InvokeAsync(CreateTarget("example.test"), TestAuditActors.User);
         Assert.IsType<DeploymentTarget>(first.Value);
 
-        var overlap = await persistence.InvokeAsync(CreateTarget("api.example.test"));
+        var overlap = await persistence.InvokeAsync(CreateTarget("api.example.test"), TestAuditActors.User);
 
         Assert.True(
             Assert.IsType<PersistCreatedDeploymentTargetError>(overlap.Value).Value is
@@ -74,13 +83,14 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
             Fixture.DbContext.DeploymentTargets,
             CreateNoOverlappingPublicBaseDomain(),
             new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync);
+            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+            PlatformAudit);
         var target = CreateTarget("apps.example.test");
-        Assert.IsType<DeploymentTarget>((await persistence.InvokeAsync(target)).Value);
+        Assert.IsType<DeploymentTarget>((await persistence.InvokeAsync(target, TestAuditActors.User)).Value);
         var pending = target.RequestDeletion(target.UpdatedAtUtc.AddSeconds(1));
         await Fixture.DbContext.DeploymentTargets.ReplaceOneAsync(item => item.Id == target.Id, pending);
 
-        var overlap = await persistence.InvokeAsync(CreateTarget("apps.example.test"));
+        var overlap = await persistence.InvokeAsync(CreateTarget("apps.example.test"), TestAuditActors.User);
 
         Assert.True(
             Assert.IsType<PersistCreatedDeploymentTargetError>(overlap.Value).Value is
@@ -347,7 +357,8 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
                     CreateNoOverlappingPublicBaseDomain(),
                     new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
                     new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync)
+                        .InvokeAsync,
+                        PlatformAudit)
                 .InvokeAsync,
             new NoOpClientCache().Invalidate,
             TimeProvider.System);
@@ -365,7 +376,8 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
                             "letsencrypt-prod",
                             "new.example.test"),
                         new DeploymentTargetNetworkSourcesRequestBody([])),
-                    current.Revision)));
+                    current.Revision),
+                TestAuditActors.CurrentUser));
 
         _ = result switch
         {

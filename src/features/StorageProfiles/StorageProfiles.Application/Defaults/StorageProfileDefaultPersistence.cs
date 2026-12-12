@@ -8,7 +8,10 @@ using Pole.Features.StorageProfiles.Domain;
 
 namespace Pole.Features.StorageProfiles.Application.Defaults;
 
-internal sealed record StorageProfileDefaultsDemoted;
+/// <summary>The profiles that stopped being the default, before and after.</summary>
+internal sealed record StorageProfileDefaultsDemoted(
+    IReadOnlyList<(StorageProfile Before, StorageProfile After)> Profiles
+);
 
 internal union DemoteStorageProfileDefaultsOutcome(StorageProfileDefaultsDemoted, StorageProfileRevisionConflict);
 
@@ -27,6 +30,7 @@ internal static class StorageProfileDefaultPersistence
         var filter = exceptProfileId is null
             ? StorageProfileFilters.Default()
             : StorageProfileFilters.OtherDefaultsExcept(exceptProfileId);
+        var demoted = new List<(StorageProfile Before, StorageProfile After)>();
         while (true)
         {
             var defaults = await storageProfiles.Find(session, filter)
@@ -54,10 +58,11 @@ internal static class StorageProfileDefaultPersistence
                 return new StorageProfileRevisionConflict(exceptProfileId ?? defaults[0].Id);
 
             await history.StoreManyAsync(defaults.Concat(replacements).ToArray(), session, cancellationToken);
+            demoted.AddRange(defaults.Zip(replacements));
             if (defaults.Count < DefaultDemotionBatchSize)
                 break;
         }
 
-        return new StorageProfileDefaultsDemoted();
+        return new StorageProfileDefaultsDemoted(demoted);
     }
 }

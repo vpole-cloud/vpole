@@ -13,21 +13,8 @@ internal static class AuditEndpointAllowlist
     public static IReadOnlySet<string> Entries { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         // #147 Platform operations
-        "CreateComputeProfile",
-        "CreateDeploymentTarget",
-        "CreateStorageProfile",
         "CreateTenant",
         "CreateUser",
-        "DeleteComputeProfile",
-        "DeleteDeploymentTarget",
-        "RewrapDeploymentTargetCredentials",
-        "RewrapRegistryCredentials",
-        "RotateDeploymentTargetCredentials",
-        "UpdateComputeProfile",
-        "UpdateDeploymentTarget",
-        "UpdateDeploymentTargetNetworkPolicy",
-        "UpdateStorageProfile",
         "UpsertTenantQuotaPolicy",
-        "ValidateDeploymentTarget",
     };
 }

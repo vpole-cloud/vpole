@@ -5,6 +5,8 @@ using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
@@ -27,6 +29,11 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private AppendPlatformAuditRecord? _platformAudit;
+
+    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
+        DeploymentTargetAudit.Actions);
+
     private const string EventType = "pole.deployment-targets/v1/deployment-target-catalog-changed";
     private static readonly DateTime Now = new(2026, 8, 8, 12, 0, 0, DateTimeKind.Utc);
     public override Task InitializeAsync() => base.InitializeAsync();
@@ -38,9 +45,10 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
     public async Task CreateAndBothMetadataUpdateBranchesPersistOnlyIdentityAndRevision(bool changingPublicDomain)
     {
         var target = CreateTarget();
-        Assert.IsType<DeploymentTarget>((await CreatePersistence().InvokeAsync(target)).Value);
+        Assert.IsType<DeploymentTarget>((await CreatePersistence().InvokeAsync(target, TestAuditActors.User)).Value);
         var replacement = MetadataReplacement(target, changingPublicDomain);
-        Assert.IsType<DeploymentTarget>((await UpdatePersistence().InvokeAsync(target, replacement)).Value);
+        Assert.IsType<DeploymentTarget>(
+            (await UpdatePersistence().InvokeAsync(target, replacement, TestAuditActors.User)).Value);
         var messages = await Fixture.DbContext
             .OutboxMessages
             .Find(message => message.EventType == EventType)
@@ -95,17 +103,20 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
         {
             case "create":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    CreatePersistence(failingStore).InvokeAsync(target));
+                    CreatePersistence(failingStore).InvokeAsync(target, TestAuditActors.User));
                 break;
             case "update":
             case "public-update":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     UpdatePersistence(failingStore)
-                        .InvokeAsync(target, MetadataReplacement(target, operation == "public-update")));
+                        .InvokeAsync(
+                            target,
+                            MetadataReplacement(target, operation == "public-update"),
+                            TestAuditActors.User));
                 break;
             case "rotate":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    RotatePersistence(failingStore).InvokeAsync(target, Rotated(target)));
+                    RotatePersistence(failingStore).InvokeAsync(target, Rotated(target), TestAuditActors.User));
                 break;
             case "validate":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -114,7 +125,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             case "fence":
             case "delete":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    DeletePersistence(failingStore).InvokeAsync(target.Id));
+                    DeletePersistence(failingStore).InvokeAsync(target.Id, TestAuditActors.User));
                 break;
             case "bootstrap-create":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -190,7 +201,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             target.UpdateMetadata("Changed before result", Now.AddSeconds(1)));
         if (rotating)
             Assert.IsType<DeploymentTargetRevisionConflict>(
-                (await RotatePersistence().InvokeAsync(target, Rotated(target))).Value);
+                (await RotatePersistence().InvokeAsync(target, Rotated(target), TestAuditActors.User)).Value);
         else
             Assert.IsType<DeploymentTargetRevisionConflict>(
                 (await ValidationPersistence().InvokeAsync(target, Observed(target, 2))).Value);
@@ -207,7 +218,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             candidate => candidate.Id == target.Id,
             Builders<DeploymentTarget>.Update.Set(candidate => candidate.ReferenceFence, 99));
         var persisted
-            = Assert.IsType<DeploymentTarget>((await RotatePersistence().InvokeAsync(target, Rotated(target))).Value);
+            = Assert.IsType<DeploymentTarget>(
+                (await RotatePersistence().InvokeAsync(target, Rotated(target), TestAuditActors.User)).Value);
         Assert.Equal(99, persisted.ReferenceFence);
         Assert.Equal(2, persisted.Connection.Version);
         Assert.Equal(2, persisted.Revision);
@@ -223,14 +235,16 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             Task.FromResult<EnsureDeploymentTargetUnreferencedOutcome>(new DeploymentTargetHasDurableReferences(id));
         var deleting = DeletePersistence(references: blocked);
         Assert.IsType<DeploymentTargetHasDurableReferences>(
-            Assert.IsType<DeleteDeploymentTargetError>((await deleting.InvokeAsync(target.Id)).Value).Value);
+            Assert.IsType<DeleteDeploymentTargetError>(
+                (await deleting.InvokeAsync(target.Id, TestAuditActors.User)).Value).Value);
         var fenced = await ReadAsync(target.Id);
         Assert.False(fenced.AcceptsWorkloads);
         Assert.NotNull(fenced.DeletionRequestedAtUtc);
         Assert.Equal(1, await CountEventsAsync());
-        Assert.IsType<DeleteDeploymentTargetError>((await deleting.InvokeAsync(target.Id)).Value);
+        Assert.IsType<DeleteDeploymentTargetError>((await deleting.InvokeAsync(target.Id, TestAuditActors.User)).Value);
         Assert.Equal(1, await CountEventsAsync());
-        Assert.IsType<DeploymentTargetDeleted>((await DeletePersistence().InvokeAsync(target.Id)).Value);
+        Assert.IsType<DeploymentTargetDeleted>(
+            (await DeletePersistence().InvokeAsync(target.Id, TestAuditActors.User)).Value);
         Assert.False(await Fixture.DbContext.DeploymentTargets.Find(candidate => candidate.Id == target.Id).AnyAsync());
         Assert.Equal(2, await CountEventsAsync());
     }
@@ -260,15 +274,18 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
     {
         var target = CreateTarget();
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
-        Assert.IsType<DeploymentTarget>((await UpdatePersistence().InvokeAsync(target, target)).Value);
+        Assert.IsType<DeploymentTarget>(
+            (await UpdatePersistence().InvokeAsync(target, target, TestAuditActors.User)).Value);
         Assert.Equal(0, await CountEventsAsync());
         var changed = target with
         {
             DisplayName = "Legacy caller changed metadata",
         };
-        Assert.IsType<DeploymentTarget>((await UpdatePersistence().InvokeAsync(target, changed)).Value);
+        Assert.IsType<DeploymentTarget>(
+            (await UpdatePersistence().InvokeAsync(target, changed, TestAuditActors.User)).Value);
         Assert.Equal(1, await CountEventsAsync());
-        Assert.IsType<DeploymentTarget>((await RotatePersistence().InvokeAsync(changed, changed)).Value);
+        Assert.IsType<DeploymentTarget>(
+            (await RotatePersistence().InvokeAsync(changed, changed, TestAuditActors.User)).Value);
         Assert.Equal(1, await CountEventsAsync());
     }
 
@@ -357,9 +374,10 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             targets,
             NoOverlap(),
             Run().InvokeOutcomeAsync,
-            Store());
+            Store(),
+            PlatformAudit);
 
-        var outcome = await persistence.InvokeAsync(candidate);
+        var outcome = await persistence.InvokeAsync(candidate, TestAuditActors.User);
         var error = Assert.IsType<PersistCreatedDeploymentTargetError>(outcome.Value);
         if (conflict == "technical-name")
             Assert.IsType<DeploymentTargetTechnicalNameConflict>(error.Value);
@@ -394,7 +412,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             cancellationToken: ct);
 
         await Assert.ThrowsAsync<MongoWriteException>(() =>
-            CreatePersistence(failInOtherCollection).InvokeAsync(target));
+            CreatePersistence(failInOtherCollection).InvokeAsync(target, TestAuditActors.User));
 
         Assert.Null(
             await Fixture.DbContext.DeploymentTargets.Find(item => item.Id == target.Id).SingleOrDefaultAsync());
@@ -405,7 +423,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
         Fixture.DbContext.DeploymentTargets,
         NoOverlap(),
         Run().InvokeOutcomeAsync,
-        store ?? Store());
+        store ?? Store(),
+        PlatformAudit);
 
     private MongoPersistUpdatedDeploymentTarget UpdatePersistence(StoreOutboxWrites? store = null) => new(
         Fixture.DbContext.DeploymentTargets,
@@ -413,12 +432,14 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             .InvokeAsync,
         NoOverlap(),
         Run().InvokeOutcomeAsync,
-        store ?? Store());
+        store ?? Store(),
+        PlatformAudit);
 
     private MongoPersistRotatedDeploymentTargetConnection RotatePersistence(StoreOutboxWrites? store = null) => new(
         Fixture.DbContext.DeploymentTargets,
         Run().InvokeOutcomeAsync,
-        store ?? Store());
+        store ?? Store(),
+        PlatformAudit);
 
     private MongoPersistDeploymentTargetValidation ValidationPersistence(StoreOutboxWrites? store = null) => new(
         Fixture.DbContext.DeploymentTargets,
@@ -435,7 +456,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
             Run().InvokeOutcomeAsync,
             TimeProvider.System,
             Run().InvokeOutcomeAsync,
-            store ?? Store());
+            store ?? Store(),
+            PlatformAudit);
 
     private MongoEnsureBootstrapDefaultDeploymentTarget BootstrapPersistence(StoreOutboxWrites? store = null) => new(
         Fixture.DbContext.DeploymentTargets,
@@ -443,7 +465,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
         NoOverlap(),
         Run().InvokeOutcomeAsync,
         TimeProvider.System,
-        store ?? Store());
+        store ?? Store(),
+        PlatformAudit);
 
     private EnsureNoOverlappingDeploymentTargetPublicBaseDomain NoOverlap() =>
         new MongoEnsureNoOverlappingDeploymentTargetPublicBaseDomain(

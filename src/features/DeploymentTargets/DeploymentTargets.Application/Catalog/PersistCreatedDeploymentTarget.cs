@@ -3,6 +3,8 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Application.References;
@@ -19,22 +21,27 @@ public union PersistCreatedDeploymentTargetError(
 
 public union PersistCreatedDeploymentTargetOutcome(DeploymentTarget, PersistCreatedDeploymentTargetError);
 
+/// <summary>Creates a target and records it for the actor.</summary>
 public delegate Task<PersistCreatedDeploymentTargetOutcome> PersistCreatedDeploymentTarget(
     DeploymentTarget deploymentTarget,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistCreatedDeploymentTarget(
     IMongoCollection<DeploymentTarget> deploymentTargets,
     EnsureNoOverlappingDeploymentTargetPublicBaseDomain ensureNoOverlappingPublicBaseDomain,
     RunMongoOutcomeTransaction<PersistCreatedDeploymentTargetOutcome> runMongoTransaction,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public async Task<PersistCreatedDeploymentTargetOutcome> InvokeAsync(
         DeploymentTarget deploymentTarget,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(deploymentTarget);
+        ArgumentNullException.ThrowIfNull(actor);
         try
         {
             return await runMongoTransaction(
@@ -60,6 +67,10 @@ internal sealed class MongoPersistCreatedDeploymentTarget(
                                     deploymentTarget.Id,
                                     deploymentTarget.Revision)),
                         ],
+                        ct);
+                    await appendAuditRecord(
+                        DeploymentTargetAudit.CreatedRecord(deploymentTarget, actor),
+                        transaction.Session,
                         ct);
                     return transaction.Commit(deploymentTarget);
                 },

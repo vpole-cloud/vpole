@@ -1,9 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Outbox.Application;
 using Pole.Features.StorageProfiles.Application;
@@ -42,6 +44,7 @@ public sealed class StorageProfileProductionDiTests
             _) => Task.FromResult<FenceDeploymentTargetObservationOutcome>(new DeploymentTargetObservationFenced()));
         services.AddSingleton<IObservationReadBudget, ObservationReadBudget>();
         services.AddOutboxPersistence();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddStorageProfilesFeature();
 
         Assert.DoesNotContain(

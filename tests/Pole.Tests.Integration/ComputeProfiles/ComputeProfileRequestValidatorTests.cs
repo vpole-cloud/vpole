@@ -3,6 +3,7 @@
 
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.ComputeProfiles;
@@ -14,7 +15,8 @@ public sealed class ComputeProfileRequestValidatorTests
     {
         var body = ValidBody() with { Description = null! };
 
-        var result = new CreateComputeProfileRequestValidator().Validate(new CreateComputeProfileRequest(body));
+        var result = new CreateComputeProfileRequestValidator().Validate(
+            new CreateComputeProfileRequest(body, TestAuditActors.CurrentUser));
 
         Assert.Contains(result.Errors, error => error.PropertyName == "Body.Description");
     }
@@ -30,7 +32,8 @@ public sealed class ComputeProfileRequestValidatorTests
             TenantAccess = new ComputeProfileTenantAccessRequestBody("selected-tenants", []),
         };
 
-        var validation = new CreateComputeProfileRequestValidator().Validate(new CreateComputeProfileRequest(body));
+        var validation = new CreateComputeProfileRequestValidator().Validate(
+            new CreateComputeProfileRequest(body, TestAuditActors.CurrentUser));
 
         Assert.Contains(
             validation.Errors,
@@ -47,7 +50,8 @@ public sealed class ComputeProfileRequestValidatorTests
         var mapping = ValidBody().TargetMappings.Single();
         var body = ValidBody() with { TargetMappings = [mapping, mapping] };
 
-        var validation = new CreateComputeProfileRequestValidator().Validate(new CreateComputeProfileRequest(body));
+        var validation = new CreateComputeProfileRequestValidator().Validate(
+            new CreateComputeProfileRequest(body, TestAuditActors.CurrentUser));
 
         Assert.Contains(
             validation.Errors,
@@ -63,7 +67,9 @@ public sealed class ComputeProfileRequestValidatorTests
     {
         var body = ValidBody() with { Architecture = value };
         Assert.Contains(
-            new CreateComputeProfileRequestValidator().Validate(new CreateComputeProfileRequest(body)).Errors,
+            new CreateComputeProfileRequestValidator()
+                .Validate(new CreateComputeProfileRequest(body, TestAuditActors.CurrentUser))
+                .Errors,
             error => error.PropertyName == "Body.Architecture");
 
         var affinity = new ComputeNodeAffinityExpressionRequestBody("example/key", value, ["value"]);

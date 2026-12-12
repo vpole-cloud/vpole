@@ -70,7 +70,8 @@ public sealed class StorageProfileIntegrationTests(
                     targetMappings:
                     [
                         new StorageProfileTargetMappingRequestBody(TestData.DefaultDeploymentTargetId, "missing-class"),
-                    ])));
+                    ]),
+                TestAuditActors.CurrentUser));
 
         var invalid = Assert.IsType<StorageProfileTargetMappingsInvalid>(result.AssertSuccess().Value);
         Assert.Contains("Body.TargetMappings[0].StorageClassName", invalid.Errors.Keys);
@@ -86,7 +87,8 @@ public sealed class StorageProfileIntegrationTests(
                     targetMappings:
                     [
                         new StorageProfileTargetMappingRequestBody(SecondDeploymentTargetId, "standard"),
-                    ])));
+                    ]),
+                TestAuditActors.CurrentUser));
 
         var error = Assert.IsType<KubernetesStorageDiscoveryUnavailable>(result.AssertSuccess().Value);
         Assert.Equal(SecondDeploymentTargetId, error.DeploymentTargetId);
@@ -104,13 +106,15 @@ public sealed class StorageProfileIntegrationTests(
                     [
                         new StorageProfileTargetMappingRequestBody(TestData.DefaultDeploymentTargetId, "standard"),
                         new StorageProfileTargetMappingRequestBody(TestData.DefaultDeploymentTargetId, "fast"),
-                    ])));
+                    ]),
+                TestAuditActors.CurrentUser));
         var duplicateValidation = duplicateResult.AssertValidationRejected();
         Assert.Contains("Body.TargetMappings", duplicateValidation.Errors.Keys);
 
         var tenantResult = await Mediator.Send(
             new CreateStorageProfileRequest(
-                ValidCreateBody(tenantAccess: new StorageProfileTenantAccessDto("SelectedTenants", ["   "]))));
+                ValidCreateBody(tenantAccess: new StorageProfileTenantAccessDto("SelectedTenants", ["   "])),
+                TestAuditActors.CurrentUser));
         var tenantValidation = tenantResult.AssertValidationRejected();
         Assert.Contains("Body.TenantAccess.TenantIds[0]", tenantValidation.Errors.Keys);
     }
@@ -118,7 +122,8 @@ public sealed class StorageProfileIntegrationTests(
     [Fact]
     public async Task Create_PersistsTargetMappingsAndInitialRevision()
     {
-        var responseOutcome = await Mediator.Send(new CreateStorageProfileRequest(ValidCreateBody()));
+        var responseOutcome = await Mediator.Send(
+            new CreateStorageProfileRequest(ValidCreateBody(), TestAuditActors.CurrentUser));
         var response = Assert.IsType<StorageProfileDto>(responseOutcome.AssertSuccess().Value);
 
         Assert.Equal(1, response.Revision);
@@ -157,7 +162,8 @@ public sealed class StorageProfileIntegrationTests(
                     displayName: "Fast Widget Updated",
                     isDefault: true,
                     allowedResourceTypes: ["third-party/widget"],
-                    sizeLimits: new StorageProfileSizeLimitsDto(2, 50))));
+                    sizeLimits: new StorageProfileSizeLimitsDto(2, 50)),
+                TestAuditActors.CurrentUser));
         var response = Assert.IsType<StorageProfileDto>(responseOutcome.AssertSuccess().Value);
 
         Assert.Equal(targetId, response.Id);
@@ -173,7 +179,10 @@ public sealed class StorageProfileIntegrationTests(
         Assert.Equal(2, previousDefault.Revision);
 
         var stale = await Mediator.Send(
-            new UpdateStorageProfileRequest(targetId, ValidUpdateBody(revision: 1, displayName: "Stale update")));
+            new UpdateStorageProfileRequest(
+                targetId,
+                ValidUpdateBody(revision: 1, displayName: "Stale update"),
+                TestAuditActors.CurrentUser));
         Assert.IsType<StorageProfileRevisionConflict>(stale.AssertSuccess().Value);
     }
 
@@ -205,7 +214,8 @@ public sealed class StorageProfileIntegrationTests(
                         existing.TenantAccess.Mode.ToString(),
                         existing.TenantAccess.TenantIds.ToArray()),
                     new StorageProfileSizeLimitsDto(existing.SizeLimits!.MinSizeGb, existing.SizeLimits.MaxSizeGb),
-                    existing.Revision)));
+                    existing.Revision),
+                TestAuditActors.CurrentUser));
         var response = Assert.IsType<StorageProfileDto>(responseOutcome.AssertSuccess().Value);
 
         Assert.Equal(existing.Revision, response.Revision);
@@ -252,7 +262,7 @@ public sealed class StorageProfileIntegrationTests(
             profile.UpdatedAtUtc.AddSeconds(1));
         var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
 
-        var result = await update(profile, replacement);
+        var result = await update(profile, replacement, TestAuditActors.User);
 
         Assert.IsType<StorageProfileRevisionConflict>(result.Value);
         var saved = await DbContext.StorageProfiles.Find(item => item.Id == profile.Id).SingleAsync();

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Resolution;
 using Pole.Features.StorageProfiles.Contracts;
@@ -16,8 +17,13 @@ public static class StorageProfilePersistenceRegistration
 {
     private const string CollectionName = "StorageProfiles";
 
+    /// <summary>
+    ///     Registers the catalog persistence and its platform audit actions. The host must also add the Audit
+    ///     feature, whose append contract the catalog writes use.
+    /// </summary>
     public static IServiceCollection AddStorageProfilePersistence(this IServiceCollection services)
     {
+        services.AddSingleton(StorageProfileAudit.Actions);
         services.TryAddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IMongoDatabase>().GetCollection<StorageProfile>(CollectionName));
 

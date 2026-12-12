@@ -8,7 +8,10 @@ using Pole.Features.ComputeProfiles.Domain;
 
 namespace Pole.Features.ComputeProfiles.Application.Defaults;
 
-internal sealed record ComputeProfileDefaultsDemoted;
+/// <summary>The profiles that stopped being the default, before and after.</summary>
+internal sealed record ComputeProfileDefaultsDemoted(
+    IReadOnlyList<(ComputeProfile Before, ComputeProfile After)> Profiles
+);
 
 internal union DemoteComputeProfileDefaultsOutcome(ComputeProfileDefaultsDemoted, ComputeProfileRevisionConflict);
 
@@ -28,6 +31,7 @@ internal static class ComputeProfileDefaultPersistence
         var filter = exceptProfileId is null
             ? ComputeProfileFilters.Default()
             : ComputeProfileFilters.OtherDefaultsExcept(exceptProfileId);
+        var demoted = new List<(ComputeProfile Before, ComputeProfile After)>();
         while (true)
         {
             var defaults = await computeProfiles.Find(session, filter)
@@ -53,10 +57,11 @@ internal static class ComputeProfileDefaultPersistence
             if (result.MatchedCount != defaults.Count)
                 return new ComputeProfileRevisionConflict(exceptProfileId ?? defaults[0].Id);
             await history.StoreManyAsync(defaults.Concat(replacements).ToArray(), session, cancellationToken);
+            demoted.AddRange(defaults.Zip(replacements));
             if (defaults.Count < DefaultDemotionBatchSize)
                 break;
         }
 
-        return new ComputeProfileDefaultsDemoted();
+        return new ComputeProfileDefaultsDemoted(demoted);
     }
 }

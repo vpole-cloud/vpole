@@ -8,6 +8,7 @@ using Pole.Features.ComputeProfiles.Application.Validation;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Sdk;
 
@@ -65,7 +66,7 @@ public sealed class ComputeProfileHandlerOutcomeTests
     [Fact]
     public async Task Create_returns_target_reference_rejection_directly()
     {
-        PersistCreatedComputeProfile persist = (profile, cancellationToken) =>
+        PersistCreatedComputeProfile persist = (profile, _, cancellationToken) =>
             Task.FromResult<PersistCreatedComputeProfileOutcome>(
                 new DeploymentTargetReferenceChangeRejected(
                     new DeploymentTargetReferenceOwner("compute-profile", profile.Id),
@@ -76,7 +77,8 @@ public sealed class ComputeProfileHandlerOutcomeTests
             persist,
             TimeProvider.System);
 
-        var outcome = await handler.HandleAsync(new CreateComputeProfileRequest(ValidCreateBody()));
+        var outcome = await handler.HandleAsync(
+            new CreateComputeProfileRequest(ValidCreateBody(), TestAuditActors.CurrentUser));
 
         var rejected = Assert.IsType<DeploymentTargetReferenceChangeRejected>(outcome.Value);
         Assert.Equal([TargetId], rejected.DeploymentTargetIds);
@@ -91,13 +93,14 @@ public sealed class ComputeProfileHandlerOutcomeTests
             missing,
             ValidTenantAccess,
             ValidTargetMappings,
-            (
-                _, _,
-                _) => throw new XunitException("Persistence must not be called."),
+            (_, _, _, _) => throw new XunitException("Persistence must not be called."),
             TimeProvider.System);
 
         var outcome = await handler.HandleAsync(
-            new UpdateComputeProfileRequest(MissingProfileId, ValidUpdateBody(revision: 1)));
+            new UpdateComputeProfileRequest(
+                MissingProfileId,
+                ValidUpdateBody(revision: 1),
+                TestAuditActors.CurrentUser));
 
         var notFound = Assert.IsType<ComputeProfileNotFound>(outcome.Value);
         Assert.Equal(MissingProfileId, notFound.ComputeProfileId);
@@ -110,7 +113,7 @@ public sealed class ComputeProfileHandlerOutcomeTests
         LoadComputeProfileById load = (computeProfileId, cancellationToken) =>
             Task.FromResult<ComputeProfile?>(current);
         PersistUpdatedComputeProfile persist = (
-                existing, replacement,
+                existing, replacement, _,
                 cancellationToken) =>
             Task.FromResult<PersistUpdatedComputeProfileOutcome>(new DefaultComputeProfileCannotBeDemoted(existing.Id));
         var handler = new UpdateComputeProfileHandler(
@@ -121,7 +124,10 @@ public sealed class ComputeProfileHandlerOutcomeTests
             TimeProvider.System);
 
         var outcome = await handler.HandleAsync(
-            new UpdateComputeProfileRequest(current.Id, ValidUpdateBody(current.Revision)));
+            new UpdateComputeProfileRequest(
+                current.Id,
+                ValidUpdateBody(current.Revision),
+                TestAuditActors.CurrentUser));
 
         var rejected = Assert.IsType<DefaultComputeProfileCannotBeDemoted>(outcome.Value);
         Assert.Equal(current.Id, rejected.ComputeProfileId);

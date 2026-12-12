@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Validation;
@@ -49,7 +50,8 @@ public sealed record UpdateComputeProfileRequestBody(
 
 public sealed record UpdateComputeProfileRequest(
     [FromRoute(Name = "computeProfileId")] string ComputeProfileId,
-    [FromBody] UpdateComputeProfileRequestBody Body
+    [FromBody] UpdateComputeProfileRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<UpdateComputeProfileOutcome>;
 
 public union UpdateComputeProfileOutcome(
@@ -93,7 +95,11 @@ public sealed class UpdateComputeProfileHandler(
         if (targetValidation is ComputeProfileTargetMappingsInvalid targetError)
             return targetError;
 
-        var persisted = await persistUpdatedComputeProfile(current, replacement, cancellationToken);
+        var persisted = await persistUpdatedComputeProfile(
+            current,
+            replacement,
+            ComputeProfileAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             ComputeProfile profile => profile.ToDto(),
@@ -142,6 +148,7 @@ public static class UpdateComputeProfileEndpoint
                     });
                 })
             .WithName("UpdateComputeProfile")
+            .WithAuditActions(ComputeProfileAudit.Updated)
             .Produces<ComputeProfileDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

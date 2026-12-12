@@ -3,8 +3,10 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Defaults;
 using Pole.Features.StorageProfiles.Application.Mongo;
@@ -15,24 +17,29 @@ namespace Pole.Features.StorageProfiles.Application.Catalog;
 
 public union PersistUpdatedStorageProfileOutcome(StorageProfile, StorageProfileRevisionConflict);
 
+/// <summary>Replaces a profile and records the change, and any demoted default, for the actor.</summary>
 public delegate Task<PersistUpdatedStorageProfileOutcome> PersistUpdatedStorageProfile(
     StorageProfile current,
     StorageProfile replacement,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistUpdatedStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
     RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
-    StorageProfileHistory history
+    StorageProfileHistory history,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public Task<PersistUpdatedStorageProfileOutcome> InvokeAsync(
         StorageProfile current,
         StorageProfile replacement,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         EnsureSameIdentity(current, replacement);
+        ArgumentNullException.ThrowIfNull(actor);
         return runMongoTransaction(
             async (transaction, ct) =>
             {
@@ -50,6 +57,7 @@ internal sealed class MongoPersistUpdatedStorageProfile(
                 if (replacement.Revision != checked(current.Revision + 1))
                     throw new ArgumentException("A changed profile must advance its revision exactly once.");
 
+                var demotedProfiles = new List<(StorageProfile Before, StorageProfile After)>();
                 if (replacement.IsDefault)
                 {
                     var demoted = await StorageProfileDefaultPersistence.DemoteOtherDefaultsAsync(
@@ -61,6 +69,8 @@ internal sealed class MongoPersistUpdatedStorageProfile(
                         ct);
                     if (demoted is StorageProfileRevisionConflict conflict)
                         return transaction.Abort(conflict);
+                    if (demoted is StorageProfileDefaultsDemoted done)
+                        demotedProfiles.AddRange(done.Profiles);
                 }
 
                 var replacementWrite = await storageProfiles.ReplaceOneAsync(
@@ -72,6 +82,14 @@ internal sealed class MongoPersistUpdatedStorageProfile(
                     return transaction.Abort(new StorageProfileRevisionConflict(current.Id));
                 await history.StoreAsync(current, transaction.Session, ct);
                 await history.StoreAsync(replacement, transaction.Session, ct);
+                if (StorageProfileAudit.UpdatedRecord(current, replacement, actor) is { } record)
+                    await appendAuditRecord(record, transaction.Session, ct);
+                await StorageProfileAudit.AppendDemotionsAsync(
+                    appendAuditRecord,
+                    demotedProfiles,
+                    actor,
+                    transaction.Session,
+                    ct);
                 await storeOutboxWrites(
                     transaction.Session,
                     [

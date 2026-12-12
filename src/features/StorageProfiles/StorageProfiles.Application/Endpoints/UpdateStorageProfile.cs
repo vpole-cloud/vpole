@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Discovery;
@@ -45,7 +46,8 @@ public sealed record UpdateStorageProfileRequestBody(
 
 public sealed record UpdateStorageProfileRequest(
     [FromRoute] string Id,
-    [FromBody] UpdateStorageProfileRequestBody Body
+    [FromBody] UpdateStorageProfileRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<UpdateStorageProfileOutcome>;
 
 public union UpdateStorageProfileOutcome(
@@ -88,7 +90,11 @@ public sealed class UpdateStorageProfileHandler(
                 return error;
         }
 
-        var persisted = await persistUpdatedStorageProfile(existing, updated, cancellationToken);
+        var persisted = await persistUpdatedStorageProfile(
+            existing,
+            updated,
+            StorageProfileAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             StorageProfile profile => profile.ToDto(),
@@ -133,6 +139,7 @@ public static class UpdateStorageProfileEndpoint
                     });
                 })
             .WithName("UpdateStorageProfile")
+            .WithAuditActions(StorageProfileAudit.Updated)
             .RequireAuthorization(Policy.Admin)
             .Produces<StorageProfileDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)

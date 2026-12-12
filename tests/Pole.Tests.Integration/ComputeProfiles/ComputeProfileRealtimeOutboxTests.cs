@@ -34,7 +34,8 @@ public sealed class ComputeProfileRealtimeOutboxTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var profile = ComputeProfileTestData.CreateProfile(target.Id);
-        Assert.IsType<ComputeProfile>((await host.GetRequiredService<PersistCreatedComputeProfile>()(profile)).Value);
+        Assert.IsType<ComputeProfile>(
+            (await host.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User)).Value);
         var replacement = profile with
         {
             DisplayName = "Private changed compute name",
@@ -42,9 +43,12 @@ public sealed class ComputeProfileRealtimeOutboxTests(
             UpdatedAtUtc = profile.UpdatedAtUtc.AddSeconds(1),
         };
         Assert.IsType<ComputeProfile>(
-            (await host.GetRequiredService<PersistUpdatedComputeProfile>()(profile, replacement)).Value);
+            (await host.GetRequiredService<PersistUpdatedComputeProfile>()(
+                profile,
+                replacement,
+                TestAuditActors.User)).Value);
         Assert.IsType<ComputeProfileDeleted>(
-            (await host.GetRequiredService<DeleteComputeProfile>()(profile.Id, 2)).Value);
+            (await host.GetRequiredService<DeleteComputeProfile>()(profile.Id, 2, TestAuditActors.User)).Value);
         var messages = await Fixture.DbContext
             .OutboxMessages
             .Find(message => message.EventType == EventType)
@@ -80,11 +84,13 @@ public sealed class ComputeProfileRealtimeOutboxTests(
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var originalDefault = ComputeProfileTestData.CreateProfile(firstTarget.Id, isDefault: true);
         Assert.IsType<ComputeProfile>(
-            (await host.GetRequiredService<PersistCreatedComputeProfile>()(originalDefault)).Value);
+            (await host.GetRequiredService<PersistCreatedComputeProfile>()(
+                originalDefault,
+                TestAuditActors.User)).Value);
         var candidate = ComputeProfileTestData.CreateProfile(secondTarget.Id);
         if (operation != "create")
             Assert.IsType<ComputeProfile>(
-                (await host.GetRequiredService<PersistCreatedComputeProfile>()(candidate)).Value);
+                (await host.GetRequiredService<PersistCreatedComputeProfile>()(candidate, TestAuditActors.User)).Value);
         var profiles = Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
         var beforeCount = await CountEventsAsync();
         var beforeReferences = await Fixture.DbContext.DeploymentTargetReferences.Find(_ => true).ToListAsync();
@@ -106,7 +112,8 @@ public sealed class ComputeProfileRealtimeOutboxTests(
                         candidate with
                         {
                             IsDefault = true,
-                        }));
+                        },
+                        TestAuditActors.User));
                 Assert.False(await profiles.Find(profile => profile.Id == candidate.Id).AnyAsync());
                 break;
             case "update":
@@ -118,11 +125,17 @@ public sealed class ComputeProfileRealtimeOutboxTests(
                     UpdatedAtUtc = candidate.UpdatedAtUtc.AddSeconds(1),
                 };
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    failingHost.GetRequiredService<PersistUpdatedComputeProfile>()(candidate, replacement));
+                    failingHost.GetRequiredService<PersistUpdatedComputeProfile>()(
+                        candidate,
+                        replacement,
+                        TestAuditActors.User));
                 break;
             case "delete":
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    failingHost.GetRequiredService<DeleteComputeProfile>()(candidate.Id, candidate.Revision));
+                    failingHost.GetRequiredService<DeleteComputeProfile>()(
+                        candidate.Id,
+                        candidate.Revision,
+                        TestAuditActors.User));
                 break;
         }
 
@@ -157,24 +170,26 @@ public sealed class ComputeProfileRealtimeOutboxTests(
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         Assert.IsType<DeploymentTargetReferenceChangeRejected>(
             (await host.GetRequiredService<PersistCreatedComputeProfile>()(
-                ComputeProfileTestData.CreateProfile(ObjectId.GenerateNewId().ToString()))).Value);
+                ComputeProfileTestData.CreateProfile(ObjectId.GenerateNewId().ToString()),
+                TestAuditActors.User)).Value);
         Assert.Equal(0, await CountEventsAsync());
         var profile = ComputeProfileTestData.CreateProfile(target.Id);
-        await host.GetRequiredService<PersistCreatedComputeProfile>()(profile);
+        await host.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User);
         var updated = profile with
         {
             DisplayName = "Accepted",
             Revision = 2,
             UpdatedAtUtc = profile.UpdatedAtUtc.AddSeconds(1),
         };
-        await host.GetRequiredService<PersistUpdatedComputeProfile>()(profile, updated);
+        await host.GetRequiredService<PersistUpdatedComputeProfile>()(profile, updated, TestAuditActors.User);
         Assert.IsType<ComputeProfileRevisionConflict>(
             (await host.GetRequiredService<PersistUpdatedComputeProfile>()(
                 profile,
                 updated with
                 {
                     DisplayName = "Stale",
-                })).Value);
+                },
+                TestAuditActors.User)).Value);
         Assert.Equal(2, await CountEventsAsync());
     }
 

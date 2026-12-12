@@ -5,6 +5,8 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Architecture;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Application.References;
@@ -21,9 +23,11 @@ public union PersistUpdatedDeploymentTargetError(
 
 public union PersistUpdatedDeploymentTargetOutcome(DeploymentTarget, PersistUpdatedDeploymentTargetError);
 
+/// <summary>Replaces a target's configuration and records the accepted change for the actor.</summary>
 public delegate Task<PersistUpdatedDeploymentTargetOutcome> PersistUpdatedDeploymentTarget(
     DeploymentTarget current,
     DeploymentTarget replacement,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistUpdatedDeploymentTarget(
@@ -31,14 +35,17 @@ internal sealed class MongoPersistUpdatedDeploymentTarget(
     EnsureNoDeploymentTargetPublicBaseDomainReferences ensureNoPublicBaseDomainReferences,
     EnsureNoOverlappingDeploymentTargetPublicBaseDomain ensureNoOverlappingPublicBaseDomain,
     RunMongoOutcomeTransaction<PersistUpdatedDeploymentTargetOutcome> runMongoTransaction,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public async Task<PersistUpdatedDeploymentTargetOutcome> InvokeAsync(
         DeploymentTarget current,
         DeploymentTarget replacement,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(replacement);
         if (!string.Equals(current.Id, replacement.Id, StringComparison.Ordinal) ||
@@ -89,6 +96,8 @@ internal sealed class MongoPersistUpdatedDeploymentTarget(
                         transaction.Session,
                         [OutboxWrite.Create(new DeploymentTargetCatalogChangedEvent(persisted.Id, persisted.Revision))],
                         ct);
+                foreach (var record in DeploymentTargetAudit.UpdatedRecords(before, persisted, actor))
+                    await appendAuditRecord(record, transaction.Session, ct);
                 return transaction.Commit(persisted);
             },
             cancellationToken);

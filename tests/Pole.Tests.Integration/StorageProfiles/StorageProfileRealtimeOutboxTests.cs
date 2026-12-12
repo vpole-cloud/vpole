@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.StorageProfiles.Application;
@@ -34,7 +35,9 @@ public sealed class StorageProfileRealtimeOutboxTests(
         using var trace = TraceContext.Push(
             new TraceContextSnapshot("0123456789abcdef0123456789abcdef", "storage-catalog-realtime"));
         var create = Services.GetRequiredService<PersistCreatedStorageProfile>();
-        Assert.Equal(candidate.Id, Assert.IsType<StorageProfile>((await create(candidate)).Value).Id);
+        Assert.Equal(
+            candidate.Id,
+            Assert.IsType<StorageProfile>((await create(candidate, TestAuditActors.User)).Value).Id);
         var replacement = candidate with
         {
             DisplayName = "Changed private catalog name",
@@ -42,7 +45,7 @@ public sealed class StorageProfileRealtimeOutboxTests(
             UpdatedAtUtc = candidate.UpdatedAtUtc.AddSeconds(1),
         };
         var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
-        Assert.IsType<StorageProfile>((await update(candidate, replacement)).Value);
+        Assert.IsType<StorageProfile>((await update(candidate, replacement, TestAuditActors.User)).Value);
         var messages = await DbContext.OutboxMessages.Find(message => message.EventType == EventType).ToListAsync();
         Assert.Equal(2, messages.Count);
         Assert.Equal(
@@ -98,7 +101,8 @@ public sealed class StorageProfileRealtimeOutboxTests(
                 DbContext.StorageProfiles,
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome>>(),
                 failingStore,
-                Services.GetRequiredService<StorageProfileHistory>());
+                Services.GetRequiredService<StorageProfileHistory>(),
+                Services.GetRequiredService<AppendPlatformAuditRecord>());
             await Assert.ThrowsAsync<InvalidOperationException>(() => persistence.InvokeAsync(
                 candidate,
                 candidate with
@@ -106,7 +110,8 @@ public sealed class StorageProfileRealtimeOutboxTests(
                     IsDefault = true,
                     Revision = 2,
                     UpdatedAtUtc = candidate.UpdatedAtUtc.AddSeconds(1),
-                }));
+                },
+                TestAuditActors.User));
             var persisted = await DbContext.StorageProfiles.Find(profile => profile.Id == candidate.Id).SingleAsync();
             Assert.False(persisted.IsDefault);
             Assert.Equal(1, persisted.Revision);
@@ -117,12 +122,14 @@ public sealed class StorageProfileRealtimeOutboxTests(
                 DbContext.StorageProfiles,
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome>>(),
                 failingStore,
-                Services.GetRequiredService<StorageProfileHistory>());
+                Services.GetRequiredService<StorageProfileHistory>(),
+                Services.GetRequiredService<AppendPlatformAuditRecord>());
             await Assert.ThrowsAsync<InvalidOperationException>(() => persistence.InvokeAsync(
                 candidate with
                 {
                     IsDefault = true,
-                }));
+                },
+                TestAuditActors.User));
             Assert.False(await DbContext.StorageProfiles.Find(profile => profile.Id == candidate.Id).AnyAsync());
         }
 
@@ -148,7 +155,7 @@ public sealed class StorageProfileRealtimeOutboxTests(
             Revision = 2,
             UpdatedAtUtc = candidate.UpdatedAtUtc.AddSeconds(1),
         };
-        Assert.IsType<StorageProfile>((await update(candidate, replacement)).Value);
+        Assert.IsType<StorageProfile>((await update(candidate, replacement, TestAuditActors.User)).Value);
         Assert.IsType<StorageProfileRevisionConflict>(
             (await update(
                 candidate,
@@ -157,7 +164,8 @@ public sealed class StorageProfileRealtimeOutboxTests(
                     IsDefault = true,
                     Revision = 2,
                     UpdatedAtUtc = candidate.UpdatedAtUtc.AddSeconds(2),
-                })).Value);
+                },
+                TestAuditActors.User)).Value);
         var activeDefault = await DbContext.StorageProfiles
             .Find(profile => profile.Id == TestData.DefaultStorageProfileId)
             .SingleAsync();

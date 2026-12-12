@@ -1,15 +1,18 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using k8s;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Encryption;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Audit.Domain;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Connections;
@@ -21,6 +24,7 @@ using Pole.Features.Outbox.Application.Writes;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Sdk;
+using k8s;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
@@ -29,6 +33,11 @@ public sealed class DeploymentTargetCredentialRewrapTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private AppendPlatformAuditRecord? _platformAudit;
+
+    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
+        DeploymentTargetAudit.Actions);
+
     private const string KubeconfigToken = "rewrap-kubeconfig-token";
     private const string ServiceAccountToken = "rewrap-service-account-token";
     private const string KubernetesServer = "https://rewrap.pole.test:6443";
@@ -76,18 +85,21 @@ public sealed class DeploymentTargetCredentialRewrapTests(
 
         var service = new MongoRewrapDeploymentTargetCredentials(
             Fixture.DbContext.DeploymentTargets,
-            encryption.RotatingService);
+            encryption.RotatingService,
+            new MongoRunTransaction(Fixture.Client),
+            PlatformAudit);
         var wrongKey = encryption.RotatingService.ActiveKey with
         {
             KeyVersion = 99,
         };
 
-        var rejected = await service.InvokeAsync(wrongKey);
+        var rejected = await service.InvokeAsync(wrongKey, TestAuditActors.User);
         Assert.IsType<DeploymentTargetCredentialRewrapConflict>(
             Assert.IsType<DeploymentTargetCredentialRewrapConflict>(rejected.Value));
+        Assert.Empty(await Database.PlatformAuditRecordsAsync(DeploymentTargetAudit.CredentialsRewrapRequested));
 
         var first = Assert.IsType<DeploymentTargetCredentialRewrapSummary>(
-            (await service.InvokeAsync(encryption.RotatingService.ActiveKey)).Value);
+            (await service.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User)).Value);
 
         Assert.Equal(2, first.Examined);
         Assert.Equal(2, first.Rewrapped);
@@ -126,10 +138,74 @@ public sealed class DeploymentTargetCredentialRewrapTests(
             (await oldConnectionService.CreateAsync(serviceAccountTargetId, storedServiceAccount)).Value);
 
         var second = Assert.IsType<DeploymentTargetCredentialRewrapSummary>(
-            (await service.InvokeAsync(encryption.RotatingService.ActiveKey)).Value);
+            (await service.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User)).Value);
         Assert.Equal(2, second.Examined);
         Assert.Equal(0, second.Rewrapped);
         Assert.Equal(0, second.ConcurrentChanges);
+
+        var key = encryption.RotatingService.ActiveKey;
+        var requests = await Database.PlatformAuditRecordsAsync(DeploymentTargetAudit.CredentialsRewrapRequested);
+        Assert.Equal(2, requests.Count);
+        Assert.All(
+            requests,
+            record =>
+            {
+                Assert.Equal(new UserAuditActorRecord("test-user", null), record.Actor);
+                Assert.Equal(("pole/encryption-key", key.KeyId), (record.Subjects[0].Type, record.Subjects[0].Id));
+                Assert.Equal(
+                    [
+                        new AuditChangeRecord("providerId", new AuditChangeValuesRecord(null, key.ProviderId)),
+                        new AuditChangeRecord("keyId", new AuditChangeValuesRecord(null, key.KeyId)),
+                        new AuditChangeRecord(
+                            "keyVersion",
+                            new AuditChangeValuesRecord(null, key.KeyVersion.ToString(CultureInfo.InvariantCulture))),
+                        new AuditChangeRecord(
+                            "keyWrapAlgorithm",
+                            new AuditChangeValuesRecord(null, key.KeyWrapAlgorithm)),
+                        new AuditChangeRecord(
+                            "keyWrapAlgorithmVersion",
+                            new AuditChangeValuesRecord(
+                                null,
+                                key.KeyWrapAlgorithmVersion.ToString(CultureInfo.InvariantCulture))),
+                    ],
+                    record.Changes);
+            });
+        var raw = (await Database.PlatformAuditRecords().Find(FilterDefinition<PlatformAuditRecord>.Empty)
+            .ToListAsync()).ToJson();
+        Assert.DoesNotContain(ServiceAccountToken, raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(KubeconfigToken, raw, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RewrapAllAsync_RewrapsNothing_WhenTheRequestCannotBeRecorded()
+    {
+        using var encryption = RotationEncryptionScope.Create();
+        var oldConnectionService = CreateConnectionService(encryption.OldService);
+        var targetId = ObjectId.GenerateNewId().ToString();
+        using var prepared = Assert.IsType<PreparedDeploymentTargetConnection>(
+            (await oldConnectionService.PrepareAsync(
+                targetId,
+                connectionVersion: 1,
+                new KubeconfigConnectionInput(CreateKubeconfig()))).Value);
+        var original = CreateTarget(targetId, prepared.Connection);
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(original);
+        var service = new MongoRewrapDeploymentTargetCredentials(
+            Fixture.DbContext.DeploymentTargets,
+            encryption.RotatingService,
+            new MongoRunTransaction(Fixture.Client),
+            (_, _, _) => throw new InvalidOperationException("The audit store is unavailable."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User));
+
+        var stored = await Fixture.DbContext.DeploymentTargets.Find(target => target.Id == targetId).SingleAsync();
+        var originalEnvelope = Assert.IsType<KubeconfigDeploymentTargetConnection>(original.Connection)
+            .EncryptedKubeconfig;
+        var storedEnvelope = Assert.IsType<KubeconfigDeploymentTargetConnection>(stored.Connection)
+            .EncryptedKubeconfig;
+        Assert.Equal(originalEnvelope.KeyEncryptionKeyId, storedEnvelope.KeyEncryptionKeyId);
+        Assert.Equal(originalEnvelope.KeyEncryptionKeyVersion, storedEnvelope.KeyEncryptionKeyVersion);
+        Assert.Empty(await Database.PlatformAuditRecordsAsync(DeploymentTargetAudit.CredentialsRewrapRequested));
     }
 
     [Fact]
@@ -150,13 +226,17 @@ public sealed class DeploymentTargetCredentialRewrapTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(original);
         var rewrapService = new MongoRewrapDeploymentTargetCredentials(
             Fixture.DbContext.DeploymentTargets,
-            encryption.RotatingService);
+            encryption.RotatingService,
+            new MongoRunTransaction(Fixture.Client),
+            PlatformAudit);
         var timeProvider = new CallbackTimeProvider(
             DateTimeOffset.UtcNow.AddMinutes(1),
             () =>
             {
                 var summary = Assert.IsType<DeploymentTargetCredentialRewrapSummary>(
-                    rewrapService.InvokeAsync(encryption.RotatingService.ActiveKey).GetAwaiter().GetResult().Value);
+                    rewrapService.InvokeAsync(
+                        encryption.RotatingService.ActiveKey,
+                        TestAuditActors.User).GetAwaiter().GetResult().Value);
                 Assert.Equal(1, summary.Rewrapped);
             });
         var handler = new UpdateDeploymentTargetHandler(
@@ -168,7 +248,8 @@ public sealed class DeploymentTargetCredentialRewrapTests(
                     CreateNoOverlappingPublicBaseDomain(),
                     new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
                     new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync)
+                        .InvokeAsync,
+                        PlatformAudit)
                 .InvokeAsync,
             new NoOpClientCache().Invalidate,
             timeProvider);
@@ -181,7 +262,8 @@ public sealed class DeploymentTargetCredentialRewrapTests(
                     Enabled: true,
                     AcceptsWorkloads: true,
                     original.WorkloadConfiguration.ToRequestBody(),
-                    original.Revision)));
+                    original.Revision),
+                TestAuditActors.CurrentUser));
 
         var response = result switch
         {

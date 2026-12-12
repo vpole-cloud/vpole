@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -59,7 +60,7 @@ public sealed class ComputeProfileBootstrapper(
         var persistCreated = scope.ServiceProvider.GetRequiredService<PersistCreatedComputeProfile>();
         try
         {
-            var persisted = await persistCreated(profile, cancellationToken);
+            var persisted = await persistCreated(profile, ComputeProfileAudit.Bootstrap, cancellationToken);
             if (persisted is ComputeProfile)
             {
                 logger.LogInformation(

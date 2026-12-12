@@ -36,7 +36,9 @@ public sealed class ComputeProfileResolutionTests(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
                 isDefault: true,
-                tenantAccess: SelectedTenantsComputeProfileAccess.Create([ComputeProfileTestData.TenantId])));
+                tenantAccess: SelectedTenantsComputeProfileAccess.Create(
+                    [ComputeProfileTestData.TenantId])),
+            TestAuditActors.User);
         var profile = Assert.IsType<ComputeProfile>(profileOutcome.Value);
         var resolve = host.GetRequiredService<ResolveComputeProfile>();
 
@@ -92,10 +94,13 @@ public sealed class ComputeProfileResolutionTests(
         await Fixture.DbContext.DeploymentTargets.InsertManyAsync([firstTarget, secondTarget]);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var create = host.GetRequiredService<PersistCreatedComputeProfile>();
-        var defaultProfileOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id, isDefault: true));
+        var defaultProfileOutcome = await create(
+            ComputeProfileTestData.CreateProfile(firstTarget.Id, isDefault: true),
+            TestAuditActors.User);
         var defaultProfile = Assert.IsType<ComputeProfile>(defaultProfileOutcome.Value);
         var explicitProfileOutcome = await create(
-            ComputeProfileTestData.CreateProfile(secondTarget.Id, displayName: "Target specific"));
+            ComputeProfileTestData.CreateProfile(secondTarget.Id, displayName: "Target specific"),
+            TestAuditActors.User);
         var explicitProfile = Assert.IsType<ComputeProfile>(explicitProfileOutcome.Value);
         var resolveMany = host.GetRequiredService<ResolveComputeProfiles>();
 
@@ -137,7 +142,9 @@ public sealed class ComputeProfileResolutionTests(
         var originalOutcome = await create(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
-                tenantAccess: SelectedTenantsComputeProfileAccess.Create([ComputeProfileTestData.TenantId])));
+                tenantAccess: SelectedTenantsComputeProfileAccess.Create(
+                    [ComputeProfileTestData.TenantId])),
+            TestAuditActors.User);
         var original = Assert.IsType<ComputeProfile>(originalOutcome.Value);
         var resolvedOutcome = await resolve(
             new ComputeProfileResolutionRequest(
@@ -163,10 +170,10 @@ public sealed class ComputeProfileResolutionTests(
         Assert.Equal(1, afterFence.ResolutionFence);
 
         var staleReplacement = Reconfigure(original, "Stale update");
-        var staleUpdate = await update(original, staleReplacement);
+        var staleUpdate = await update(original, staleReplacement, TestAuditActors.User);
         Assert.IsType<ComputeProfileRevisionConflict>(staleUpdate.Value);
 
-        var updatedOutcome = await update(afterFence, Reconfigure(afterFence, "Current update"));
+        var updatedOutcome = await update(afterFence, Reconfigure(afterFence, "Current update"), TestAuditActors.User);
         var updated = Assert.IsType<ComputeProfile>(updatedOutcome.Value);
         Assert.Equal(2, updated.Revision);
         Assert.Equal(1, updated.ResolutionFence);
@@ -196,9 +203,11 @@ public sealed class ComputeProfileResolutionTests(
         var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
         var resolveMany = host.GetRequiredService<ResolveComputeProfiles>();
         var fence = host.GetRequiredService<FenceResolvedComputeProfiles>();
-        var firstOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id));
+        var firstOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id), TestAuditActors.User);
         var first = Assert.IsType<ComputeProfile>(firstOutcome.Value);
-        var secondOutcome = await create(ComputeProfileTestData.CreateProfile(secondTarget.Id, displayName: "Second"));
+        var secondOutcome = await create(
+            ComputeProfileTestData.CreateProfile(secondTarget.Id, displayName: "Second"),
+            TestAuditActors.User);
         var second = Assert.IsType<ComputeProfile>(secondOutcome.Value);
         var resolvedOutcome = await resolveMany(
             new ComputeProfileBatchResolutionRequest(
@@ -223,7 +232,10 @@ public sealed class ComputeProfileResolutionTests(
         Assert.Equal(1, firstAfterFence.ResolutionFence);
         Assert.Equal(1, secondAfterFence.ResolutionFence);
         _ = Assert.IsType<ComputeProfile>(
-            (await update(firstAfterFence, Reconfigure(firstAfterFence, "Changed before batch fence"))).Value);
+            (await update(
+                firstAfterFence,
+                Reconfigure(firstAfterFence, "Changed before batch fence"),
+                TestAuditActors.User)).Value);
 
         var fenced = await FenceInTransactionAsync(fence, fenceRequests);
 
@@ -245,19 +257,24 @@ public sealed class ComputeProfileResolutionTests(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
                 tenantAccess: SelectedTenantsComputeProfileAccess.Create([ComputeProfileTestData.TenantId]),
-                displayName: "Available"));
+                displayName: "Available"),
+            TestAuditActors.User);
         var availableProfile = Assert.IsType<ComputeProfile>(availableProfileOutcome.Value);
         await create(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
                 tenantAccess: SelectedTenantsComputeProfileAccess.Create([ComputeProfileTestData.OtherTenantId]),
-                displayName: "Other tenant"));
+                displayName: "Other tenant"),
+            TestAuditActors.User);
         await create(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
                 resourceTypes: [ResourceTypeId.Create("third-party/widget")],
-                displayName: "Other resource"));
-        await create(ComputeProfileTestData.CreateProfile(otherTarget.Id, displayName: "Other target"));
+                displayName: "Other resource"),
+            TestAuditActors.User);
+        await create(
+            ComputeProfileTestData.CreateProfile(otherTarget.Id, displayName: "Other target"),
+            TestAuditActors.User);
 
         var profiles = await host.GetRequiredService<LoadAvailableComputeProfiles>()(
             new ComputeProfileAvailabilityQuery(ComputeProfileTestData.TenantId, target.Id, WebServiceType));

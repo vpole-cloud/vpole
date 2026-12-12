@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Contracts;
@@ -23,7 +24,8 @@ namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 
 public sealed record DeleteComputeProfileRequest(
     [FromRoute(Name = "computeProfileId")] string ComputeProfileId,
-    [FromQuery] long Revision
+    [FromQuery] long Revision,
+    CurrentUser User
 ) : IMediatorRequest<DeleteComputeProfileOutcome>;
 
 public union DeleteComputeProfileOutcome(
@@ -43,6 +45,7 @@ public sealed class DeleteComputeProfileHandler(
         CancellationToken cancellationToken = default) => deleteComputeProfile(
         request.ComputeProfileId,
         request.Revision,
+        ComputeProfileAudit.User(request.User),
         cancellationToken);
 }
 
@@ -77,6 +80,7 @@ public static class DeleteComputeProfileEndpoint
                     });
                 })
             .WithName("DeleteComputeProfile")
+            .WithAuditActions(ComputeProfileAudit.Deleted)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

@@ -14,6 +14,7 @@
         <PackageReference Include="Hangfire.Core"/>
     </ItemGroup>
     <ItemGroup>
+        <ProjectReference Include="..\..\Audit\Audit.Contracts\Audit.Contracts.csproj"/>
         <ProjectReference Include="..\ContainerRegistries.Contracts\ContainerRegistries.Contracts.csproj"/>
         <ProjectReference Include="..\ContainerRegistries.Domain\ContainerRegistries.Domain.csproj"/>
         <ProjectReference Include="..\..\..\shared\Database\Database.csproj"/>

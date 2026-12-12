@@ -43,8 +43,8 @@ public sealed class ComputeProfilePersistenceTests(
             isDefault: true,
             displayName: "Second default");
 
-        Assert.IsType<ComputeProfile>((await persist(first)).Value);
-        Assert.IsType<ComputeProfile>((await persist(second)).Value);
+        Assert.IsType<ComputeProfile>((await persist(first, TestAuditActors.User)).Value);
+        Assert.IsType<ComputeProfile>((await persist(second, TestAuditActors.User)).Value);
 
         var persisted = await Fixture.Database
             .GetCollection<ComputeProfile>("ComputeProfiles")
@@ -78,11 +78,11 @@ public sealed class ComputeProfilePersistenceTests(
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var create = host.GetRequiredService<PersistCreatedComputeProfile>();
         var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
-        var currentOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id));
+        var currentOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id), TestAuditActors.User);
         var current = Assert.IsType<ComputeProfile>(currentOutcome.Value);
         var replacement = Reconfigure(current, secondTarget.Id, "Moved");
 
-        var updatedOutcome = await update(current, replacement);
+        var updatedOutcome = await update(current, replacement, TestAuditActors.User);
         var updated = Assert.IsType<ComputeProfile>(updatedOutcome.Value);
 
         var references = await Fixture.DbContext
@@ -93,7 +93,7 @@ public sealed class ComputeProfilePersistenceTests(
         Assert.Equal(secondTarget.Id, reference.DeploymentTargetId);
 
         var staleReplacement = Reconfigure(current, secondTarget.Id, "Stale");
-        var stale = await update(current, staleReplacement);
+        var stale = await update(current, staleReplacement, TestAuditActors.User);
         Assert.IsType<ComputeProfileRevisionConflict>(stale.Value);
         var persisted = await Fixture.Database
             .GetCollection<ComputeProfile>("ComputeProfiles")
@@ -119,7 +119,7 @@ public sealed class ComputeProfilePersistenceTests(
         using var host = new ComputeProfilePersistenceTestHost(Fixture, rejectReferences);
         var profile = ComputeProfileTestData.CreateProfile(target.Id);
 
-        var result = await host.GetRequiredService<PersistCreatedComputeProfile>()(profile);
+        var result = await host.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User);
 
         Assert.IsType<DeploymentTargetReferenceChangeRejected>(result.Value);
         Assert.Equal(
@@ -144,9 +144,12 @@ public sealed class ComputeProfilePersistenceTests(
         var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
         var delete = host.GetRequiredService<DeleteComputeProfile>();
         var defaultProfileOutcome = await create(
-            ComputeProfileTestData.CreateProfile(target.Id, isDefault: true, displayName: "Default"));
+            ComputeProfileTestData.CreateProfile(target.Id, isDefault: true, displayName: "Default"),
+            TestAuditActors.User);
         var defaultProfile = Assert.IsType<ComputeProfile>(defaultProfileOutcome.Value);
-        var otherOutcome = await create(ComputeProfileTestData.CreateProfile(target.Id, displayName: "Other"));
+        var otherOutcome = await create(
+            ComputeProfileTestData.CreateProfile(target.Id, displayName: "Other"),
+            TestAuditActors.User);
         var other = Assert.IsType<ComputeProfile>(otherOutcome.Value);
 
         var demotion = defaultProfile.Reconfigure(
@@ -161,11 +164,12 @@ public sealed class ComputeProfilePersistenceTests(
             defaultProfile.IsEnabled,
             isDefault: false,
             defaultProfile.UpdatedAtUtc.AddMinutes(1));
-        Assert.IsType<DefaultComputeProfileCannotBeDemoted>((await update(defaultProfile, demotion)).Value);
+        Assert.IsType<DefaultComputeProfileCannotBeDemoted>(
+            (await update(defaultProfile, demotion, TestAuditActors.User)).Value);
 
-        var defaultDelete = await delete(defaultProfile.Id, defaultProfile.Revision);
+        var defaultDelete = await delete(defaultProfile.Id, defaultProfile.Revision, TestAuditActors.User);
         Assert.IsType<DefaultComputeProfileCannotBeDeleted>(defaultDelete.Value);
-        Assert.IsType<ComputeProfileDeleted>((await delete(other.Id, other.Revision)).Value);
+        Assert.IsType<ComputeProfileDeleted>((await delete(other.Id, other.Revision, TestAuditActors.User)).Value);
 
         Assert.Equal(
             0,
@@ -189,7 +193,7 @@ public sealed class ComputeProfilePersistenceTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var profileOutcome = await host.GetRequiredService<PersistCreatedComputeProfile>()(
-            ComputeProfileTestData.CreateProfile(target.Id));
+            ComputeProfileTestData.CreateProfile(target.Id), TestAuditActors.User);
         var profile = Assert.IsType<ComputeProfile>(profileOutcome.Value);
         await Fixture.Database
             .GetCollection<BsonDocument>("ResourceDeployments")
@@ -205,7 +209,10 @@ public sealed class ComputeProfilePersistenceTests(
                     },
                 });
 
-        var result = await host.GetRequiredService<DeleteComputeProfile>()(profile.Id, profile.Revision);
+        var result = await host.GetRequiredService<DeleteComputeProfile>()(
+            profile.Id,
+            profile.Revision,
+            TestAuditActors.User);
 
         Assert.IsType<ComputeProfileReferencedByResourceDeployment>(result.Value);
         Assert.Equal(
@@ -227,10 +234,13 @@ public sealed class ComputeProfilePersistenceTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var profileOutcome = await host.GetRequiredService<PersistCreatedComputeProfile>()(
-            ComputeProfileTestData.CreateProfile(target.Id));
+            ComputeProfileTestData.CreateProfile(target.Id), TestAuditActors.User);
         var profile = Assert.IsType<ComputeProfile>(profileOutcome.Value);
 
-        var result = await host.GetRequiredService<DeleteComputeProfile>()(profile.Id, profile.Revision + 1);
+        var result = await host.GetRequiredService<DeleteComputeProfile>()(
+            profile.Id,
+            profile.Revision + 1,
+            TestAuditActors.User);
 
         Assert.IsType<ComputeProfileRevisionConflict>(result.Value);
         Assert.Equal(
@@ -273,7 +283,8 @@ public sealed class ComputeProfilePersistenceTests(
             Fixture,
             database: client.GetDatabase(Fixture.Database.DatabaseNamespace.DatabaseName));
         var promoted = ComputeProfileTestData.CreateProfile(target.Id, isDefault: true);
-        Assert.IsType<ComputeProfile>((await host.GetRequiredService<PersistCreatedComputeProfile>()(promoted)).Value);
+        Assert.IsType<ComputeProfile>(
+            (await host.GetRequiredService<PersistCreatedComputeProfile>()(promoted, TestAuditActors.User)).Value);
 
         var demotions = commands.Where(command => command.Collection == "ComputeProfiles").ToArray();
         Assert.Equal(2, demotions.Length);
@@ -316,7 +327,7 @@ public sealed class ComputeProfilePersistenceTests(
                 _) => throw new InvalidOperationException("Injected outbox failure"));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             host.GetRequiredService<PersistCreatedComputeProfile>()(
-                ComputeProfileTestData.CreateProfile(target.Id, isDefault: true)));
+                ComputeProfileTestData.CreateProfile(target.Id, isDefault: true), TestAuditActors.User));
         var remaining = await Fixture.Database
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .Find(AllComputeProfiles())

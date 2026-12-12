@@ -1,7 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Audit.Domain;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -13,6 +17,19 @@ internal static class AuditTestPersistence
 
     public static IMongoCollection<PlatformAuditRecord> PlatformAuditRecords(this IMongoDatabase database) =>
         database.GetCollection<PlatformAuditRecord>("PlatformAuditRecords");
+
+    /// <summary>The production platform audit writer, for persisters a test builds by hand.</summary>
+    public static AppendPlatformAuditRecord PlatformAuditWriter(
+        this IMongoDatabase database,
+        params PlatformAuditActions[] actions)
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(database)
+            .AddAuditFeature(new ConfigurationBuilder().Build());
+        foreach (var catalog in actions)
+            services.AddSingleton(catalog);
+        return services.BuildServiceProvider().GetRequiredService<AppendPlatformAuditRecord>();
+    }
 
     /// <summary>Platform records of one action, oldest first.</summary>
     public static Task<List<PlatformAuditRecord>> PlatformAuditRecordsAsync(

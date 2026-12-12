@@ -3,6 +3,8 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ComputeProfiles.Application.Mongo;
@@ -27,6 +29,7 @@ public sealed record ComputeProfileDeleted(
 public delegate Task<DeleteComputeProfileOutcome> DeleteComputeProfile(
     string computeProfileId,
     long expectedRevision,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoDeleteComputeProfile(
@@ -34,12 +37,14 @@ internal sealed class MongoDeleteComputeProfile(
     ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
     EnsureComputeProfileUnreferenced ensureResourceDeploymentUnreferenced,
     RunMongoOutcomeTransaction<DeleteComputeProfileOutcome> runMongoTransaction,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public Task<DeleteComputeProfileOutcome> InvokeAsync(
         string computeProfileId,
         long expectedRevision,
+        AuditActor actor,
         CancellationToken cancellationToken = default) => runMongoTransaction(
         async (transaction, ct) =>
         {
@@ -78,6 +83,7 @@ internal sealed class MongoDeleteComputeProfile(
                 transaction.Session,
                 [OutboxWrite.Create(new ComputeProfileCatalogChangedEvent(profile.Id, profile.Revision))],
                 ct);
+            await appendAuditRecord(ComputeProfileAudit.DeletedRecord(profile, actor), transaction.Session, ct);
             return transaction.Commit(new ComputeProfileDeleted(computeProfileId));
         },
         cancellationToken);
