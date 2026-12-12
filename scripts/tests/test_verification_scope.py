@@ -41,10 +41,18 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(self.classify("before", "after", name)["behavioral"])
 
+    def test_executable_root_governance_document_is_behavioral(self):
+        old = {"SECURITY.md": self.item("#!/bin/sh\nexit 0\n", "100755")}
+        new = {"SECURITY.md": self.item("#!/bin/sh\nexit 1\n", "100755")}
+        self.assertTrue(scope.classify_trees(old, new, proof=lambda _: [])["behavioral"])
+
     def test_root_governance_document_with_code_stays_behavioral(self):
         old = {"src/main.fs": self.item("let x = 1"), "CONTRIBUTING.md": self.item("old")}
         new = {"src/main.fs": self.item("let x = 2"), "CONTRIBUTING.md": self.item("new")}
-        self.assertTrue(scope.classify_trees(old, new, proof=lambda _: [])["behavioral"])
+        result = scope.classify_trees(old, new, proof=lambda _: [])
+        self.assertTrue(result["behavioral"])
+        kinds = {item["path"]: item["kind"] for item in result["files"]}
+        self.assertEqual(kinds, {"CONTRIBUTING.md": "documentation", "src/main.fs": "behavioral"})
 
     def test_executable_markdown_is_never_documentation_even_when_added_or_deleted(self):
         script = self.item("#!/bin/sh\nexit 0\n", "100755")
