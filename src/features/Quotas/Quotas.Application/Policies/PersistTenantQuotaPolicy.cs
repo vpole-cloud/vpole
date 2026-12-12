@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Quotas.Application.Auditing;
+using Pole.Features.Quotas.Application.Common;
 using Pole.Features.Quotas.Application.Mongo;
 using Pole.Features.Quotas.Domain;
 
@@ -30,7 +31,8 @@ internal sealed class MongoPersistTenantQuotaPolicy(
     IMongoCollection<TenantQuotaPolicy> policies,
     MongoRunTransaction runTransaction,
     AppendPlatformAuditRecord appendPlatformAuditRecord,
-    AppendTenantAuditRecord appendTenantAuditRecord
+    AppendTenantAuditRecord appendTenantAuditRecord,
+    QuotaCatalog catalog
 )
 {
     public Task<TenantQuotaPolicy> InvokeAsync(
@@ -45,7 +47,7 @@ internal sealed class MongoPersistTenantQuotaPolicy(
                 request.Limits,
                 request.UpdatedAtUtc,
                 existing?.CreatedAtUtc);
-            var changes = QuotaAudit.Changes(existing, policy);
+            var changes = QuotaAudit.Changes(catalog, existing, policy);
             if (existing is not null && changes.Count == 0)
                 return transaction.Commit(existing);
 

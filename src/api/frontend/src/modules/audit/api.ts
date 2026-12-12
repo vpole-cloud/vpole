@@ -25,12 +25,12 @@ export function auditApi(baseUrl: string, credential: () => string | undefined, 
     path: string,
     query: URLSearchParams,
     signal: AbortSignal,
-    // The platform history has no tenant context, so its reads send no tenant header.
-    tenant: string | undefined = tenantId,
+    // The platform history has no tenant context: it passes null, so its reads send no tenant header.
+    tenant: string | null = tenantId ?? null,
   ): Promise<AuditPageResult<TRecord>> => {
     try {
       const page = await fetchJson<AuditRecordPage<TRecord>>(`${baseUrl}/api/v1${path}?${query}`, {
-        headers: buildHeaders(credential(), tenant),
+        headers: buildHeaders(credential(), tenant ?? undefined),
         signal,
       })
       return { kind: 'page', page }
@@ -72,7 +72,7 @@ export function auditApi(baseUrl: string, credential: () => string | undefined, 
         '/platform/audit-records',
         historyQuery(filter, after),
         signal,
-        undefined,
+        null,
       ),
   }
 }

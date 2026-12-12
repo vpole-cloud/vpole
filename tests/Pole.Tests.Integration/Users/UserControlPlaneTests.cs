@@ -186,6 +186,59 @@ public sealed class UserControlPlaneTests(
     }
 
     [Fact]
+    public async Task CreateUser_KeepsTheIdentityUser_WhenPersistenceThrowsAfterTheCommit()
+    {
+        var identityProvider = new FakeIdentityProvider("keycloak-user-1");
+        using var scope = Services.CreateScope();
+        var persist = scope.ServiceProvider.GetRequiredService<PersistCreatedUser>();
+        var failure = new OperationCanceledException("The client disconnected during the commit.");
+        var handler = new CreateUserHandler(
+            scope.ServiceProvider.GetRequiredService<EnsureUserEmailAvailable>(),
+            async (request, ct) =>
+            {
+                await persist(request, ct);
+                throw failure;
+            },
+            identityProvider,
+            NullLogger<CreateUserHandler>.Instance,
+            TimeProvider.System);
+
+        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(() => handler.HandleAsync(
+            new CreateUserRequest(
+                new CreateUserRequestBody("user@example.com", null, null),
+                TestAuditActors.CurrentUser)));
+
+        Assert.Same(failure, thrown);
+        Assert.Empty(identityProvider.DeletedUserIds);
+        Assert.Single(await Database.PlatformAuditRecordsAsync("pole/user.created"));
+    }
+
+    [Fact]
+    public async Task CreateUser_ReportsThePersistenceFailure_WhenIdentityCleanupFails()
+    {
+        var identityProvider = new FakeIdentityProvider("keycloak-user-1")
+        {
+            DeleteError = new HttpRequestException("Keycloak is unreachable."),
+        };
+        using var scope = Services.CreateScope();
+        var failure = new InvalidOperationException("The audit store is unavailable.");
+        var handler = new CreateUserHandler(
+            scope.ServiceProvider.GetRequiredService<EnsureUserEmailAvailable>(),
+            (_, _) => throw failure,
+            identityProvider,
+            NullLogger<CreateUserHandler>.Instance,
+            TimeProvider.System);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(
+            new CreateUserRequest(
+                new CreateUserRequestBody("user@example.com", null, null),
+                TestAuditActors.CurrentUser)));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(["keycloak-user-1"], identityProvider.DeletedUserIds);
+    }
+
+    [Fact]
     public async Task CreateUser_IdentityFailureDoesNotCreatePoleRecords()
     {
         var identityProvider = new FakeIdentityProvider("keycloak-user-1")
@@ -331,10 +384,12 @@ public sealed class UserControlPlaneTests(
                 CreateError is null ? new IdentityUserCreated(userId) : CreateError);
         }
 
+        public Exception? DeleteError { get; init; }
+
         public Task<bool> DeleteUserAsync(string deletedUserId, CancellationToken cancellationToken)
         {
             DeletedUserIds.Add(deletedUserId);
-            return Task.FromResult(true);
+            return DeleteError is null ? Task.FromResult(true) : Task.FromException<bool>(DeleteError);
         }
     }
 }

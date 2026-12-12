@@ -32,15 +32,23 @@ internal static partial class QuotaAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    /// <summary>The changed limits, in quota key order; empty when every limit is unchanged.</summary>
-    public static IReadOnlyList<AuditChange> Changes(TenantQuotaPolicy? before, TenantQuotaPolicy after) =>
+    /// <summary>
+    ///     The changed limits, in quota key order; empty when every limit is unchanged. A stored key that is no
+    ///     longer in the catalog has no value field, so its removal is recorded by name only.
+    /// </summary>
+    public static IReadOnlyList<AuditChange> Changes(
+        QuotaCatalog catalog,
+        TenantQuotaPolicy? before,
+        TenantQuotaPolicy after) =>
         (before?.Limits ?? []).Select(limit => limit.Key)
         .Concat(after.Limits.Select(limit => limit.Key))
         .Distinct()
         .OrderBy(key => key.Value, StringComparer.Ordinal)
         .Select(key => (Key: key, Before: Limit(before, key), After: Limit(after, key)))
         .Where(limit => limit.Before != limit.After)
-        .Select(limit => AuditChange.WithValues(Field(limit.Key), limit.Before, limit.After))
+        .Select(limit => catalog.Definitions.Any(definition => definition.Key == limit.Key)
+            ? AuditChange.WithValues(Field(limit.Key), limit.Before, limit.After)
+            : AuditChange.Named(Field(limit.Key)))
         .ToArray();
 
     public static AppendPlatformAuditRecordRequest PlatformRecord(

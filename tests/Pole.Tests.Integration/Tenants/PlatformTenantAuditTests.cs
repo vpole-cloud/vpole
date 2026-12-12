@@ -6,6 +6,7 @@ using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.Quotas.Primitives;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -106,6 +107,31 @@ public sealed class PlatformTenantAuditTests(
             .Find(policy => policy.TenantId == Data.TenantId)
             .SingleAsync();
         Assert.Equal(changes[^1].After, Assert.Single(stored.Limits).Value.ToString());
+    }
+
+    [Fact]
+    public async Task A_stored_limit_no_longer_in_the_catalog_is_recorded_by_name_when_it_is_removed()
+    {
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+        await Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies").InsertOneAsync(
+            new TenantQuotaPolicy(
+                Data.TenantId,
+                [new QuotaValue(new QuotaKey("RemovedLimit"), 5)],
+                DateTime.UtcNow,
+                DateTime.UtcNow));
+
+        using var response = await Client.PutAsJsonAsync(
+            $"/api/v1/platform/tenants/{Data.TenantId}/quota",
+            Limits(("WebServiceCount", 2)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var record = Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(QuotaUpdated, Data.TenantId));
+        Assert.Equal(
+            [
+                new AuditChangeRecord("limits.removedLimit", null),
+                Value("limits.webServiceCount", "unlimited", "2"),
+            ],
+            record.Changes);
     }
 
     [Fact]

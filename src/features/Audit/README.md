@@ -240,9 +240,11 @@ the same limits, redaction and retention apply as for tenant records.
 
 What is recorded:
 
-- `pole/compute-profile` and `pole/storage-profile`: `created`, `updated` and `deleted`. Making a
-  profile the default also writes an `updated` record `isDefault: true → false` for each demoted
-  default, in the same transaction. An unchanged update records nothing.
+- `pole/compute-profile`: `created` (also by the bootstrap of the default profile, as the System
+  actor `pole/compute-profile-bootstrap`), `updated` and `deleted`. `pole/storage-profile`:
+  `created` and `updated`; storage profiles have no delete endpoint. Making a profile the default
+  also writes an `updated` record `isDefault: true → false` for each demoted default, in the same
+  transaction. An unchanged update records nothing.
 - `pole/deployment-target`: `created` (also by the bootstrap of the default target, as the System
   actor `pole/deployment-target-bootstrap`), `updated`, `network-policy-attested`,
   `credentials-rotated`, `deletion-requested` when the deletion fence is first set, `deleted` in
@@ -253,12 +255,13 @@ What is recorded:
   records nothing. Each rewrapped credential is not recorded.
 - `pole/user.created`, with the email; first and last name are recorded by name only, and
   nothing from the identity provider is stored.
-- `pole/tenant.created`, also written to the new tenant's own log with `Administrators`
-  visibility in the same transaction. A personal tenant is recorded with the System actor
+- `pole/tenant.created`, naming the tenant and its owner, also written to the new tenant's own log
+  with `Administrators` visibility in the same transaction. A personal tenant is recorded with the System actor
   `pole/personal-tenants` and the correlation ID of the user-creation event; a redelivered event
   records nothing.
 - `pole/tenant-quota.updated`, in both logs, with the old and new value of each changed limit
-  (`unlimited` when absent). Identical limits record nothing.
+  (`unlimited` when absent). Identical limits record nothing. A stored limit that is no longer in
+  the quota catalog is recorded by name only.
 
 `GET /api/v1/platform/audit-records` returns the platform history with the same filters, paging
 and cursor as the tenant history. Its route group requires a platform administrator and has no

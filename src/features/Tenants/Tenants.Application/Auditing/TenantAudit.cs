@@ -38,20 +38,24 @@ internal static class TenantAudit
     public static AppendTenantAuditRecordRequest TenantCreatedRecord(Tenant tenant, AuditActor actor) =>
         new(tenant.Id, Created, actor, Subjects(tenant), Changes(tenant));
 
-    private static AuditSubject[] Subjects(Tenant tenant) =>
-    [
-        new(Namespace, tenant.Id, tenant.Name, null),
-        .. tenant.Members.Select(member =>
-            new AuditSubject(TenantAccessAudit.MemberNamespace, member.Id, member.Email, null)),
-    ];
+    /// <summary>The tenant and its owner; other members are not named, so the subject limit always holds.</summary>
+    private static AuditSubject[] Subjects(Tenant tenant) => Owner(tenant) is { } owner
+        ?
+        [
+            new(Namespace, tenant.Id, tenant.Name, null),
+            new(TenantAccessAudit.MemberNamespace, owner.Id, owner.Email, null),
+        ]
+        : [new(Namespace, tenant.Id, tenant.Name, null)];
 
     /// <summary>The name and the role of the owner, the member who creates the tenant.</summary>
-    private static AuditChange[] Changes(Tenant tenant) => tenant.Members.FirstOrDefault(member =>
-            member.Role == TenantRole.Owner) is { } owner
+    private static AuditChange[] Changes(Tenant tenant) => Owner(tenant) is { } owner
         ?
         [
             AuditChange.WithValues(NameField, null, tenant.Name),
             AuditChange.WithValues(TenantAccessAudit.RoleField, null, owner.Role.ToString()),
         ]
         : [AuditChange.WithValues(NameField, null, tenant.Name)];
+
+    private static TenantMember? Owner(Tenant tenant) =>
+        tenant.Members.FirstOrDefault(member => member.Role == TenantRole.Owner);
 }

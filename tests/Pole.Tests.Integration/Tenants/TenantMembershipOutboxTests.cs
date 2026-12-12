@@ -30,6 +30,29 @@ public sealed class TenantMembershipOutboxTests(
     private const string EventType = "pole.tenants/v1/membership-changed";
 
     [Fact]
+    public async Task CreatingATenantWithManyMembersRecordsTheTenantAndItsOwner()
+    {
+        var tenant = CreateTenant();
+        tenant = tenant with
+        {
+            Members = tenant.Members.AddRange(
+                Enumerable.Range(1, 9).Select(index => TenantFactory.CreateMember(
+                    tenant.Id,
+                    $"member-{index}",
+                    $"member-{index}@example.test",
+                    TenantRole.Member))),
+        };
+
+        await Services.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User);
+
+        var record = Assert.Single(
+            await Fixture.Database.PlatformAuditRecordsForAsync("pole/tenant.created", tenant.Id));
+        Assert.Equal(
+            [("pole/tenant", tenant.Id), ("pole/tenant-member", tenant.Members[0].Id)],
+            record.Subjects.Select(subject => (subject.Type, subject.Id)));
+    }
+
+    [Fact]
     public async Task RoleUpdateChangesOnlyTheMatchedMemberOfTheImmutableList()
     {
         var tenant = CreateTenant();
