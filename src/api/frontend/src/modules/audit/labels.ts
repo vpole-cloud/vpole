@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ResourceTypeRegistration } from '../../shell/contracts'
-import type { AuditActor, AuditChange, UserAuditActor } from './types'
+import type {
+  AuditActor,
+  AuditChange,
+  AuditNetwork,
+  AuditNetworkAttribute,
+  AuditNetworkSource,
+  UserAuditActor,
+} from './types'
 
 /** "pole/web-service.image-tag-changed" reads "Image tag changed"; an unknown action keeps its ID readable. */
 export function actionLabel(actionId: string) {
@@ -87,4 +94,40 @@ export function changeLabel(change: AuditChange) {
   if (before === null) return `${change.field} set to ${after ?? ''}`
   if (after === null) return `${change.field} removed (was ${before})`
   return `${change.field}: ${before} → ${after}`
+}
+
+type NetworkAttributeName = AuditNetworkAttribute['name']
+
+function networkValue(network: AuditNetwork, name: NetworkAttributeName) {
+  return network.attributes.find((attribute) => attribute.name === name)?.value
+}
+
+/** The place of a client address, from the city to the country; null when nothing is known. */
+export function networkPlaceLabel(network: AuditNetwork) {
+  const country = networkValue(network, 'country') ?? networkValue(network, 'countryCode')
+  const parts = [networkValue(network, 'city'), networkValue(network, 'region'), country]
+  const known = parts.filter((part): part is string => Boolean(part))
+  return known.length ? known.join(', ') : null
+}
+
+/** The network that holds a client address: its AS number, name and domain. */
+export function networkOwnerLabel(network: AuditNetwork) {
+  const domain = networkValue(network, 'asDomain')
+  const known = [networkValue(network, 'asn'), networkValue(network, 'asName')].filter(
+    (part): part is string => Boolean(part),
+  )
+  if (!known.length) return domain ?? null
+  return domain ? `${known.join(' ')} (${domain})` : known.join(' ')
+}
+
+/** The credit a source's licence asks for, or its provider name when it asks for none. */
+export function networkSourceLabel(source: AuditNetworkSource) {
+  return source.attribution ?? source.provider
+}
+
+/** A link only to web pages; any other scheme is shown as text. */
+export function networkSourceUrl(source: AuditNetworkSource) {
+  return source.attributionUrl && /^https?:\/\//i.test(source.attributionUrl)
+    ? source.attributionUrl
+    : null
 }

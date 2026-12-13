@@ -183,8 +183,8 @@ Actors are a closed hierarchy:
 
 ## What is stored
 
-A record holds the tenant, action, time, trace and correlation IDs, subjects, actor, visibility
-and changes. Values are short display strings, capped at 512 characters; a longer value is
+A record holds the tenant, action, time, trace and correlation IDs, subjects, actor, visibility,
+changes and, for user and credential actors, the [request context](#request-context). Values are short display strings, capped at 512 characters; a longer value is
 reduced to its field name. Secret values, environment variable names and values, raw tokens and
 request bodies are never stored: features record such fields by name only.
 
@@ -195,6 +195,57 @@ Records expire through a TTL index on `ExpiresAtUtc`. `Audit:RetentionDays` sets
 (default 365, allowed 1–3650) and applies to records written after the change. Records outlive
 the resources they describe, and they also outlive a deleted tenant until they expire: the
 history is what explains who changed or removed it.
+
+## Request context
+
+Tenant and platform records of user and credential actors also keep where their request came
+from. `AuditRequestContextReader` reads it from the current HTTP request when the record is
+appended:
+
+- `ClientAddress`: the connection's address after trusted-proxy processing. vPole reads
+  `X-Forwarded-For` only through the proxies listed in `Network:TrustedProxies`, so a client
+  cannot choose its recorded address; see the
+  [installation guide](../../../docs/installation.md#proxies-in-front-of-vpole).
+- `UserAgent`: the `User-Agent` header without control characters, at most 256 characters.
+- `SessionId`: the identity provider's session (`sid`), only for a user actor whose token it is.
+  Keycloak issues it to the console and CLI clients; credentials have none.
+- `Network`: attributes of a public client address from the operator's IP databases, described
+  below.
+
+Automation, system and consumer records never get a request context, even when background work
+still sees the request that started it, because their actor did not send that request.
+`Audit:RecordRequestContext` (default `true`) turns recording off; records written while it is off
+have none. Old records without the field read as before.
+
+The request context is personal data. Tenant Admins and Owners receive it in both tenant reads,
+platform administrators in the platform log, and Viewers and Members get `requestContext: null` on
+resource timelines. It expires with its record.
+
+### Network attributes
+
+`Audit:Network:Databases` lists MMDB files in priority order. Each entry has a `Path`, a `Format`
+(`geoip2` for MaxMind GeoIP2/GeoLite2 and DB-IP files, `ipinfo` for IPinfo), a `Provider` name and
+the `Attribution` text and `AttributionUrl` the provider's licence asks for. Startup fails on a
+missing file, format or provider, or on a link that is not `http`/`https`. vPole ships and
+downloads no database: the operator chooses one, accepts its licence and keeps it updated.
+
+For a public address, every database is consulted and each attribute comes from the first
+database that knows it. The attributes are a closed set: `continentCode`, `countryCode`, `country`,
+`region`, `city`, `asn` (as `AS15169`), `asName` and `asDomain`, with names in English. Each
+attribute holds the index of its source; a source records the provider, the database type and
+build time from the file, and the attribution, so a record keeps crediting the data it used after
+the files change. A database that adds no attribute is not a source. Values are plain text of at
+most 128 characters.
+
+Private, loopback, link-local, shared (`100.64.0.0/10`), documentation, benchmarking and multicast
+addresses are not looked up. A file is read again when its size or modification time changes;
+replace it atomically (write a new file, then rename it over the old one). A missing or unreadable
+file, and a failed lookup, are logged as warnings: the record is written with the attributes from
+the databases that answered, or none, and the change is never blocked. Files are read into memory.
+
+The console shows the request context under each entry: the address, place and network, the user
+agent and session, and a "Network data" credit for every source, linked when the source has an
+`AttributionUrl`.
 
 ## Reading records
 

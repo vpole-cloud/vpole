@@ -45,6 +45,7 @@ const record = (id: string, overrides: Partial<AuditRecord> = {}): AuditRecord =
     { field: 'environmentVariables', values: null },
   ],
   visibility: 'ResourceReaders',
+  requestContext: null,
   ...overrides,
 })
 
@@ -136,6 +137,63 @@ it('shows accepted changes with their actor, subject and changed fields', async 
   expect(init?.headers).toEqual(
     expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'active' }),
   )
+})
+
+it('shows where a request came from and credits the network data sources', async () => {
+  pages['active:first'] = {
+    items: [
+      record('r1', {
+        requestContext: {
+          clientAddress: '81.2.69.7',
+          userAgent: 'Mozilla/5.0 Test',
+          sessionId: 'session-1',
+          network: {
+            attributes: [
+              { name: 'countryCode', value: 'GB', source: 0 },
+              { name: 'country', value: 'United Kingdom', source: 0 },
+              { name: 'city', value: 'London', source: 0 },
+              { name: 'asn', value: 'AS20712', source: 1 },
+              { name: 'asName', value: 'Andrews & Arnold', source: 1 },
+              { name: 'asDomain', value: 'aa.net.uk', source: 1 },
+            ],
+            sources: [
+              {
+                provider: 'DB-IP',
+                database: 'DBIP-City-Lite',
+                builtAtUtc: '2026-12-01T00:00:00Z',
+                attribution: 'IP Geolocation by DB-IP',
+                attributionUrl: 'https://db-ip.com',
+              },
+              {
+                provider: 'Local',
+                database: 'asn',
+                builtAtUtc: '2026-12-01T00:00:00Z',
+                attribution: null,
+                attributionUrl: 'javascript:alert(1)',
+              },
+            ],
+          },
+        },
+      }),
+      record('r2'),
+    ],
+    nextCursor: null,
+  }
+  await render('active', 'Owner')
+
+  const request = container.querySelector('[data-testid="audit-record-r1"] [aria-label="Request"]')!
+  expect(request.textContent).toContain(
+    'From 81.2.69.7 · London, United Kingdom · AS20712 Andrews & Arnold (aa.net.uk)',
+  )
+  expect(request.textContent).toContain('User agent: Mozilla/5.0 Test · Session session-1')
+  expect(request.textContent).toContain('Network data: IP Geolocation by DB-IP, Local')
+  const links = [...request.querySelectorAll('a')]
+  expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['IP Geolocation by DB-IP', 'https://db-ip.com'],
+  ])
+  expect(
+    container.querySelector('[data-testid="audit-record-r2"] [aria-label="Request"]'),
+  ).toBeNull()
 })
 
 it('shows loading, then an empty timeline', async () => {
