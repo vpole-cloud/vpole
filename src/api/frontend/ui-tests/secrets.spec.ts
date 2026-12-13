@@ -57,6 +57,7 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
       { field: 'keyNames', values: null },
     ],
     visibility: 'ResourceReaders',
+    requestContext: null,
   }
   const workspace = (view: string, id: string, section?: string) =>
     `/?view=${view}&resource=${id}&tenant=${alpha.id}${section ? `&section=${section}` : ''}`

@@ -11,7 +11,10 @@ public sealed record AuditRecordPage(
     string? NextCursor
 );
 
-/// <summary>A change vPole accepted. It does not say whether the change has been applied.</summary>
+/// <summary>
+///     A change vPole accepted. It does not say whether the change has been applied. <see cref="RequestContext" />
+///     is shown only to tenant Admins and Owners.
+/// </summary>
 public sealed record AuditRecordDto(
     string Id,
     string ActionId,
@@ -19,7 +22,8 @@ public sealed record AuditRecordDto(
     AuditActorDto Actor,
     AuditSubjectDto[] Subjects,
     AuditChangeDto[] Changes,
-    AuditRecordVisibility Visibility
+    AuditRecordVisibility Visibility,
+    AuditRequestContextDto? RequestContext
 );
 
 /// <summary>A page of platform audit records, newest first. There are no totals.</summary>
@@ -35,7 +39,44 @@ public sealed record PlatformAuditRecordDto(
     DateTime OccurredAtUtc,
     AuditActorDto Actor,
     AuditSubjectDto[] Subjects,
-    AuditChangeDto[] Changes
+    AuditChangeDto[] Changes,
+    AuditRequestContextDto? RequestContext
+);
+
+/// <summary>
+///     Where the request came from, for changes made by a user or a credential through the API. Absent for other
+///     actors, for records written while recording was off, and for readers who may not see it.
+/// </summary>
+public sealed record AuditRequestContextDto(
+    string? ClientAddress,
+    string? UserAgent,
+    string? SessionId,
+    AuditNetworkDto? Network
+);
+
+/// <summary>What the operator's IP databases said about the client address; credit each source as it asks.</summary>
+public sealed record AuditNetworkDto(
+    AuditNetworkAttributeDto[] Attributes,
+    AuditNetworkSourceDto[] Sources
+);
+
+/// <summary>
+///     One of continentCode, countryCode, country, region, city, asn, asName or asDomain, and the index of its
+///     entry in <see cref="AuditNetworkDto.Sources" />.
+/// </summary>
+public sealed record AuditNetworkAttributeDto(
+    string Name,
+    string Value,
+    int Source
+);
+
+/// <summary>The provider and database that supplied attributes, and the credit its licence asks for.</summary>
+public sealed record AuditNetworkSourceDto(
+    string Provider,
+    string Database,
+    DateTime BuiltAtUtc,
+    string? Attribution,
+    string? AttributionUrl
 );
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
@@ -90,20 +131,22 @@ public sealed record AuditChangeValuesDto(
 
 internal static class AuditRecordViews
 {
-    public static AuditRecordPage Page(AuditRecordPageResult result) =>
-        new(result.Items.Select(From).ToArray(), result.NextCursor);
+    /// <summary>A tenant page; the request context is included only for readers allowed to see it.</summary>
+    public static AuditRecordPage Page(AuditRecordPageResult result, bool includeRequestContext) =>
+        new(result.Items.Select(record => From(record, includeRequestContext)).ToArray(), result.NextCursor);
 
     public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result) =>
         new(result.Items.Select(From).ToArray(), result.NextCursor);
 
-    private static AuditRecordDto From(TenantAuditRecord record) => new(
+    private static AuditRecordDto From(TenantAuditRecord record, bool includeRequestContext) => new(
         record.Id,
         record.ActionId,
         record.OccurredAtUtc,
         Actor(record.Actor),
         Subjects(record.Subjects),
         Changes(record.Changes),
-        record.Visibility);
+        record.Visibility,
+        includeRequestContext ? RequestContext(record.RequestContext) : null);
 
     private static PlatformAuditRecordDto From(PlatformAuditRecord record) => new(
         record.Id,
@@ -111,7 +154,33 @@ internal static class AuditRecordViews
         record.OccurredAtUtc,
         Actor(record.Actor),
         Subjects(record.Subjects),
-        Changes(record.Changes));
+        Changes(record.Changes),
+        RequestContext(record.RequestContext));
+
+    private static AuditRequestContextDto? RequestContext(AuditRequestContextRecord? context) =>
+        context is null
+            ? null
+            : new AuditRequestContextDto(
+                context.ClientAddress,
+                context.UserAgent,
+                context.SessionId,
+                context.Network is null
+                    ? null
+                    : new AuditNetworkDto(
+                        context.Network.Attributes
+                            .Select(attribute => new AuditNetworkAttributeDto(
+                                attribute.Name,
+                                attribute.Value,
+                                attribute.Source))
+                            .ToArray(),
+                        context.Network.Sources
+                            .Select(source => new AuditNetworkSourceDto(
+                                source.Provider,
+                                source.Database,
+                                source.BuiltAtUtc,
+                                source.Attribution,
+                                source.AttributionUrl))
+                            .ToArray()));
 
     private static AuditSubjectDto[] Subjects(IEnumerable<AuditSubjectRecord> subjects) => subjects
         .Select(subject => new AuditSubjectDto(subject.Type, subject.Id, subject.Name, subject.ResourceGroupId))

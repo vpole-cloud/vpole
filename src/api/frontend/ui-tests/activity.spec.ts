@@ -118,6 +118,7 @@ test('a platform administrator reads platform activity', async ({ page, api, sig
         actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.test' },
         subjects: [{ type: 'pole/tenant', id: alpha.id, name: alpha.name, resourceGroupId: null }],
         changes: [{ field: 'limits.webServiceCount', values: { before: 'unlimited', after: '3' } }],
+        requestContext: null,
       },
     ],
     nextCursor: null,

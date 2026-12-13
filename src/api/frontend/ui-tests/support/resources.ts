@@ -436,6 +436,7 @@ export const groupAuditRecord = (group: { id: string; name: string }) => ({
   ],
   changes: [],
   visibility: 'ResourceReaders',
+  requestContext: null,
 })
 
 /** The reservation of `domainZone`, with its long domain as a recorded value. */
@@ -452,6 +453,7 @@ export const domainZoneAuditRecord = {
     { field: 'label', values: { before: null, after: domainZone.label } },
   ],
   visibility: 'ResourceReaders',
+  requestContext: null,
 }
 
 /** An accepted image tag change of `service` by ada; `changes` vary the action, actor or fields. */
@@ -476,5 +478,6 @@ export const auditRecord = (
     { field: 'environmentVariables', values: null },
   ],
   visibility: 'ResourceReaders',
+  requestContext: null,
   ...changes,
 })

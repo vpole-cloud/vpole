@@ -30,4 +30,7 @@ internal static class AuditReaders
         };
 
     public static bool SeesAdministratorRecords(TenantMembershipRole role) => role >= TenantMembershipRole.Admin;
+
+    /// <summary>Client addresses, user agents, sessions and network attributes are personal data.</summary>
+    public static bool SeesRequestContext(TenantMembershipRole role) => role >= TenantMembershipRole.Admin;
 }

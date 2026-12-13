@@ -101,6 +101,22 @@ public sealed class PlatformAuditRecordReadApiTests(
         Assert.False(item.TryGetProperty("visibility", out _));
         Assert.False(item.TryGetProperty("traceId", out _));
         Assert.False(item.TryGetProperty("tenantId", out _));
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("requestContext").ValueKind);
+    }
+
+    [Fact]
+    public async Task Platform_admins_see_the_request_context()
+    {
+        await Fixture.Database.PlatformAuditRecords()
+            .InsertOneAsync(
+                Record(DateTime.UtcNow, new AuditRequestContextRecord("81.2.69.7", "AuditReadTest/1.0", "s-1", null)));
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+
+        var page = (await Client.GetFromJsonAsync<PlatformAuditRecordPage>(PlatformHistory))!;
+
+        Assert.Equal(
+            new AuditRequestContextDto("81.2.69.7", "AuditReadTest/1.0", "s-1", null),
+            Assert.Single(page.Items).RequestContext);
     }
 
     [Theory]
