@@ -12,7 +12,6 @@ using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Contracts;
-using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -21,16 +20,16 @@ namespace Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 public union GetSeaweedFSBucketCredentialsOutcome(
     SeaweedFSCredentialsDto,
     SeaweedFSNotFound,
-    SeaweedFSForbidden,
     SeaweedFSConflict,
     SeaweedFSCredentialFailure);
 
+[RequiresTenantPermission(SeaweedFSPermissions.CredentialsRead)]
 public sealed record GetSeaweedFSBucketCredentialsRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<GetSeaweedFSBucketCredentialsOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<GetSeaweedFSBucketCredentialsOutcome>, ITenantOperation;
 
 public sealed class GetSeaweedFSBucketCredentialsValidator : AbstractValidator<GetSeaweedFSBucketCredentialsRequest>
 {
@@ -45,7 +44,6 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
     LoadSeaweedFSById load,
     ReadManagedSecret read,
     LoadSeaweedFSBuckets buckets,
-    LoadTenantMember loadTenantMember,
     SeaweedFSCredentialReveal reveal
 ) : IMediatorOutcomeHandler<GetSeaweedFSBucketCredentialsRequest, GetSeaweedFSBucketCredentialsOutcome>
 {
@@ -56,13 +54,6 @@ public sealed class GetSeaweedFSBucketCredentialsHandler(
         var service = await load(request.TenantId, request.Id, cancellationToken);
         if (service is null || service.Lifecycle is not ActiveSeaweedFSLifecycle)
             return new SeaweedFSNotFound();
-        if (await loadTenantMember(
-                new(request.TenantId, request.User.UserId),
-                cancellationToken: cancellationToken) is not TenantMemberSnapshot
-            {
-                Role: >= TenantMembershipRole.Member
-            })
-            return new SeaweedFSForbidden();
         var bucket = (await buckets(request.TenantId, request.Id, cancellationToken)).SingleOrDefault(x =>
             x.Id == request.BucketId);
         if (bucket is null || bucket.Lifecycle is not ActiveSeaweedFSLifecycle)
@@ -104,10 +95,6 @@ public static class GetSeaweedFSBucketCredentialsEndpoint
                             404,
                             "not-found",
                             "SeaweedFS resource not found"),
-                        SeaweedFSForbidden => SeaweedFSHttpMappings.Problem(
-                            403,
-                            "member-required",
-                            "Tenant member permission required"),
                         SeaweedFSConflict error => SeaweedFSHttpMappings.Problem(
                             409,
                             error.Code,

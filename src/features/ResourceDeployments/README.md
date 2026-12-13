@@ -56,13 +56,15 @@ explicit; warning-read failure can coexist with usable pod observations. Respons
 pod phases/readiness/restarts and allowlisted reasons/counts/times, never raw messages, conditions,
 workload specifications, commands, environment, credential material or native exception bodies.
 
-Generic retry requires `expectedRevision` and `expectedOperation` query values and preserves the
-existing tenant write check and atomic state/outbox transaction. Stale selections return conflict.
+Generic retry requires `expectedRevision` and `expectedOperation` query values and
+`pole/resource-deployments.write` (Member), and keeps the atomic state/outbox transaction. Stale
+selections return conflict.
 WebServices use their owner retry endpoint to preserve release bookkeeping. Tenant/group summaries
 link to resources; supported precise retries appear in the owner's Operations section. Browser
 reads are fenced on tenant/session/API scope changes, refresh after acknowledged reconnect and
 explicitly mark stale observations. Bearer renewal preserves ordinary drafts, tabs and authorized
-runtime streams while the realtime cookie transport renews. The API is authoritative for Viewer versus writer access.
+runtime streams while the realtime cookie transport renews. The API is authoritative for Viewer versus writer access:
+deployment sets, operations, observations and diagnostics require `pole/resource-deployments.read` (Viewer).
 
 ## Runtime logs and Kubernetes diagnostics
 
@@ -77,11 +79,12 @@ safe reason codes, object names, counts and times, separately from audit and rec
 
 `GET /resource-deployments/{deploymentId}/runtime-logs` accepts the discovered instance UID,
 container, expected deployment revision, recent/follow mode, previous-container selection and
-1–500 tail lines. Viewer access is allowed within the active tenant. Native ownership is verified
-before opening, immediately after opening, before returning the first frame, periodically and at
-EOF. A pod replacement or superseded placement ends that read explicitly; another pod with the
-same name is never selected automatically. Kubernetes' pod-log API has no UID precondition, so
-these checks bound replacement races rather than providing an atomic lock on the native read.
+1–500 tail lines. It requires `pole/resource-deployments.logs.read` (Viewer) in the active tenant.
+Native ownership is verified before opening, immediately after opening, before returning the first
+frame, periodically and at EOF. A pod replacement or superseded placement ends that read
+explicitly; another pod with the same name is never selected automatically. Kubernetes' pod-log
+API has no UID precondition, so these checks bound replacement races rather than providing an
+atomic lock on the native read.
 
 Output is finite, UTF-8-safe NDJSON with Opened/Output/Ended frames and fixed terminal reason
 codes. `RuntimeDiagnostics` configures `MaximumBytes` (default 1 MiB, allowed 4 KiB–4 MiB),

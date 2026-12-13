@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Encryption;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Credentials;
@@ -53,7 +54,7 @@ public sealed record RewrapDeploymentTargetCredentialsRequestBody(
 public sealed record RewrapDeploymentTargetCredentialsRequest(
     [FromBody] RewrapDeploymentTargetCredentialsRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<RewrapDeploymentTargetCredentialsOutcome>;
+) : IMediatorRequest<RewrapDeploymentTargetCredentialsOutcome>, IPlatformOperation;
 
 public union RewrapDeploymentTargetCredentialsOutcome(
     DeploymentTargetCredentialRewrapSummary,

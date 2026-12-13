@@ -47,11 +47,12 @@ public static class DeleteResourceGroup
     }
 }
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Delete)]
 public sealed record DeleteResourceGroupRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantOperation;
 
 public sealed class DeleteResourceGroupRequestValidator : AbstractValidator<DeleteResourceGroupRequest>
 {

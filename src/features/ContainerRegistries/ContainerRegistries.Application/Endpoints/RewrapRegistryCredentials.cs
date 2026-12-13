@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Encryption;
 using Pole.Features.ContainerRegistries.Application.Auditing;
 using Pole.Features.ContainerRegistries.Application.Security;
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 using static Pole.Features.ContainerRegistries.Application.Common.ContainerRegistryHttpMappings;
 
@@ -26,7 +27,7 @@ public sealed record RewrapRegistryCredentialsRequestBody(
 public sealed record RewrapRegistryCredentialsRequest(
     RewrapRegistryCredentialsRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<RewrapRegistryCredentialsOutcome>;
+) : IMediatorRequest<RewrapRegistryCredentialsOutcome>, IPlatformOperation;
 
 public union RewrapRegistryCredentialsOutcome(
     RegistryCredentialRewrapSummary,

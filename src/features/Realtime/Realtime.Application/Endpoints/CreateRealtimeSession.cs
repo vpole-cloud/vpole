@@ -10,11 +10,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 
 namespace Pole.Features.Realtime.Application.Endpoints;
 
-public sealed record CreateRealtimeSessionRequest : IMediatorRequest<CreateRealtimeSessionOutcome>;
+public sealed record CreateRealtimeSessionRequest
+    : IMediatorRequest<CreateRealtimeSessionOutcome>, ISelfServiceOperation;
 
 public sealed record RealtimeSessionCreated(
     DateTimeOffset ExpiresAtUtc

@@ -40,10 +40,11 @@ public static class GetFunctionRevisions
     }
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Read)]
 public sealed record GetFunctionRevisionsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionRevisionsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetFunctionRevisionsOutcome>, ITenantOperation;
 
 public union GetFunctionRevisionsOutcome(IReadOnlyList<FunctionRevisionDto>, FunctionAppNotFound);
 

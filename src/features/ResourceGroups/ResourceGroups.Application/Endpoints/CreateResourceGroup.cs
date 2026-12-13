@@ -45,11 +45,12 @@ public static class CreateResourceGroup
     }
 }
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Write)]
 public sealed record CreateResourceGroupRequest(
     [FromBody] CreateResourceGroupRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateResourceGroupOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateResourceGroupOutcome>, ITenantOperation;
 
 public union CreateResourceGroupOutcome(ResourceGroupDto, ResourceGroupNameAlreadyExists);
 

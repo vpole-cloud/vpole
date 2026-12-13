@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -17,7 +18,7 @@ namespace Pole.Features.DeploymentTargets.Application.Endpoints;
 
 public sealed record GetDeploymentTargetRequest(
     [FromRoute] string Id
-) : IMediatorRequest<GetDeploymentTargetOutcome>;
+) : IMediatorRequest<GetDeploymentTargetOutcome>, IPlatformOperation;
 
 public union GetDeploymentTargetOutcome(DeploymentTargetDto, DeploymentTargetNotFound);
 

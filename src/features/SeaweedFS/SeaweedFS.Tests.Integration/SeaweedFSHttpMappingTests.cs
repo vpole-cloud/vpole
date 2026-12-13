@@ -40,7 +40,6 @@ public sealed class SeaweedFSHttpMappingTests(
     private static readonly SeaweedFSConflict Conflict = new("test-conflict");
     private static readonly SeaweedFSNotFound NotFound = new();
     private static readonly SeaweedFSCredentialFailure CredentialFailure = new();
-    private static readonly SeaweedFSForbidden Forbidden = new();
     private static readonly SeaweedFSCredentialsDto Credentials = new("test-access", "test-secret");
     private static readonly object Revision = new { expectedRevision = 1 };
 
@@ -95,10 +94,8 @@ public sealed class SeaweedFSHttpMappingTests(
 
         .. Reveal(
             Instance,
-            "seaweedfs.admin-required",
             new GetSeaweedFSCredentialsOutcome(Credentials),
             new GetSeaweedFSCredentialsOutcome(NotFound),
-            new GetSeaweedFSCredentialsOutcome(Forbidden),
             new GetSeaweedFSCredentialsOutcome(Conflict),
             new GetSeaweedFSCredentialsOutcome(CredentialFailure)),
 
@@ -150,10 +147,8 @@ public sealed class SeaweedFSHttpMappingTests(
 
         .. Reveal(
             BucketRoute,
-            "seaweedfs.member-required",
             new GetSeaweedFSBucketCredentialsOutcome(Credentials),
             new GetSeaweedFSBucketCredentialsOutcome(NotFound),
-            new GetSeaweedFSBucketCredentialsOutcome(Forbidden),
             new GetSeaweedFSBucketCredentialsOutcome(Conflict),
             new GetSeaweedFSBucketCredentialsOutcome(CredentialFailure)),
     ];
@@ -308,16 +303,13 @@ public sealed class SeaweedFSHttpMappingTests(
 
     private static Row[] Reveal(
         string path,
-        string forbiddenCode,
         object success,
         object notFound,
-        object forbidden,
         object conflict,
         object failure) =>
     [
         new("GET", path + "/credentials", null, success, 200),
         new("GET", path + "/credentials", null, notFound, 404, "seaweedfs.not-found"),
-        new("GET", path + "/credentials", null, forbidden, 403, forbiddenCode),
         new("GET", path + "/credentials", null, conflict, 409, "seaweedfs.test-conflict"),
         new("GET", path + "/credentials", null, failure, 503, "seaweedfs.credentials-unavailable"),
     ];

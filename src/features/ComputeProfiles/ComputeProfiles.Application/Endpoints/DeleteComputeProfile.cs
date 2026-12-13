@@ -11,6 +11,7 @@ using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Mediator;
@@ -26,7 +27,7 @@ public sealed record DeleteComputeProfileRequest(
     [FromRoute(Name = "computeProfileId")] string ComputeProfileId,
     [FromQuery] long Revision,
     CurrentUser User
-) : IMediatorRequest<DeleteComputeProfileOutcome>;
+) : IMediatorRequest<DeleteComputeProfileOutcome>, IPlatformOperation;
 
 public union DeleteComputeProfileOutcome(
     ComputeProfileDeleted,

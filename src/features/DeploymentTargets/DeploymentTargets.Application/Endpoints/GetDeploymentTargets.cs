@@ -5,13 +5,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Mediator;
 
 namespace Pole.Features.DeploymentTargets.Application.Endpoints;
 
-public sealed record GetDeploymentTargetsRequest : IMediatorRequest<GetDeploymentTargetsOutcome>;
+public sealed record GetDeploymentTargetsRequest : IMediatorRequest<GetDeploymentTargetsOutcome>, IPlatformOperation;
 
 public union GetDeploymentTargetsOutcome(IReadOnlyCollection<DeploymentTargetDto>);
 

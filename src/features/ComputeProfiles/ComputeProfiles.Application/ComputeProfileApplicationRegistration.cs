@@ -15,6 +15,7 @@ public static class ComputeProfileApplicationRegistration
 {
     public static IServiceCollection AddComputeProfilesFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(ComputeProfilesPermissions.Set);
         services.AddHttpProblemMappings(ComputeProfileContractHttpMappings.All);
         services.AddComputeProfilePersistence();
         services.AddSingleton(new RealtimeTopic("compute-profiles", RealtimeScope.Platform));

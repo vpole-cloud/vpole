@@ -130,6 +130,10 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `POST`   | `/api/v1/function-apps/{id}/invocations/{invocationId}:retry` | Retry an eligible failed timer invocation |
 | `GET`    | `/api/v1/function-apps/{id}/usage`                            | Read hourly usage buckets                 |
 
+Reads require `pole/functions.read` (Viewer) and invocation history requires
+`pole/functions.logs.read` (Viewer). Create, update and invocation retry require
+`pole/functions.write`; delete requires `pole/functions.delete` (both Member).
+
 Create and update return `202 Accepted` because Kubernetes provisioning happens asynchronously
 through the outbox and a MassTransit consumer. Delete also returns `202 Accepted` after persisting
 the deletion intent and event; runtime cleanup for that event is not implemented yet.

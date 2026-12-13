@@ -89,7 +89,8 @@ public sealed class GetRedisServicesHandler(
     }
 }
 
-public sealed record GetRedisServicesRequest : IMediatorRequest<GetRedisServicesOutcome>, ITenantReadOperation
+[RequiresTenantPermission(RedisServicesPermissions.Read)]
+public sealed record GetRedisServicesRequest : IMediatorRequest<GetRedisServicesOutcome>, ITenantOperation
 {
     [FromQuery] public string? Search { get; init; }
     [FromQuery] public string? ResourceGroupId { get; init; }

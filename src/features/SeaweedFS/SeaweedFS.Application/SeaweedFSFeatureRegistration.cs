@@ -3,6 +3,7 @@
 
 using Hangfire;
 using Microsoft.Extensions.Configuration;
+using Pole.ASP.Helpers;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.SeaweedFS.Application.Declarations;
@@ -24,6 +25,7 @@ public static class SeaweedFSFeatureRegistration
 {
     public static IServiceCollection AddSeaweedFSFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(SeaweedFSPermissions.Set);
         services.TryAddSingleton(sp =>
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SeaweedFSService>("SeaweedFS"));
         services.TryAddSingleton(sp =>

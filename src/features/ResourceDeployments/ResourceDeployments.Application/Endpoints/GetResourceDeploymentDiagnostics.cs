@@ -16,10 +16,11 @@ using Pole.Validation;
 
 namespace Pole.Features.ResourceDeployments.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceDeploymentsPermissions.Read)]
 public sealed record GetResourceDeploymentDiagnosticsRequest(
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceDeploymentDiagnosticsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceDeploymentDiagnosticsOutcome>, ITenantOperation;
 
 public union GetResourceDeploymentDiagnosticsOutcome(ResourceDeploymentDiagnosticsDto, ResourceDeploymentNotFound);
 

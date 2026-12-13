@@ -50,12 +50,13 @@ public static class DeleteIsolationScope
     }
 }
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Delete)]
 public sealed record DeleteIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string ScopeId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteIsolationScopeOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteIsolationScopeOutcome>, ITenantOperation;
 
 public sealed record DeleteIsolationScopeResponse(
     string Id,

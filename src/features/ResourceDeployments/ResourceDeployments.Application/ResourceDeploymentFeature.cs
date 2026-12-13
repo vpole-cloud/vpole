@@ -28,6 +28,7 @@ public static class ResourceDeploymentFeature
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddTenantPermissions(ResourceDeploymentsPermissions.Set);
         services.AddSingleton(ResourceDeploymentAudit.Actions);
         services.AddSingleton(new RealtimeTopic("operations", RealtimeScope.Tenant));
         services.AddSingleton(new RealtimeTopic("runtime-observations", RealtimeScope.Tenant));

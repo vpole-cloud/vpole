@@ -23,8 +23,6 @@ public sealed record SeaweedFSConflict(
 
 public sealed record SeaweedFSCredentialFailure;
 
-public sealed record SeaweedFSForbidden;
-
 /// <summary>Outcome of an operation on the instance itself.</summary>
 public union SeaweedFSServiceMutationOutcome(
     SeaweedFSServiceDto,

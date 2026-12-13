@@ -368,11 +368,12 @@ public union SeaweedFSCreatePlacementResult(
     SeaweedFSCreatePlacement,
     CreateSeaweedFSServiceOutcome);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Write)]
 public sealed record CreateSeaweedFSServiceRequest(
     [FromBody] CreateSeaweedFSServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSeaweedFSServiceOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateSeaweedFSServiceOutcome>, ITenantOperation;
 
 public sealed record CreateSeaweedFSServiceRequestBody(
     string Name,

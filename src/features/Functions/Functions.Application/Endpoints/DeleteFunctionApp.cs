@@ -59,11 +59,12 @@ public static class DeleteFunctionApp
     };
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Delete)]
 public sealed record DeleteFunctionAppRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteFunctionAppOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteFunctionAppOutcome>, ITenantOperation;
 
 public sealed record DeleteFunctionAppResponse(
     string FunctionAppId

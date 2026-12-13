@@ -22,12 +22,13 @@ public sealed record GetSeaweedFSCapacityOutcome(
     long WorkloadInstances
 );
 
+[RequiresTenantPermission(SeaweedFSPermissions.Read)]
 public sealed record GetSeaweedFSCapacityRequest(
     [FromQuery] SeaweedFSMode Mode,
     [FromQuery] int SizeGb,
     [FromTenantHeader] string TenantId,
     [FromQuery] bool UsesExistingPostgres = false
-) : IMediatorRequest<GetSeaweedFSCapacityOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSeaweedFSCapacityOutcome>, ITenantOperation;
 
 public sealed class GetSeaweedFSCapacityValidator : AbstractValidator<GetSeaweedFSCapacityRequest>
 {

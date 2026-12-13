@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
@@ -19,7 +20,7 @@ namespace Pole.Features.DeploymentTargets.Application.Endpoints;
 public sealed record DeleteDeploymentTargetRequest(
     [FromRoute] string Id,
     CurrentUser User
-) : IMediatorRequest<DeleteDeploymentTargetOutcome>;
+) : IMediatorRequest<DeleteDeploymentTargetOutcome>, IPlatformOperation;
 
 public union DeleteDeploymentTargetOutcome(DeploymentTargetDeleted, DeleteDeploymentTargetError);
 

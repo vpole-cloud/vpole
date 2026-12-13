@@ -90,6 +90,11 @@ X-Pole-Tenant-ID: <tenant-id>
 The endpoint returns a tenant-scoped page ordered by resource type and resource ID. Registration
 mutation APIs are intentionally not exposed.
 
+Isolation scopes and runtime cells belong to their group and share its permissions. Reads require
+`pole/resource-groups.read` (Viewer). Creating or changing groups and isolation scopes and retrying
+runtime cells require `pole/resource-groups.write`; deleting a group or an isolation scope requires
+`pole/resource-groups.delete` (both Member).
+
 ## Compatibility
 
 Issue #54 intentionally has no data migration or dual-read path. Existing development databases

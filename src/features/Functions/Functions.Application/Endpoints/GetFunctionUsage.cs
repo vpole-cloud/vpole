@@ -60,12 +60,13 @@ public sealed record FunctionUsageResponse(
     IReadOnlyList<FunctionUsageBucketDto> Buckets
 );
 
+[RequiresTenantPermission(FunctionsPermissions.Read)]
 public sealed record GetFunctionUsageRequest(
     [FromRoute] string Id,
     [FromQuery] DateTimeOffset? FromUtc,
     [FromQuery] DateTimeOffset? ToUtc,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionUsageOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetFunctionUsageOutcome>, ITenantOperation;
 
 public union GetFunctionUsageOutcome(FunctionUsageResponse, FunctionAppNotFound);
 

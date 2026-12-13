@@ -20,12 +20,13 @@ namespace Pole.Features.DeploymentTargets.Application.Endpoints;
 ///     Tenant-visible placement discovery. This endpoint deliberately returns only display and
 ///     ingress-capability information; platform target administration remains under /platform.
 /// </summary>
+[RequiresTenantPermission(DeploymentTargetsPermissions.Read)]
 public sealed record GetAvailableDeploymentTargetsRequest(
     [FromQuery] string ResourceType,
     [FromQuery] bool RequiresPublicIngress,
     [FromQuery] string? IsolationScopeId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetAvailableDeploymentTargetsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetAvailableDeploymentTargetsOutcome>, ITenantOperation;
 
 public union GetAvailableDeploymentTargetsOutcome(IReadOnlyCollection<AvailableDeploymentTargetDto>);
 

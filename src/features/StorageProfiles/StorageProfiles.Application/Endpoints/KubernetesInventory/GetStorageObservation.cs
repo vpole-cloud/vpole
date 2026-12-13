@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Features.StorageProfiles.Application.Observation;
 using Pole.Features.StorageProfiles.Contracts;
@@ -18,7 +19,7 @@ namespace Pole.Features.StorageProfiles.Application.Endpoints.KubernetesInventor
 
 public sealed record GetStorageObservationRequest(
     [FromQuery] string DeploymentTargetId
-) : IMediatorRequest<GetStorageObservationOutcome>;
+) : IMediatorRequest<GetStorageObservationOutcome>, IPlatformOperation;
 
 public union GetStorageObservationOutcome(StorageObservationSnapshot, KubernetesStorageDiscoveryUnavailable);
 

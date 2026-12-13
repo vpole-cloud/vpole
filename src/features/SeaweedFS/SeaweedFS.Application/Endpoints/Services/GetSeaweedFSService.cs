@@ -22,10 +22,11 @@ using Pole.Features.SeaweedFS.Domain;
 
 public union GetSeaweedFSServiceOutcome(SeaweedFSServiceDto, SeaweedFSNotFound);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Read)]
 public sealed record GetSeaweedFSServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSeaweedFSServiceOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSeaweedFSServiceOutcome>, ITenantOperation;
 
 public sealed class GetSeaweedFSServiceValidator : AbstractValidator<GetSeaweedFSServiceRequest>
 {

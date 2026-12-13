@@ -15,11 +15,12 @@ using Pole.Validation;
 
 namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 
+[RequiresTenantPermission(ComputeProfilesPermissions.Read)]
 public sealed record GetAvailableComputeProfilesRequest(
     [FromQuery] string DeploymentTargetId,
     [FromQuery] string ResourceType,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetAvailableComputeProfilesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetAvailableComputeProfilesOutcome>, ITenantOperation;
 
 public union GetAvailableComputeProfilesOutcome(IReadOnlyCollection<AvailableComputeProfileDto>);
 

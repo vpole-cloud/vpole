@@ -17,11 +17,12 @@ using Pole.Validation;
 
 namespace Pole.Features.ResourceGroups.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Read)]
 public sealed record GetIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string ScopeId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetIsolationScopeOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetIsolationScopeOutcome>, ITenantOperation;
 
 public union GetIsolationScopeOutcome(
     IsolationScopeDto,

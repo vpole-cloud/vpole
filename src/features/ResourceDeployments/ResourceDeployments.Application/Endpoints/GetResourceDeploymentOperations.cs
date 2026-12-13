@@ -14,6 +14,7 @@ using Pole.Validation;
 
 namespace Pole.Features.ResourceDeployments.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceDeploymentsPermissions.Read)]
 public sealed record GetResourceDeploymentOperationsRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? ResourceGroupId = null,
@@ -21,7 +22,7 @@ public sealed record GetResourceDeploymentOperationsRequest(
     [FromQuery] string? ResourceId = null,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 10
-) : IMediatorRequest<GetResourceDeploymentOperationsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceDeploymentOperationsOutcome>, ITenantOperation;
 
 public union GetResourceDeploymentOperationsOutcome(ResourceDeploymentOperationsPage);
 

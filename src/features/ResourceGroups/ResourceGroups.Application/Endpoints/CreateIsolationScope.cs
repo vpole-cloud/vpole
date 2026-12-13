@@ -18,12 +18,13 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceGroups.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Write)]
 public sealed record CreateIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromBody] CreateIsolationScopeRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateIsolationScopeOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateIsolationScopeOutcome>, ITenantOperation;
 
 public union CreateIsolationScopeError(
     ResourceGroupNotFound,

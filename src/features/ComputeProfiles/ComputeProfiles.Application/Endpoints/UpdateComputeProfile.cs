@@ -14,6 +14,7 @@ using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Validation;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
@@ -52,7 +53,7 @@ public sealed record UpdateComputeProfileRequest(
     [FromRoute(Name = "computeProfileId")] string ComputeProfileId,
     [FromBody] UpdateComputeProfileRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<UpdateComputeProfileOutcome>;
+) : IMediatorRequest<UpdateComputeProfileOutcome>, IPlatformOperation;
 
 public union UpdateComputeProfileOutcome(
     ComputeProfileDto,

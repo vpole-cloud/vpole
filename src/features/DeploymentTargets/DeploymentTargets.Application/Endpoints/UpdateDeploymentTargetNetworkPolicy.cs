@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
@@ -27,7 +28,7 @@ public sealed record UpdateDeploymentTargetNetworkPolicyRequest(
     [FromRoute] string Id,
     [FromBody] UpdateDeploymentTargetNetworkPolicyBody Body,
     CurrentUser User
-) : IMediatorRequest<UpdateDeploymentTargetNetworkPolicyOutcome>;
+) : IMediatorRequest<UpdateDeploymentTargetNetworkPolicyOutcome>, IPlatformOperation;
 
 public union UpdateDeploymentTargetNetworkPolicyOutcome(
     DeploymentTargetDto,

@@ -18,11 +18,12 @@ using static Pole.Features.StorageProfiles.Application.Common.StorageProfileHttp
 
 namespace Pole.Features.StorageProfiles.Application.Endpoints;
 
+[RequiresTenantPermission(StorageProfilesPermissions.Read)]
 public sealed record GetAvailableStorageProfilesRequest(
     [FromQuery] string ResourceType,
     [FromQuery] string DeploymentTargetId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetAvailableStorageProfilesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetAvailableStorageProfilesOutcome>, ITenantOperation;
 
 public union GetAvailableStorageProfilesOutcome(
     IReadOnlyCollection<StorageProfileDto>,

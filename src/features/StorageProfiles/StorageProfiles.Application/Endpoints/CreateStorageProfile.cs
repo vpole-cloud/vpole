@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
@@ -47,7 +48,7 @@ public sealed record CreateStorageProfileRequestBody(
 public sealed record CreateStorageProfileRequest(
     [FromBody] CreateStorageProfileRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateStorageProfileOutcome>;
+) : IMediatorRequest<CreateStorageProfileOutcome>, IPlatformOperation;
 
 public union CreateStorageProfileOutcome(
     StorageProfileDto,
