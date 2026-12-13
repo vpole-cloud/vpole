@@ -24,5 +24,7 @@ public sealed record PlatformAuditRecord(
     string CorrelationId,
     ImmutableList<AuditSubjectRecord> Subjects,
     AuditActorRecord Actor,
-    ImmutableList<AuditChangeRecord> Changes
+    ImmutableList<AuditChangeRecord> Changes,
+    [property: BsonIgnoreIfNull]
+    AuditRequestContextRecord? RequestContext
 );

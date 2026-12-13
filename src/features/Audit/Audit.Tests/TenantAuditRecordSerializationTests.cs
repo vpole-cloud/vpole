@@ -51,4 +51,31 @@ public sealed class TenantAuditRecordSerializationTests
         Assert.Equal(record.Subjects, restored.Subjects);
         Assert.Equal(record.Changes, restored.Changes);
     }
+
+    [Fact]
+    public void Request_context_is_stored_without_missing_values_and_old_records_read_without_it()
+    {
+        var context = new AuditRequestContextRecord("203.0.113.9", null, "session-1");
+        var record = TenantAuditRecordFactory.Create(
+            AuditTestData.Request([], new AuditUserActor("user-1", null)),
+            AuditTestData.Catalog().Resolve(AuditTestData.ActionId),
+            AuditTestData.Stamp with { RequestContext = context });
+
+        var document = record.ToBsonDocument();
+        var withoutContext = document.DeepClone().AsBsonDocument;
+        withoutContext.Remove("RequestContext");
+
+        Assert.Equal(
+            new BsonDocument { ["ClientAddress"] = "203.0.113.9", ["SessionId"] = "session-1" },
+            document["RequestContext"].AsBsonDocument);
+        Assert.Equal(context, BsonSerializer.Deserialize<TenantAuditRecord>(document).RequestContext);
+        Assert.Null(BsonSerializer.Deserialize<TenantAuditRecord>(withoutContext).RequestContext);
+        Assert.False(
+            TenantAuditRecordFactory.Create(
+                    AuditTestData.Request([], new AuditUserActor("user-1", null)),
+                    AuditTestData.Catalog().Resolve(AuditTestData.ActionId),
+                    AuditTestData.Stamp)
+                .ToBsonDocument()
+                .Contains("RequestContext"));
+    }
 }

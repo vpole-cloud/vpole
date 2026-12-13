@@ -34,7 +34,9 @@ public sealed record TenantAuditRecord(
     AuditActorRecord Actor,
     [property: BsonRepresentation(BsonType.String)]
     AuditRecordVisibility Visibility,
-    ImmutableList<AuditChangeRecord> Changes
+    ImmutableList<AuditChangeRecord> Changes,
+    [property: BsonIgnoreIfNull]
+    AuditRequestContextRecord? RequestContext
 ) : ITenantOwned;
 
 /// <summary>A resource the record describes, with its name and group at the time of the change.</summary>

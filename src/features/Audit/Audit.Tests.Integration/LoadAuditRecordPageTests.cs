@@ -267,6 +267,7 @@ public sealed class LoadAuditRecordPageTests(
             [new AuditSubjectRecord(subjectType, ResourceId, "orders", null)],
             actor ?? new UserAuditActorRecord("user-1", "user@example.test"),
             visibility,
-            ImmutableList<AuditChangeRecord>.Empty);
+            ImmutableList<AuditChangeRecord>.Empty,
+            null);
     }
 }

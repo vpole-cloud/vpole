@@ -13,6 +13,12 @@ public sealed class AuditSettings
 
     /// <summary>How long new records are kept. A changed value applies to records written afterwards.</summary>
     public int RetentionDays { get; set; } = 365;
+
+    /// <summary>
+    ///     Whether records of user and credential actors keep the client address, user agent and session of their
+    ///     request. Off, records hold nothing beyond the change, its actor and its trace.
+    /// </summary>
+    public bool RecordRequestContext { get; set; } = true;
 }
 
 public sealed class AuditSettingsValidator : IValidateOptions<AuditSettings>

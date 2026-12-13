@@ -72,7 +72,8 @@ public sealed class PlatformAuditRecordReadApiTests(
                     [new AuditSubjectRecord("pole/web-service", ObjectId.GenerateNewId().ToString(), "orders", null)],
                     new UserAuditActorRecord("user-1", null),
                     AuditRecordVisibility.ResourceReaders,
-                    []));
+                    [],
+                    null));
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
 
         var page = (await Client.GetFromJsonAsync<PlatformAuditRecordPage>(PlatformHistory))!;
@@ -126,7 +127,9 @@ public sealed class PlatformAuditRecordReadApiTests(
         return records;
     }
 
-    private static PlatformAuditRecord Record(DateTime occurredAtUtc) => new(
+    private static PlatformAuditRecord Record(
+        DateTime occurredAtUtc,
+        AuditRequestContextRecord? requestContext = null) => new(
         ObjectId.GenerateNewId().ToString(),
         "pole/deployment-target.updated",
         new DateTime(occurredAtUtc.Ticks - occurredAtUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc),
@@ -135,5 +138,6 @@ public sealed class PlatformAuditRecordReadApiTests(
         "correlation",
         [new AuditSubjectRecord("pole/deployment-target", ObjectId.GenerateNewId().ToString(), "lab", null)],
         new UserAuditActorRecord("admin-1", "admin@example.test"),
-        ImmutableList<AuditChangeRecord>.Empty);
+        ImmutableList<AuditChangeRecord>.Empty,
+        requestContext);
 }

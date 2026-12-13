@@ -38,6 +38,8 @@ public static class AuditFeatureRegistration
             .GetRequiredService<IOptions<AuditSettings>>()
             .Value);
         services.TryAddSingleton(TimeProvider.System);
+        services.AddHttpContextAccessor();
+        services.TryAddSingleton<AuditRequestContextReader>();
         services.TryAddSingleton<TenantAuditActionCatalog>();
         services.TryAddSingleton(serviceProvider => serviceProvider
             .GetRequiredService<IMongoDatabase>()

@@ -243,7 +243,11 @@ public sealed class AuditRecordReadApiTests(
         Assert.Equal(code, json.RootElement.GetProperty("code").GetString());
     }
 
-    private TenantAuditRecord Record(DateTime occurredAtUtc, AuditRecordVisibility visibility, string? tenantId = null) =>
+    private TenantAuditRecord Record(
+        DateTime occurredAtUtc,
+        AuditRecordVisibility visibility,
+        string? tenantId = null,
+        AuditRequestContextRecord? requestContext = null) =>
         new(
             ObjectId.GenerateNewId().ToString(),
             tenantId ?? Data.TenantId,
@@ -255,5 +259,6 @@ public sealed class AuditRecordReadApiTests(
             [new AuditSubjectRecord(ResourceType, ResourceId, "orders", null)],
             new UserAuditActorRecord("user-1", "user@example.test"),
             visibility,
-            ImmutableList<AuditChangeRecord>.Empty);
+            ImmutableList<AuditChangeRecord>.Empty,
+            requestContext);
 }

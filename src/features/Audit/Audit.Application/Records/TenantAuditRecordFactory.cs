@@ -27,6 +27,7 @@ internal static class TenantAuditRecordFactory
             AuditRecordParts.Subjects(request.Subjects, action),
             AuditRecordParts.Actor(request.Actor, action),
             action.Visibility,
-            AuditRecordParts.Changes(request.Changes, action));
+            AuditRecordParts.Changes(request.Changes, action),
+            stamp.RequestContext);
     }
 }
