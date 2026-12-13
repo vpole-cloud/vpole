@@ -56,5 +56,6 @@ internal static class AuditTestData
         new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc),
         new DateTime(2027, 12, 9, 10, 0, 0, DateTimeKind.Utc),
         "0af7651916cd43dd8448eb211c80319c",
-        "corr-1");
+        "corr-1",
+        null);
 }

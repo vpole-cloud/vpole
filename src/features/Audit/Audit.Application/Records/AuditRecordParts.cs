@@ -13,7 +13,7 @@ internal sealed record AuditRecordStamp(
     DateTime ExpiresAtUtc,
     string TraceId,
     string CorrelationId,
-    AuditRequestContextRecord? RequestContext = null
+    AuditRequestContextRecord? RequestContext
 );
 
 /// <summary>

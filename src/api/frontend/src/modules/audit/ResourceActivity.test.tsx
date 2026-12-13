@@ -165,6 +165,13 @@ it('shows where a request came from and credits the network data sources', async
                 attributionUrl: 'https://db-ip.com',
               },
               {
+                provider: 'DB-IP',
+                database: 'DBIP-ASN-Lite',
+                builtAtUtc: '2026-12-01T00:00:00Z',
+                attribution: 'IP Geolocation by DB-IP',
+                attributionUrl: 'https://db-ip.com',
+              },
+              {
                 provider: 'Local',
                 database: 'asn',
                 builtAtUtc: '2026-12-01T00:00:00Z',

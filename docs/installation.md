@@ -93,7 +93,8 @@ or CIDR networks, for example in `appsettings.json` or with the environment vari
 
 vPole then reads the client from `X-Forwarded-For`, walking back only through listed proxies, so a
 client cannot choose its recorded address. Without entries, the connection's address is used and
-forwarded headers are ignored. An invalid entry stops vPole at startup. List only addresses that
+forwarded headers are ignored. An invalid entry stops vPole at startup, including a network with
+host bits set: write `10.42.0.0/16`, not `10.42.0.7/16`. List only addresses that
 belong to your proxies: any listed address can name any client.
 
 ## 4. Create the encryption key
@@ -166,7 +167,8 @@ over the old one; vPole reads a changed file again. List databases in priority o
 
 `Format` is `geoip2` for MaxMind and DB-IP files and `ipinfo` for IPinfo files. The console shows
 `Attribution`, linked to `AttributionUrl`, next to the data each database supplied, so set them
-to the credit your provider's licence asks for. Free databases commonly used, as their terms read
+to the credit your provider's licence asks for. `Path` may be a symbolic link, such as a file in a
+mounted Kubernetes volume: vPole notices when its target changes. Free databases commonly used, as their terms read
 when this guide was written (check the current terms yourself; this is not legal advice):
 
 - **DB-IP Lite** (country, city and ASN files): CC BY 4.0, no account. The licence asks for a
@@ -174,9 +176,9 @@ when this guide was written (check the current terms yourself; this is not legal
 - **MaxMind GeoLite2** (country, city and ASN files): a free account and licence key, under the
   GeoLite2 End User License Agreement, which forbids redistributing the files. Read it for the
   attribution it asks for.
-- **IPinfo Lite** (country and ASN in one file): a free token. The data is offered under
-  CC BY-SA 4.0 with the attribution "IP address data powered by IPinfo", but IPinfo's terms of
-  service also limit its use in products provided to others. Read them before using it.
+- **IPinfo Lite** (country and ASN in one file): a free account token. IPinfo describes the data
+  as free for commercial and non-commercial use with the attribution "IP address data is powered
+  by IPinfo"; its general terms of service also apply, so read both.
 
 Lookups are local: vPole sends no address to the provider.
 

@@ -184,7 +184,8 @@ Actors are a closed hierarchy:
 ## What is stored
 
 A record holds the tenant, action, time, trace and correlation IDs, subjects, actor, visibility,
-changes and, for user and credential actors, the [request context](#request-context). Values are short display strings, capped at 512 characters; a longer value is
+changes and, for user and credential actors, the
+[request context](#request-context). Values are short display strings, capped at 512 characters; a longer value is
 reduced to its field name. Secret values, environment variable names and values, raw tokens and
 request bodies are never stored: features record such fields by name only.
 
@@ -238,8 +239,9 @@ the files change. A database that adds no attribute is not a source. Values are 
 most 128 characters.
 
 Private, loopback, link-local, shared (`100.64.0.0/10`), documentation, benchmarking and multicast
-addresses are not looked up. A file is read again when its size or modification time changes;
-replace it atomically (write a new file, then rename it over the old one). A missing or unreadable
+addresses are not looked up. A file is read again when its size or modification time changes,
+following symbolic links to their target; replace it atomically (write a new file, then rename it
+over the old one). A missing or unreadable
 file, and a failed lookup, are logged as warnings: the record is written with the attributes from
 the databases that answered, or none, and the change is never blocked. Files are read into memory.
 

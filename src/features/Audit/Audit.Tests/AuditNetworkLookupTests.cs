@@ -148,6 +148,22 @@ public sealed class AuditNetworkLookupTests : IDisposable
     }
 
     [Fact]
+    public void A_file_behind_a_symbolic_link_is_read_again_when_its_target_changes()
+    {
+        var target = Database("target.mmdb", "v1", ("81.2.69.0/24", Map(("country_code", "GB"))));
+        var link = Path.Combine(_directory, "current.mmdb");
+        File.CreateSymbolicLink(link, target);
+        var lookup = Lookup(Settings(link, AuditNetworkDatabaseFormat.IpInfo, "Test"));
+        var address = IPAddress.Parse("81.2.69.7");
+        Assert.Equal("GB", lookup.Find(address)?.Attributes.Single().Value);
+
+        Database("target.mmdb", "v2", ("81.2.69.0/24", Map(("country_code", "IE"))));
+        File.SetLastWriteTimeUtc(target, DateTime.UtcNow.AddMinutes(1));
+
+        Assert.Equal("IE", lookup.Find(address)?.Attributes.Single().Value);
+    }
+
+    [Fact]
     public void Without_databases_nothing_is_looked_up() =>
         Assert.Null(Lookup().Find(IPAddress.Parse("81.2.69.7")));
 
@@ -167,6 +183,22 @@ public sealed class AuditNetworkLookupTests : IDisposable
         var name = attributes.Single(item => item.Name == AuditNetworkAttributes.AsName).Value;
         Assert.Equal(AuditNetworkLookup.MaximumValueLength, name.Length);
         Assert.StartsWith("Name nnn", name, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_value_is_never_shortened_inside_a_character()
+    {
+        var path = Database(
+            "emoji.mmdb",
+            "test",
+            ("81.2.69.0/24", Map(("as_name", new string('a', AuditNetworkLookup.MaximumValueLength - 1) + "😀"))));
+
+        var name = Lookup(Settings(path, AuditNetworkDatabaseFormat.IpInfo, "Test"))
+            .Find(IPAddress.Parse("81.2.69.7"))!
+            .Attributes.Single()
+            .Value;
+
+        Assert.Equal(new string('a', AuditNetworkLookup.MaximumValueLength - 1), name);
     }
 
     internal static Dictionary<string, object> GeoIp2City(string city) => Map(

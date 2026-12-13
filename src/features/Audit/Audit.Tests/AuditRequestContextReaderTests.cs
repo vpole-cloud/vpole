@@ -4,6 +4,8 @@
 using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application;
 using Pole.Features.Audit.Application.Network;
@@ -84,6 +86,28 @@ public sealed class AuditRequestContextReaderTests
         Assert.Equal(AuditRequestContextReader.UserAgentMaximumLength, record.UserAgent!.Length);
         Assert.StartsWith("Agent/xxx", record.UserAgent, StringComparison.Ordinal);
         Assert.Equal(AuditRequestContextReader.SessionIdMaximumLength, record.SessionId!.Length);
+    }
+
+    [Theory]
+    [InlineData(255, "😀", 255)]
+    [InlineData(254, "😀", 256)]
+    [InlineData(255, "\ud83d", 256)]
+    public void A_user_agent_is_shortened_between_characters_and_always_stored(
+        int prefixLength,
+        string ending,
+        int expectedLength)
+    {
+        var context = Request(userAgent: new string('a', prefixLength) + ending + "tail");
+
+        var record = TenantAuditRecordFactory.Create(
+            AuditTestData.Request([], Token),
+            AuditTestData.Catalog().Resolve(AuditTestData.ActionId),
+            AuditTestData.Stamp with { RequestContext = Reader(context).Read(Token) });
+
+        Assert.Equal(expectedLength, record.RequestContext!.UserAgent!.Length);
+        Assert.Equal(
+            record.RequestContext.UserAgent,
+            BsonSerializer.Deserialize<TenantAuditRecord>(record.ToBson()).RequestContext!.UserAgent);
     }
 
     [Fact]

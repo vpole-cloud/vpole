@@ -17,6 +17,7 @@ import {
   resourceTypeLabel,
 } from './labels'
 import type {
+  AuditNetworkSource,
   AuditPageResult,
   AuditRecord,
   AuditRequestContext,
@@ -174,14 +175,12 @@ function RequestContextDetail({ context }: { context: AuditRequestContext }) {
       {network && network.sources.length > 0 && (
         <p className="field__hint">
           Network data:{' '}
-          {network.sources.map((source, index) => {
-            const label = networkSourceLabel(source)
-            const url = networkSourceUrl(source)
+          {credits(network.sources).map(({ source, label, url }, index) => {
             const title = `${source.provider}, ${source.database}, built ${new Date(
               source.builtAtUtc,
             ).toLocaleDateString()}`
             return (
-              <span key={`${source.provider}:${source.database}`}>
+              <span key={index}>
                 {index > 0 && ', '}
                 {url ? (
                   <a href={url} target="_blank" rel="noopener noreferrer" title={title}>
@@ -197,4 +196,17 @@ function RequestContextDetail({ context }: { context: AuditRequestContext }) {
       )}
     </div>
   )
+}
+
+/** One credit per distinct text and link: several files of one provider ask for the same credit. */
+function credits(sources: AuditNetworkSource[]) {
+  const seen = new Set<string>()
+  return sources
+    .map((source) => ({ source, label: networkSourceLabel(source), url: networkSourceUrl(source) }))
+    .filter(({ label, url }) => {
+      const key = `${label}\n${url ?? ''}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
 }

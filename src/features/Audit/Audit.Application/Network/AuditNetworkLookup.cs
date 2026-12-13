@@ -102,7 +102,7 @@ internal sealed class AuditNetworkLookup(
 
         public Reader? Current(ILogger logger)
         {
-            var file = new FileInfo(Settings.Path);
+            var file = Target(new FileInfo(Settings.Path));
             var lastWriteUtc = file.Exists ? file.LastWriteTimeUtc : DateTime.MinValue;
             var length = file.Exists ? file.Length : -1;
             if (Volatile.Read(ref _state) is { } known && known.Is(lastWriteUtc, length))
@@ -113,6 +113,26 @@ internal sealed class AuditNetworkLookup(
                 if (_state is not { } current || !current.Is(lastWriteUtc, length))
                     Volatile.Write(ref _state, new State(lastWriteUtc, length, Load(file, logger) ?? _state?.Reader));
                 return _state.Reader;
+            }
+        }
+
+        /// <summary>
+        ///     The file a symbolic link finally points to, so that a changed target, such as a Kubernetes volume
+        ///     whose <c>..data</c> link is swapped, is noticed although the link itself does not change.
+        /// </summary>
+        private static FileInfo Target(FileInfo file)
+        {
+            try
+            {
+                return file.LinkTarget is not null &&
+                       file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target
+                    ? target
+                    : file;
+            }
+            catch (IOException)
+            {
+                // A link loop or an unreadable link: the link's own state still notices a replaced link.
+                return file;
             }
         }
 
