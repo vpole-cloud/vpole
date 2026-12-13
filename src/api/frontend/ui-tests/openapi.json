@@ -9359,6 +9359,15 @@
       "get": {
         "tags": ["postgres"],
         "operationId": "GetSupportedPostgresVersions",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
