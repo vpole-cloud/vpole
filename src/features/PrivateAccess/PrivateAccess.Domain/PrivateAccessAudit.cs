@@ -16,6 +16,7 @@ public sealed record PrivateAccessAudit(
     string? SessionId,
     string ActorUserId,
     DateTime AtUtc,
+    DateTime ExpiresAtUtc,
     PrivateAccessAuditState State
 ) : ITenantOwned;
 
@@ -27,6 +28,7 @@ public static class PrivateAccessAuditFactory
         string? sessionId,
         string actorUserId,
         DateTime atUtc,
+        DateTime expiresAtUtc,
         PrivateAccessAuditState state)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
@@ -35,6 +37,8 @@ public static class PrivateAccessAuditFactory
         ArgumentNullException.ThrowIfNull(state);
         if (atUtc.Kind != DateTimeKind.Utc)
             throw new ArgumentException("Audit time must be UTC.", nameof(atUtc));
+        if (expiresAtUtc.Kind != DateTimeKind.Utc || expiresAtUtc <= atUtc)
+            throw new ArgumentException("Audit expiry must be a UTC time after the record.", nameof(expiresAtUtc));
         // Only a refused session issue has no session yet.
         var requiresSession = state is not PrivateAccessSessionIssueDeniedAudit;
         if (requiresSession == string.IsNullOrWhiteSpace(sessionId))
@@ -47,6 +51,7 @@ public static class PrivateAccessAuditFactory
             sessionId,
             actorUserId,
             atUtc,
+            expiresAtUtc,
             state);
     }
 }

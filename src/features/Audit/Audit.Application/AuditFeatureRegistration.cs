@@ -39,6 +39,11 @@ public static class AuditFeatureRegistration
             .GetRequiredService<IOptions<AuditSettings>>()
             .Value);
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<AuditRecordExpiry>(serviceProvider =>
+        {
+            var retentionDays = serviceProvider.GetRequiredService<AuditSettings>().RetentionDays;
+            return occurredAtUtc => occurredAtUtc.AddDays(retentionDays);
+        });
         services.AddLogging();
         services.AddHttpContextAccessor();
         services.TryAddSingleton<AuditNetworkLookup>();

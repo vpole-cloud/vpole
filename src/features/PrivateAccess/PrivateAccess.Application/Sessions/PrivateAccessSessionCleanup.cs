@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.PrivateAccess.Application.Mongo;
 using Pole.Features.PrivateAccess.Contracts;
@@ -21,7 +22,8 @@ internal sealed class MongoPrivateAccessSessionCleanup(
     IMongoCollection<PrivateAccessAudit> audit,
     ApplyDeploymentTargetReferenceChanges targetReferences,
     MongoRunTransaction transactions,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    AuditRecordExpiry auditExpiry
 )
 {
     public async Task<IReadOnlyList<PrivateAccessSessionCleanupSnapshot>> LoadPageAsync(
@@ -97,6 +99,7 @@ internal sealed class MongoPrivateAccessSessionCleanup(
                                 current.Id,
                                 current.SubjectUserId,
                                 nowUtc,
+                                auditExpiry(nowUtc),
                                 new PrivateAccessCleanupClaimedAudit()),
                             cancellationToken: ct);
                     return transaction.Commit(new PrivateAccessCleanupClaim(ToSnapshot(current)));
@@ -158,6 +161,7 @@ internal sealed class MongoPrivateAccessSessionCleanup(
                         current.Id,
                         current.SubjectUserId,
                         now,
+                        auditExpiry(now),
                         new PrivateAccessCleanupCompletedAudit()),
                     cancellationToken: ct);
                 return transaction.Commit(

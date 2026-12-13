@@ -21,6 +21,7 @@ using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Domain;
+using Pole.Features.PrivateAccess.Migrations;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -326,8 +327,25 @@ public sealed class GrantPersistenceTests(
         Assert.Contains(audit, item => item.State is PrivateAccessSessionStartedAudit);
         Assert.Contains(audit, item => item.State is PrivateAccessSessionClosedAudit);
         Assert.All(audit, item => Assert.DoesNotContain(issued.Ticket, item.ToBson().ToJson()));
+        // Session records follow the audit log's retention (Audit:RetentionDays, 365 by default).
+        Assert.All(audit, item => Assert.Equal(TimeSpan.FromDays(365), item.ExpiresAtUtc - item.AtUtc));
         // Session issue, redemption, renewal and closure stay in the session audit only.
         Assert.Equal(tenantRecords, await Fixture.Database.TenantAuditRecords().CountDocumentsAsync(_ => true));
+    }
+
+    [Fact]
+    public async Task SessionAudit_ExpiresThroughTheProductionTtlIndex()
+    {
+        await Fixture.PrepareAsync();
+
+        var expiryIndex = (await Fixture.Database
+                .GetCollection<BsonDocument>(PrivateAccessAuditExpiryMigration.CollectionName)
+                .Indexes.List()
+                .ToListAsync())
+            .Single(index => index["name"] == PrivateAccessAuditExpiryMigration.ExpiryIndexName);
+
+        Assert.Equal(new BsonDocument("ExpiresAtUtc", 1), expiryIndex["key"].AsBsonDocument);
+        Assert.Equal(0, expiryIndex["expireAfterSeconds"].ToInt32());
     }
 
     [Fact]

@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.PrivateAccess.Application.Admission;
 using Pole.Features.PrivateAccess.Application.Common;
 using Pole.Features.PrivateAccess.Application.Mongo;
@@ -17,7 +18,8 @@ internal sealed class MongoPrivateAccessSessionAdmission(
     IMongoCollection<PrivateAccessAudit> audit,
     PrivateAccessAdmission admission,
     MongoRunTransaction transactions,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    AuditRecordExpiry auditExpiry
 )
 {
     public async Task<PrivateAccessTicketRoute?> LocateAsync(
@@ -277,6 +279,7 @@ internal sealed class MongoPrivateAccessSessionAdmission(
             current.Id,
             current.SubjectUserId,
             now,
+            auditExpiry(now),
             state),
         cancellationToken: cancellationToken);
 }

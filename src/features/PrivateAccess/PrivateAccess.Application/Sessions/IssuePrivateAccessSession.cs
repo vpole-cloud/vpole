@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
@@ -59,7 +60,8 @@ internal sealed class MongoIssuePrivateAccessSession(
     PrivateAccessAdmission admission,
     ApplyDeploymentTargetReferenceChanges targetReferences,
     StoreOutboxWrites storeOutboxWrites,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    AuditRecordExpiry auditExpiry
 )
 {
     public Task<IssuePrivateAccessSessionOutcome> InvokeAsync(
@@ -203,6 +205,7 @@ internal sealed class MongoIssuePrivateAccessSession(
                     accessSession.Id,
                     subjectUserId,
                     now,
+                    auditExpiry(now),
                     new PrivateAccessSessionIssuedAudit()),
                 cancellationToken: ct);
             await storeOutboxWrites(
@@ -231,6 +234,7 @@ internal sealed class MongoIssuePrivateAccessSession(
                         null,
                         subjectUserId,
                         now,
+                        auditExpiry(now),
                         new PrivateAccessSessionIssueDeniedAudit(reason)),
                     cancellationToken: ct);
                 return transaction.Commit(denied);

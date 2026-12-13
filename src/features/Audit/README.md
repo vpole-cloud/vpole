@@ -131,7 +131,9 @@ repeated acceptance and the realtime session, invitation preview and onboarding 
 nothing. A grant record names the target resource (by its ID once no longer registered) and then
 the grant, named by its endpoint; the granted user is stored by ID. Revoking a revoked grant
 records nothing. Private Access session issue, redemption, closure and cleanup stay in the
-feature's own `PrivateAccessAudit` records.
+feature's own `PrivateAccessAudit` records. They expire with the same retention as audit records:
+Audit exposes `AuditRecordExpiry` in its contracts, and a TTL index removes them at
+`ExpiresAtUtc`.
 
 GitOps sources requested through the API are recorded with `ResourceReaders` visibility:
 
@@ -193,7 +195,9 @@ Actor emails are copied into the record and stay visible to its readers until th
 expires, even if the user later changes their address or leaves the tenant.
 
 Records expire through a TTL index on `ExpiresAtUtc`. `Audit:RetentionDays` sets the retention
-(default 365, allowed 1–3650) and applies to records written after the change. Records outlive
+(default 365, allowed 1–3650) and applies to records written after the change. Features that keep
+their own audit trail, such as Private Access sessions, use the same retention through
+`AuditRecordExpiry`. Records outlive
 the resources they describe, and they also outlive a deleted tenant until they expire: the
 history is what explains who changed or removed it.
 

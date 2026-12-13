@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Contracts;
 using Xunit;
 
 namespace Pole.Features.Audit.Tests;
@@ -103,6 +104,17 @@ public sealed class AuditSettingsTests
         Assert.Contains(
             "Audit:Network:Databases:1:Path '/nonexistent/pole-audit.mmdb' does not name a readable file.",
             error.Message);
+    }
+
+    [Fact]
+    public void Records_of_other_audit_trails_expire_with_the_audit_retention()
+    {
+        using var services = Build(new Dictionary<string, string?> { ["Audit:RetentionDays"] = "30" });
+        var occurred = new DateTime(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc);
+
+        var expiry = services.GetRequiredService<AuditRecordExpiry>();
+
+        Assert.Equal(occurred.AddDays(30), expiry(occurred));
     }
 
     private static ServiceProvider Build(Dictionary<string, string?> values)
