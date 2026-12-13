@@ -80,6 +80,22 @@ These steps are only needed when workloads should be reachable from the internet
 The bootstrap settings are read only while no deployment target exists. After the first start,
 MongoDB is the source of truth. Change the target through the platform API instead.
 
+### Proxies in front of vPole
+
+When the vPole API is reached through a reverse proxy or an ingress, list the proxy addresses so
+that audit records name the client and not the proxy. Set `Network:TrustedProxies` to IP addresses
+or CIDR networks, for example in `appsettings.json` or with the environment variables
+`Network__TrustedProxies__0=10.42.0.0/16`:
+
+```json
+{ "Network": { "TrustedProxies": ["10.42.0.0/16"] } }
+```
+
+vPole then reads the client from `X-Forwarded-For`, walking back only through listed proxies, so a
+client cannot choose its recorded address. Without entries, the connection's address is used and
+forwarded headers are ignored. An invalid entry stops vPole at startup. List only addresses that
+belong to your proxies: any listed address can name any client.
+
 ## 4. Create the encryption key
 
 vPole encrypts secrets and stored credentials with a key that you create and back up. It never
