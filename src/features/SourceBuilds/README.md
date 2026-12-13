@@ -7,6 +7,11 @@ application branch once, then persists the immutable SHA, executable Dockerfile,
 repository revisions, and a monotonic build generation. Repository identity does not contain analyzer
 candidates or recipes; analysis is an optional authoring aid.
 
+Configurations and builds follow the WebService they build for. Reading configurations and jobs
+requires `pole/source-builds.read` and reading build logs `pole/source-builds.logs.read` (Viewer and
+above). Creating or changing a configuration and starting a build require `pole/source-builds.write`;
+deleting a configuration requires `pole/source-builds.delete` (Member and above).
+
 Configurations have immutable tenant-unique technical names. Recipe updates require the expected
 revision. A no-op creates no revision or event, and GitOps reconciliation never schedules a build.
 Git-owned recipe changes go through the managing source. WebServices explicitly select build image
@@ -92,7 +97,7 @@ interrupted capture does not schedule jobs. Execution recovery uses its separate
 the retained output prefix rather than overwriting a closed capture. Storage failure leaves
 an explicit unavailable/interrupted prefix and does not change build outcome or block pipe drainage.
 
-Tenant readers use `GET /api/v1/source-build-jobs/{id}/logs?webServiceId={id}&afterSequence={n}`.
+Log readers use `GET /api/v1/source-build-jobs/{id}/logs?webServiceId={id}&afterSequence={n}`.
 The persisted job verifies resource ownership, so history remains readable after configuration or
 WebService deletion. A response contains at most 32 entries and 64 KiB of text, stable next/last
 sequences, capture state, retention and truncation. Ahead cursors return 400; callers never silently

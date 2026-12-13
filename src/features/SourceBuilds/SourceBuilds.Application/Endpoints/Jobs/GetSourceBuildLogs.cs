@@ -18,12 +18,13 @@ using Pole.Validation;
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Jobs;
 
+[RequiresTenantPermission(SourceBuildsPermissions.LogsRead)]
 public sealed record GetSourceBuildLogsRequest(
     [FromRoute] string BuildJobId,
     [FromQuery] string WebServiceId,
     [FromTenantHeader] string TenantId,
     [FromQuery] long AfterSequence = 0
-) : IMediatorRequest<GetSourceBuildLogsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSourceBuildLogsOutcome>, ITenantOperation;
 
 public sealed record SourceBuildLogEntryDto(
     long Sequence,

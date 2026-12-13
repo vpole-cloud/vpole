@@ -119,9 +119,13 @@ WebService cannot be deleted before a supported lifecycle transition.
 
 ## Source API
 
-All source routes use bearer authentication and `X-Pole-Tenant-ID`. Viewer can read;
-Member/Admin/Owner can write, with existing platform-admin behavior preserved. Foreign sources
-and runs return not-found. Tenant/user authority comes from the server, never the body.
+All source routes use bearer authentication and `X-Pole-Tenant-ID`. Reads require
+`pole/gitops.read` (Viewer and above). Every mutation, including creating, changing, syncing,
+retrying, pausing, resuming and deleting a source and creating or confirming a lifecycle preview,
+requires `pole/gitops.manage` (Admin and Owner): workers apply declarations with server authority,
+so managing a source grants tenant-wide write power. Platform administrators have no tenant
+access. Foreign sources and runs return not-found. Tenant/user authority comes from the server,
+never the body.
 
 Under `/api/v1/gitops/sources`:
 

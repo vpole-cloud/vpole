@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
 using Pole.Features.GitOps.Application.Inventory;
@@ -27,6 +28,7 @@ public static class GitOpsFeature
 {
     public static IServiceCollection AddGitOpsFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(GitOpsPermissions.Set);
         services.ConfigureHttpJsonOptions(options =>
             options.SerializerOptions.AllowOutOfOrderMetadataProperties = true);
         services.AddSingleton(sp => sp.GetRequiredService<IMongoDatabase>()

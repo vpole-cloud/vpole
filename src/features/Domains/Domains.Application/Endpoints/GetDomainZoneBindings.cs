@@ -42,12 +42,13 @@ public static class GetDomainZoneBindings
     }
 }
 
+[RequiresTenantPermission(DomainsPermissions.Read)]
 public sealed record GetDomainZoneBindingsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 50
-) : IMediatorRequest<GetDomainZoneBindingsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetDomainZoneBindingsOutcome>, ITenantOperation;
 
 public sealed record DomainZoneBindingUsage(
     HostnameBindingSnapshot Binding,

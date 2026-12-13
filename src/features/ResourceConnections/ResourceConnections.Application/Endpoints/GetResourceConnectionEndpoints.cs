@@ -21,13 +21,14 @@ using static Pole.Features.ResourceConnections.Application.ResourceConnectionHtt
 
 namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceConnectionsPermissions.Read)]
 public sealed record GetResourceConnectionEndpointsRequest(
     [FromQuery] string ResourceType,
     [FromQuery] string ResourceId,
     [FromTenantHeader] string TenantId,
     [FromQuery] string? SourceResourceType = null,
     [FromQuery] string? SourceResourceId = null
-) : IMediatorRequest<GetResourceConnectionEndpointsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceConnectionEndpointsOutcome>, ITenantOperation;
 
 public sealed record ConnectionEndpointMetadata(
     string Id,

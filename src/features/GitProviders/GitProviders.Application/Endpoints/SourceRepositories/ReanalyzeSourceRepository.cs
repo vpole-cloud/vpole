@@ -17,10 +17,11 @@ using static Pole.Features.GitProviders.Application.Common.GitProviderHttpMappin
 
 namespace Pole.Features.GitProviders.Application.Endpoints.SourceRepositories;
 
+[RequiresTenantPermission(GitProvidersPermissions.Read)]
 public sealed record ReanalyzeSourceRepositoryRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ReanalyzeSourceRepositoryOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<ReanalyzeSourceRepositoryOutcome>, ITenantOperation;
 
 public union ReanalyzeSourceRepositoryOutcome(
     RepositoryAnalysisDto,

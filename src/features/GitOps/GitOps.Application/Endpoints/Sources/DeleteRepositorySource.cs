@@ -15,12 +15,13 @@ using Pole.Validation;
 
 namespace Pole.Features.GitOps.Application.Endpoints.Sources;
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record DeleteRepositorySourceRequest(
     [FromRoute] string Id,
     [FromQuery] long ExpectedRevision,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteRepositorySourceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteRepositorySourceOutcome>, ITenantOperation;
 
 public union DeleteRepositorySourceOutcome(
     GitSourceDeletionRecorded,

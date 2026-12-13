@@ -18,13 +18,14 @@ using static Pole.Features.GitProviders.Application.Common.GitProviderHttpMappin
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Repositories;
 
+[RequiresTenantPermission(GitProvidersPermissions.Read)]
 public sealed record GetProviderBranchesRequest(
     [FromRoute] string ConnectionId,
     [FromRoute] string RepositoryId,
     [FromTenantHeader] string TenantId,
     [FromQuery] int Page = 1,
     [FromQuery] int PageSize = 100
-) : IMediatorRequest<GetProviderBranchesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetProviderBranchesOutcome>, ITenantOperation;
 
 public union GetProviderBranchesOutcome(
     ProviderPage<ProviderBranchDto>,

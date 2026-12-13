@@ -20,11 +20,12 @@ using static Pole.Features.GitProviders.Application.Common.GitProviderHttpMappin
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Connections;
 
+[RequiresTenantPermission(GitProvidersPermissions.Manage)]
 public sealed record BeginGitHubInstallationRequest(
     [FromBody] BeginGitHubInstallationBody Body,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
-) : IMediatorRequest<BeginGitHubInstallationOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<BeginGitHubInstallationOutcome>, ITenantOperation;
 
 public sealed record BeginGitHubInstallationBody(
     string TechnicalName

@@ -13,9 +13,10 @@ using Pole.Mediator;
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Read)]
 public sealed record GetSourceBuildConfigurationsRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSourceBuildConfigurationsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSourceBuildConfigurationsOutcome>, ITenantOperation;
 
 public union GetSourceBuildConfigurationsOutcome(IReadOnlyList<SourceBuildConfigurationDto>);
 

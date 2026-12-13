@@ -22,12 +22,13 @@ public sealed record ResumeRepositorySourceBody(
     long ExpectedRevision
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record ResumeRepositorySourceRequest(
     [FromBody] ResumeRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<ResumeRepositorySourceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<ResumeRepositorySourceOutcome>, ITenantOperation;
 
 public union ResumeRepositorySourceOutcome(
     RepositorySourceView,

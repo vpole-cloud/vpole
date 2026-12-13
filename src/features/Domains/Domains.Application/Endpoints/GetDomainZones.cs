@@ -34,10 +34,11 @@ public static class GetDomainZones
     }
 }
 
+[RequiresTenantPermission(DomainsPermissions.Read)]
 public sealed record GetDomainZonesRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? DeploymentTargetId
-) : IMediatorRequest<GetDomainZonesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetDomainZonesOutcome>, ITenantOperation;
 
 public union GetDomainZonesOutcome(IReadOnlyList<DomainZoneDto>);
 

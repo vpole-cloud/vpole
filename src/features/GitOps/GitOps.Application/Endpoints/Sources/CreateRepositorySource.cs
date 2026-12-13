@@ -31,11 +31,12 @@ public sealed record CreateRepositorySourceBody(
     GitPrunePolicy Prune = GitPrunePolicy.Retain
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record CreateRepositorySourceRequest(
     [FromBody] CreateRepositorySourceBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateRepositorySourceOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateRepositorySourceOutcome>, ITenantOperation;
 
 public union CreateRepositorySourceOutcome(
     RepositorySourceView,

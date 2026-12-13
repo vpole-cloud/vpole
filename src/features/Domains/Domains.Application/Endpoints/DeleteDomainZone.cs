@@ -46,11 +46,12 @@ public static class DeleteDomainZone
     };
 }
 
+[RequiresTenantPermission(DomainsPermissions.Delete)]
 public sealed record DeleteDomainZoneRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteDomainZoneOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteDomainZoneOutcome>, ITenantOperation;
 
 public union DeleteDomainZoneOutcome(
     ManagedDomainZoneDeleted,

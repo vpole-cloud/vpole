@@ -104,11 +104,12 @@ public sealed class ResourceChangesRemovalJsonConverter : JsonStringEnumConverte
     }
 }
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record CreateLifecyclePreviewRequest(
     [FromRoute] string Id,
     [FromBody] CreateRepositoryPreviewBody Body,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<CreateLifecyclePreviewOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<CreateLifecyclePreviewOutcome>, ITenantOperation;
 
 public union CreateLifecyclePreviewOutcome(
     LifecyclePreviewView,

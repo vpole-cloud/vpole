@@ -29,11 +29,12 @@ public sealed record CreateResourceConnectionBody(
     string EndpointId
 );
 
+[RequiresTenantPermission(ResourceConnectionsPermissions.Write)]
 public sealed record CreateResourceConnectionRequest(
     [FromBody] CreateResourceConnectionBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateResourceConnectionOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateResourceConnectionOutcome>, ITenantOperation;
 
 public sealed record CreateResourceConnectionResponse(
     string Id,

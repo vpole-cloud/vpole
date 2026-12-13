@@ -12,9 +12,10 @@ using Pole.Mediator;
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Connections;
 
+[RequiresTenantPermission(GitProvidersPermissions.Read)]
 public sealed record GetGitProviderConnectionsRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetGitProviderConnectionsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetGitProviderConnectionsOutcome>, ITenantOperation;
 
 public union GetGitProviderConnectionsOutcome(IReadOnlyList<GitProviderConnectionDto>);
 

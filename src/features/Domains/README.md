@@ -16,7 +16,12 @@ resource revision, and the outbox-visible desired-state mutation commit or roll 
 Domains does not reference workload application modules; ownership is represented by
 `ResourceTypeId`, logical resource ID, and physical deployment ID.
 
-The tenant-read `GET /api/v1/domain-zones/{id}/bindings` API returns a bounded page of reservations
+Domain zones are tenant-wide. Reading zones and their reservations requires `pole/domains.read`
+(Viewer and above); creating a managed zone requires `pole/domains.write` and deleting one
+`pole/domains.delete` (Member and above). Hostname bindings are attached and detached through their
+workload's operations and permissions.
+
+The `GET /api/v1/domain-zones/{id}/bindings` API returns a bounded page of reservations
 with generic registered-resource names, group IDs and exact persisted deployment apply state.
 Zone and binding reads are tenant-filtered; missing registration or placement remains visibly
 unavailable. Provider-owned ResourceGroups and ResourceDeployments read contracts supply that

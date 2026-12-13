@@ -100,7 +100,8 @@ GitProviders and SourceBuilds endpoints. Build output cannot mutate Git-owned de
 ## Source API
 
 All routes are under the existing authenticated tenant-context `/api/v1/gitops/sources` root.
-Use normal tenant read/write authorization; input cannot elevate authority. Repository permissions
+Reads require `pole/gitops.read`; every mutation requires `pole/gitops.manage` (Admin and Owner).
+Input cannot elevate authority. Repository permissions
 are checked through the provider. Optimistic conflicts use typed outcomes mapped to HTTP 409.
 
 | Operation         | Target route / inputs                                                                       | Result                                                          |

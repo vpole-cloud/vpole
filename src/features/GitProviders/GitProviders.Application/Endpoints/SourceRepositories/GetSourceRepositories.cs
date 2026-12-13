@@ -13,9 +13,10 @@ using Pole.Mediator;
 
 namespace Pole.Features.GitProviders.Application.Endpoints.SourceRepositories;
 
+[RequiresTenantPermission(GitProvidersPermissions.Read)]
 public sealed record GetSourceRepositoriesRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSourceRepositoriesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSourceRepositoriesOutcome>, ITenantOperation;
 
 public union GetSourceRepositoriesOutcome(IReadOnlyList<SourceRepositoryDto>);
 

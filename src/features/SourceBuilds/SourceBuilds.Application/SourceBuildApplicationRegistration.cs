@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.SourceBuilds.Application.Common;
@@ -28,6 +29,7 @@ public static class SourceBuildApplicationRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddTenantPermissions(SourceBuildsPermissions.Set);
         services.AddScoped<DeclarativeSourceBuildConfigurationProvider>();
         services.AddScoped<IDeclarativeResourceProvider>(provider =>
             provider.GetRequiredService<DeclarativeSourceBuildConfigurationProvider>());

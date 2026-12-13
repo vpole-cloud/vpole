@@ -24,12 +24,13 @@ public sealed record RetryRepositorySourceBody(
     string RunId
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record RetryRepositorySourceRequest(
     [FromBody] RetryRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryRepositorySourceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RetryRepositorySourceOutcome>, ITenantOperation;
 
 public union RetryRepositorySourceOutcome(
     GitSourceScheduled,

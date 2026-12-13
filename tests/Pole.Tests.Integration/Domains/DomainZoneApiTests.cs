@@ -9,6 +9,7 @@ using MongoDB.Driver;
 using Pole.Dns;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Domains.Application;
 using Pole.Features.Domains.Application.Endpoints;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
@@ -401,11 +402,11 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:tenant.authorization.role-required",
+            "tag:pole.dev,2026:problem:tenant.authorization.permission-required",
             problem.RootElement.GetProperty("type").GetString());
-        Assert.Equal("tenant.authorization.role-required", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("tenant.authorization.permission-required", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal((int)HttpStatusCode.Forbidden, problem.RootElement.GetProperty("status").GetInt32());
-        Assert.Equal("member", problem.RootElement.GetProperty("minimumRole").GetString());
+        Assert.Equal(DomainsPermissions.Write, problem.RootElement.GetProperty("permission").GetString());
         Assert.Equal(0L, await ZoneCountAsync());
     }
 
