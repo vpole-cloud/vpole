@@ -39,6 +39,7 @@ using Pole.Features.GitProviders.Application;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.Outbox.Application;
 using Pole.Features.Postgres.Application;
+using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.Postgres.Migrations;
 using Pole.Features.PrivateAccess.Application;
 using Pole.Features.Quotas.Application;
@@ -90,6 +91,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         typeof(BackupsFeature).Assembly,
         typeof(SecretFeature).Assembly,
         typeof(PrivateAccessFeature).Assembly,
+        typeof(PostgresFeatureRegistration).Assembly,
         typeof(WebServiceEndpoints).Assembly,
         typeof(ComputeProfileApplicationRegistration).Assembly,
         typeof(FunctionAppFeature).Assembly,
@@ -377,7 +379,8 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapGitProviderEndpoints()
             .MapSourceBuildEndpoints()
             .MapTenantEndpoints()
-            .MapUserEndpoints();
+            .MapUserEndpoints()
+            .MapPostgresClusterEndpoints();
 
         api.MapGroup("/platform/audit-records")
             .WithoutTenantContext()
