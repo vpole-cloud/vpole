@@ -55,8 +55,12 @@ public sealed class AuditRequestContextTests(
         var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, serviceId);
         var created = records.Single(record => record.ActionId == "pole/web-service.created");
         var byTokenRecord = records.Single(record => record.Actor is CredentialAuditActorRecord);
-        Assert.Equal(new AuditRequestContextRecord("203.0.113.9", UserAgent, "session-1"), created.RequestContext);
-        Assert.Equal(new AuditRequestContextRecord("198.51.100.20", UserAgent, null), byTokenRecord.RequestContext);
+        Assert.Equal(
+            new AuditRequestContextRecord("203.0.113.9", UserAgent, "session-1", null),
+            created.RequestContext);
+        Assert.Equal(
+            new AuditRequestContextRecord("198.51.100.20", UserAgent, null, null),
+            byTokenRecord.RequestContext);
     }
 
     [Fact]
@@ -83,7 +87,7 @@ public sealed class AuditRequestContextTests(
             new { limits = new[] { new { key = "WebServiceCount", value = 2 } } });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var expected = new AuditRequestContextRecord("203.0.113.30", null, "admin-session");
+        var expected = new AuditRequestContextRecord("203.0.113.30", null, "admin-session", null);
         var platform = Assert.Single(
             await Fixture.Database.PlatformAuditRecordsForAsync("pole/tenant-quota.updated", Data.TenantId));
         var tenant = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, Data.TenantId));

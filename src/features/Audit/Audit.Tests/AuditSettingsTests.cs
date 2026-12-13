@@ -47,6 +47,64 @@ public sealed class AuditSettingsTests
         Assert.Contains("Audit:RetentionDays must be between 1 and 3650.", error.Message);
     }
 
+    [Fact]
+    public void Network_databases_bind_their_format_names()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var services = Build(
+                new Dictionary<string, string?>
+                {
+                    ["Audit:Network:Databases:0:Path"] = path,
+                    ["Audit:Network:Databases:0:Format"] = "geoip2",
+                    ["Audit:Network:Databases:0:Provider"] = "DB-IP",
+                    ["Audit:Network:Databases:0:Attribution"] = "IP Geolocation by DB-IP",
+                    ["Audit:Network:Databases:0:AttributionUrl"] = "https://db-ip.com",
+                    ["Audit:Network:Databases:1:Path"] = path,
+                    ["Audit:Network:Databases:1:Format"] = "ipinfo",
+                    ["Audit:Network:Databases:1:Provider"] = "IPinfo",
+                });
+
+            services.GetRequiredService<IStartupValidator>().Validate();
+
+            Assert.Equal(
+                [AuditNetworkDatabaseFormat.GeoIp2, AuditNetworkDatabaseFormat.IpInfo],
+                services.GetRequiredService<AuditSettings>().Network.Databases.Select(database => database.Format));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Incomplete_network_databases_prevent_startup()
+    {
+        using var services = Build(
+            new Dictionary<string, string?>
+            {
+                ["Audit:Network:Databases:0:Provider"] = "",
+                ["Audit:Network:Databases:0:AttributionUrl"] = "ftp://db-ip.com",
+                ["Audit:Network:Databases:1:Path"] = "/nonexistent/pole-audit.mmdb",
+                ["Audit:Network:Databases:1:Format"] = "ipinfo",
+                ["Audit:Network:Databases:1:Provider"] = "IPinfo",
+            });
+
+        var error = Assert.Throws<OptionsValidationException>(() =>
+            services.GetRequiredService<IStartupValidator>().Validate());
+
+        Assert.Contains("Audit:Network:Databases:0:Path is required.", error.Message);
+        Assert.Contains("Audit:Network:Databases:0:Format must be geoip2 or ipinfo.", error.Message);
+        Assert.Contains("Audit:Network:Databases:0:Provider is required", error.Message);
+        Assert.Contains(
+            "Audit:Network:Databases:0:AttributionUrl must be an absolute http or https URL.",
+            error.Message);
+        Assert.Contains(
+            "Audit:Network:Databases:1:Path '/nonexistent/pole-audit.mmdb' does not name a readable file.",
+            error.Message);
+    }
+
     private static ServiceProvider Build(Dictionary<string, string?> values)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();

@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Pole.ASP.Helpers;
+using Pole.Features.Audit.Application.Network;
 using Pole.Features.Audit.Contracts;
 
 namespace Pole.Features.Audit.Application.Records;
@@ -15,7 +16,8 @@ namespace Pole.Features.Audit.Application.Records;
 /// </summary>
 internal sealed class AuditRequestContextReader(
     IHttpContextAccessor httpContextAccessor,
-    AuditSettings settings
+    AuditSettings settings,
+    AuditNetworkLookup network
 )
 {
     public const int UserAgentMaximumLength = 256;
@@ -32,25 +34,15 @@ internal sealed class AuditRequestContextReader(
             address = address.MapToIPv4();
         var record = new AuditRequestContextRecord(
             address?.ToString(),
-            Text(context.Request.Headers.UserAgent.ToString(), UserAgentMaximumLength),
-            actor is AuditUserActor user ? SessionId(context.User, user) : null);
+            AuditClientText.Clean(context.Request.Headers.UserAgent.ToString(), UserAgentMaximumLength),
+            actor is AuditUserActor user ? SessionId(context.User, user) : null,
+            address is null ? null : network.Find(address));
         return record is { ClientAddress: null, UserAgent: null, SessionId: null } ? null : record;
     }
 
     /// <summary>The session of the signed-in user, only when that user is the record's actor.</summary>
     private static string? SessionId(ClaimsPrincipal principal, AuditUserActor actor) =>
         string.Equals(principal.FindFirstValue(Claims.UserId), actor.UserId, StringComparison.Ordinal)
-            ? Text(principal.FindFirstValue(Claims.SessionId), SessionIdMaximumLength)
+            ? AuditClientText.Clean(principal.FindFirstValue(Claims.SessionId), SessionIdMaximumLength)
             : null;
-
-    /// <summary>Client-supplied text without control characters, shortened to its limit.</summary>
-    private static string? Text(string? value, int maximumLength)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-        var text = new string(value.Where(character => !char.IsControl(character)).ToArray()).Trim();
-        if (text.Length == 0)
-            return null;
-        return text.Length <= maximumLength ? text : text[..maximumLength];
-    }
 }

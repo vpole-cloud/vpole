@@ -6,6 +6,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Application.Network;
 using Pole.Features.Audit.Application.Records;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Audit.Domain;
@@ -24,7 +25,7 @@ public sealed class AuditRequestContextReaderTests
         var context = Request(userId: "user-1", sessionId: "session-1");
 
         Assert.Equal(
-            new AuditRequestContextRecord("203.0.113.9", "AuditTest/1.0", "session-1"),
+            new AuditRequestContextRecord("203.0.113.9", "AuditTest/1.0", "session-1", null),
             Reader(context).Read(User));
     }
 
@@ -33,7 +34,9 @@ public sealed class AuditRequestContextReaderTests
     {
         var context = Request(userId: "user-1", sessionId: "session-1");
 
-        Assert.Equal(new AuditRequestContextRecord("203.0.113.9", "AuditTest/1.0", null), Reader(context).Read(Token));
+        Assert.Equal(
+            new AuditRequestContextRecord("203.0.113.9", "AuditTest/1.0", null, null),
+            Reader(context).Read(Token));
     }
 
     [Fact]
@@ -58,7 +61,12 @@ public sealed class AuditRequestContextReaderTests
     [Fact]
     public void Without_a_request_or_with_recording_off_there_is_no_request_context()
     {
-        Assert.Null(new AuditRequestContextReader(new HttpContextAccessor(), new AuditSettings()).Read(User));
+        Assert.Null(
+            new AuditRequestContextReader(
+                    new HttpContextAccessor(),
+                    new AuditSettings(),
+                    AuditNetworkLookupTests.Lookup())
+                .Read(User));
         Assert.Null(
             Reader(Request(userId: "user-1"), new AuditSettings { RecordRequestContext = false }).Read(User));
     }
@@ -88,8 +96,41 @@ public sealed class AuditRequestContextReaderTests
         Assert.Null(Reader(empty).Read(Token));
     }
 
-    private static AuditRequestContextReader Reader(HttpContext context, AuditSettings? settings = null) =>
-        new(new HttpContextAccessor { HttpContext = context }, settings ?? new AuditSettings());
+    [Fact]
+    public void A_public_client_address_carries_its_network_attributes()
+    {
+        var directory = Directory.CreateTempSubdirectory("pole-audit-mmdb-").FullName;
+        try
+        {
+            var path = Path.Combine(directory, "country.mmdb");
+            MmdbTestFile.Write(
+                path,
+                "test",
+                DateTime.UnixEpoch,
+                ("81.2.69.0/24", AuditNetworkLookupTests.Map(("country_code", "GB"))));
+            var network = AuditNetworkLookupTests.Lookup(
+                AuditNetworkLookupTests.Settings(path, AuditNetworkDatabaseFormat.IpInfo, "Test"));
+
+            var publicRecord = Reader(Request(IPAddress.Parse("81.2.69.7")), network: network).Read(Token)!;
+            var documentationRecord = Reader(Request(), network: network).Read(Token)!;
+
+            Assert.Equal("GB", publicRecord.Network!.Attributes.Single().Value);
+            Assert.Null(documentationRecord.Network);
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static AuditRequestContextReader Reader(
+        HttpContext context,
+        AuditSettings? settings = null,
+        AuditNetworkLookup? network = null) =>
+        new(
+            new HttpContextAccessor { HttpContext = context },
+            settings ?? new AuditSettings(),
+            network ?? AuditNetworkLookupTests.Lookup());
 
     private static DefaultHttpContext Request(
         IPAddress? address = null,
