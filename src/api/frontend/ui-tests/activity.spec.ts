@@ -118,6 +118,26 @@ test('a platform administrator reads platform activity', async ({ page, api, sig
         actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.test' },
         subjects: [{ type: 'pole/tenant', id: alpha.id, name: alpha.name, resourceGroupId: null }],
         changes: [{ field: 'limits.webServiceCount', values: { before: 'unlimited', after: '3' } }],
+        requestContext: {
+          clientAddress: '81.2.69.7',
+          userAgent: 'Mozilla/5.0 Console',
+          sessionId: 'session-ada',
+          network: {
+            attributes: [
+              { name: 'country', value: 'United Kingdom', source: 0 },
+              { name: 'city', value: 'London', source: 0 },
+            ],
+            sources: [
+              {
+                provider: 'DB-IP',
+                database: 'DBIP-City-Lite',
+                builtAtUtc: '2026-12-01T00:00:00Z',
+                attribution: 'IP Geolocation by DB-IP',
+                attributionUrl: 'https://db-ip.com',
+              },
+            ],
+          },
+        },
       },
     ],
     nextCursor: null,
@@ -129,6 +149,13 @@ test('a platform administrator reads platform activity', async ({ page, api, sig
   await expect(entry).toContainText('Updated')
   await expect(entry).toContainText('By ada@example.test on tenant Alpha')
   await expect(entry).toContainText('limits.webServiceCount: unlimited → 3')
+  const request = entry.getByRole('group', { name: 'Request' })
+  await expect(request).toContainText('From 81.2.69.7 · London, United Kingdom')
+  await expect(request).toContainText('User agent: Mozilla/5.0 Console · Session session-ada')
+  await expect(request.getByRole('link', { name: 'IP Geolocation by DB-IP' })).toHaveAttribute(
+    'href',
+    'https://db-ip.com',
+  )
   await page.getByLabel('Resource type').selectOption('pole/tenant')
   await page.getByRole('button', { name: 'Apply filters' }).click()
   await expect
@@ -189,12 +216,43 @@ for (const theme of ['light', 'dark'] as const)
             values: { before: `sha256-${'a'.repeat(64)}`, after: `sha256-${'b'.repeat(64)}` },
           },
         ],
+        requestContext: {
+          clientAddress: '2001:4860:4860:0000:0000:0000:0000:8888',
+          userAgent: 'release-agent/' + 'x'.repeat(243),
+          sessionId: null,
+          network: {
+            attributes: [
+              {
+                name: 'city',
+                value: 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch',
+                source: 0,
+              },
+              {
+                name: 'asName',
+                value: 'Exceptionally-Long-Network-Operator-Name-'.repeat(3),
+                source: 0,
+              },
+            ],
+            sources: [
+              {
+                provider: 'Operator',
+                database: 'city',
+                builtAtUtc: '2026-12-01T00:00:00Z',
+                attribution: 'IP address data from a provider with a deliberately long credit line',
+                attributionUrl: 'https://example.com/' + 'credits/'.repeat(10),
+              },
+            ],
+          },
+        },
       },
     )
     tenantHistory(api, [long, deleted])
 
     await page.goto(view)
     await expect(page.getByTestId('audit-record-audit-long')).toBeVisible()
+    await expect(
+      page.getByTestId('audit-record-audit-long').getByRole('group', { name: 'Request' }),
+    ).toBeVisible()
 
     for (const viewport of [desktop, mobile]) {
       await page.setViewportSize(viewport)

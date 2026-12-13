@@ -148,5 +148,6 @@ public sealed class LoadPlatformAuditRecordPageTests(
         "correlation",
         [new AuditSubjectRecord(subjectType, "507f1f77bcf86cd799439014", "lab", null)],
         actor ?? new UserAuditActorRecord("admin-1", "admin@example.test"),
-        ImmutableList<AuditChangeRecord>.Empty);
+        ImmutableList<AuditChangeRecord>.Empty,
+        null);
 }

@@ -4,6 +4,7 @@
 using Pole.Features.Audit.Application;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.Backups.Application;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
@@ -38,6 +39,7 @@ using Pole.Features.GitProviders.Application;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.Outbox.Application;
 using Pole.Features.Postgres.Application;
+using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.Postgres.Migrations;
 using Pole.Features.PrivateAccess.Application;
 using Pole.Features.Quotas.Application;
@@ -79,6 +81,9 @@ public sealed class TestApiApplication : IAsyncDisposable
 {
     public const string GitHubWebhookSecret = "synthetic-api-integration-webhook-key";
 
+    /// <summary>Sets the connection's remote address, which the in-memory test server leaves empty.</summary>
+    public const string TestRemoteAddressHeader = "X-Test-Remote-Address";
+
     private static readonly Assembly[] Assemblies =
     [
         typeof(AuditFeatureRegistration).Assembly,
@@ -86,6 +91,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         typeof(BackupsFeature).Assembly,
         typeof(SecretFeature).Assembly,
         typeof(PrivateAccessFeature).Assembly,
+        typeof(PostgresFeatureRegistration).Assembly,
         typeof(WebServiceEndpoints).Assembly,
         typeof(ComputeProfileApplicationRegistration).Assembly,
         typeof(FunctionAppFeature).Assembly,
@@ -201,6 +207,7 @@ public sealed class TestApiApplication : IAsyncDisposable
 
         builder.WebHost.UseTestServer();
         builder.Services.AddPoleHttpJson();
+        builder.Services.AddTrustedProxies(builder.Configuration);
         builder.Services.AddSingleton(fixture.Client);
         builder.Services.AddSingleton(fixture.Database);
         builder.Services.AddSingleton(TimeProvider.System);
@@ -336,6 +343,14 @@ public sealed class TestApiApplication : IAsyncDisposable
         }
 
         using var mappingTiming = timings?.Measure("api.endpoints.map");
+        // The test server has no socket; a test names the connection's address as a client or proxy would.
+        app.Use((context, next) =>
+        {
+            if (IPAddress.TryParse(context.Request.Headers[TestRemoteAddressHeader], out var address))
+                context.Connection.RemoteIpAddress = address;
+            return next(context);
+        });
+        app.UseTrustedProxies();
         app.UseTraceContext();
         app.UseCors("frontend-dev");
         app.UseAuthentication();
@@ -364,7 +379,8 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapGitProviderEndpoints()
             .MapSourceBuildEndpoints()
             .MapTenantEndpoints()
-            .MapUserEndpoints();
+            .MapUserEndpoints()
+            .MapPostgresClusterEndpoints();
 
         api.MapGroup("/platform/audit-records")
             .WithoutTenantContext()

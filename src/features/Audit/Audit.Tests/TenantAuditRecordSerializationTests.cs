@@ -51,4 +51,59 @@ public sealed class TenantAuditRecordSerializationTests
         Assert.Equal(record.Subjects, restored.Subjects);
         Assert.Equal(record.Changes, restored.Changes);
     }
+
+    [Fact]
+    public void Request_context_is_stored_without_missing_values_and_old_records_read_without_it()
+    {
+        var built = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var network = new AuditNetworkRecord(
+            [new AuditNetworkAttributeRecord(AuditNetworkAttributes.CountryCode, "GB", 0)],
+            [new AuditNetworkSourceRecord("DB-IP", "DBIP-Country-Lite", built, null, "https://db-ip.com")]);
+        var context = new AuditRequestContextRecord("81.2.69.7", null, "session-1", network);
+        var record = TenantAuditRecordFactory.Create(
+            AuditTestData.Request([], new AuditUserActor("user-1", null)),
+            AuditTestData.Catalog().Resolve(AuditTestData.ActionId),
+            AuditTestData.Stamp with { RequestContext = context });
+
+        var document = record.ToBsonDocument();
+        var withoutContext = document.DeepClone().AsBsonDocument;
+        withoutContext.Remove("RequestContext");
+
+        Assert.Equal(
+            new BsonDocument
+            {
+                ["ClientAddress"] = "81.2.69.7",
+                ["SessionId"] = "session-1",
+                ["Network"] = new BsonDocument
+                {
+                    ["Attributes"] = new BsonArray
+                    {
+                        new BsonDocument { ["Name"] = "countryCode", ["Value"] = "GB", ["Source"] = 0 },
+                    },
+                    ["Sources"] = new BsonArray
+                    {
+                        new BsonDocument
+                        {
+                            ["Provider"] = "DB-IP",
+                            ["Database"] = "DBIP-Country-Lite",
+                            ["BuiltAtUtc"] = built,
+                            ["AttributionUrl"] = "https://db-ip.com",
+                        },
+                    },
+                },
+            },
+            document["RequestContext"].AsBsonDocument);
+        var restored = BsonSerializer.Deserialize<TenantAuditRecord>(document).RequestContext!;
+        Assert.Equal(context with { Network = null }, restored with { Network = null });
+        Assert.Equal(network.Attributes, restored.Network!.Attributes);
+        Assert.Equal(network.Sources, restored.Network.Sources);
+        Assert.Null(BsonSerializer.Deserialize<TenantAuditRecord>(withoutContext).RequestContext);
+        Assert.False(
+            TenantAuditRecordFactory.Create(
+                    AuditTestData.Request([], new AuditUserActor("user-1", null)),
+                    AuditTestData.Catalog().Resolve(AuditTestData.ActionId),
+                    AuditTestData.Stamp)
+                .ToBsonDocument()
+                .Contains("RequestContext"));
+    }
 }

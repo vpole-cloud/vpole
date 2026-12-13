@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.Features.Audit.Application.Endpoints;
 using Pole.Features.Audit.Application.Mongo;
+using Pole.Features.Audit.Application.Network;
 using Pole.Features.Audit.Application.Reads;
 using Pole.Features.Audit.Application.Records;
 using Pole.Features.Audit.Contracts;
@@ -38,6 +39,15 @@ public static class AuditFeatureRegistration
             .GetRequiredService<IOptions<AuditSettings>>()
             .Value);
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<AuditRecordExpiry>(serviceProvider =>
+        {
+            var retentionDays = serviceProvider.GetRequiredService<AuditSettings>().RetentionDays;
+            return occurredAtUtc => occurredAtUtc.AddDays(retentionDays);
+        });
+        services.AddLogging();
+        services.AddHttpContextAccessor();
+        services.TryAddSingleton<AuditNetworkLookup>();
+        services.TryAddSingleton<AuditRequestContextReader>();
         services.TryAddSingleton<TenantAuditActionCatalog>();
         services.TryAddSingleton(serviceProvider => serviceProvider
             .GetRequiredService<IMongoDatabase>()

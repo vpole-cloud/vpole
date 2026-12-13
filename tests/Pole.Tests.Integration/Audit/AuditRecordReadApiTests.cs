@@ -25,6 +25,21 @@ public sealed class AuditRecordReadApiTests(
     private const string ResourceType = "pole/web-service";
     private const string TenantHistory = "/api/v1/audit-records";
     private static readonly string ResourceId = ObjectId.GenerateNewId().ToString();
+    private static readonly AuditRequestContextRecord RequestContext = new(
+        "81.2.69.7",
+        "AuditReadTest/1.0",
+        "session-1",
+        new AuditNetworkRecord(
+            [new AuditNetworkAttributeRecord(AuditNetworkAttributes.CountryCode, "GB", 0)],
+            [
+                new AuditNetworkSourceRecord(
+                    "DB-IP",
+                    "DBIP-Country-Lite",
+                    new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
+                    "IP Geolocation by DB-IP",
+                    "https://db-ip.com"),
+            ]));
+
     private static readonly string Timeline = $"/api/v1/audit-records/resource?resourceType=pole%2Fweb-service&resourceId={ResourceId}";
 
     [Theory]
@@ -41,6 +56,7 @@ public sealed class AuditRecordReadApiTests(
 
         Assert.Equal(3, items.Count);
         Assert.All(items, item => Assert.Equal(AuditRecordVisibility.ResourceReaders, item.Visibility));
+        Assert.All(items, item => Assert.Null(item.RequestContext));
         await AssertProblemAsync(history, "tenant.authorization.role-required");
     }
 
@@ -59,6 +75,33 @@ public sealed class AuditRecordReadApiTests(
         Assert.Contains(items, item => item.Visibility == AuditRecordVisibility.Administrators);
         Assert.Equal(5, history.Items.Length);
         Assert.Null(history.NextCursor);
+        Assert.All(
+            items.Concat(history.Items),
+            item => Assert.Equal("81.2.69.7", item.RequestContext!.ClientAddress));
+    }
+
+    [Fact]
+    public async Task Request_context_serializes_its_network_attributes_and_sources()
+    {
+        await SeedTimelineAsync();
+        await SetMembershipAsync(TenantRole.Admin);
+
+        using var response = await Client.GetAsync($"{TenantHistory}?pageSize=1");
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        var context = json.RootElement.GetProperty("items")[0].GetProperty("requestContext");
+        Assert.Equal("81.2.69.7", context.GetProperty("clientAddress").GetString());
+        Assert.Equal("AuditReadTest/1.0", context.GetProperty("userAgent").GetString());
+        Assert.Equal("session-1", context.GetProperty("sessionId").GetString());
+        var attribute = context.GetProperty("network").GetProperty("attributes")[0];
+        Assert.Equal("countryCode", attribute.GetProperty("name").GetString());
+        Assert.Equal("GB", attribute.GetProperty("value").GetString());
+        Assert.Equal(0, attribute.GetProperty("source").GetInt32());
+        var source = context.GetProperty("network").GetProperty("sources")[0];
+        Assert.Equal("DB-IP", source.GetProperty("provider").GetString());
+        Assert.Equal("DBIP-Country-Lite", source.GetProperty("database").GetString());
+        Assert.Equal("IP Geolocation by DB-IP", source.GetProperty("attribution").GetString());
+        Assert.Equal("https://db-ip.com", source.GetProperty("attributionUrl").GetString());
     }
 
     [Fact]
@@ -197,7 +240,8 @@ public sealed class AuditRecordReadApiTests(
         var records = Enumerable.Range(0, 5)
             .Select(index => Record(
                 now.AddMinutes(-index),
-                index % 2 == 1 ? AuditRecordVisibility.Administrators : AuditRecordVisibility.ResourceReaders))
+                index % 2 == 1 ? AuditRecordVisibility.Administrators : AuditRecordVisibility.ResourceReaders,
+                requestContext: RequestContext))
             .ToArray();
         await Fixture.Database.TenantAuditRecords().InsertManyAsync(records);
     }
@@ -243,7 +287,11 @@ public sealed class AuditRecordReadApiTests(
         Assert.Equal(code, json.RootElement.GetProperty("code").GetString());
     }
 
-    private TenantAuditRecord Record(DateTime occurredAtUtc, AuditRecordVisibility visibility, string? tenantId = null) =>
+    private TenantAuditRecord Record(
+        DateTime occurredAtUtc,
+        AuditRecordVisibility visibility,
+        string? tenantId = null,
+        AuditRequestContextRecord? requestContext = null) =>
         new(
             ObjectId.GenerateNewId().ToString(),
             tenantId ?? Data.TenantId,
@@ -255,5 +303,6 @@ public sealed class AuditRecordReadApiTests(
             [new AuditSubjectRecord(ResourceType, ResourceId, "orders", null)],
             new UserAuditActorRecord("user-1", "user@example.test"),
             visibility,
-            ImmutableList<AuditChangeRecord>.Empty);
+            ImmutableList<AuditChangeRecord>.Empty,
+            requestContext);
 }

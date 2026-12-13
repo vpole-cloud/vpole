@@ -28,6 +28,7 @@ internal static class PlatformAuditRecordFactory
             stamp.CorrelationId,
             AuditRecordParts.Subjects(request.Subjects, action),
             AuditRecordParts.Actor(request.Actor, action),
-            AuditRecordParts.Changes(request.Changes, action));
+            AuditRecordParts.Changes(request.Changes, action),
+            stamp.RequestContext);
     }
 }

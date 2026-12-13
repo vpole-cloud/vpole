@@ -67,6 +67,7 @@ builder.AddServiceDefaults();
 builder.AddMongoDBClient("pole-database");
 builder.AddFunctionOrleansHosting();
 builder.AddSecurity();
+builder.Services.AddTrustedProxies(configuration);
 
 builder.Services
     .AddPolePlatform(
@@ -121,6 +122,8 @@ app.MapWhen(
         functionApp.Run(FunctionGatewayEndpointMapping.DispatchAsync);
     });
 
+// After the Function gateway branch, which forwards X-Forwarded-* headers to functions itself.
+app.UseTrustedProxies();
 app.UsePrivateAccessRuntime();
 if (configuration.GetValue<bool>($"{PrivateAccessBrokerOptions.Section}:Enabled"))
 {

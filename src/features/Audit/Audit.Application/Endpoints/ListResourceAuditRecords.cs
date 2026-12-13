@@ -61,7 +61,7 @@ public sealed class ListResourceAuditRecordsHandler(
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page);
+        return AuditRecordViews.Page(page, AuditReaders.SeesRequestContext(role.Value));
     }
 }
 

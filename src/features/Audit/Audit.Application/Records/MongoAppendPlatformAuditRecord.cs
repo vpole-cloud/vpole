@@ -12,7 +12,8 @@ internal sealed class MongoAppendPlatformAuditRecord(
     IMongoCollection<PlatformAuditRecord> records,
     PlatformAuditActionCatalog catalog,
     AuditSettings settings,
-    TimeProvider timeProvider
+    TimeProvider timeProvider,
+    AuditRequestContextReader requestContext
 )
 {
     public Task InvokeAsync(
@@ -33,7 +34,8 @@ internal sealed class MongoAppendPlatformAuditRecord(
                 occurredAtUtc,
                 occurredAtUtc.AddDays(settings.RetentionDays),
                 TraceContext.CurrentTraceId,
-                TraceContext.CurrentCorrelationId));
+                TraceContext.CurrentCorrelationId,
+                requestContext.Read(request.Actor)));
         return records.InsertOneAsync(session, record, cancellationToken: cancellationToken);
     }
 }

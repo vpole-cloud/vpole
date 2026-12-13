@@ -72,7 +72,8 @@ public sealed class PlatformAuditRecordReadApiTests(
                     [new AuditSubjectRecord("pole/web-service", ObjectId.GenerateNewId().ToString(), "orders", null)],
                     new UserAuditActorRecord("user-1", null),
                     AuditRecordVisibility.ResourceReaders,
-                    []));
+                    [],
+                    null));
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
 
         var page = (await Client.GetFromJsonAsync<PlatformAuditRecordPage>(PlatformHistory))!;
@@ -100,6 +101,22 @@ public sealed class PlatformAuditRecordReadApiTests(
         Assert.False(item.TryGetProperty("visibility", out _));
         Assert.False(item.TryGetProperty("traceId", out _));
         Assert.False(item.TryGetProperty("tenantId", out _));
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("requestContext").ValueKind);
+    }
+
+    [Fact]
+    public async Task Platform_admins_see_the_request_context()
+    {
+        await Fixture.Database.PlatformAuditRecords()
+            .InsertOneAsync(
+                Record(DateTime.UtcNow, new AuditRequestContextRecord("81.2.69.7", "AuditReadTest/1.0", "s-1", null)));
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+
+        var page = (await Client.GetFromJsonAsync<PlatformAuditRecordPage>(PlatformHistory))!;
+
+        Assert.Equal(
+            new AuditRequestContextDto("81.2.69.7", "AuditReadTest/1.0", "s-1", null),
+            Assert.Single(page.Items).RequestContext);
     }
 
     [Theory]
@@ -126,7 +143,9 @@ public sealed class PlatformAuditRecordReadApiTests(
         return records;
     }
 
-    private static PlatformAuditRecord Record(DateTime occurredAtUtc) => new(
+    private static PlatformAuditRecord Record(
+        DateTime occurredAtUtc,
+        AuditRequestContextRecord? requestContext = null) => new(
         ObjectId.GenerateNewId().ToString(),
         "pole/deployment-target.updated",
         new DateTime(occurredAtUtc.Ticks - occurredAtUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc),
@@ -135,5 +154,6 @@ public sealed class PlatformAuditRecordReadApiTests(
         "correlation",
         [new AuditSubjectRecord("pole/deployment-target", ObjectId.GenerateNewId().ToString(), "lab", null)],
         new UserAuditActorRecord("admin-1", "admin@example.test"),
-        ImmutableList<AuditChangeRecord>.Empty);
+        ImmutableList<AuditChangeRecord>.Empty,
+        requestContext);
 }

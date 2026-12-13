@@ -80,6 +80,23 @@ These steps are only needed when workloads should be reachable from the internet
 The bootstrap settings are read only while no deployment target exists. After the first start,
 MongoDB is the source of truth. Change the target through the platform API instead.
 
+### Proxies in front of vPole
+
+When the vPole API is reached through a reverse proxy or an ingress, list the proxy addresses so
+that audit records name the client and not the proxy. Set `Network:TrustedProxies` to IP addresses
+or CIDR networks, for example in `appsettings.json` or with the environment variables
+`Network__TrustedProxies__0=10.42.0.0/16`:
+
+```json
+{ "Network": { "TrustedProxies": ["10.42.0.0/16"] } }
+```
+
+vPole then reads the client from `X-Forwarded-For`, walking back only through listed proxies, so a
+client cannot choose its recorded address. Without entries, the connection's address is used and
+forwarded headers are ignored. An invalid entry stops vPole at startup, including a network with
+host bits set: write `10.42.0.0/16`, not `10.42.0.7/16`. List only addresses that
+belong to your proxies: any listed address can name any client.
+
 ## 4. Create the encryption key
 
 vPole encrypts secrets and stored credentials with a key that you create and back up. It never
@@ -112,6 +129,58 @@ before you expose anything beyond your machine.
   `pole-buildkit` resources and a GitHub App. See [GitHub source build E2E](github-source-build-e2e.md).
 - **Private access** lets the `pole` CLI reach tenant databases. vPole runs an Access Gateway in
   the cluster for this. See [Private Access operations](private-access.md).
+- **Client location in the audit log.** Audit records keep the client address, user agent and
+  session of user and token changes; set `Audit:RecordRequestContext` to `false` to keep none.
+  To add the country, city and network of public addresses, download an MMDB database and list it
+  under `Audit:Network:Databases`, as described below.
+
+### IP databases for the audit log
+
+vPole ships and downloads no IP database. You choose a provider, accept its licence, download the
+file and keep it updated, for example with a scheduled job that writes a new file and renames it
+over the old one; vPole reads a changed file again. List databases in priority order:
+
+```json
+{
+    "Audit": {
+        "Network": {
+            "Databases": [
+                {
+                    "Path": "/var/lib/vpole/dbip-city-lite.mmdb",
+                    "Format": "geoip2",
+                    "Provider": "DB-IP",
+                    "Attribution": "IP Geolocation by DB-IP",
+                    "AttributionUrl": "https://db-ip.com"
+                },
+                {
+                    "Path": "/var/lib/vpole/dbip-asn-lite.mmdb",
+                    "Format": "geoip2",
+                    "Provider": "DB-IP",
+                    "Attribution": "IP Geolocation by DB-IP",
+                    "AttributionUrl": "https://db-ip.com"
+                }
+            ]
+        }
+    }
+}
+```
+
+`Format` is `geoip2` for MaxMind and DB-IP files and `ipinfo` for IPinfo files. The console shows
+`Attribution`, linked to `AttributionUrl`, next to the data each database supplied, so set them
+to the credit your provider's licence asks for. `Path` may be a symbolic link, such as a file in a
+mounted Kubernetes volume: vPole notices when its target changes. Free databases commonly used, as their terms read
+when this guide was written (check the current terms yourself; this is not legal advice):
+
+- **DB-IP Lite** (country, city and ASN files): CC BY 4.0, no account. The licence asks for a
+  link to DB-IP.com, such as "IP Geolocation by DB-IP". Updated monthly.
+- **MaxMind GeoLite2** (country, city and ASN files): a free account and licence key, under the
+  GeoLite2 End User License Agreement, which forbids redistributing the files. Read it for the
+  attribution it asks for.
+- **IPinfo Lite** (country and ASN in one file): a free account token. IPinfo describes the data
+  as free for commercial and non-commercial use with the attribution "IP address data is powered
+  by IPinfo"; its general terms of service also apply, so read both.
+
+Lookups are local: vPole sends no address to the provider.
 
 ## Next steps
 

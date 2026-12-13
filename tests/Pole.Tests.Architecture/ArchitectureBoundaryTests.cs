@@ -410,6 +410,25 @@ public sealed class ArchitectureBoundaryTests
     }
 
     [Fact]
+    public void ServerComposition_TrustsForwardedAddressesOnlyAfterTheFunctionGatewayBranch()
+    {
+        var program = ArchitectureSources.ServerProgram();
+        var invocations = program.Root.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+        var gateway = Assert.Single(
+            invocations,
+            invocation => GetInvokedMethodName(invocation) == "MapWhen" &&
+                invocation.ToString().Contains("FunctionGatewayEndpointMapping", StringComparison.Ordinal));
+        var trustedProxies = Assert.Single(
+            invocations,
+            invocation => GetInvokedMethodName(invocation) == "UseTrustedProxies");
+
+        // The Function gateway forwards X-Forwarded-* to functions itself and must see the raw connection.
+        Assert.True(
+            trustedProxies.SpanStart > gateway.Span.End,
+            $"{program.RelativePath}: UseTrustedProxies must follow the Function gateway MapWhen branch");
+    }
+
+    [Fact]
     public void ServerComposition_UsesFeatureRegistrationEntryPoints()
     {
         var program = ArchitectureSources.ServerProgram();

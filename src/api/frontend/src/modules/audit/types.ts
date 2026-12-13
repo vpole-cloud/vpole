@@ -33,6 +33,39 @@ export interface AuditChange {
   values: { before: string | null; after: string | null } | null
 }
 
+/** One of the closed set of network attributes and the index of the source that supplied it. */
+export interface AuditNetworkAttribute {
+  name:
+    'continentCode' | 'countryCode' | 'country' | 'region' | 'city' | 'asn' | 'asName' | 'asDomain'
+  value: string
+  source: number
+}
+
+/** An operator IP database that supplied attributes, and the credit its licence asks for. */
+export interface AuditNetworkSource {
+  provider: string
+  database: string
+  builtAtUtc: string
+  attribution: string | null
+  attributionUrl: string | null
+}
+
+export interface AuditNetwork {
+  attributes: AuditNetworkAttribute[]
+  sources: AuditNetworkSource[]
+}
+
+/**
+ * Where a user's or credential's request came from. Null for other actors, for records written
+ * while recording was off, and for readers who may not see it (tenant Viewers and Members).
+ */
+export interface AuditRequestContext {
+  clientAddress: string | null
+  userAgent: string | null
+  sessionId: string | null
+  network: AuditNetwork | null
+}
+
 /** A platform operation vPole accepted. It does not say whether the change has been applied. */
 export interface PlatformAuditRecord {
   id: string
@@ -41,6 +74,7 @@ export interface PlatformAuditRecord {
   actor: AuditActor
   subjects: AuditSubject[]
   changes: AuditChange[]
+  requestContext: AuditRequestContext | null
 }
 
 /** A tenant change vPole accepted. It does not say whether the change has been applied. */

@@ -19,6 +19,7 @@ public sealed class TestAuthenticationHandler(
     public const string SchemeName = "Test";
     public const string UserHeader = "X-Test-User-Id";
     public const string EmailHeader = "X-Test-User-Email";
+    public const string SessionHeader = "X-Test-Session-Id";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -39,6 +40,8 @@ public sealed class TestAuthenticationHandler(
                 roles.ToString()
                     .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                     .Select(role => new Claim(Claims.Roles, role)));
+        if (Request.Headers.TryGetValue(SessionHeader, out var sessionId))
+            claims.Add(new Claim(Claims.SessionId, sessionId.ToString()));
         if (Request.Headers.TryGetValue("X-Test-Given-Name", out var firstName))
             claims.Add(new Claim("given_name", firstName.ToString()));
         if (Request.Headers.TryGetValue("X-Test-Family-Name", out var lastName))

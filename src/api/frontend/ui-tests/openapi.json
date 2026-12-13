@@ -9895,6 +9895,63 @@
           }
         }
       },
+      "AuditNetworkAttributeDto": {
+        "required": ["name", "value", "source"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "source": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "AuditNetworkDto": {
+        "required": ["attributes", "sources"],
+        "type": "object",
+        "properties": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditNetworkAttributeDto"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditNetworkSourceDto"
+            }
+          }
+        }
+      },
+      "AuditNetworkSourceDto": {
+        "required": ["provider", "database", "builtAtUtc", "attribution", "attributionUrl"],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "builtAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attribution": {
+            "type": ["null", "string"]
+          },
+          "attributionUrl": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "AuditRecordDto": {
         "required": [
           "id",
@@ -9903,7 +9960,8 @@
           "actor",
           "subjects",
           "changes",
-          "visibility"
+          "visibility",
+          "requestContext"
         ],
         "type": "object",
         "properties": {
@@ -9934,6 +9992,16 @@
           },
           "visibility": {
             "$ref": "#/components/schemas/AuditRecordVisibility"
+          },
+          "requestContext": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuditRequestContextDto"
+              }
+            ]
           }
         }
       },
@@ -9954,6 +10022,31 @@
       },
       "AuditRecordVisibility": {
         "enum": ["ResourceReaders", "Administrators"]
+      },
+      "AuditRequestContextDto": {
+        "required": ["clientAddress", "userAgent", "sessionId", "network"],
+        "type": "object",
+        "properties": {
+          "clientAddress": {
+            "type": ["null", "string"]
+          },
+          "userAgent": {
+            "type": ["null", "string"]
+          },
+          "sessionId": {
+            "type": ["null", "string"]
+          },
+          "network": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuditNetworkDto"
+              }
+            ]
+          }
+        }
       },
       "AuditSubjectDto": {
         "required": ["type", "id", "name", "resourceGroupId"],
@@ -15133,7 +15226,15 @@
         }
       },
       "PlatformAuditRecordDto": {
-        "required": ["id", "actionId", "occurredAtUtc", "actor", "subjects", "changes"],
+        "required": [
+          "id",
+          "actionId",
+          "occurredAtUtc",
+          "actor",
+          "subjects",
+          "changes",
+          "requestContext"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -15160,6 +15261,16 @@
             "items": {
               "$ref": "#/components/schemas/AuditChangeDto"
             }
+          },
+          "requestContext": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuditRequestContextDto"
+              }
+            ]
           }
         }
       },

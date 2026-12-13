@@ -6,8 +6,23 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Notice } from '../../ui/components'
-import { actionLabel, actorLabel, changeLabel, resourceTypeLabel } from './labels'
-import type { AuditPageResult, AuditRecord, PlatformAuditRecord } from './types'
+import {
+  actionLabel,
+  actorLabel,
+  changeLabel,
+  networkOwnerLabel,
+  networkPlaceLabel,
+  networkSourceLabel,
+  networkSourceUrl,
+  resourceTypeLabel,
+} from './labels'
+import type {
+  AuditNetworkSource,
+  AuditPageResult,
+  AuditRecord,
+  AuditRequestContext,
+  PlatformAuditRecord,
+} from './types'
 
 type ListedRecord = PlatformAuditRecord & Partial<Pick<AuditRecord, 'visibility'>>
 
@@ -136,6 +151,62 @@ function AuditRecordItem({ record }: { record: ListedRecord }) {
           ))}
         </ul>
       )}
+      {record.requestContext && <RequestContextDetail context={record.requestContext} />}
     </li>
   )
+}
+
+/** The request's origin, shown to tenant administrators and platform admins, with source credits. */
+function RequestContextDetail({ context }: { context: AuditRequestContext }) {
+  const { network } = context
+  const origin = [
+    context.clientAddress ? `From ${context.clientAddress}` : null,
+    network && networkPlaceLabel(network),
+    network && networkOwnerLabel(network),
+  ].filter((part): part is string => Boolean(part))
+  const client = [
+    context.userAgent ? `User agent: ${context.userAgent}` : null,
+    context.sessionId ? `Session ${context.sessionId}` : null,
+  ].filter((part): part is string => Boolean(part))
+  return (
+    <div className="audit-record__request" role="group" aria-label="Request">
+      {origin.length > 0 && <p className="audit-record__detail">{origin.join(' · ')}</p>}
+      {client.length > 0 && <p className="field__hint">{client.join(' · ')}</p>}
+      {network && network.sources.length > 0 && (
+        <p className="field__hint">
+          Network data:{' '}
+          {credits(network.sources).map(({ source, label, url }, index) => {
+            const title = `${source.provider}, ${source.database}, built ${new Date(
+              source.builtAtUtc,
+            ).toLocaleDateString()}`
+            return (
+              <span key={index}>
+                {index > 0 && ', '}
+                {url ? (
+                  <a href={url} target="_blank" rel="noopener noreferrer" title={title}>
+                    {label}
+                  </a>
+                ) : (
+                  <span title={title}>{label}</span>
+                )}
+              </span>
+            )
+          })}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** One credit per distinct text and link: several files of one provider ask for the same credit. */
+function credits(sources: AuditNetworkSource[]) {
+  const seen = new Set<string>()
+  return sources
+    .map((source) => ({ source, label: networkSourceLabel(source), url: networkSourceUrl(source) }))
+    .filter(({ label, url }) => {
+      const key = `${label}\n${url ?? ''}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
 }

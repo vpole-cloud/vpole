@@ -6,13 +6,14 @@ using Pole.Features.Audit.Contracts;
 
 namespace Pole.Features.Audit.Application.Records;
 
-/// <summary>The time, IDs and expiry stamped on a record when it is appended.</summary>
+/// <summary>The time, IDs, expiry and request context stamped on a record when it is appended.</summary>
 internal sealed record AuditRecordStamp(
     string Id,
     DateTime OccurredAtUtc,
     DateTime ExpiresAtUtc,
     string TraceId,
-    string CorrelationId
+    string CorrelationId,
+    AuditRequestContextRecord? RequestContext
 );
 
 /// <summary>
