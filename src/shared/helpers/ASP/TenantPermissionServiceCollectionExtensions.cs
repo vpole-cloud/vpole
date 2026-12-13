@@ -16,7 +16,10 @@ public static class TenantPermissionServiceCollectionExtensions
         /// <summary>Declares a feature's permissions. The catalog validates every set when the host starts.</summary>
         public IServiceCollection AddTenantPermissions(TenantPermissionSet permissions)
         {
-            services.AddSingleton(permissions);
+            // Registering the same feature twice is harmless; two different sets in one namespace are not.
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(TenantPermissionSet) &&
+                    ReferenceEquals(descriptor.ImplementationInstance, permissions)))
+                services.AddSingleton(permissions);
             return services.AddTenantPermissionCatalog();
         }
 

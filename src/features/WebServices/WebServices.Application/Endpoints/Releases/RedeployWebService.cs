@@ -45,12 +45,13 @@ public static class RedeployWebService
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record RedeployWebServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User,
     [FromQuery] long? ExpectedRevision = null
-) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantOperation;
 
 public sealed record RedeployWebServiceResponse(
     string Id,

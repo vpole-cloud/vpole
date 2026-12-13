@@ -54,12 +54,13 @@ public static class AddWebServiceDeployment
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record AddWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromBody] WebServiceDeploymentTargetRequest Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantOperation;
 
 public sealed record WebServiceDeploymentNotFound(
     string WebServiceId

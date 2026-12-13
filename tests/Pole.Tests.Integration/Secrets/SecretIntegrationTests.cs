@@ -1013,7 +1013,7 @@ public sealed partial class SecretIntegrationTests(
         string id,
         SecretBinding binding,
         CancellationToken ct) =>
-        (await Services.GetRequiredService<PersistSecretBinding>()(tenantId, id, binding, Data.Actor, ct)).Value;
+        (await Services.GetRequiredService<PersistSecretBinding>()(tenantId, id, binding, new SecretBindingAuthority(ProviderManagedSecrets: true), Data.Actor, ct)).Value;
 
     private async Task<object?> DetachAsync(
         string tenantId,

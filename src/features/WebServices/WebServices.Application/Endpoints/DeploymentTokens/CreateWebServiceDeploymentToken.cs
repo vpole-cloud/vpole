@@ -19,12 +19,13 @@ using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings
 
 namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 
+[RequiresTenantPermission(WebServicesPermissions.DeploymentTokensManage)]
 public sealed record CreateWebServiceDeploymentTokenRequest(
     [FromRoute] string Id,
     [FromBody] CreateWebServiceDeploymentTokenRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateWebServiceDeploymentTokenOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<CreateWebServiceDeploymentTokenOutcome>, ITenantOperation;
 
 public union CreateWebServiceDeploymentTokenOutcome(CreateWebServiceDeploymentTokenResponse, WebServiceNotFound);
 

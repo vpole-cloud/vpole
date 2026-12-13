@@ -76,7 +76,8 @@ public sealed class GetWebServiceByIdHandler(
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Read)]
 public record GetWebServiceByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantOperation;

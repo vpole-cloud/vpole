@@ -47,13 +47,14 @@ public static class DeleteWebServiceDeploymentHostname
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record DeleteWebServiceDeploymentHostnameRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromRoute] string BindingId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantOperation;
 
 public union DeleteWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
 

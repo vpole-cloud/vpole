@@ -94,6 +94,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
                     host.Owner.ResourceId,
                     new AllSecretDeployments(),
                     []),
+                new SecretBindingAuthority(ProviderManagedSecrets: true),
                 Data.Actor,
                 default)).Value);
         session.StartTransaction();

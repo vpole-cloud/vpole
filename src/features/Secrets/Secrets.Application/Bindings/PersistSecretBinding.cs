@@ -17,8 +17,14 @@ public delegate Task<PersistSecretBindingResult> PersistSecretBinding(
     string tenantId,
     string id,
     SecretBinding binding,
+    SecretBindingAuthority authority,
     AuditActor actor,
     CancellationToken ct);
+
+/// <summary>Whether the caller may bind a provider-managed credential; checked in the binding transaction.</summary>
+public sealed record SecretBindingAuthority(
+    bool ProviderManagedSecrets
+);
 
 public union PersistSecretBindingResult(
     Secret,
@@ -26,7 +32,8 @@ public union PersistSecretBindingResult(
     SecretBindingLimitReached,
     SecretConsumerAlreadyBound,
     SecretUnknownKeys,
-    SecretReferenceRejected);
+    SecretReferenceRejected,
+    SecretManagedBindingForbidden);
 
 internal sealed class MongoPersistSecretBinding(
     IMongoCollection<Secret> secrets,
@@ -44,6 +51,7 @@ internal sealed class MongoPersistSecretBinding(
         string tenantId,
         string id,
         SecretBinding binding,
+        SecretBindingAuthority authority,
         AuditActor actor,
         CancellationToken ct)
     {
@@ -55,6 +63,8 @@ internal sealed class MongoPersistSecretBinding(
                     .FirstOrDefaultAsync(token);
                 if (current is null)
                     return tx.Abort(new SecretMissing());
+                if (current.Management is ProviderManagedSecret && !authority.ProviderManagedSecrets)
+                    return tx.Abort(new SecretManagedBindingForbidden());
                 if (!current.AllowsSharing)
                     return tx.Abort(new SecretReferenceRejected());
                 if (current.Bindings.Length >= Secret.MaximumBindings)

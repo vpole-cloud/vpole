@@ -154,7 +154,10 @@ public sealed class WebServiceAuditTests(
         {
             Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member),
         };
-        var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(Services, context);
+        var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
+                    Services,
+                    context,
+                    new TenantPermissionEvaluator(context, Services.GetRequiredService<TenantPermissionCatalog>()));
 
         var outcome = await handler.HandleAsync(
             new UpdateWebServiceImageTagRequest(

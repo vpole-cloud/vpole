@@ -24,6 +24,7 @@ using Pole.Features.Tenants.Domain;
 using Pole.Mediator;
 using Pole.Platform.Hosting;
 using Pole.Server.Extensions;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.Tenants;
@@ -44,6 +45,8 @@ public sealed class TenantContextHttpTests
         builder.Services.AddGitProvidersFeature(builder.Configuration);
         builder.Services.AddTenantsFeature();
         builder.Services.AddPoleMediator();
+        foreach (var permissions in ProductionFeatures.PermissionSets)
+            builder.Services.AddTenantPermissions(permissions);
         await using var app = builder.Build();
         app.MapApiEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();

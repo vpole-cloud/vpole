@@ -22,11 +22,12 @@ public sealed record SecretPage(
     string? NextCursor
 );
 
+[RequiresTenantPermission(SecretsPermissions.Read)]
 public sealed record ListSecretsRequest(
     [FromQuery] string? After,
     [FromQuery] int? PageSize,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListSecretsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListSecretsOutcome>, ITenantOperation;
 
 public sealed class ListSecretsValidator : AbstractValidator<ListSecretsRequest>
 {

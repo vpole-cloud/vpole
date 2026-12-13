@@ -39,6 +39,7 @@ type UpdatePostgresClusterOutcome =
     | PostgresClusterUpdated of UpdatePostgresClusterResponse
     | UpdatePostgresClusterRejected of UpdatePostgresClusterError
 
+[<RequiresTenantPermission(PostgresPermissions.Write)>]
 type UpdatePostgresClusterRequest =
     { [<FromRoute>]
       ClusterId: string
@@ -50,7 +51,7 @@ type UpdatePostgresClusterRequest =
 
     interface IMediatorRequest<UpdatePostgresClusterOutcome>
 
-    interface ITenantWriteOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
 type private UpdatePostgresClusterPlan =

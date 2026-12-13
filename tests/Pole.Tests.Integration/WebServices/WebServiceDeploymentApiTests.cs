@@ -319,10 +319,10 @@ public sealed class WebServiceDeploymentApiTests(
     }
 
     [Fact]
-    public async Task Member_CanCreateDeploymentToken_AndTokenCanUpdateImageTag()
+    public async Task Admin_CanCreateDeploymentToken_AndTokenCanUpdateImageTag()
     {
         var webService = await InsertWebServiceAsync();
-        await SetCurrentUserRoleAsync(TenantRole.Member);
+        await SetCurrentUserRoleAsync(TenantRole.Admin);
 
         var tokenResponse = await Client.PostAsJsonAsync(
             $"/api/v1/web-services/{webService.Id}/deployment-tokens",

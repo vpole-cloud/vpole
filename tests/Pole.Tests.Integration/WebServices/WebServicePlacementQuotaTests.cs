@@ -287,7 +287,10 @@ public sealed class WebServicePlacementQuotaTests(
                 {
                     Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member),
                 };
-                var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(Services, context);
+                var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
+                    Services,
+                    context,
+                    new TenantPermissionEvaluator(context, Services.GetRequiredService<TenantPermissionCatalog>()));
                 var updated = await handler.HandleAsync(
                     new UpdateWebServiceImageTagRequest(
                         created.WebServiceId,

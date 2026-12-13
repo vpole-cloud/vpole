@@ -47,12 +47,13 @@ public static class DeleteWebServiceDeployment
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record DeleteWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceDeploymentOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteWebServiceDeploymentOutcome>, ITenantOperation;
 
 public union DeleteWebServiceDeploymentOutcome(PlacementSummaryDto, DeleteWebServiceDeploymentError);
 

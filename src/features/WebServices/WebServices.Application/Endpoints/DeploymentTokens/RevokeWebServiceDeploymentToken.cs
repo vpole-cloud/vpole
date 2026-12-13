@@ -17,12 +17,13 @@ using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings
 
 namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 
+[RequiresTenantPermission(WebServicesPermissions.DeploymentTokensManage)]
 public sealed record RevokeWebServiceDeploymentTokenRequest(
     [FromRoute] string Id,
     [FromRoute] string TokenId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantOperation;
 
 public union RevokeWebServiceDeploymentTokenOutcome(
     RevokeWebServiceDeploymentTokenResponse,

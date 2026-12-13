@@ -30,6 +30,7 @@ type GetPostgresClusterConnectionStringOutcome =
     | PostgresClusterConnectionString of GetPostgresClusterConnectionStringResponse
     | GetPostgresClusterConnectionStringRejected of GetPostgresClusterConnectionStringError
 
+[<RequiresTenantPermission(PostgresPermissions.CredentialsRead)>]
 type GetPostgresClusterConnectionStringRequest =
     { [<FromRoute>]
       ClusterId: string
@@ -39,7 +40,7 @@ type GetPostgresClusterConnectionStringRequest =
 
     interface IMediatorRequest<GetPostgresClusterConnectionStringOutcome>
 
-    interface ITenantWriteOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
 type GetPostgresClusterConnectionStringHandler

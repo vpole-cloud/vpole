@@ -54,12 +54,13 @@ public static class UpdateWebService
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record UpdateWebServiceRequest(
     [FromRoute] string Id,
     [FromBody] UpdateWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateWebServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateWebServiceOutcome>, ITenantOperation;
 
 public sealed record UpdateWebServiceRequestBody(
     WebServiceSpecDto Spec,

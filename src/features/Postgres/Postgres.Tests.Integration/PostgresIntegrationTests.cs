@@ -7,6 +7,7 @@ using MongoDB.Bson;
 using Pole.Features.Audit.Domain;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Clusters;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Creation;
@@ -737,14 +738,17 @@ public sealed class PostgresIntegrationTests(
     }
 
     [Fact]
-    public void ConnectionStringRequest_RequiresTenantWriteAuthorization()
+    public void CredentialRequests_RequireTheAdministratorCredentialPermissions()
     {
-        var request = new GetPostgresClusterConnectionStringRequest(
-            ObjectId.GenerateNewId().ToString(),
-            PostgresTestData.TenantId, user: PostgresTestData.User);
-
-        Assert.IsAssignableFrom<ITenantWriteOperation>(request);
-        Assert.IsNotAssignableFrom<ITenantReadOperation>(request);
+        Assert.Equal(
+            PostgresPermissions.CredentialsRead,
+            TenantPermissionDeclarations.Of(typeof(GetPostgresClusterConnectionStringRequest)));
+        Assert.Equal(
+            PostgresPermissions.CredentialsRotate,
+            TenantPermissionDeclarations.Of(typeof(UpdatePostgresClusterPasswordRequest)));
+        Assert.All(
+            PostgresPermissions.Set.Permissions.Where(permission => permission.Id.Contains(".credentials.")),
+            permission => Assert.Equal(TenantRole.Admin, permission.DefaultRole));
     }
 
     [Fact]

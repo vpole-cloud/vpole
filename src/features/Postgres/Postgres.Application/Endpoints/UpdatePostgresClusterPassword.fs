@@ -37,6 +37,7 @@ type UpdatePostgresClusterPasswordOutcome =
     | PostgresClusterPasswordUpdated of UpdatePostgresClusterPasswordResponse
     | UpdatePostgresClusterPasswordRejected of UpdatePostgresClusterPasswordError
 
+[<RequiresTenantPermission(PostgresPermissions.CredentialsRotate)>]
 type UpdatePostgresClusterPasswordRequest =
     { [<FromRoute>]
       ClusterId: string
@@ -48,7 +49,7 @@ type UpdatePostgresClusterPasswordRequest =
 
     interface IMediatorRequest<UpdatePostgresClusterPasswordOutcome>
 
-    interface ITenantWriteOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
 type private UpdatePostgresClusterPasswordPlan =

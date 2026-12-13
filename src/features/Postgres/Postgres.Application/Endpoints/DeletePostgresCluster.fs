@@ -34,6 +34,7 @@ type DeletePostgresClusterOutcome =
     | PostgresClusterDeletionAccepted of DeletePostgresClusterResponse
     | DeletePostgresClusterRejected of DeletePostgresClusterError
 
+[<RequiresTenantPermission(PostgresPermissions.Delete)>]
 type DeletePostgresClusterRequest =
     { [<FromRoute>]
       ClusterId: string
@@ -43,7 +44,7 @@ type DeletePostgresClusterRequest =
 
     interface IMediatorRequest<DeletePostgresClusterOutcome>
 
-    interface ITenantWriteOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
 type private DeletePostgresClusterPlan =

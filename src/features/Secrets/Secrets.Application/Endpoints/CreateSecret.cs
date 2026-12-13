@@ -33,11 +33,12 @@ public sealed record CreateSecretBody(
     public override string ToString() => "CreateSecretBody([REDACTED])";
 }
 
+[RequiresTenantPermission(SecretsPermissions.Write)]
 public sealed record CreateSecretRequest(
     [FromBody] CreateSecretBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSecretOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateSecretOutcome>, ITenantOperation;
 
 public sealed class CreateSecretValidator : AbstractValidator<CreateSecretRequest>
 {

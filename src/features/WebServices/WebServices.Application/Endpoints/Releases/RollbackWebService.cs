@@ -47,12 +47,13 @@ public static class RollbackWebService
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record RollbackWebServiceRequest(
     [FromRoute] string Id,
     [FromBody] RollbackWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantOperation;
 
 public sealed record RollbackWebServiceRequestBody(
     long TargetRevision,

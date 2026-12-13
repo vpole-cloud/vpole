@@ -149,11 +149,12 @@ public sealed class FinalizeWebServiceDeletionConsumer(
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Delete)]
 public sealed record DeleteWebServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantOperation;
 
 public sealed record DeleteWebServiceResponse(
     string Id,

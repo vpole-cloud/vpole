@@ -190,6 +190,11 @@ Replays record nothing: a repeated delete of a service already deleting, a repla
 promotion, and a repeated token revocation, which keeps the original revocation details. Token
 issue and revocation run in a transaction, and the raw token is returned only after commit.
 
+Issuing or revoking a token requires `pole/web-services.deployment-tokens.manage` (Admin and Owner).
+Listing token metadata requires `pole/web-services.read`. The image-tag endpoint is a credential
+operation: a deployment token authorizes itself, while a signed-in user needs
+`pole/web-services.write` in the active tenant.
+
 The service's Activity tab shows these records to every tenant member; console changes to the
 service refetch it. See the [tenant audit log](../Audit/README.md#reading-records).
 

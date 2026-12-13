@@ -13,6 +13,7 @@ open Microsoft.AspNetCore.Routing
 open MongoDB.Bson
 open Pole.ASP.Helpers
 open Pole.Features.Core.Multitenancy
+open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
@@ -41,6 +42,7 @@ type CreatePostgresClusterOutcome =
     | PostgresClusterCreated of PostgresClusterDto
     | CreatePostgresClusterRejected of CreatePostgresClusterError
 
+[<RequiresTenantPermission(PostgresPermissions.Write)>]
 type CreatePostgresClusterRequest =
     { [<FromBody>]
       Body: CreatePostgresClusterRequestBody
@@ -50,7 +52,7 @@ type CreatePostgresClusterRequest =
 
     interface IMediatorRequest<CreatePostgresClusterOutcome>
 
-    interface ITenantCreateOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
 type CreatePostgresClusterHandler(creator: PostgresClusterCreator) =

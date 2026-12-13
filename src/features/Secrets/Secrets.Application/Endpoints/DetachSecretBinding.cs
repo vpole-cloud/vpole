@@ -22,12 +22,13 @@ public union DetachSecretBindingOutcome(
     SecretManagedByProvider,
     SecretGitOwned);
 
+[RequiresTenantPermission(SecretsPermissions.Write)]
 public sealed record DetachSecretBindingRequest(
     [FromRoute] string Id,
     [FromRoute] string BindingId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DetachSecretBindingOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DetachSecretBindingOutcome>, ITenantOperation;
 
 public sealed class DetachSecretBindingValidator : AbstractValidator<DetachSecretBindingRequest>
 {
