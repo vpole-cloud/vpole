@@ -36,10 +36,11 @@ public static class GetResourceNameEndpoint
     }
 }
 
+[RequiresTenantPermission(FeatureNamePermissions.Read)]
 public sealed record GetResourceNameRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceNameOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceNameOutcome>, ITenantOperation;
 
 public union GetResourceNameOutcome(ResourceNameDto, ResourceNameNotFound);
 

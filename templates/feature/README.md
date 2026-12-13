@@ -28,6 +28,7 @@ hash as an ObjectId timestamp. Once generated, keep the literal ID frozen with t
 ```text
 FeatureName.Domain/             Resource, details/audit submodels, factory and transitions
 FeatureName.Application/        Create/Get/Update endpoints and their colocated handlers/outcomes
+  FeatureNamePermissions        Feature-owned `pole/<route>` read/write permissions and default roles
   Common/                      Shared HTTP DTOs and validation
   Creation/                    Transactional creation capability
   Reads/                       Tenant-scoped load capability
