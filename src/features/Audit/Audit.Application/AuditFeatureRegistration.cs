@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application.Endpoints;
 using Pole.Features.Audit.Application.Mongo;
 using Pole.Features.Audit.Application.Network;
@@ -30,6 +31,7 @@ public static class AuditFeatureRegistration
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
+        services.AddTenantPermissions(AuditPermissions.Set);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<AuditSettings>, AuditSettingsValidator>());
         services.AddOptions<AuditSettings>()

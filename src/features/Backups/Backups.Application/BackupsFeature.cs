@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Archives;
 using Pole.Features.Backups.Application.Declarations;
 using Pole.Features.Backups.Application.Destinations;
@@ -28,6 +29,7 @@ public static class BackupsFeature
 {
     public static IServiceCollection AddBackupsFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(BackupsPermissions.Set);
         services.AddBackupsMongo();
         services.AddBackupDeclarations();
         services.AddScoped<IIsolationScopeReferenceGuard, BackupDestinationScopeGuard>();

@@ -42,11 +42,12 @@ public sealed record CreateBackupPolicyBody(
         RetentionDays);
 }
 
+[RequiresTenantPermission(BackupsPermissions.Write)]
 public sealed record CreateBackupPolicyRequest(
     [FromTenantHeader] string TenantId,
     [FromBody] CreateBackupPolicyBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateBackupPolicyOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateBackupPolicyOutcome>, ITenantOperation;
 
 public union CreateBackupPolicyOutcome(
     BackupPolicyDto,

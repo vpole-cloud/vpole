@@ -4,7 +4,7 @@ Audit owns two logs: who changed which resource, when, and which fields changed.
 
 - The **tenant log** holds changes to a tenant's resources. Handlers append through
   `AppendTenantAuditRecord`; Admins and Owners read the tenant history and every member reads
-  resource timelines.
+  resource timelines (see [Reading records](#reading-records) for the permissions).
 - The **platform log** holds platform operations: compute and storage profiles, deployment
   targets, credential rewraps, users, tenants and quotas. Handlers append through
   `AppendPlatformAuditRecord`; only platform administrators read it. See
@@ -222,7 +222,8 @@ still sees the request that started it, because their actor did not send that re
 `Audit:RecordRequestContext` (default `true`) turns recording off; records written while it is off
 have none. Old records without the field read as before.
 
-The request context is personal data. Tenant Admins and Owners receive it in both tenant reads,
+The request context is personal data. Readers with `pole/audit.administrator-records.read` (tenant
+Admins and Owners) receive it in both tenant reads,
 platform administrators in the platform log, and Viewers and Members get `requestContext: null` on
 resource timelines. It expires with its record.
 
@@ -255,19 +256,20 @@ agent and session, and a "Network data" credit for every source, linked when the
 
 ## Reading records
 
-- `GET /api/v1/audit-records` returns the tenant history to tenant Admins and Owners. It filters by
-  `from` (inclusive) and `to` (exclusive), `actorType` with an optional `actorId` (a user,
-  credential, source or component ID), and `subjectType`.
+- `GET /api/v1/audit-records` returns the tenant history and requires `pole/audit.tenant.read`
+  (Admin and Owner). It filters by `from` (inclusive) and `to` (exclusive), `actorType` with an
+  optional `actorId` (a user, credential, source or component ID), and `subjectType`.
 - `GET /api/v1/audit-records/resource?resourceType=…&resourceId=…` returns one resource's timeline
-  to any tenant member. The type and ID are query parameters because type IDs contain `/`.
+  and requires `pole/audit.resource.read` (every role). The type and ID are query parameters
+  because type IDs contain `/`.
 
-Both reads check the reader's current membership through `LoadTenantMember` and use that role,
-not the request's tenant context. A platform administrator without a membership receives 403;
-with one, they get exactly that role's access. Viewers and Members never receive
-`Administrators` records: visibility, tenant, expiry and the selection are all applied in the
-database, so pages never hold hidden records and never need filtering afterwards. An unknown
-resource, a hidden one and another tenant's resource all return the same empty page, and no
-read returns totals.
+Both reads are tenant operations: the active tenant context comes from the caller's current
+membership, so a platform administrator without a membership receives 403 and with one gets
+exactly that role's access. Only callers with `pole/audit.administrator-records.read` (Admin and
+Owner) receive `Administrators` records and request contexts; Viewers and Members never do.
+Visibility, tenant, expiry and the selection are all applied in the database, so pages never
+hold hidden records and never need filtering afterwards. An unknown resource, a hidden one and
+another tenant's resource all return the same empty page, and no read returns totals.
 
 Pages are newest first, 50 records by default and at most 200. The cursor is the last record's
 time and ID, so records with the same time are neither skipped nor repeated in an unchanged

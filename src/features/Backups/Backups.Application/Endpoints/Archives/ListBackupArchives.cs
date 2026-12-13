@@ -18,9 +18,10 @@ using Pole.Validation;
 
 namespace Pole.Features.Backups.Application.Endpoints.Archives;
 
+[RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record ListBackupArchivesRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListBackupArchivesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListBackupArchivesOutcome>, ITenantOperation;
 
 public union ListBackupArchivesOutcome(BackupArchiveDto[]);
 

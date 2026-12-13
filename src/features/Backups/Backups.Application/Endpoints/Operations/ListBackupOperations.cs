@@ -14,11 +14,12 @@ using Pole.Mediator;
 
 namespace Pole.Features.Backups.Application.Endpoints.Operations;
 
+[RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record ListBackupOperationsRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? After,
     [FromQuery] int? PageSize
-) : IMediatorRequest<ListBackupOperationsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListBackupOperationsOutcome>, ITenantOperation;
 
 public sealed record BackupOperationPage(
     BackupOperationDto[] Items,

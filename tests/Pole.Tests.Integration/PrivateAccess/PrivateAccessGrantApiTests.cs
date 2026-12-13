@@ -156,6 +156,23 @@ public sealed class PrivateAccessGrantApiTests(
     }
 
     [Fact]
+    public async Task Another_members_grant_is_visible_only_with_grant_management()
+    {
+        var other = Grant(Data.TenantId, "someone-else");
+        await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertOneAsync(other);
+
+        await SetRoleAsync(TenantRole.Member);
+        using var member = await Client.GetAsync($"/api/v1/private-access/grants/{other.Id}");
+        Assert.Equal(HttpStatusCode.Forbidden, member.StatusCode);
+        Assert.Contains("private-access.subject-mismatch", await member.Content.ReadAsStringAsync());
+
+        await SetRoleAsync(TenantRole.Admin);
+        using var admin = await Client.GetAsync($"/api/v1/private-access/grants/{other.Id}");
+        Assert.Equal(HttpStatusCode.OK, admin.StatusCode);
+        Assert.Equal(other.Id, (await admin.Content.ReadFromJsonAsync<PrivateAccessGrantDto>())!.Id);
+    }
+
+    [Fact]
     public async Task SessionIssue_RejectsAnotherSubjectsGrant_ThroughRealTenantPipeline()
     {
         await SetViewerAsync();
@@ -204,11 +221,13 @@ public sealed class PrivateAccessGrantApiTests(
                 .CountDocumentsAsync(Builders<PrivateAccessAudit>.Filter.Empty));
     }
 
-    private Task SetViewerAsync()
+    private Task SetViewerAsync() => SetRoleAsync(TenantRole.Viewer);
+
+    private Task SetRoleAsync(TenantRole role)
     {
         var filter = Builders<Tenant>.Filter.Eq(item => item.Id, Data.TenantId);
         var members = ImmutableList.Create(
-            TenantFactory.CreateMember(Data.TenantId, Data.UserId, Data.UserEmail, TenantRole.Viewer));
+            TenantFactory.CreateMember(Data.TenantId, Data.UserId, Data.UserEmail, role));
         return Fixture.DbContext.Tenants.UpdateOneAsync(
             filter,
             Builders<Tenant>.Update.Set(item => item.Members, members));

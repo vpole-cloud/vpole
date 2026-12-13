@@ -31,12 +31,13 @@ public sealed record RestoreBackupBody(
     int? StorageGiB
 );
 
+[RequiresTenantPermission(BackupsPermissions.Restore)]
 public sealed record RestoreBackupRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromBody] RestoreBackupBody Body,
     CurrentUser User
-) : IMediatorRequest<RestoreBackupOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RestoreBackupOutcome>, ITenantOperation;
 
 public union RestoreBackupOutcome(
     BackupOperationDto,
@@ -52,7 +53,6 @@ public union RestoreBackupOutcome(
     BackupCatalogUnavailable,
     BackupCatalogUnreadable,
     BackupCatalogTimeout,
-    BackupAdministrationRequired,
     BackupRestoreSelectionInvalid);
 
 public sealed record BackupRestoreSelectionInvalid;
@@ -90,14 +90,11 @@ public sealed class RestoreBackupValidator : AbstractValidator<RestoreBackupRequ
 }
 
 public sealed class RestoreBackupHandler(
-    RequestBackupRestore commands,
-    ITenantContextAccessor tenant
+    RequestBackupRestore commands
 ) : IMediatorOutcomeHandler<RestoreBackupRequest, RestoreBackupOutcome>
 {
     public async Task<RestoreBackupOutcome> HandleAsync(RestoreBackupRequest request, CancellationToken ct = default)
     {
-        if (tenant.Current is not { } current || !current.Role.CanManageMembers())
-            return new BackupAdministrationRequired();
         BackupRestoreSelection selection;
         switch (request.Body)
         {
@@ -163,7 +160,6 @@ public static class RestoreBackupEndpoint
                     BackupCatalogUnavailable error => MapCatalogUnavailable(error),
                     BackupCatalogUnreadable error => MapCatalogUnreadable(error),
                     BackupCatalogTimeout error => MapCatalogTimeout(error),
-                    BackupAdministrationRequired error => MapAdministrationRequired(error),
                     BackupRestoreSelectionInvalid error => MapRestoreSelectionInvalid(error),
                 }))
             .WithName("Backups.RestoreBackup")

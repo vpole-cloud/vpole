@@ -18,9 +18,10 @@ using Pole.Validation;
 
 namespace Pole.Features.Backups.Application.Endpoints.Destinations;
 
+[RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record ListBackupDestinationsRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListBackupDestinationsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListBackupDestinationsOutcome>, ITenantOperation;
 
 public union ListBackupDestinationsOutcome(BackupDestinationDto[]);
 

@@ -18,10 +18,11 @@ using static Pole.Features.Backups.Application.Common.BackupPolicyHttpMappings;
 
 namespace Pole.Features.Backups.Application.Endpoints.Archives;
 
+[RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record ListBackupCatalogRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id
-) : IMediatorRequest<ListBackupCatalogOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListBackupCatalogOutcome>, ITenantOperation;
 
 public union ListBackupCatalogOutcome(
     BackupCatalogEntry[],

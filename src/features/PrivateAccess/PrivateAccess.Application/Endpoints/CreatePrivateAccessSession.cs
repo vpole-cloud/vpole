@@ -15,11 +15,12 @@ using Pole.Validation;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+[RequiresTenantPermission(PrivateAccessPermissions.SessionsCreate)]
 public sealed record CreatePrivateAccessSessionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<CreatePrivateAccessSessionOutcome>, ITenantReadOperation;
+) : IMediatorRequest<CreatePrivateAccessSessionOutcome>, ITenantOperation;
 
 public sealed record CreatePrivateAccessSessionResponse(
     string SessionId,

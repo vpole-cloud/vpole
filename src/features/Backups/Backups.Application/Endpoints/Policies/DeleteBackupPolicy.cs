@@ -15,12 +15,13 @@ using static Pole.Features.Backups.Application.Common.BackupPolicyHttpMappings;
 
 namespace Pole.Features.Backups.Application.Endpoints.Policies;
 
+[RequiresTenantPermission(BackupsPermissions.Delete)]
 public sealed record DeleteBackupPolicyRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromQuery] long ExpectedRevision,
     CurrentUser User
-) : IMediatorRequest<DeleteBackupPolicyOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteBackupPolicyOutcome>, ITenantOperation;
 
 public union DeleteBackupPolicyOutcome(
     BackupPolicyDeletionRequested,

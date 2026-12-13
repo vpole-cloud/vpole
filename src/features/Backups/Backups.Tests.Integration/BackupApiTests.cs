@@ -504,13 +504,7 @@ public sealed class BackupApiTests(
         var member = ObjectId.GenerateNewId().ToString();
         var tenants = mongo.Database.GetCollection<Tenant>("Tenants");
         var saved = await tenants.Find(t => t.Id == tenant).SingleAsync();
-        await tenants.ReplaceOneAsync(
-            t => t.Id == tenant,
-            saved with
-            {
-                Members = saved.Members.Add(
-                    TenantFactory.CreateMember(tenant, member, "member@example.test", TenantRole.Member))
-            });
+        await SetRoleAsync(TenantRole.Member);
         using var client = host.GetClient();
         client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, member);
         client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, tenant);
@@ -519,10 +513,27 @@ public sealed class BackupApiTests(
         using var restore = await client.PostAsJsonAsync(archive + "/restores", body);
         using var forget = await client.DeleteAsync(archive + "?confirmed=true");
         Assert.Equal(HttpStatusCode.Forbidden, restore.StatusCode);
+        Assert.Contains(BackupsPermissions.Restore, await restore.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.Forbidden, forget.StatusCode);
+        Assert.Contains(BackupsPermissions.ArchivesForget, await forget.Content.ReadAsStringAsync());
+
+        // A platform administrator receives only the access of their membership.
         client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         using var platform = await client.PostAsJsonAsync(archive + "/restores", body);
-        Assert.Equal(HttpStatusCode.NotFound, platform.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, platform.StatusCode);
+
+        await SetRoleAsync(TenantRole.Admin);
+        using var admin = await client.PostAsJsonAsync(archive + "/restores", body);
+        using var adminForget = await client.DeleteAsync(archive + "?confirmed=true");
+        Assert.Equal(HttpStatusCode.NotFound, admin.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, adminForget.StatusCode);
+
+        Task SetRoleAsync(TenantRole role) => tenants.ReplaceOneAsync(
+            t => t.Id == tenant,
+            saved with
+            {
+                Members = saved.Members.Add(TenantFactory.CreateMember(tenant, member, "member@example.test", role))
+            });
     }
 
     [Fact]

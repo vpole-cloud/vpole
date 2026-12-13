@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Users.Application.Auditing;
 using Pole.Features.Users.Application.Common;
 using Pole.Features.Users.Application.Identity;
@@ -52,7 +53,7 @@ public static class CreateUser
 public sealed record CreateUserRequest(
     [FromBody] CreateUserRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateUserOutcome>;
+) : IMediatorRequest<CreateUserOutcome>, IPlatformOperation;
 
 public sealed record CreateUserRequestBody(
     string Email,

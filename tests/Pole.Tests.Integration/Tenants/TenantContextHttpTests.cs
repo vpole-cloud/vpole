@@ -322,6 +322,8 @@ public sealed class TenantContextHttpTests
         builder.Services.AddPoleHttpJson();
         builder.Services.AddTenantsFeature();
         builder.Services.AddPoleMediator();
+        foreach (var permissions in ProductionFeatures.PermissionSets)
+            builder.Services.AddTenantPermissions(permissions);
         builder.Services.AddAuthorization();
         var tenant = TenantFactory.Create("test") with
         {

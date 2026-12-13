@@ -8,6 +8,7 @@ open FluentValidation
 open Microsoft.AspNetCore.Mvc
 open MongoDB.Bson.Serialization.Attributes
 open Pole.Features.Request
+open Pole.Features.Search.Application
 open Pole.Features.Search.Contracts
 open Pole.Features.Search.Domain
 open Pole.Mediator
@@ -60,10 +61,11 @@ type SearchDocumentSet =
 
 type GetSearchOutcome = SearchPage of PaginatedResponse<SearchHitDto>
 
+[<Pole.Features.Core.Multitenancy.RequiresTenantPermission(SearchPermissions.Read)>]
 type GetSearchRequest() =
     interface IMediatorRequest<GetSearchOutcome>
 
-    interface Pole.Features.Core.Multitenancy.ITenantReadOperation with
+    interface Pole.Features.Core.Multitenancy.ITenantOperation with
         member this.TenantId = this.TenantId
 
     [<Pole.ASP.Helpers.FromTenantHeader>]

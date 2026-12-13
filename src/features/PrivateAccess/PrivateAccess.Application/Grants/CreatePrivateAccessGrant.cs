@@ -70,7 +70,8 @@ internal sealed class MongoCreatePrivateAccessGrant(
                 new LoadTenantMemberRequest(TenantId: command.TenantId, UserId: command.ActorUserId),
                 session: transaction.Session,
                 cancellationToken: ct);
-            if (actor is not TenantMemberSnapshot { Role: >= TenantMembershipRole.Admin })
+            if (actor is not TenantMemberSnapshot member ||
+                !PrivateAccessPermissions.Grants(member, PrivateAccessPermissions.GrantsManage))
                 return transaction.Abort(
                     new CreatePrivateAccessGrantPersistenceOutcome(new PrivateAccessManageRoleRequired()));
 

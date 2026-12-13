@@ -57,7 +57,7 @@ public sealed class AuditRecordReadApiTests(
         Assert.Equal(3, items.Count);
         Assert.All(items, item => Assert.Equal(AuditRecordVisibility.ResourceReaders, item.Visibility));
         Assert.All(items, item => Assert.Null(item.RequestContext));
-        await AssertProblemAsync(history, "tenant.authorization.role-required");
+        await AssertProblemAsync(history, "tenant.authorization.permission-required");
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public sealed class AuditRecordReadApiTests(
         using var history = await Client.GetAsync(TenantHistory);
 
         Assert.Equal(3, items.Count);
-        await AssertProblemAsync(history, "tenant.authorization.role-required");
+        await AssertProblemAsync(history, "tenant.authorization.permission-required");
     }
 
     [Fact]

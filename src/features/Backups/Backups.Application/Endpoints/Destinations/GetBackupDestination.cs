@@ -16,10 +16,11 @@ using static Pole.Features.Backups.Application.Common.BackupDestinationHttpMappi
 
 namespace Pole.Features.Backups.Application.Endpoints.Destinations;
 
+[RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record GetBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id
-) : IMediatorRequest<GetBackupDestinationOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetBackupDestinationOutcome>, ITenantOperation;
 
 public union GetBackupDestinationOutcome(BackupDestinationDto, BackupDestinationMissing);
 

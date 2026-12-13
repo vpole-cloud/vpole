@@ -37,9 +37,10 @@ public static class GetTenantQuotaUsage
     }
 }
 
+[RequiresTenantPermission(QuotasPermissions.Read)]
 public sealed record GetTenantQuotaUsageRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetTenantQuotaUsageOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetTenantQuotaUsageOutcome>, ITenantOperation;
 
 public union GetTenantQuotaUsageOutcome(TenantQuotaUsageDto);
 

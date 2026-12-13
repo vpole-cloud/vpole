@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Mediator;
@@ -36,7 +37,7 @@ public static class GetTenants
 
 public sealed record GetTenantsRequest(
     [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
-) : IMediatorRequest<GetTenantsOutcome>;
+) : IMediatorRequest<GetTenantsOutcome>, ISelfServiceOperation;
 
 public union GetTenantsOutcome(IReadOnlyCollection<TenantDto>);
 

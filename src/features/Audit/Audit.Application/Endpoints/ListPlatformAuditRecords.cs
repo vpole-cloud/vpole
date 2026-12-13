@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application.Reads;
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 
 namespace Pole.Features.Audit.Application.Endpoints;
@@ -24,7 +25,7 @@ public sealed record ListPlatformAuditRecordsRequest(
     [FromQuery] string? SubjectType,
     [FromQuery] string? After,
     [FromQuery] int? PageSize
-) : IMediatorRequest<ListPlatformAuditRecordsOutcome>;
+) : IMediatorRequest<ListPlatformAuditRecordsOutcome>, IPlatformOperation;
 
 public union ListPlatformAuditRecordsOutcome(PlatformAuditRecordPage);
 

@@ -9,25 +9,24 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application.Reads;
 using Pole.Features.Core.Multitenancy;
-using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 
 namespace Pole.Features.Audit.Application.Endpoints;
 
 /// <summary>
-///     A resource's timeline for any tenant member. The type and ID are query parameters because type IDs
-///     contain '/'. An unknown resource and another tenant's resource both return an empty page.
+///     A resource's timeline. The type and ID are query parameters because type IDs contain '/'. An unknown
+///     resource and another tenant's resource both return an empty page.
 /// </summary>
+[RequiresTenantPermission(AuditPermissions.ResourceRead)]
 public sealed record ListResourceAuditRecordsRequest(
     [FromTenantHeader] string TenantId,
-    CurrentUser User,
     [FromQuery] string ResourceType,
     [FromQuery] string ResourceId,
     [FromQuery] string? After,
     [FromQuery] int? PageSize
-) : IMediatorRequest<ListResourceAuditRecordsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListResourceAuditRecordsOutcome>, ITenantOperation;
 
-public union ListResourceAuditRecordsOutcome(AuditRecordPage, AuditReadDenied);
+public union ListResourceAuditRecordsOutcome(AuditRecordPage);
 
 public sealed class ListResourceAuditRecordsValidator : AbstractValidator<ListResourceAuditRecordsRequest>
 {
@@ -41,7 +40,7 @@ public sealed class ListResourceAuditRecordsValidator : AbstractValidator<ListRe
 }
 
 public sealed class ListResourceAuditRecordsHandler(
-    LoadTenantMember loadTenantMember,
+    ITenantPermissionEvaluator permissions,
     LoadAuditRecordPage loadPage
 ) : IMediatorOutcomeHandler<ListResourceAuditRecordsRequest, ListResourceAuditRecordsOutcome>
 {
@@ -49,19 +48,16 @@ public sealed class ListResourceAuditRecordsHandler(
         ListResourceAuditRecordsRequest request,
         CancellationToken ct = default)
     {
-        var role = await AuditReaders.RoleAsync(loadTenantMember, request.TenantId, request.User.UserId, ct);
-        if (role is null)
-            return new AuditReadDenied(null);
-
+        var administrator = permissions.Has(AuditPermissions.AdministratorRecordsRead);
         var page = await loadPage.LoadAsync(
             new AuditRecordPageQuery(
                 request.TenantId,
                 new ResourceTimelineSelection(request.ResourceType, request.ResourceId),
-                AuditReaders.SeesAdministratorRecords(role.Value),
+                administrator,
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page, AuditReaders.SeesRequestContext(role.Value));
+        return AuditRecordViews.Page(page, administrator);
     }
 }
 
@@ -76,7 +72,6 @@ public static class ListResourceAuditRecordsEndpoint
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
                     AuditRecordPage page => Results.Ok(page),
-                    AuditReadDenied denied => AuditHttpMappings.Map(denied, request.TenantId),
                 }))
             .WithName("Audit.ListResourceAuditRecords")
             .Produces<AuditRecordPage>();

@@ -25,11 +25,12 @@ public sealed record CreatePrivateAccessGrantBody(
     DateTime ExpiresAtUtc
 );
 
+[RequiresTenantPermission(PrivateAccessPermissions.GrantsManage)]
 public sealed record CreatePrivateAccessGrantRequest(
     [FromBody] CreatePrivateAccessGrantBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreatePrivateAccessGrantOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreatePrivateAccessGrantOutcome>, ITenantOperation;
 
 public sealed record PrivateAccessGrantDto(
     string Id,

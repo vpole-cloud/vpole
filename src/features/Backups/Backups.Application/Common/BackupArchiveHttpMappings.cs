@@ -7,8 +7,6 @@ using Pole.Features.Backups.Contracts;
 
 namespace Pole.Features.Backups.Application.Common;
 
-public sealed record BackupAdministrationRequired;
-
 public static class BackupArchiveHttpMappings
 {
     public static HttpProblem MapArchiveMissing(BackupArchiveMissing _) => Problem(
@@ -25,11 +23,6 @@ public static class BackupArchiveHttpMappings
         409,
         "backups.placement-conflict",
         "Backup credential placement changed");
-
-    public static HttpProblem MapAdministrationRequired(BackupAdministrationRequired _) => Problem(
-        403,
-        "backups.admin-required",
-        "Tenant administration is required");
 
     public static HttpProblem MapCatalogCredentialUnavailable(BackupCatalogCredentialUnavailable _) => Problem(
         503,
