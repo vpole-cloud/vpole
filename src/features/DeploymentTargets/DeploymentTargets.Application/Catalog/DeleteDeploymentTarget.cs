@@ -3,6 +3,8 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Application.References;
@@ -27,8 +29,13 @@ public union DeleteDeploymentTargetError(
 
 public union DeleteDeploymentTargetPersistenceOutcome(DeploymentTargetDeleted, DeleteDeploymentTargetError);
 
+/// <summary>
+///     Fences and deletes a target. The fence records <c>deletion-requested</c> when it first stops admission, even
+///     if the deletion is then refused because of references; the final delete records <c>deleted</c>.
+/// </summary>
 public delegate Task<DeleteDeploymentTargetPersistenceOutcome> DeleteDeploymentTarget(
     string deploymentTargetId,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoDeleteDeploymentTarget(
@@ -38,13 +45,16 @@ internal sealed class MongoDeleteDeploymentTarget(
     RunMongoOutcomeTransaction<DeleteDeploymentTargetPersistenceOutcome> runMongoTransaction,
     TimeProvider timeProvider,
     RunMongoOutcomeTransaction<PersistDeploymentTargetDeletionFenceOutcome> runFenceTransaction,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public async Task<DeleteDeploymentTargetPersistenceOutcome> InvokeAsync(
         string deploymentTargetId,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(actor);
         var target = await deploymentTargets.Find(DeploymentTargetFilters.ById(deploymentTargetId))
             .FirstOrDefaultAsync(cancellationToken);
         if (target is null)
@@ -89,6 +99,10 @@ internal sealed class MongoDeleteDeploymentTarget(
                                 new DeploymentTargetCatalogChangedEvent(persistedFence.Id, persistedFence.Revision)),
                         ],
                         ct);
+                    await appendAuditRecord(
+                        DeploymentTargetAudit.DeletionRequestedRecord(persistedFence, actor),
+                        transaction.Session,
+                        ct);
                     return transaction.Commit(persistedFence);
                 },
                 cancellationToken);
@@ -128,6 +142,7 @@ internal sealed class MongoDeleteDeploymentTarget(
                     transaction.Session,
                     [OutboxWrite.Create(new DeploymentTargetCatalogChangedEvent(current.Id, current.Revision))],
                     ct);
+                await appendAuditRecord(DeploymentTargetAudit.DeletedRecord(current, actor), transaction.Session, ct);
                 return transaction.Commit(new DeploymentTargetDeleted(current.Id));
             },
             cancellationToken);

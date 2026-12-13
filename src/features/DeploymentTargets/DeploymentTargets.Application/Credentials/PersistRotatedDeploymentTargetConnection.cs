@@ -5,6 +5,8 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Architecture;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Domain;
@@ -15,23 +17,28 @@ namespace Pole.Features.DeploymentTargets.Application.Credentials;
 
 public union PersistRotatedDeploymentTargetConnectionOutcome(DeploymentTarget, DeploymentTargetRevisionConflict);
 
+/// <summary>Replaces a target's connection and records the rotation, without credentials, for the actor.</summary>
 public delegate Task<PersistRotatedDeploymentTargetConnectionOutcome> PersistRotatedDeploymentTargetConnection(
     DeploymentTarget current,
     DeploymentTarget replacement,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistRotatedDeploymentTargetConnection(
     IMongoCollection<DeploymentTarget> deploymentTargets,
     RunMongoOutcomeTransaction<PersistRotatedDeploymentTargetConnectionOutcome> runMongoTransaction,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public async Task<PersistRotatedDeploymentTargetConnectionOutcome> InvokeAsync(
         DeploymentTarget current,
         DeploymentTarget replacement,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         EnsureSameIdentity(current, replacement);
+        ArgumentNullException.ThrowIfNull(actor);
         return await runMongoTransaction(
             async (transaction, ct) =>
             {
@@ -62,6 +69,10 @@ internal sealed class MongoPersistRotatedDeploymentTargetConnection(
                         transaction.Session,
                         [OutboxWrite.Create(new DeploymentTargetCatalogChangedEvent(persisted.Id, persisted.Revision))],
                         ct);
+                await appendAuditRecord(
+                    DeploymentTargetAudit.CredentialsRotatedRecord(before, persisted, actor),
+                    transaction.Session,
+                    ct);
                 return transaction.Commit(persisted);
             },
             cancellationToken);

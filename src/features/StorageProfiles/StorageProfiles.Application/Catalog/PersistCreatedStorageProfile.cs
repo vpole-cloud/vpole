@@ -3,8 +3,10 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Defaults;
 using Pole.Features.StorageProfiles.Application.Mongo;
@@ -18,25 +20,31 @@ public union PersistCreatedStorageProfileOutcome(
     StorageProfileTechnicalNameConflict,
     StorageProfileRevisionConflict);
 
+/// <summary>Creates a profile and records it, and any demoted default, for the actor.</summary>
 public delegate Task<PersistCreatedStorageProfileOutcome> PersistCreatedStorageProfile(
     StorageProfile profile,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistCreatedStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
     RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
-    StorageProfileHistory history
+    StorageProfileHistory history,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public Task<PersistCreatedStorageProfileOutcome> InvokeAsync(
         StorageProfile profile,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(actor);
         return runMongoTransaction(
             async (transaction, ct) =>
             {
+                var demotedProfiles = new List<(StorageProfile Before, StorageProfile After)>();
                 if (profile.IsDefault)
                 {
                     var demoted = await StorageProfileDefaultPersistence.DemoteOtherDefaultsAsync(
@@ -48,6 +56,8 @@ internal sealed class MongoPersistCreatedStorageProfile(
                         ct);
                     if (demoted is StorageProfileRevisionConflict conflict)
                         return transaction.Abort(conflict);
+                    if (demoted is StorageProfileDefaultsDemoted done)
+                        demotedProfiles.AddRange(done.Profiles);
                 }
 
                 try
@@ -62,6 +72,13 @@ internal sealed class MongoPersistCreatedStorageProfile(
                 }
 
                 await history.StoreAsync(profile, transaction.Session, ct);
+                await appendAuditRecord(StorageProfileAudit.CreatedRecord(profile, actor), transaction.Session, ct);
+                await StorageProfileAudit.AppendDemotionsAsync(
+                    appendAuditRecord,
+                    demotedProfiles,
+                    actor,
+                    transaction.Session,
+                    ct);
                 await storeOutboxWrites(
                     transaction.Session,
                     [

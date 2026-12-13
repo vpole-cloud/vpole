@@ -33,25 +33,31 @@ export interface AuditChange {
   values: { before: string | null; after: string | null } | null
 }
 
-/** A change vPole accepted. It does not say whether the change has been applied. */
-export interface AuditRecord {
+/** A platform operation vPole accepted. It does not say whether the change has been applied. */
+export interface PlatformAuditRecord {
   id: string
   actionId: string
   occurredAtUtc: string
   actor: AuditActor
   subjects: AuditSubject[]
   changes: AuditChange[]
+}
+
+/** A tenant change vPole accepted. It does not say whether the change has been applied. */
+export interface AuditRecord extends PlatformAuditRecord {
   visibility: 'ResourceReaders' | 'Administrators'
 }
 
-export interface AuditRecordPage {
-  items: AuditRecord[]
+export interface AuditRecordPage<TRecord = AuditRecord> {
+  items: TRecord[]
   nextCursor: string | null
 }
 
-/** A page, or a refusal: the reader's tenant role does not allow this view. */
-export type AuditPageResult = { kind: 'page'; page: AuditRecordPage } | { kind: 'denied' }
+/** A page, or a refusal: the reader's tenant role, or platform role, does not allow this view. */
+export type AuditPageResult<TRecord = AuditRecord> =
+  { kind: 'page'; page: AuditRecordPage<TRecord> } | { kind: 'denied' }
 
+/** Filters of the tenant and platform histories; the platform history has the same parameters. */
 export interface TenantAuditFilter {
   from?: string
   to?: string

@@ -3,6 +3,8 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Defaults;
 using Pole.Features.ComputeProfiles.Application.Mongo;
@@ -20,9 +22,11 @@ public union PersistUpdatedComputeProfileOutcome(
     DefaultComputeProfileCannotBeDemoted,
     DeploymentTargetReferenceChangeRejected);
 
+/// <summary>Replaces a profile and records the change, and any demoted default, for the actor.</summary>
 public delegate Task<PersistUpdatedComputeProfileOutcome> PersistUpdatedComputeProfile(
     ComputeProfile current,
     ComputeProfile replacement,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistUpdatedComputeProfile(
@@ -30,14 +34,17 @@ internal sealed class MongoPersistUpdatedComputeProfile(
     ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
     RunMongoOutcomeTransaction<PersistUpdatedComputeProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
-    ComputeProfileHistory history
+    ComputeProfileHistory history,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public Task<PersistUpdatedComputeProfileOutcome> InvokeAsync(
         ComputeProfile current,
         ComputeProfile replacement,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(actor);
         ComputeProfilePersistenceGuards.EnsureSameIdentity(current, replacement);
         if (current.IsDefault && !replacement.IsDefault)
             return Task.FromResult<PersistUpdatedComputeProfileOutcome>(
@@ -63,6 +70,7 @@ internal sealed class MongoPersistUpdatedComputeProfile(
                 if (references is DeploymentTargetReferenceChangeRejected error)
                     return transaction.Abort(error);
 
+                var demotedProfiles = new List<(ComputeProfile Before, ComputeProfile After)>();
                 if (replacement.IsDefault)
                 {
                     var demoted = await ComputeProfileDefaultPersistence.DemoteOtherDefaultsAsync(
@@ -74,6 +82,8 @@ internal sealed class MongoPersistUpdatedComputeProfile(
                         ct);
                     if (demoted is ComputeProfileRevisionConflict conflict)
                         return transaction.Abort(conflict);
+                    if (demoted is ComputeProfileDefaultsDemoted done)
+                        demotedProfiles.AddRange(done.Profiles);
                 }
 
                 var replaced = await computeProfiles.ReplaceOneAsync(
@@ -86,6 +96,14 @@ internal sealed class MongoPersistUpdatedComputeProfile(
 
                 await history.StoreAsync(replacement, transaction.Session, ct);
                 await history.StoreAsync(current, transaction.Session, ct);
+                if (ComputeProfileAudit.UpdatedRecord(current, replacement, actor) is { } record)
+                    await appendAuditRecord(record, transaction.Session, ct);
+                await ComputeProfileAuditRecords.AppendDemotionsAsync(
+                    appendAuditRecord,
+                    demotedProfiles,
+                    actor,
+                    transaction.Session,
+                    ct);
                 await storeOutboxWrites(
                     transaction.Session,
                     [OutboxWrite.Create(new ComputeProfileCatalogChangedEvent(replacement.Id, replacement.Revision))],

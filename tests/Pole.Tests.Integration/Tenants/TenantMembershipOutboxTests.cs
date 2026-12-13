@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
@@ -13,9 +15,8 @@ using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Application.Realtime;
 using Pole.Features.Tenants.Application.Tenants;
 using Pole.Features.Tenants.Domain;
-using Pole.Features.Users.Application;
-using Microsoft.Extensions.Configuration;
 using Pole.Features.Tenants.Events;
+using Pole.Features.Users.Application;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -29,13 +30,36 @@ public sealed class TenantMembershipOutboxTests(
     private const string EventType = "pole.tenants/v1/membership-changed";
 
     [Fact]
+    public async Task CreatingATenantWithManyMembersRecordsTheTenantAndItsOwner()
+    {
+        var tenant = CreateTenant();
+        tenant = tenant with
+        {
+            Members = tenant.Members.AddRange(
+                Enumerable.Range(1, 9).Select(index => TenantFactory.CreateMember(
+                    tenant.Id,
+                    $"member-{index}",
+                    $"member-{index}@example.test",
+                    TenantRole.Member))),
+        };
+
+        await Services.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User);
+
+        var record = Assert.Single(
+            await Fixture.Database.PlatformAuditRecordsForAsync("pole/tenant.created", tenant.Id));
+        Assert.Equal(
+            [("pole/tenant", tenant.Id), ("pole/tenant-member", tenant.Members[0].Id)],
+            record.Subjects.Select(subject => (subject.Type, subject.Id)));
+    }
+
+    [Fact]
     public async Task RoleUpdateChangesOnlyTheMatchedMemberOfTheImmutableList()
     {
         var tenant = CreateTenant();
         var first = TenantFactory.CreateMember(tenant.Id, "first", "first@example.test", TenantRole.Viewer);
         var selected = TenantFactory.CreateMember(tenant.Id, "selected", "selected@example.test", TenantRole.Member);
         tenant = tenant with { Members = tenant.Members.Add(first).Add(selected) };
-        await Services.GetRequiredService<PersistCreatedTenant>()(tenant);
+        await Services.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User);
         var eventsBefore = await DbContext.CountAllOutboxMessagesAsync(EventType);
 
         var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRole>()(
@@ -59,7 +83,7 @@ public sealed class TenantMembershipOutboxTests(
     public async Task AcceptedMembershipChangesEmitSubjectHintsAndNoOpsDoNot()
     {
         var tenant = CreateTenant();
-        await Services.GetRequiredService<PersistCreatedTenant>()(tenant);
+        await Services.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User);
         var member = TenantFactory.CreateMember(tenant.Id, "new-subject", "private@example.test", TenantRole.Member);
         // Mutation-specific invitation/acceptance atomicity is covered by TenantInvitationTransactionTests.
         // This fixture already has a member so this test isolates role/removal outbox behavior.
@@ -105,10 +129,10 @@ public sealed class TenantMembershipOutboxTests(
     {
         var tenant = CreateTenant();
         var ensure = Services.GetRequiredService<EnsureDefaultTenant>();
-        await ensure(tenant);
+        await ensure(tenant, TestAuditActors.User);
         Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync(EventType));
         Assert.Equal(tenant.Id, (await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync()).Id);
-        await ensure(tenant);
+        await ensure(tenant, TestAuditActors.User);
         Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync(EventType));
     }
 
@@ -142,13 +166,15 @@ public sealed class TenantMembershipOutboxTests(
             throw new InvalidOperationException("outbox unavailable");
         });
         services.AddSingleton(TimeProvider.System);
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
         Func<Task> mutate = operation switch
         {
-            "create" => () => scope.ServiceProvider.GetRequiredService<PersistCreatedTenant>()(tenant),
+            "create" => () =>
+                scope.ServiceProvider.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User),
             "update" => async () =>
             {
                 await scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>()(

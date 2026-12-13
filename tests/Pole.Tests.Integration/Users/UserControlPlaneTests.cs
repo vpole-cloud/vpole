@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Outbox.Application;
 using Pole.Features.Tenants.Application;
@@ -19,6 +21,7 @@ using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
 using Pole.Features.Users.Domain;
 using Pole.Features.Users.Events;
+using Pole.Observability;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Sdk;
@@ -30,6 +33,7 @@ public sealed class UserControlPlaneTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private const string EventCorrelationId = "fedcba9876543210fedcba9876543210";
     private ServiceProvider? _services;
 
     private IServiceProvider Services =>
@@ -43,6 +47,7 @@ public sealed class UserControlPlaneTests(
         services.AddSingleton(Fixture.Database);
         services.AddSingleton<MongoRunTransaction>();
         services.AddOutboxPersistence();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
         services.AddUsersFeature(CreateConfiguration());
         _services = services.BuildServiceProvider(validateScopes: true);
@@ -61,6 +66,7 @@ public sealed class UserControlPlaneTests(
         services.AddSingleton(Fixture.Client);
         services.AddSingleton(Fixture.Database);
         services.AddSingleton<MongoRunTransaction>();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddOutboxPersistence();
         services.AddUsersFeature(CreateConfiguration());
 
@@ -81,7 +87,10 @@ public sealed class UserControlPlaneTests(
         var identityProvider = new FakeIdentityProvider("keycloak-user-1");
         using var scope = Services.CreateScope();
         var result = await CreateHandler(scope.ServiceProvider, identityProvider)
-            .HandleAsync(new CreateUserRequest(new CreateUserRequestBody("New.User@Example.com", "New", "User")));
+            .HandleAsync(
+                new CreateUserRequest(
+                    new CreateUserRequestBody("New.User@Example.com", "New", "User"),
+                    TestAuditActors.CurrentUser));
 
         var user = result switch
         {
@@ -105,8 +114,12 @@ public sealed class UserControlPlaneTests(
             storedUser.LastName,
             storedUser.DefaultTenantId,
             $"{storedUser.Email} personal");
-        await consumer.Handle(userCreated);
-        await consumer.Handle(userCreated);
+        // The consume filter pushes the event's trace context; a redelivery carries the same one.
+        using (TraceContext.Push(TraceContext.Create(correlationId: EventCorrelationId)))
+        {
+            await consumer.Handle(userCreated);
+            await consumer.Handle(userCreated);
+        }
 
         var defaultTenant = await Fixture.DbContext
             .Tenants
@@ -119,6 +132,110 @@ public sealed class UserControlPlaneTests(
         Assert.Equal("keycloak-user-1", owner.UserId);
         Assert.Equal(TenantRole.Owner, owner.Role);
         Assert.True(owner.IsDefault);
+
+        var userRecord = Assert.Single(await Database.PlatformAuditRecordsAsync("pole/user.created"));
+        Assert.Equal(new UserAuditActorRecord(TestAuditActors.UserId, null), userRecord.Actor);
+        Assert.Equal(
+            ("pole/user", "keycloak-user-1", "new.user@example.com"),
+            (userRecord.Subjects[0].Type, userRecord.Subjects[0].Id, userRecord.Subjects[0].Name));
+        Assert.Equal(
+            [
+                new AuditChangeRecord("email", new AuditChangeValuesRecord(null, "new.user@example.com")),
+                new AuditChangeRecord("firstName", null),
+                new AuditChangeRecord("lastName", null),
+            ],
+            userRecord.Changes);
+
+        var platformTenantRecord = Assert.Single(await Database.PlatformAuditRecordsAsync("pole/tenant.created"));
+        var tenantRecord = Assert.Single(
+            await Database.AuditRecordsForAsync(storedUser.DefaultTenantId, storedUser.DefaultTenantId));
+        var system = new SystemAuditActorRecord("pole/personal-tenants");
+        Assert.Equal(system, platformTenantRecord.Actor);
+        Assert.Equal(EventCorrelationId, platformTenantRecord.CorrelationId);
+        Assert.Equal(EventCorrelationId, tenantRecord.CorrelationId);
+        Assert.Equal(system, tenantRecord.Actor);
+        Assert.Equal("pole/tenant.created", tenantRecord.ActionId);
+        Assert.Equal(AuditRecordVisibility.Administrators, tenantRecord.Visibility);
+        Assert.Equal(platformTenantRecord.Changes, tenantRecord.Changes);
+        Assert.Equal(
+            [owner.Id],
+            platformTenantRecord.Subjects.Skip(1).Select(subject => subject.Id));
+    }
+
+    [Fact]
+    public async Task CreateUser_DeletesTheIdentityUser_WhenPersistenceFailsUnexpectedly()
+    {
+        var identityProvider = new FakeIdentityProvider("keycloak-user-1");
+        using var scope = Services.CreateScope();
+        var failure = new InvalidOperationException("The audit store is unavailable.");
+        var handler = new CreateUserHandler(
+            scope.ServiceProvider.GetRequiredService<EnsureUserEmailAvailable>(),
+            (_, _) => throw failure,
+            identityProvider,
+            NullLogger<CreateUserHandler>.Instance,
+            TimeProvider.System);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(
+            new CreateUserRequest(
+                new CreateUserRequestBody("user@example.com", null, null),
+                TestAuditActors.CurrentUser)));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(["keycloak-user-1"], identityProvider.DeletedUserIds);
+        Assert.Empty(await Database.PlatformAuditRecordsAsync("pole/user.created"));
+    }
+
+    [Fact]
+    public async Task CreateUser_KeepsTheIdentityUser_WhenPersistenceThrowsAfterTheCommit()
+    {
+        var identityProvider = new FakeIdentityProvider("keycloak-user-1");
+        using var scope = Services.CreateScope();
+        var persist = scope.ServiceProvider.GetRequiredService<PersistCreatedUser>();
+        var failure = new OperationCanceledException("The client disconnected during the commit.");
+        var handler = new CreateUserHandler(
+            scope.ServiceProvider.GetRequiredService<EnsureUserEmailAvailable>(),
+            async (request, ct) =>
+            {
+                await persist(request, ct);
+                throw failure;
+            },
+            identityProvider,
+            NullLogger<CreateUserHandler>.Instance,
+            TimeProvider.System);
+
+        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(() => handler.HandleAsync(
+            new CreateUserRequest(
+                new CreateUserRequestBody("user@example.com", null, null),
+                TestAuditActors.CurrentUser)));
+
+        Assert.Same(failure, thrown);
+        Assert.Empty(identityProvider.DeletedUserIds);
+        Assert.Single(await Database.PlatformAuditRecordsAsync("pole/user.created"));
+    }
+
+    [Fact]
+    public async Task CreateUser_ReportsThePersistenceFailure_WhenIdentityCleanupFails()
+    {
+        var identityProvider = new FakeIdentityProvider("keycloak-user-1")
+        {
+            DeleteError = new HttpRequestException("Keycloak is unreachable."),
+        };
+        using var scope = Services.CreateScope();
+        var failure = new InvalidOperationException("The audit store is unavailable.");
+        var handler = new CreateUserHandler(
+            scope.ServiceProvider.GetRequiredService<EnsureUserEmailAvailable>(),
+            (_, _) => throw failure,
+            identityProvider,
+            NullLogger<CreateUserHandler>.Instance,
+            TimeProvider.System);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(
+            new CreateUserRequest(
+                new CreateUserRequestBody("user@example.com", null, null),
+                TestAuditActors.CurrentUser)));
+
+        Assert.Same(failure, thrown);
+        Assert.Equal(["keycloak-user-1"], identityProvider.DeletedUserIds);
     }
 
     [Fact]
@@ -131,7 +248,10 @@ public sealed class UserControlPlaneTests(
 
         using var scope = Services.CreateScope();
         var result = await CreateHandler(scope.ServiceProvider, identityProvider)
-            .HandleAsync(new CreateUserRequest(new CreateUserRequestBody("user@example.com", null, null)));
+            .HandleAsync(
+                new CreateUserRequest(
+                    new CreateUserRequestBody("user@example.com", null, null),
+                    TestAuditActors.CurrentUser));
 
         Assert.True(result is IdentityUserCreationFailed);
         Assert.Equal(0, await Fixture.DbContext.Users.CountDocumentsAsync(Builders<PoleUser>.Filter.Empty));
@@ -148,7 +268,10 @@ public sealed class UserControlPlaneTests(
 
         using var scope = Services.CreateScope();
         var result = await CreateHandler(scope.ServiceProvider, identityProvider)
-            .HandleAsync(new CreateUserRequest(new CreateUserRequestBody("Existing@Example.com", null, null)));
+            .HandleAsync(
+                new CreateUserRequest(
+                    new CreateUserRequestBody("Existing@Example.com", null, null),
+                    TestAuditActors.CurrentUser));
 
         Assert.True(result is UserEmailAlreadyExists { Email: "existing@example.com" });
         Assert.Equal(0, identityProvider.CreateCalls);
@@ -164,7 +287,10 @@ public sealed class UserControlPlaneTests(
 
         using var scope = Services.CreateScope();
         var result = await CreateHandler(scope.ServiceProvider, identityProvider)
-            .HandleAsync(new CreateUserRequest(new CreateUserRequestBody("new@example.com", null, null)));
+            .HandleAsync(
+                new CreateUserRequest(
+                    new CreateUserRequestBody("new@example.com", null, null),
+                    TestAuditActors.CurrentUser));
 
         Assert.True(result is UserIdentityAlreadyExists { UserId: "keycloak-user-1" });
         Assert.Equal(["keycloak-user-1"], identityProvider.DeletedUserIds);
@@ -183,7 +309,8 @@ public sealed class UserControlPlaneTests(
         var outcome = await persist(
             new PersistCreatedUserRequest(
                 PoleUserFactory.Create("new-user", "existing@example.com", null, null, "tenant-2", DateTime.UtcNow),
-                "personal"));
+                "personal",
+                TestAuditActors.User));
 
         Assert.True(
             outcome is CreateUserPersistenceError
@@ -201,6 +328,7 @@ public sealed class UserControlPlaneTests(
         services.AddSingleton(Fixture.Client);
         services.AddSingleton(Fixture.Database);
         services.AddSingleton<MongoRunTransaction>();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddUsersFeature(CreateConfiguration());
         var failure = new InvalidOperationException("Injected outbox failure.");
         services.AddSingleton<StoreOutboxWrites>((
@@ -213,7 +341,8 @@ public sealed class UserControlPlaneTests(
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => persist(
             new PersistCreatedUserRequest(
                 PoleUserFactory.Create("new-user", "new@example.com", null, null, "tenant-1", DateTime.UtcNow),
-                "personal")));
+                "personal",
+                TestAuditActors.User)));
 
         Assert.Same(failure, thrown);
         Assert.Equal(0, await Fixture.DbContext.Users.CountDocumentsAsync(Builders<PoleUser>.Filter.Empty));
@@ -255,10 +384,12 @@ public sealed class UserControlPlaneTests(
                 CreateError is null ? new IdentityUserCreated(userId) : CreateError);
         }
 
+        public Exception? DeleteError { get; init; }
+
         public Task<bool> DeleteUserAsync(string deletedUserId, CancellationToken cancellationToken)
         {
             DeletedUserIds.Add(deletedUserId);
-            return Task.FromResult(true);
+            return DeleteError is null ? Task.FromResult(true) : Task.FromException<bool>(DeleteError);
         }
     }
 }

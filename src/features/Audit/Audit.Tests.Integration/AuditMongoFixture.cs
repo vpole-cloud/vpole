@@ -20,9 +20,13 @@ public sealed class AuditMongoCollection : ICollectionFixture<AuditMongoFixture>
 public sealed class AuditMongoFixture : MongoReplicaSetFixture
 {
     public const string ActionId = "pole/test-resource.updated";
+    public const string PlatformActionId = "pole/test-target.updated";
 
     internal IMongoCollection<TenantAuditRecord> Records =>
         Database.GetCollection<TenantAuditRecord>(TenantAuditRecordIndexesMigration.CollectionName);
+
+    internal IMongoCollection<PlatformAuditRecord> PlatformRecords =>
+        Database.GetCollection<PlatformAuditRecord>(PlatformAuditRecordIndexesMigration.CollectionName);
 
     internal MongoRunTransaction Transactions => new(Client);
 
@@ -30,6 +34,7 @@ public sealed class AuditMongoFixture : MongoReplicaSetFixture
     {
         await base.ResetDatabaseAsync();
         await new TenantAuditRecordIndexesMigration().Up(Database);
+        await new PlatformAuditRecordIndexesMigration().Up(Database);
     }
 
     internal ServiceProvider CreateServices(int retentionDays = 365)
@@ -45,6 +50,8 @@ public sealed class AuditMongoFixture : MongoReplicaSetFixture
             new TenantAuditActions(
                 "pole/test-resource",
                 [new TenantAuditAction(ActionId, AuditVisibility.ResourceReaders, ["replicas"])]));
+        services.AddSingleton(
+            new PlatformAuditActions("pole/test-target", [new PlatformAuditAction(PlatformActionId, ["displayName"])]));
         return services.BuildServiceProvider(validateScopes: true);
     }
 }

@@ -19,7 +19,23 @@ internal static class AuditTestData
             new TenantAuditAction(SecretActionId, AuditVisibility.Administrators, []),
         ]);
 
+    public const string PlatformActionId = "pole/test-target.updated";
+
     public static TenantAuditActionCatalog Catalog() => new([Actions]);
+
+    public static PlatformAuditActions PlatformActions { get; } = new(
+        "pole/test-target",
+        [new PlatformAuditAction(PlatformActionId, ["displayName"])]);
+
+    public static PlatformAuditActionCatalog PlatformCatalog() => new([PlatformActions]);
+
+    public static AppendPlatformAuditRecordRequest PlatformRequest(
+        IReadOnlyList<AuditChange>? changes = null,
+        IReadOnlyList<AuditSubject>? subjects = null) => new(
+        PlatformActionId,
+        new AuditUserActor("admin-1", "admin@example.test"),
+        subjects ?? [new AuditSubject("pole/test-target", "507f1f77bcf86cd799439014", "lab", null)],
+        changes ?? []);
 
     public static AuditSubject Subject(string id = "507f1f77bcf86cd799439012") =>
         new("pole/test-resource", id, "orders", "507f1f77bcf86cd799439013");
@@ -35,7 +51,7 @@ internal static class AuditTestData
         subjects ?? [Subject()],
         changes ?? []);
 
-    public static TenantAuditRecordStamp Stamp { get; } = new(
+    public static AuditRecordStamp Stamp { get; } = new(
         "507f1f77bcf86cd799439099",
         new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc),
         new DateTime(2027, 12, 9, 10, 0, 0, DateTimeKind.Utc),

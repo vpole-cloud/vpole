@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Linq.Expressions;
 using MongoDB.Driver;
 using Pole.Features.Audit.Application.Reads;
 
@@ -10,9 +11,21 @@ internal static class AuditFilters
 {
     private static readonly FilterDefinitionBuilder<TenantAuditRecord> Filter = Builders<TenantAuditRecord>.Filter;
 
-    public static SortDefinition<TenantAuditRecord> NewestFirst { get; } = Builders<TenantAuditRecord>.Sort
-        .Descending(record => record.OccurredAtUtc)
-        .Descending(record => record.Id);
+    private static readonly RecordFilters<PlatformAuditRecord> PlatformRecords = new(
+        record => record.Id,
+        record => record.OccurredAtUtc,
+        record => record.ExpiresAtUtc,
+        record => record.Subjects,
+        record => record.Actor);
+
+    private static readonly RecordFilters<TenantAuditRecord> Records = new(
+        record => record.Id,
+        record => record.OccurredAtUtc,
+        record => record.ExpiresAtUtc,
+        record => record.Subjects,
+        record => record.Actor);
+
+    public static SortDefinition<TenantAuditRecord> NewestFirst => Records.NewestFirst;
 
     /// <summary>
     ///     Tenant, visibility, expiry, selection and cursor are all applied in the database, so a page never
@@ -23,71 +36,100 @@ internal static class AuditFilters
         var filters = new List<FilterDefinition<TenantAuditRecord>>
         {
             Filter.Eq(record => record.TenantId, query.TenantId),
-            Filter.Gt(record => record.ExpiresAtUtc, nowUtc),
+            Records.Unexpired(nowUtc),
         };
         if (!query.IncludeAdministratorRecords)
             filters.Add(Filter.Eq(record => record.Visibility, AuditRecordVisibility.ResourceReaders));
 
-        filters.AddRange(Selection(query.Selection));
+        IEnumerable<FilterDefinition<TenantAuditRecord>> selection = query.Selection switch
+        {
+            ResourceTimelineSelection resource => [Records.Subject(resource.Type, resource.Id)],
+            HistorySelection history => Records.History(history),
+        };
+        filters.AddRange(selection);
         if (query.After is { } after)
-            filters.Add(
-                Filter.Or(
-                    Filter.Lt(record => record.OccurredAtUtc, after.OccurredAtUtc),
-                    Filter.And(
-                        Filter.Eq(record => record.OccurredAtUtc, after.OccurredAtUtc),
-                        Filter.Lt(record => record.Id, after.Id))));
+            filters.Add(Records.After(after));
 
         return Filter.And(filters);
     }
 
-    private static IEnumerable<FilterDefinition<TenantAuditRecord>> Selection(AuditRecordSelection selection)
+    public static SortDefinition<PlatformAuditRecord> PlatformNewestFirst => PlatformRecords.NewestFirst;
+
+    /// <summary>Expiry, selection and cursor are applied in the database.</summary>
+    public static FilterDefinition<PlatformAuditRecord> PlatformPage(
+        PlatformAuditRecordPageQuery query,
+        DateTime nowUtc)
     {
-        switch (selection)
-        {
-            case ResourceTimelineSelection resource:
-                // Type and ID must match on the same subject.
-                yield return Filter.ElemMatch(
-                    record => record.Subjects,
-                    subject => subject.Type == resource.Type && subject.Id == resource.Id);
-                break;
-            case TenantHistorySelection history:
-                if (history.FromUtc is { } from)
-                    yield return Filter.Gte(record => record.OccurredAtUtc, from);
-                if (history.ToUtc is { } to)
-                    yield return Filter.Lt(record => record.OccurredAtUtc, to);
-                if (history.SubjectType is { } subjectType)
-                    yield return Filter.ElemMatch(record => record.Subjects, subject => subject.Type == subjectType);
-                if (history.Actor is { } actor)
-                    foreach (var filter in Actor(actor))
-                        yield return filter;
-                break;
-        }
+        var filters = new List<FilterDefinition<PlatformAuditRecord>> { PlatformRecords.Unexpired(nowUtc) };
+        filters.AddRange(PlatformRecords.History(query.Selection));
+        if (query.After is { } after)
+            filters.Add(PlatformRecords.After(after));
+
+        return Builders<PlatformAuditRecord>.Filter.And(filters);
     }
 
-    private static IEnumerable<FilterDefinition<TenantAuditRecord>> Actor(AuditActorFilter actor)
+    /// <summary>
+    ///     Criteria shared by tenant and platform records, built from each record type's own fields so both
+    ///     collections are queried with the same expiry, history selection, cursor and order.
+    /// </summary>
+    private sealed class RecordFilters<TRecord>(
+        Expression<Func<TRecord, string>> id,
+        Expression<Func<TRecord, DateTime>> occurredAtUtc,
+        Expression<Func<TRecord, DateTime>> expiresAtUtc,
+        Expression<Func<TRecord, IEnumerable<AuditSubjectRecord>>> subjects,
+        Expression<Func<TRecord, AuditActorRecord>> actor
+    )
     {
-        yield return (actor.Kind, actor.Id) switch
+        private static readonly FilterDefinitionBuilder<TRecord> Filter = Builders<TRecord>.Filter;
+
+        public SortDefinition<TRecord> NewestFirst { get; } = Builders<TRecord>.Sort
+            .Descending(new ExpressionFieldDefinition<TRecord>(occurredAtUtc))
+            .Descending(new ExpressionFieldDefinition<TRecord>(id));
+
+        public FilterDefinition<TRecord> Unexpired(DateTime nowUtc) => Filter.Gt(expiresAtUtc, nowUtc);
+
+        /// <summary>Records after the cursor in newest-first order.</summary>
+        public FilterDefinition<TRecord> After(AuditRecordCursor after) => Filter.Or(
+            Filter.Lt(occurredAtUtc, after.OccurredAtUtc),
+            Filter.And(Filter.Eq(occurredAtUtc, after.OccurredAtUtc), Filter.Lt(id, after.Id)));
+
+        /// <summary>Type and ID must match on the same subject.</summary>
+        public FilterDefinition<TRecord> Subject(string type, string subjectId) =>
+            Filter.ElemMatch(subjects, subject => subject.Type == type && subject.Id == subjectId);
+
+        public IEnumerable<FilterDefinition<TRecord>> History(HistorySelection history)
         {
-            (AuditActorKind.User, null) => Filter.OfType<AuditActorRecord, UserAuditActorRecord>(record => record.Actor),
-            (AuditActorKind.User, { } id) => Filter.OfType<AuditActorRecord, UserAuditActorRecord>(
-                record => record.Actor,
-                user => user.UserId == id),
-            (AuditActorKind.Credential, null) =>
-                Filter.OfType<AuditActorRecord, CredentialAuditActorRecord>(record => record.Actor),
-            (AuditActorKind.Credential, { } id) => Filter.OfType<AuditActorRecord, CredentialAuditActorRecord>(
-                record => record.Actor,
-                credential => credential.CredentialId == id),
-            (AuditActorKind.Automation, null) =>
-                Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(record => record.Actor),
-            (AuditActorKind.Automation, { } id) => Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(
-                record => record.Actor,
-                automation => automation.SourceId == id),
-            (AuditActorKind.System, null) =>
-                Filter.OfType<AuditActorRecord, SystemAuditActorRecord>(record => record.Actor),
-            (AuditActorKind.System, { } id) => Filter.OfType<AuditActorRecord, SystemAuditActorRecord>(
-                record => record.Actor,
-                system => system.Component == id),
-            _ => throw new ArgumentOutOfRangeException(nameof(actor), actor.Kind, "Unknown audit actor kind."),
+            if (history.FromUtc is { } from)
+                yield return Filter.Gte(occurredAtUtc, from);
+            if (history.ToUtc is { } to)
+                yield return Filter.Lt(occurredAtUtc, to);
+            if (history.SubjectType is { } subjectType)
+                yield return Filter.ElemMatch(subjects, subject => subject.Type == subjectType);
+            if (history.Actor is { } actorFilter)
+                yield return Actor(actorFilter);
+        }
+
+        private FilterDefinition<TRecord> Actor(AuditActorFilter filter) => (filter.Kind, filter.Id) switch
+        {
+            (AuditActorKind.User, null) => Filter.OfType<AuditActorRecord, UserAuditActorRecord>(actor),
+            (AuditActorKind.User, { } userId) => Filter.OfType<AuditActorRecord, UserAuditActorRecord>(
+                actor,
+                user => user.UserId == userId),
+            (AuditActorKind.Credential, null) => Filter.OfType<AuditActorRecord, CredentialAuditActorRecord>(actor),
+            (AuditActorKind.Credential, { } credentialId) =>
+                Filter.OfType<AuditActorRecord, CredentialAuditActorRecord>(
+                    actor,
+                    credential => credential.CredentialId == credentialId),
+            (AuditActorKind.Automation, null) => Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(actor),
+            (AuditActorKind.Automation, { } sourceId) =>
+                Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(
+                    actor,
+                    automation => automation.SourceId == sourceId),
+            (AuditActorKind.System, null) => Filter.OfType<AuditActorRecord, SystemAuditActorRecord>(actor),
+            (AuditActorKind.System, { } component) => Filter.OfType<AuditActorRecord, SystemAuditActorRecord>(
+                actor,
+                system => system.Component == component),
+            _ => throw new ArgumentOutOfRangeException(nameof(filter), filter.Kind, "Unknown audit actor kind."),
         };
     }
 }

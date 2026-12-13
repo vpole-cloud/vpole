@@ -83,6 +83,7 @@ public static class ValidateDeploymentTargetEndpoint
                     });
                 })
             .WithName("ValidateDeploymentTarget")
+            .WithoutAudit("Records health and capability observations only; changes no configuration.")
             .Produces<DeploymentTargetDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

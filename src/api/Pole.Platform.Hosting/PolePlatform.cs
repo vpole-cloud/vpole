@@ -192,6 +192,7 @@ public static class PolePlatform
     {
         _ = services.GetRequiredService<QuotaCatalog>();
         _ = services.GetRequiredService<TenantAuditActionCatalog>();
+        _ = services.GetRequiredService<PlatformAuditActionCatalog>();
         _ = services.GetRequiredService<RealtimeTopicRegistry>();
         _ = services.GetRequiredService<SearchSourceTypeRegistry>();
         services.ValidateResourceDeploymentContributions();

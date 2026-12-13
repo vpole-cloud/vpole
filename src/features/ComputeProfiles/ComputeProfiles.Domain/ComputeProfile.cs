@@ -187,7 +187,7 @@ public sealed record ComputeProfileTargetMapping(
 )
 {
     [BsonIgnore]
-    internal string ConfigurationKey =>
+    public string ConfigurationKey =>
         string.Join(
             "||",
             DeploymentTargetId,

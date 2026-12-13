@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Encryption;
+using Pole.Features.ContainerRegistries.Application.Auditing;
 using Pole.Features.ContainerRegistries.Application.Security;
 using Pole.Mediator;
 using static Pole.Features.ContainerRegistries.Application.Common.ContainerRegistryHttpMappings;
@@ -23,7 +24,8 @@ public sealed record RewrapRegistryCredentialsRequestBody(
 );
 
 public sealed record RewrapRegistryCredentialsRequest(
-    RewrapRegistryCredentialsRequestBody Body
+    RewrapRegistryCredentialsRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<RewrapRegistryCredentialsOutcome>;
 
 public union RewrapRegistryCredentialsOutcome(
@@ -63,6 +65,7 @@ public sealed class RewrapRegistryCredentialsHandler(
                 request.Body.KeyVersion,
                 request.Body.KeyWrapAlgorithm,
                 request.Body.KeyWrapAlgorithmVersion),
+            RegistryCredentialAudit.User(request.User),
             cancellationToken);
         return result switch
         {
@@ -80,10 +83,12 @@ public static class RewrapRegistryCredentials
         app.MapPost(
                 "/container-registry-credentials/rewrap",
                 async (
-                    IMediator mediator, [FromBody] RewrapRegistryCredentialsRequestBody body,
+                    IMediator mediator, [FromBody] RewrapRegistryCredentialsRequestBody body, CurrentUser user,
                     CancellationToken cancellationToken) =>
                 {
-                    var result = await mediator.Send(new RewrapRegistryCredentialsRequest(body), cancellationToken);
+                    var result = await mediator.Send(
+                        new RewrapRegistryCredentialsRequest(body, user),
+                        cancellationToken);
                     return result.ToHttpResult(outcome => outcome switch
                     {
                         RegistryCredentialRewrapSummary summary => Results.Ok(summary),
@@ -92,6 +97,7 @@ public static class RewrapRegistryCredentials
                     });
                 })
             .WithName("RewrapRegistryCredentials")
+            .WithAuditActions(RegistryCredentialAudit.RewrapRequested)
             .RequireAuthorization(Policy.Admin)
             .Produces<RegistryCredentialRewrapSummary>()
             .ProducesProblem(StatusCodes.Status409Conflict)

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Encryption;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Credentials;
 using Pole.Mediator;
@@ -32,6 +33,7 @@ public static class RewrapDeploymentTargetCredentialsEndpoint
                     });
                 })
             .WithName("RewrapDeploymentTargetCredentials")
+            .WithAuditActions(DeploymentTargetAudit.CredentialsRewrapRequested)
             .RequireAuthorization(Policy.Admin)
             .Produces<DeploymentTargetCredentialRewrapSummary>()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -49,7 +51,8 @@ public sealed record RewrapDeploymentTargetCredentialsRequestBody(
 );
 
 public sealed record RewrapDeploymentTargetCredentialsRequest(
-    [FromBody] RewrapDeploymentTargetCredentialsRequestBody Body
+    [FromBody] RewrapDeploymentTargetCredentialsRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<RewrapDeploymentTargetCredentialsOutcome>;
 
 public union RewrapDeploymentTargetCredentialsOutcome(
@@ -71,6 +74,7 @@ public sealed class RewrapDeploymentTargetCredentialsHandler(
                 request.Body.KeyVersion,
                 request.Body.KeyWrapAlgorithm,
                 request.Body.KeyWrapAlgorithmVersion),
+            DeploymentTargetAudit.User(request.User),
             cancellationToken);
         return rewrapped switch
         {

@@ -4,12 +4,15 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Encryption;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Audit.Domain;
 using Pole.Features.ContainerRegistries.Application.Credentials;
 using Pole.Features.ContainerRegistries.Application.Endpoints;
 using Pole.Features.ContainerRegistries.Application.Projects;
@@ -29,6 +32,8 @@ public sealed class ContainerRegistryProvisioningTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)
 {
+    private AppendPlatformAuditRecord PlatformAudit => ApiServices.GetRequiredService<AppendPlatformAuditRecord>();
+
     private const string AttemptIdOne = "11111111111111111111111111111111";
     private const string AttemptIdTwo = "22222222222222222222222222222222";
 
@@ -222,17 +227,31 @@ public sealed class ContainerRegistryProvisioningTests(
 
         var service = new RegistryCredentialRewrapService(
             new RegistryCredentialRewrapPersistence(
-                Fixture.Database.GetCollection<RegistryCredential>("RegistryCredentials")),
+                Fixture.Database.GetCollection<RegistryCredential>("RegistryCredentials"),
+                new MongoRunTransaction(Fixture.Client),
+                PlatformAudit),
             encryption.RotatingService);
         var wrongTarget = encryption.RotatingService.ActiveKey with { KeyVersion = 99 };
-        var rejected = await service.InvokeAsync(wrongTarget);
+        var rejected = await service.InvokeAsync(wrongTarget, TestAuditActors.User);
         Assert.IsType<RegistryCredentialRewrapRejected>(rejected.Value);
+        Assert.Empty(await Fixture.Database.PlatformAuditRecordsAsync("pole/registry-credential.rewrap-requested"));
 
-        var first = await service.InvokeAsync(encryption.RotatingService.ActiveKey);
+        var first = await service.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User);
         var firstSummary = Assert.IsType<RegistryCredentialRewrapSummary>(first.Value);
         Assert.Equal(1, firstSummary.Examined);
         Assert.Equal(1, firstSummary.Rewrapped);
         Assert.Equal(0, firstSummary.ConcurrentChanges);
+        var request = Assert.Single(
+            await Fixture.Database.PlatformAuditRecordsAsync("pole/registry-credential.rewrap-requested"));
+        Assert.Equal(new UserAuditActorRecord("test-user", null), request.Actor);
+        Assert.Equal(
+            ("pole/encryption-key", encryption.RotatingService.ActiveKey.KeyId),
+            (request.Subjects[0].Type, request.Subjects[0].Id));
+        Assert.Contains(
+            new AuditChangeRecord(
+                "keyVersion",
+                new AuditChangeValuesRecord(null, encryption.RotatingService.ActiveKey.KeyVersion.ToString())),
+            request.Changes);
 
         var rewrapped = await Fixture.DbContext.RegistryCredentials.Find(item => item.Id == credentialId).SingleAsync();
         Assert.Equal("new", rewrapped.EncryptedSecret.KeyEncryptionKeyId);
@@ -249,7 +268,7 @@ public sealed class ContainerRegistryProvisioningTests(
             = await new EnvelopeUnprotectRegistryCredentialSecret(encryption.OldService).InvokeAsync(rewrapped);
         Assert.IsType<RegistryCredentialUnavailable>(oldOnlyResult.Value);
 
-        var second = await service.InvokeAsync(encryption.RotatingService.ActiveKey);
+        var second = await service.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User);
         var secondSummary = Assert.IsType<RegistryCredentialRewrapSummary>(second.Value);
         Assert.Equal(1, secondSummary.Examined);
         Assert.Equal(0, secondSummary.Rewrapped);

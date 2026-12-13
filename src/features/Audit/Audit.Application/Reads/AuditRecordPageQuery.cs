@@ -17,13 +17,23 @@ public sealed record AuditRecordPageQuery(
 
 public closed record AuditRecordSelection;
 
-/// <summary>The whole tenant history. <paramref name="ToUtc" /> is exclusive.</summary>
-public sealed record TenantHistorySelection(
+/// <summary>The whole history, optionally narrowed. <paramref name="ToUtc" /> is exclusive.</summary>
+public sealed record HistorySelection(
     DateTime? FromUtc,
     DateTime? ToUtc,
     AuditActorFilter? Actor,
     string? SubjectType
 ) : AuditRecordSelection;
+
+/// <summary>
+///     One page of platform audit records, newest first. Platform records have no tenant and no visibility:
+///     every platform administrator reads all of them.
+/// </summary>
+public sealed record PlatformAuditRecordPageQuery(
+    HistorySelection Selection,
+    AuditRecordCursor? After,
+    int PageSize
+);
 
 /// <summary>Records with a subject of this type and ID.</summary>
 public sealed record ResourceTimelineSelection(

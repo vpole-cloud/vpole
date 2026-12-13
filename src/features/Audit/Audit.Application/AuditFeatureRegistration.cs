@@ -20,9 +20,10 @@ namespace Pole.Features.Audit.Application;
 public static class AuditFeatureRegistration
 {
     /// <summary>
-    ///     Registers the audit store. Features contribute actions by registering a
-    ///     <see cref="TenantAuditActions" /> singleton; resolve <see cref="TenantAuditActionCatalog" />
-    ///     during startup to reject invalid registrations.
+    ///     Registers the tenant and platform audit stores. Features contribute actions by registering
+    ///     <see cref="TenantAuditActions" /> and <see cref="PlatformAuditActions" /> singletons; resolve
+    ///     <see cref="TenantAuditActionCatalog" /> and <see cref="PlatformAuditActionCatalog" /> during startup
+    ///     to reject invalid registrations.
     /// </summary>
     public static IServiceCollection AddAuditFeature(this IServiceCollection services, IConfiguration configuration)
     {
@@ -46,6 +47,15 @@ public static class AuditFeatureRegistration
             .GetRequiredService<MongoAppendTenantAuditRecord>()
             .InvokeAsync);
         services.TryAddSingleton<LoadAuditRecordPage>();
+        services.TryAddSingleton<PlatformAuditActionCatalog>();
+        services.TryAddSingleton(serviceProvider => serviceProvider
+            .GetRequiredService<IMongoDatabase>()
+            .GetCollection<PlatformAuditRecord>(AuditCollections.PlatformAuditRecords));
+        services.TryAddSingleton<MongoAppendPlatformAuditRecord>();
+        services.TryAddSingleton<AppendPlatformAuditRecord>(serviceProvider => serviceProvider
+            .GetRequiredService<MongoAppendPlatformAuditRecord>()
+            .InvokeAsync);
+        services.TryAddSingleton<LoadPlatformAuditRecordPage>();
         return services;
     }
 
@@ -55,6 +65,16 @@ public static class AuditFeatureRegistration
         var group = endpoints.MapGroup("/audit-records").WithTags("Audit");
         group.MapListTenantAuditRecords();
         group.MapListResourceAuditRecords();
+        return endpoints;
+    }
+
+    /// <summary>
+    ///     Maps the platform audit read. The caller supplies a group without tenant context that requires a
+    ///     platform administrator.
+    /// </summary>
+    public static IEndpointRouteBuilder MapPlatformAuditEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapListPlatformAuditRecords();
         return endpoints;
     }
 }

@@ -28,6 +28,8 @@ public static class TenantFeature
             .GetCollection<Tenant>("Tenants"));
         services.AddSingleton(TenantAccessAudit.MemberActions);
         services.AddSingleton(TenantAccessAudit.InvitationActions);
+        services.AddSingleton(TenantAudit.TenantActions);
+        services.AddSingleton(TenantAudit.PlatformActions);
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<TenantInvitation>("TenantInvitations"));
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()

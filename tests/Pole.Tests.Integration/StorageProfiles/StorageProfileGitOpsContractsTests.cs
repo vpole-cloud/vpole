@@ -53,7 +53,7 @@ public sealed class StorageProfileGitOpsContractsTests(
         var first = Candidate() with { TechnicalName = "shared-storage" };
         var second = Candidate() with { TechnicalName = first.TechnicalName };
         var create = Services.GetRequiredService<PersistCreatedStorageProfile>();
-        var results = await Task.WhenAll(create(first), create(second));
+        var results = await Task.WhenAll(create(first, TestAuditActors.User), create(second, TestAuditActors.User));
         Assert.Single(results, result => result.Value is StorageProfile);
         Assert.Single(results, result => result.Value is StorageProfileTechnicalNameConflict);
         Assert.Equal(1, await History.CountDocumentsAsync(Builders<StorageProfileRevision>.Filter.Empty));
@@ -67,9 +67,9 @@ public sealed class StorageProfileGitOpsContractsTests(
     {
         var profile = Candidate();
         var create = Services.GetRequiredService<PersistCreatedStorageProfile>();
-        Assert.IsType<StorageProfile>((await create(profile)).Value);
+        Assert.IsType<StorageProfile>((await create(profile, TestAuditActors.User)).Value);
         var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
-        Assert.IsType<StorageProfile>((await update(profile, profile)).Value);
+        Assert.IsType<StorageProfile>((await update(profile, profile, TestAuditActors.User)).Value);
         var revision = await History.Find(Builders<StorageProfileRevision>.Filter.Empty).SingleAsync();
         Assert.Equal(profile.Id, revision.StorageProfileId);
         Assert.Equal(1, revision.Revision);
@@ -81,7 +81,7 @@ public sealed class StorageProfileGitOpsContractsTests(
             await DbContext.CountAllOutboxMessagesAsync("pole.storage-profiles/v1/storage-profile-catalog-changed"));
         await Assert.ThrowsAsync<ArgumentException>(() => update(
             profile,
-            profile with { TechnicalName = "renamed", Revision = 2 }));
+            profile with { TechnicalName = "renamed", Revision = 2 }, TestAuditActors.User));
     }
 
     [Fact]
@@ -96,7 +96,10 @@ public sealed class StorageProfileGitOpsContractsTests(
             UpdatedAtUtc = profile.UpdatedAtUtc.AddSeconds(1),
         };
         Assert.IsType<StorageProfile>(
-            (await Services.GetRequiredService<PersistUpdatedStorageProfile>()(profile, replacement)).Value);
+            (await Services.GetRequiredService<PersistUpdatedStorageProfile>()(
+                profile,
+                replacement,
+                TestAuditActors.User)).Value);
         var resolve = Services.GetRequiredService<ResolveNamedStorageProfile>();
         var request = Named(profile, 10);
         var historical = Assert.IsType<ResolvedStorageProfile>((await resolve(request, default)).Value);
@@ -112,7 +115,10 @@ public sealed class StorageProfileGitOpsContractsTests(
                 StorageProfileTenantAccessMode.SelectedTenants,
                 [ObjectId.GenerateNewId().ToString()]),
         };
-        await Services.GetRequiredService<PersistUpdatedStorageProfile>()(replacement, restricted);
+        await Services.GetRequiredService<PersistUpdatedStorageProfile>()(
+            replacement,
+            restricted,
+            TestAuditActors.User);
         Assert.IsType<NamedStorageProfileUnavailable>((await resolve(request, default)).Value);
     }
 
@@ -142,7 +148,7 @@ public sealed class StorageProfileGitOpsContractsTests(
         Assert.Equal(1, fenced.ResolutionFence);
         Assert.Equal(profile.Revision, fenced.Revision);
         var replacement = fenced with { Revision = 2, Description = "New policy revision" };
-        await Services.GetRequiredService<PersistUpdatedStorageProfile>()(fenced, replacement);
+        await Services.GetRequiredService<PersistUpdatedStorageProfile>()(fenced, replacement, TestAuditActors.User);
         using var next = await Fixture.Database.Client.StartSessionAsync();
         next.StartTransaction();
         Assert.IsType<StorageProfilePlanningFenceRejected>((await fence(snapshot, next, default)).Value);
@@ -158,7 +164,7 @@ public sealed class StorageProfileGitOpsContractsTests(
             Revision = 2,
             TargetMappings = [StorageProfileTargetMapping.Create(TestData.DefaultDeploymentTargetId, "fast")],
         };
-        await Services.GetRequiredService<PersistUpdatedStorageProfile>()(profile, replacement);
+        await Services.GetRequiredService<PersistUpdatedStorageProfile>()(profile, replacement, TestAuditActors.User);
         var fence = Services.GetRequiredService<FenceStorageProfileResolution>();
         var input = new StorageProfileResolutionFenceRequest(
             profile.Id,
@@ -195,7 +201,7 @@ public sealed class StorageProfileGitOpsContractsTests(
     {
         var profile = Candidate() with { IsDefault = isDefault };
         return Assert.IsType<StorageProfile>(
-            (await Services.GetRequiredService<PersistCreatedStorageProfile>()(profile)).Value);
+            (await Services.GetRequiredService<PersistCreatedStorageProfile>()(profile, TestAuditActors.User)).Value);
     }
 
     private NamedStorageProfileRequest Named(StorageProfile profile, int size) => new(

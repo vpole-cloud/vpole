@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Concurrent;
-using k8s;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,6 +10,8 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Encryption;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
@@ -22,6 +23,7 @@ using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.Outbox.Application.Writes;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
+using k8s;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
@@ -30,6 +32,11 @@ public sealed class DeploymentTargetBootstrapperTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
+    private AppendPlatformAuditRecord? _platformAudit;
+
+    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
+        DeploymentTargetAudit.Actions);
+
     private static readonly DateTimeOffset Now = new(2026, 7, 22, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
@@ -293,11 +300,14 @@ public sealed class DeploymentTargetBootstrapperTests(
                     deleteClock,
                     new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
                     new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync)
+                        .InvokeAsync,
+                        PlatformAudit)
                 .InvokeAsync,
             new NoOpClientCache().Invalidate);
 
-        var deletion = Task.Run(() => deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(existing.Id)));
+        var deletion = Task.Run(
+            () => deleteHandler.HandleAsync(
+                new DeleteDeploymentTargetRequest(existing.Id, TestAuditActors.CurrentUser)));
         var bootstrapper = CreateBootstrapper(new RecordingConnectionPreparer(), Environments.Production);
         try
         {
@@ -342,7 +352,8 @@ public sealed class DeploymentTargetBootstrapperTests(
                     new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
                     timeProvider,
                     new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync)
+                        .InvokeAsync,
+                        PlatformAudit)
                 .InvokeAsync,
             preparer.InvokeAsync,
             (probe ?? new SuccessfulProbe()).InvokeAsync,

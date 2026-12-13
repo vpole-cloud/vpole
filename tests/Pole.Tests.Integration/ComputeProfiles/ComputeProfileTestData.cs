@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.ComputeProfiles.Application;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ComputeProfiles.Domain;
@@ -137,6 +139,7 @@ internal sealed class ComputeProfilePersistenceTestHost : IDisposable
         services.AddOutboxPersistence();
         if (storeOutboxWrites is not null)
             services.AddSingleton(storeOutboxWrites);
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddComputeProfilePersistence();
         _provider = services.BuildServiceProvider(validateScopes: true);
         _scope = _provider.CreateScope();

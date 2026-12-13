@@ -7,11 +7,14 @@ import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryDat
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { actionLabel, actorLabel, changeLabel, resourceTypeLabel } from './labels'
-import type { AuditPageResult, AuditRecord } from './types'
+import type { AuditPageResult, AuditRecord, PlatformAuditRecord } from './types'
+
+type ListedRecord = PlatformAuditRecord & Partial<Pick<AuditRecord, 'visibility'>>
 
 /**
- * Newest-first audit records with Newer/Older paging. Every key starts with 'audit-records', so a
- * console change can refetch the open timelines. Callers key this component by tenant and role.
+ * Newest-first tenant or platform audit records with Newer/Older paging. Every key starts with
+ * 'audit-records', so a console change can refetch the open timelines. Callers key this component by
+ * tenant and role.
  */
 export function AuditRecordList({
   label,
@@ -24,7 +27,7 @@ export function AuditRecordList({
   label: string
   queryKey: readonly unknown[]
   active?: boolean
-  load: (after: string | undefined, signal: AbortSignal) => Promise<AuditPageResult>
+  load: (after: string | undefined, signal: AbortSignal) => Promise<AuditPageResult<ListedRecord>>
   deniedMessage: string
   emptyMessage: string
 }) {
@@ -94,7 +97,7 @@ export function AuditRecordList({
   )
 }
 
-function AuditRecordItem({ record }: { record: AuditRecord }) {
+function AuditRecordItem({ record }: { record: ListedRecord }) {
   const { resourceTypes } = useAppServices()
   const [subject, ...related] = record.subjects
   return (

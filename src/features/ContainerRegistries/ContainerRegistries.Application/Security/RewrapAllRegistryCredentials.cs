@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Encryption;
+using Pole.Features.Audit.Contracts;
 using Pole.Features.ContainerRegistries.Application.Credentials;
 
 namespace Pole.Features.ContainerRegistries.Application.Security;
@@ -21,8 +22,13 @@ public union RegistryCredentialRewrapOutcome(
     RegistryCredentialRewrapRejected,
     RegistryCredentialRewrapFailed);
 
+/// <summary>
+///     Rewraps every registry credential under the active key. After the key check, the request is recorded in its
+///     own transaction before the first credential changes; when that record cannot be stored, nothing is rewrapped.
+/// </summary>
 public delegate Task<RegistryCredentialRewrapOutcome> RewrapAllRegistryCredentials(
     EnvelopeEncryptionKeyReference expectedActiveKey,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 public sealed class RegistryCredentialRewrapService(
@@ -34,11 +40,15 @@ public sealed class RegistryCredentialRewrapService(
 
     public async Task<RegistryCredentialRewrapOutcome> InvokeAsync(
         EnvelopeEncryptionKeyReference expectedActiveKey,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expectedActiveKey);
+        ArgumentNullException.ThrowIfNull(actor);
         if (expectedActiveKey != envelopeEncryption.ActiveKey)
             return new RegistryCredentialRewrapRejected();
+
+        await persistence.RecordRewrapRequestAsync(expectedActiveKey, actor, cancellationToken);
 
         long examined = 0;
         long rewrapped = 0;

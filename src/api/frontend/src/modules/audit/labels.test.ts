@@ -59,3 +59,12 @@ it('names a deployment subject by its target', () => {
   expect(resourceTypeLabel('pole/tenant-invitation', types)).toBe('invitation')
   expect(resourceTypeLabel('pole/unregistered', types)).toBe('pole/unregistered')
 })
+
+it('names platform subjects that have no console resource type', () => {
+  expect(resourceTypeLabel('pole/compute-profile', types)).toBe('compute profile')
+  expect(resourceTypeLabel('pole/deployment-target', types)).toBe('deployment target')
+  expect(resourceTypeLabel('pole/tenant', types)).toBe('tenant')
+  expect(actionLabel('pole/deployment-target.network-policy-attested')).toBe(
+    'Network policy attested',
+  )
+})

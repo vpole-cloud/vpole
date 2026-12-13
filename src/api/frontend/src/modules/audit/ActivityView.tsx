@@ -31,14 +31,14 @@ export function ActivityView() {
 }
 
 function TenantActivity({ role }: { role: string | undefined }) {
-  const { api } = useAppServices()
+  const { api, resourceTypes } = useAppServices()
   const scope = useApiScope(api)
   const [filter, setFilter] = useState<TenantAuditFilter>({})
   const client = auditApi(api.baseUrl, scope.credential, api.tenantId)
   return (
     <section className="panel" aria-label="Tenant activity">
       <h1>Activity</h1>
-      <ActivityFilters onApply={setFilter} />
+      <ActivityFilters onApply={setFilter} subjectTypes={resourceTypes} />
       <AuditRecordList
         key={JSON.stringify(filter)}
         label="Tenant activity"
@@ -51,8 +51,14 @@ function TenantActivity({ role }: { role: string | undefined }) {
   )
 }
 
-function ActivityFilters({ onApply }: { onApply: (filter: TenantAuditFilter) => void }) {
-  const { resourceTypes } = useAppServices()
+/** History filters; the resource types offered depend on the history being read. */
+export function ActivityFilters({
+  onApply,
+  subjectTypes,
+}: {
+  onApply: (filter: TenantAuditFilter) => void
+  subjectTypes: readonly { id: string; label: string }[]
+}) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [actorType, setActorType] = useState<AuditActorKind | ''>('')
@@ -106,7 +112,7 @@ function ActivityFilters({ onApply }: { onApply: (filter: TenantAuditFilter) => 
       <Field label="Resource type">
         <select value={subjectType} onChange={(event) => setSubjectType(event.target.value)}>
           <option value="">Any resource</option>
-          {resourceTypes.map((type) => (
+          {subjectTypes.map((type) => (
             <option key={type.id} value={type.id}>
               {type.label}
             </option>

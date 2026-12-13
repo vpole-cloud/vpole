@@ -62,6 +62,12 @@ public static class MapApi
             .MapUpdateComputeProfileEndpoint()
             .MapDeleteComputeProfileEndpoint();
 
+        group.MapGroup("/platform/audit-records")
+            .WithoutTenantContext()
+            .WithTags("PlatformAudit")
+            .RequireAuthorization(Policy.Admin)
+            .MapPlatformAuditEndpoints();
+
         group.MapGroup("/compute-profiles").WithTags("ComputeProfiles").MapGetAvailableComputeProfilesEndpoint();
 
         return app;

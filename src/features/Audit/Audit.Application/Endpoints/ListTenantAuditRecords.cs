@@ -36,8 +36,8 @@ public sealed class ListTenantAuditRecordsValidator : AbstractValidator<ListTena
 {
     public ListTenantAuditRecordsValidator()
     {
-        RuleFor(request => request.PageSize).Must(size => size is null or >= 1 and <= 200);
-        RuleFor(request => request.After).Must(value => value is null || AuditRecordCursor.TryParse(value, out _));
+        RuleFor(request => request.PageSize).Must(AuditQueryParameters.IsPageSize);
+        RuleFor(request => request.After).Must(AuditQueryParameters.IsCursor);
         RuleFor(request => request.To)
             .Must((request, to) => request.From is null || to is null || request.From < to)
             .WithMessage("'to' must be later than 'from'.");
@@ -65,23 +65,19 @@ public sealed class ListTenantAuditRecordsHandler(
         if (!AuditReaders.SeesAdministratorRecords(role.Value))
             return new AuditReadDenied(TenantRole.Admin);
 
-        AuditRecordCursor? after = null;
-        if (request.After is { } encoded)
-        {
-            if (!AuditRecordCursor.TryParse(encoded, out var parsed))
-                throw new InvalidOperationException("An invalid audit cursor passed request validation.");
-            after = parsed;
-        }
-
-        var selection = new TenantHistorySelection(
-            request.From?.UtcDateTime,
-            request.To?.UtcDateTime,
-            request.ActorType is { } kind
-                ? new AuditActorFilter(kind, string.IsNullOrWhiteSpace(request.ActorId) ? null : request.ActorId)
-                : null,
-            string.IsNullOrWhiteSpace(request.SubjectType) ? null : request.SubjectType);
+        var selection = AuditQueryParameters.History(
+            request.From,
+            request.To,
+            request.ActorType,
+            request.ActorId,
+            request.SubjectType);
         var page = await loadPage.LoadAsync(
-            new AuditRecordPageQuery(request.TenantId, selection, true, after, request.PageSize ?? 50),
+            new AuditRecordPageQuery(
+                request.TenantId,
+                selection,
+                true,
+                AuditQueryParameters.Cursor(request.After),
+                request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
         return AuditRecordViews.Page(page);
     }

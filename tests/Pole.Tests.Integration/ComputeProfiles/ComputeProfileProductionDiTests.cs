@@ -1,9 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.ComputeProfiles.Application;
 using Pole.Features.ComputeProfiles.Application.Bootstrap;
 using Pole.Features.ComputeProfiles.Application.Catalog;
@@ -46,6 +48,7 @@ public sealed class ComputeProfileProductionDiTests
             _, _,
             _) => Task.FromResult<EnsureComputeProfileUnreferencedOutcome>(new ComputeProfileUnreferenced()));
         services.AddOutboxPersistence();
+        services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddComputeProfilesFeature();
 
         Assert.DoesNotContain(

@@ -28,7 +28,7 @@ internal sealed class MongoAppendTenantAuditRecord(
         var record = TenantAuditRecordFactory.Create(
             request,
             action,
-            new TenantAuditRecordStamp(
+            new AuditRecordStamp(
                 ObjectId.GenerateNewId().ToString(),
                 occurredAtUtc,
                 occurredAtUtc.AddDays(settings.RetentionDays),

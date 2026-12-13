@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.Users.Application.Auditing;
 using Pole.Features.Users.Application.Common;
 using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
@@ -38,6 +39,7 @@ public static class CreateUser
                     });
                 })
             .WithName("CreateUser")
+            .WithAuditActions(UserAudit.Created)
             .RequireAuthorization(Policy.Admin)
             .Produces<UserDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -48,7 +50,8 @@ public static class CreateUser
 }
 
 public sealed record CreateUserRequest(
-    [FromBody] CreateUserRequestBody Body
+    [FromBody] CreateUserRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateUserOutcome>;
 
 public sealed record CreateUserRequestBody(
@@ -106,9 +109,19 @@ public sealed class CreateUserHandler(
             defaultTenantId: defaultTenantId,
             createdAtUtc: timeProvider.GetUtcNow().UtcDateTime);
 
-        var persisted = await persistCreatedUser(
-            new PersistCreatedUserRequest(user, defaultTenantName),
-            cancellationToken);
+        PersistCreatedUserOutcome persisted;
+        try
+        {
+            persisted = await persistCreatedUser(
+                new PersistCreatedUserRequest(user, defaultTenantName, UserAudit.User(request.User)),
+                cancellationToken);
+        }
+        catch
+        {
+            await RemoveUnusedIdentityUserAsync(email, keycloakUserId);
+            throw;
+        }
+
         return persisted switch
         {
             UserPersisted => user.ToDto(),
@@ -121,17 +134,46 @@ public sealed class CreateUserHandler(
         CreateUserPersistenceError error,
         CancellationToken cancellationToken)
     {
-        var cleanupSucceeded = await identityProvider.DeleteUserAsync(keycloakUserId, cancellationToken);
-        if (!cleanupSucceeded)
-            logger.LogError(
-                "Failed to delete Keycloak user {UserId} after Mongo user creation rollback.",
-                keycloakUserId);
-
+        await DeleteIdentityUserAsync(keycloakUserId, cancellationToken);
         return error switch
         {
             UserEmailAlreadyExists conflict => conflict,
             UserIdentityAlreadyExists conflict => conflict,
         };
+    }
+
+    /// <summary>
+    ///     Persistence threw, so the commit may still have succeeded (a cancelled or unacknowledged commit). The
+    ///     identity account is removed only when no user holds the email; cleanup failures are logged so the
+    ///     persistence exception is the one reported.
+    /// </summary>
+    private async Task RemoveUnusedIdentityUserAsync(string email, string keycloakUserId)
+    {
+        try
+        {
+            if (await ensureUserEmailAvailable(email, CancellationToken.None) is UserEmailAvailable)
+                await DeleteIdentityUserAsync(keycloakUserId, CancellationToken.None);
+            else
+                logger.LogWarning(
+                    "Kept Keycloak user {UserId}: its Pole user was committed although persistence failed.",
+                    keycloakUserId);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Failed to remove Keycloak user {UserId} after Mongo user creation failed.",
+                keycloakUserId);
+        }
+    }
+
+    private async Task DeleteIdentityUserAsync(string keycloakUserId, CancellationToken cancellationToken)
+    {
+        var cleanupSucceeded = await identityProvider.DeleteUserAsync(keycloakUserId, cancellationToken);
+        if (!cleanupSucceeded)
+            logger.LogError(
+                "Failed to delete Keycloak user {UserId} after Mongo user creation rollback.",
+                keycloakUserId);
     }
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();

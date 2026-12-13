@@ -366,6 +366,12 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapTenantEndpoints()
             .MapUserEndpoints();
 
+        api.MapGroup("/platform/audit-records")
+            .WithoutTenantContext()
+            .WithTags("PlatformAudit")
+            .RequireAuthorization(Policy.Admin)
+            .MapPlatformAuditEndpoints();
+
         api.MapGroup("/platform/compute-profiles")
             .WithoutTenantContext()
             .WithTags("PlatformComputeProfiles")

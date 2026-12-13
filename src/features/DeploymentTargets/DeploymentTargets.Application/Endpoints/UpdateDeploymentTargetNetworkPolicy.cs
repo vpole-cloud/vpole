@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -24,7 +25,8 @@ public sealed record UpdateDeploymentTargetNetworkPolicyBody(
 
 public sealed record UpdateDeploymentTargetNetworkPolicyRequest(
     [FromRoute] string Id,
-    [FromBody] UpdateDeploymentTargetNetworkPolicyBody Body
+    [FromBody] UpdateDeploymentTargetNetworkPolicyBody Body,
+    CurrentUser User
 ) : IMediatorRequest<UpdateDeploymentTargetNetworkPolicyOutcome>;
 
 public union UpdateDeploymentTargetNetworkPolicyOutcome(
@@ -54,7 +56,11 @@ public sealed class UpdateDeploymentTargetNetworkPolicyHandler(
             request.Body.Enforcement,
             request.Body.AllowIsolationNotEnforced,
             now);
-        var result = await persistTarget(target, replacement, cancellationToken);
+        var result = await persistTarget(
+            target,
+            replacement,
+            DeploymentTargetAudit.User(request.User),
+            cancellationToken);
         return result switch
         {
             DeploymentTarget persisted => persisted.ToDto(persisted.Id == await loadDefaultTargetId(cancellationToken)),
@@ -104,6 +110,7 @@ public static class UpdateDeploymentTargetNetworkPolicyEndpoint
                     });
                 })
             .WithName("UpdateDeploymentTargetNetworkPolicy")
+            .WithAuditActions(DeploymentTargetAudit.NetworkPolicyAttested)
             .Produces<DeploymentTargetDto>();
         return app;
     }

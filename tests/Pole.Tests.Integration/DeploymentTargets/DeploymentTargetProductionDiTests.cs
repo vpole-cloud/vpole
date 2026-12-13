@@ -1,13 +1,13 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using k8s;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Application;
 using Pole.Features.DeploymentTargets.Application;
 using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
@@ -31,6 +31,7 @@ using Pole.Observation;
 using Pole.Platform.Hosting;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
+using k8s;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
@@ -237,6 +238,7 @@ public sealed class DeploymentTargetProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<MongoRunTransaction>();
         services.AddOutboxPersistence();
+        services.AddAuditFeature(configuration);
         services.AddKubernetes(configuration).AddDeploymentTargetsFeature(configuration);
         services.AddGitOpsFeature();
         services.AddResourceGroupsFeature(configuration);

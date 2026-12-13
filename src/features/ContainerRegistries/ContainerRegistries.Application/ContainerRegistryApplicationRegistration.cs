@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.Features.ContainerRegistries.Application.Auditing;
 using Pole.Features.ContainerRegistries.Application.Common;
 using Pole.Features.ContainerRegistries.Application.Credentials;
 using Pole.Features.ContainerRegistries.Application.Harbor;
@@ -41,6 +42,7 @@ public static class ContainerRegistryApplicationRegistration
         services.TryAddScoped<LoadRegistryCredential>(provider =>
             provider.GetRequiredService<MongoLoadRegistryCredential>().InvokeAsync);
         services.TryAddScoped<RegistryCredentialRewrapPersistence>();
+        services.AddSingleton(RegistryCredentialAudit.Actions);
 
         services.TryAddSingleton<EnvelopeProtectRegistryCredentialSecret>();
         services.TryAddSingleton<ProtectRegistryCredentialSecret>(provider =>

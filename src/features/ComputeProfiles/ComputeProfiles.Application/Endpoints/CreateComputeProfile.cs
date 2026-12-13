@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Validation;
@@ -44,7 +45,8 @@ public sealed record CreateComputeProfileRequestBody(
     IsDefault);
 
 public sealed record CreateComputeProfileRequest(
-    [FromBody] CreateComputeProfileRequestBody Body
+    [FromBody] CreateComputeProfileRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateComputeProfileOutcome>;
 
 public union CreateComputeProfileOutcome(
@@ -78,7 +80,10 @@ public sealed class CreateComputeProfileHandler(
         if (targetValidation is ComputeProfileTargetMappingsInvalid targetError)
             return targetError;
 
-        var persisted = await persistCreatedComputeProfile(profile, cancellationToken);
+        var persisted = await persistCreatedComputeProfile(
+            profile,
+            ComputeProfileAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             ComputeProfile created => created.ToDto(),
@@ -127,6 +132,7 @@ public static class CreateComputeProfileEndpoint
                     });
                 })
             .WithName("CreateComputeProfile")
+            .WithAuditActions(ComputeProfileAudit.Created, ComputeProfileAudit.Updated)
             .Produces<ComputeProfileDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);

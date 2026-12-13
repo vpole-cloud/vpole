@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Connections;
@@ -29,7 +30,8 @@ public sealed record UpdateDeploymentTargetRequestBody(
 
 public sealed record UpdateDeploymentTargetRequest(
     [FromRoute] string Id,
-    [FromBody] UpdateDeploymentTargetRequestBody Body
+    [FromBody] UpdateDeploymentTargetRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<UpdateDeploymentTargetOutcome>;
 
 public union UpdateDeploymentTargetOutcome(
@@ -74,7 +76,11 @@ public sealed class UpdateDeploymentTargetHandler(
             return target.ToDto(target.Id == existingDefaultId);
         }
 
-        var persistedResult = await persistUpdatedDeploymentTarget(target, updated, cancellationToken);
+        var persistedResult = await persistUpdatedDeploymentTarget(
+            target,
+            updated,
+            DeploymentTargetAudit.User(request.User),
+            cancellationToken);
         if (persistedResult is PersistUpdatedDeploymentTargetError persistenceError)
             return persistenceError switch
             {
@@ -138,6 +144,7 @@ public static class UpdateDeploymentTargetEndpoint
                     });
                 })
             .WithName("UpdateDeploymentTarget")
+            .WithAuditActions(DeploymentTargetAudit.Updated)
             .Produces<DeploymentTargetDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

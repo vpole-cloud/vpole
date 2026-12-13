@@ -3,7 +3,10 @@
 
 using System.Linq.Expressions;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Encryption;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Connections;
 using Pole.Features.DeploymentTargets.Application.Mongo;
@@ -21,24 +24,45 @@ public union RewrapDeploymentTargetCredentialsPersistenceOutcome(
     DeploymentTargetCredentialRewrapSummary,
     DeploymentTargetCredentialRewrapConflict);
 
+/// <summary>
+///     Rewraps every stored target credential under the active key. After the key check, the request is recorded
+///     in its own transaction before the first credential changes; when that record cannot be stored, no
+///     credential is rewrapped. The record says the rewrap was requested, not that it completed.
+/// </summary>
 public delegate Task<RewrapDeploymentTargetCredentialsPersistenceOutcome> RewrapDeploymentTargetCredentials(
     EnvelopeEncryptionKeyReference expectedActiveKey,
+    AuditActor actor,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoRewrapDeploymentTargetCredentials(
     IMongoCollection<DeploymentTarget> deploymentTargets,
-    IEnvelopeEncryptionService envelopeEncryption
+    IEnvelopeEncryptionService envelopeEncryption,
+    MongoRunTransaction runTransaction,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     private const int BatchSize = 100;
 
     public async Task<RewrapDeploymentTargetCredentialsPersistenceOutcome> InvokeAsync(
         EnvelopeEncryptionKeyReference expectedActiveKey,
+        AuditActor actor,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expectedActiveKey);
+        ArgumentNullException.ThrowIfNull(actor);
         if (expectedActiveKey != envelopeEncryption.ActiveKey)
             return new DeploymentTargetCredentialRewrapConflict();
+
+        await runTransaction.InvokeOutcomeAsync<RewrapRequestRecorded>(
+            async (transaction, ct) =>
+            {
+                await appendAuditRecord(
+                    DeploymentTargetAudit.CredentialsRewrapRequestedRecord(expectedActiveKey, actor),
+                    transaction.Session,
+                    ct);
+                return transaction.Commit(new RewrapRequestRecorded());
+            },
+            cancellationToken);
 
         long examined = 0;
         long rewrapped = 0;
@@ -136,3 +160,5 @@ internal sealed class MongoRewrapDeploymentTargetCredentials(
         string.Equals(envelope.KeyWrapAlgorithm, key.KeyWrapAlgorithm, StringComparison.Ordinal) &&
         envelope.KeyWrapAlgorithmVersion == key.KeyWrapAlgorithmVersion;
 }
+
+internal sealed record RewrapRequestRecorded;

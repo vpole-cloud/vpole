@@ -3,6 +3,8 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Application.References;
@@ -42,7 +44,8 @@ internal sealed class MongoEnsureBootstrapDefaultDeploymentTarget(
     EnsureNoOverlappingDeploymentTargetPublicBaseDomain ensureNoOverlappingPublicBaseDomain,
     RunMongoOutcomeTransaction<EnsureBootstrapDefaultDeploymentTargetOutcome> runMongoTransaction,
     TimeProvider timeProvider,
-    StoreOutboxWrites storeOutboxWrites
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendAuditRecord
 )
 {
     public async Task<EnsureBootstrapDefaultDeploymentTargetOutcome> InvokeAsync(
@@ -116,6 +119,10 @@ internal sealed class MongoEnsureBootstrapDefaultDeploymentTarget(
                 OutboxWrite.Create(
                     new DeploymentTargetCatalogChangedEvent(deploymentTarget.Id, deploymentTarget.Revision)),
             ],
+            cancellationToken);
+        await appendAuditRecord(
+            DeploymentTargetAudit.CreatedRecord(deploymentTarget, DeploymentTargetAudit.Bootstrap),
+            transaction.Session,
             cancellationToken);
         return transaction.Commit(new BootstrapDefaultDeploymentTargetEnsured());
     }

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Connections;
@@ -28,7 +29,8 @@ public sealed record CreateDeploymentTargetRequestBody(
 );
 
 public sealed record CreateDeploymentTargetRequest(
-    [FromBody] CreateDeploymentTargetRequestBody Body
+    [FromBody] CreateDeploymentTargetRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateDeploymentTargetOutcome>;
 
 public union CreateDeploymentTargetOutcome(
@@ -81,7 +83,10 @@ public sealed class CreateDeploymentTargetHandler(
                 request.Body.Enabled,
                 request.Body.AcceptsWorkloads,
                 new DeploymentTargetFactory.CreateOptions(id, now));
-            var inserted = await persistCreatedDeploymentTarget(target, cancellationToken);
+            var inserted = await persistCreatedDeploymentTarget(
+                target,
+                DeploymentTargetAudit.User(request.User),
+                cancellationToken);
             if (inserted is DeploymentTarget persisted)
                 return persisted.ToDto();
 
@@ -148,6 +153,7 @@ public static class CreateDeploymentTargetEndpoint
                     });
                 })
             .WithName("CreateDeploymentTarget")
+            .WithAuditActions(DeploymentTargetAudit.Created)
             .Produces<DeploymentTargetDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);

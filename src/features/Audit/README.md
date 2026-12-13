@@ -1,10 +1,17 @@
-# Tenant audit log
+# Audit log
 
-Audit owns the tenant audit record: who changed which tenant resource, when, and which fields
-changed. Feature handlers append records through the provider-owned `AppendTenantAuditRecord`
-contract inside the same Mongo transaction as the mutation, so a rolled-back or retried
-mutation leaves no record and a committed change leaves exactly one. Audit also serves the reads:
-a tenant-wide history for Admins and Owners and a timeline per resource for every member.
+Audit owns two logs: who changed which resource, when, and which fields changed.
+
+- The **tenant log** holds changes to a tenant's resources. Handlers append through
+  `AppendTenantAuditRecord`; Admins and Owners read the tenant history and every member reads
+  resource timelines.
+- The **platform log** holds platform operations: compute and storage profiles, deployment
+  targets, credential rewraps, users, tenants and quotas. Handlers append through
+  `AppendPlatformAuditRecord`; only platform administrators read it. See
+  [Platform log](#platform-log).
+
+Both contracts are provider-owned and append inside the same Mongo transaction as the mutation,
+so a rolled-back or retried mutation leaves no record and a committed change leaves exactly one.
 
 ## Recording a mutation
 
@@ -222,12 +229,52 @@ no console module yet; their records appear in the tenant history. Entries say "
 never "Applied", and fields without a recorded value are shown as changed. A successful change in
 the console refetches open timelines; there is no realtime topic.
 
+## Platform log
+
+Platform records live in `PlatformAuditRecords`. They have no tenant, no visibility and no
+resource group: every record is visible to every platform administrator. A feature contributes a
+`PlatformAuditActions` singleton, a namespace and its actions with their value fields; it is
+validated like the tenant catalog but separately, so a namespace may appear in both catalogs.
+`AppendPlatformAuditRecordRequest` carries the action, an explicit actor, subjects and changes, and
+the same limits, redaction and retention apply as for tenant records.
+
+What is recorded:
+
+- `pole/compute-profile`: `created` (also by the bootstrap of the default profile, as the System
+  actor `pole/compute-profile-bootstrap`), `updated` and `deleted`. `pole/storage-profile`:
+  `created` and `updated`; storage profiles have no delete endpoint. Making a profile the default
+  also writes an `updated` record `isDefault: true → false` for each demoted default, in the same
+  transaction. An unchanged update records nothing.
+- `pole/deployment-target`: `created` (also by the bootstrap of the default target, as the System
+  actor `pole/deployment-target-bootstrap`), `updated`, `network-policy-attested`,
+  `credentials-rotated`, `deletion-requested` when the deletion fence is first set, `deleted` in
+  the final delete transaction, and `credentials-rewrap-requested`. Connections are recorded only
+  by kind and version: kubeconfigs, tokens, CA data and endpoints are never stored.
+- `pole/registry-credential.rewrap-requested`. A rewrap records the requested key
+  (`pole/encryption-key` subject) once, before the first credential is rewrapped; a rejected key
+  records nothing. Each rewrapped credential is not recorded.
+- `pole/user.created`, with the email; first and last name are recorded by name only, and
+  nothing from the identity provider is stored.
+- `pole/tenant.created`, naming the tenant and its owner, also written to the new tenant's own log
+  with `Administrators` visibility in the same transaction. A personal tenant is recorded with the System actor
+  `pole/personal-tenants` and the correlation ID of the user-creation event; a redelivered event
+  records nothing.
+- `pole/tenant-quota.updated`, in both logs, with the old and new value of each changed limit
+  (`unlimited` when absent). Identical limits record nothing. A stored limit that is no longer in
+  the quota catalog is recorded by name only.
+
+`GET /api/v1/platform/audit-records` returns the platform history with the same filters, paging
+and cursor as the tenant history. Its route group requires a platform administrator and has no
+tenant context. The history uses the time index for every filter. The console shows it in the
+Platform activity view, available only to platform administrators.
+
 ## Endpoint coverage
 
 Every mutating endpoint must declare its audit behavior with `.WithAuditActions(...)` or
 `.WithoutAudit(reason)` from `Pole.ASP.Helpers`. `AuditEndpointCoverageTests` composes the
 production host and fails on undeclared endpoints, unknown actions or stale allowlist entries.
-`AuditEndpointAllowlist` lists endpoints whose recording is still planned, grouped by issue.
+`AuditEndpointAllowlist` may list endpoints whose recording is still planned, each with its issue.
+It is empty: every mutating endpoint is declared.
 
 ## Verification
 
@@ -237,7 +284,10 @@ production host and fails on undeclared endpoints, unknown actions or stale allo
 - `tests/Pole.Tests.Integration/Audit`: endpoint coverage over the composed host, and the read API
   for every role, platform administrators, tenant isolation, validation and deleted resources.
 - `src/api/frontend/src/modules/audit` and `ui-tests/activity.spec.ts`: console states, paging,
-  refetch, tenant and role switches, and layout.
+  refetch, tenant and role switches, layout, and the platform activity view.
+- Platform records: `PlatformAuditRecordReadApiTests`, `ComputeProfileAuditTests`,
+  `StorageProfileAuditTests`, `DeploymentTargetAuditTests`, the rewrap tests of deployment
+  targets and container registries, `UserControlPlaneTests` and `PlatformTenantAuditTests`.
 - `tests/Pole.Tests.Integration/WebServices/WebServiceAudit*Tests`: WebService actions through
   the API and mediator, actor types, secret markers, idempotent token revocation and records
   surviving deletion.

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ComputeProfiles.Application.Resolution;
@@ -17,8 +18,13 @@ public static class ComputeProfilePersistenceRegistration
 {
     internal const string CollectionName = "ComputeProfiles";
 
+    /// <summary>
+    ///     Registers the catalog persistence and its platform audit actions. The host must also add the Audit
+    ///     feature, whose append contract the catalog writes use.
+    /// </summary>
     public static IServiceCollection AddComputeProfilePersistence(this IServiceCollection services)
     {
+        services.AddSingleton(ComputeProfileAudit.Actions);
         services.TryAddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IMongoDatabase>().GetCollection<ComputeProfile>(CollectionName));
 

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.DeploymentTargets.Application.Admission;
+using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Credentials;
@@ -125,6 +126,7 @@ public static class DeploymentTargetPersistenceRegistration
             services,
             implementation => implementation.InvokeAsync);
         services.AddPrivateAccessTargetAdmission();
+        services.AddSingleton(DeploymentTargetAudit.Actions);
 
         services.TryAddSingleton<MongoLoadDeploymentTargetBootstrapState>();
         services.TryAddSingleton<LoadDeploymentTargetBootstrapState>(serviceProvider => serviceProvider

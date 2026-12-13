@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Discovery;
@@ -44,7 +45,8 @@ public sealed record CreateStorageProfileRequestBody(
     SizeLimits);
 
 public sealed record CreateStorageProfileRequest(
-    [FromBody] CreateStorageProfileRequestBody Body
+    [FromBody] CreateStorageProfileRequestBody Body,
+    CurrentUser User
 ) : IMediatorRequest<CreateStorageProfileOutcome>;
 
 public union CreateStorageProfileOutcome(
@@ -77,7 +79,10 @@ public sealed class CreateStorageProfileHandler(
                 return error;
         }
 
-        var persisted = await persistCreatedStorageProfile(profile, cancellationToken);
+        var persisted = await persistCreatedStorageProfile(
+            profile,
+            StorageProfileAudit.User(request.User),
+            cancellationToken);
         return persisted switch
         {
             StorageProfile profileResult => profileResult.ToDto(),
@@ -125,6 +130,7 @@ public static class CreateStorageProfileEndpoint
                     });
                 })
             .WithName("CreateStorageProfile")
+            .WithAuditActions(StorageProfileAudit.Created, StorageProfileAudit.Updated)
             .RequireAuthorization(Policy.Admin)
             .Produces<StorageProfileDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)

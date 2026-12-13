@@ -1053,7 +1053,10 @@ public sealed class DeclarativePipelineCoreGlobalTests(
                 ComputeProfileResourceQuantity.Create(1000, 1024)),
         };
         Assert.IsType<ComputeProfile>(
-            (await Services.GetRequiredService<PersistUpdatedComputeProfile>()(current, replacement)).Value);
+            (await Services.GetRequiredService<PersistUpdatedComputeProfile>()(
+                current,
+                replacement,
+                TestAuditActors.User)).Value);
         var replay = await Apply();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, replay.Status);
         Assert.Equal(1, await Releases());
@@ -1102,7 +1105,7 @@ public sealed class DeclarativePipelineCoreGlobalTests(
         Assert.Equal(0, await WebServices.CountDocumentsAsync(Builders<WebService>.Filter.Empty));
         var profile = TestData.SeedComputeProfile(Id(), isDefault: false, technicalName: "later");
         Assert.IsType<ComputeProfile>(
-            (await Services.GetRequiredService<PersistCreatedComputeProfile>()(profile)).Value);
+            (await Services.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User)).Value);
         var prepared = await Pipeline.ResumeAsync(blocked.Context!);
         Assert.Contains(
             prepared.Operations,
