@@ -44,18 +44,18 @@ module and registers its set with `AddTenantPermissions`. At startup the catalog
 IDs, duplicate IDs, IDs outside the owner's namespace and a namespace declared by two owners.
 Every role assignment is currently tenant-wide; the scope prepares resource-group roles (#132).
 
-| Action | Viewer | Member | Admin | Owner |
-| --- | :-: | :-: | :-: | :-: |
-| View resource metadata, logs and search | yes | yes | yes | yes |
-| Create, change, deploy and delete resources | no | yes | yes | yes |
-| Read or rotate database and storage credentials | no | no | yes | yes |
-| Bind a provider-managed secret to another consumer | no | no | yes | yes |
-| Create or revoke deployment tokens | no | no | yes | yes |
-| Manage GitOps sources and Git provider connections | no | no | yes | yes |
-| Restore or forget backups, manage Private Access grants | no | no | yes | yes |
-| Read the tenant audit history | no | no | yes | yes |
-| Manage members other than Owners | no | no | yes | yes |
-| Manage Owners | no | no | no | yes |
+| Action                                                  | Viewer | Member | Admin | Owner |
+| ------------------------------------------------------- | :----: | :----: | :---: | :---: |
+| View resource metadata, logs and search                 |  yes   |  yes   |  yes  |  yes  |
+| Create, change, deploy and delete resources             |   no   |  yes   |  yes  |  yes  |
+| Read or rotate database and storage credentials         |   no   |   no   |  yes  |  yes  |
+| Bind a provider-managed secret to another consumer      |   no   |   no   |  yes  |  yes  |
+| Create or revoke deployment tokens                      |   no   |   no   |  yes  |  yes  |
+| Manage GitOps sources and Git provider connections      |   no   |   no   |  yes  |  yes  |
+| Restore or forget backups, manage Private Access grants |   no   |   no   |  yes  |  yes  |
+| Read the tenant audit history                           |   no   |   no   |  yes  |  yes  |
+| Manage members other than Owners                        |   no   |   no   |  yes  |  yes  |
+| Manage Owners                                           |   no   |   no   |  no   |  yes  |
 
 Resource deletion and runtime or build log access use their own permissions with the roles shown.
 Private Access grants and deployment tokens remain separate, narrow credentials: they authorize only
@@ -64,14 +64,14 @@ their own operations and are never roles.
 Every Mediator request declares exactly one access classification from
 `src/shared/Multitenancy/TenantOperations.cs`:
 
-| Classification | Meaning |
-| --- | --- |
-| `ITenantOperation` + `[RequiresTenantPermission]` | Runs in the active tenant with the declared permission. |
-| `ITenantMemberOperation` family | Member management on the route tenant, evaluated against live membership. |
-| `IPlatformOperation` | Requires the platform administrator role; grants no tenant access. |
-| `ISelfServiceOperation` | An authenticated user acting on their own identity, memberships or sessions. |
-| `IPublicOperation` | Anonymous; verifies a capability carried by the request, such as an invitation token. |
-| `ICredentialOperation` | Authenticates its own credential, such as a deployment token. |
+| Classification                                    | Meaning                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `ITenantOperation` + `[RequiresTenantPermission]` | Runs in the active tenant with the declared permission.                               |
+| `ITenantMemberOperation` family                   | Member management on the route tenant, evaluated against live membership.             |
+| `IPlatformOperation`                              | Requires the platform administrator role; grants no tenant access.                    |
+| `ISelfServiceOperation`                           | An authenticated user acting on their own identity, memberships or sessions.          |
+| `IPublicOperation`                                | Anonymous; verifies a capability carried by the request, such as an invitation token. |
+| `ICredentialOperation`                            | Authenticates its own credential, such as a deployment token.                         |
 
 Endpoint construction fails when a mapped request has no classification or several, when a tenant
 operation declares no permission, or when its permission is missing from the catalog. A reflection
