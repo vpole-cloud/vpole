@@ -17,10 +17,17 @@ public static class SecretHttpMappings
         "secrets.managed-by-provider",
         "Change the managed credential through its owning resource");
 
-    public static HttpProblem MapManagedBindingForbidden(SecretManagedBindingForbidden _) => Problem(
+    /// <summary>Uses the standard permission refusal, so clients handle it like a declared permission.</summary>
+    public static HttpProblem MapManagedBindingForbidden(SecretManagedBindingForbidden _) => new(
         403,
-        "secrets.managed-binding-forbidden",
-        "Binding a provider-managed credential to another consumer requires an administrator");
+        PoleProblemTypeId.FromCode("tenant.authorization.permission-required"),
+        "Tenant permission required",
+        "tenant.authorization.permission-required",
+        "Binding a provider-managed credential to another consumer requires an administrator.",
+        new Dictionary<string, object>
+        {
+            ["permission"] = SecretsPermissions.ManagedBindingsWrite,
+        });
 
     public static HttpProblem MapMissing(SecretMissing _) => Problem(404, "secrets.not-found", "Secret not found");
 

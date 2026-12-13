@@ -105,7 +105,7 @@ public static class OperationAccess
         if (kinds[0] == OperationAccessKind.Tenant && permission is null)
             return $"Tenant operation '{operationType.FullName}' declares no required permission.";
 
-        if (permission is not null && kinds[0] is not (OperationAccessKind.Tenant or OperationAccessKind.Credential))
+        if (permission is not null && kinds[0] != OperationAccessKind.Tenant)
             return $"Operation '{operationType.FullName}' is not a tenant operation but declares permission '{permission}'.";
 
         if (permission is not null && catalog is not null && !catalog.Contains(permission))

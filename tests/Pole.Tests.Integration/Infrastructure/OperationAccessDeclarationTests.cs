@@ -92,6 +92,16 @@ public sealed class OperationAccessDeclarationTests
         Assert.Contains("is not a tenant operation", error.Message);
     }
 
+    /// <summary>The pipeline does not enforce a credential operation's attribute, so declaring one is refused.</summary>
+    [Fact]
+    public async Task APermissionOnACredentialOperationPreventsStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
+            api.MapGet("/cs", ([AsParameters] CredentialPermissionRequest _) => "ok").WithoutTenantContext()));
+
+        Assert.Contains("is not a tenant operation", error.Message);
+    }
+
     [Fact]
     public async Task AnInvalidCatalogPreventsStartup()
     {
@@ -140,6 +150,10 @@ public sealed class OperationAccessDeclarationTests
     [RequiresTenantPermission("test/fixtures.unknown")]
     private sealed record UnknownPermissionRequest([FromTenantHeader] string TenantId)
         : IMediatorRequest<string>, ITenantOperation;
+
+    [RequiresTenantPermission(ReadPermission)]
+    private sealed record CredentialPermissionRequest([FromQuery] string? Name)
+        : IMediatorRequest<string>, ICredentialOperation;
 
     private sealed record UnclassifiedRequest([FromQuery] string? Name) : IMediatorRequest<string>;
 

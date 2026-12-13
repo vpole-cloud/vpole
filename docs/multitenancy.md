@@ -38,7 +38,8 @@ administrator who needs to support a tenant is invited like any other user.
 ## Roles and permissions
 
 Features declare stable permission IDs in their own namespace, such as
-`pole/postgres.credentials.read`. Each permission states its scope (`Tenant` or `ResourceGroup`) and
+`pole/postgres.credentials.read`. The namespace is the feature's short product name, chosen once
+(for example `pole/redis` for RedisServices); an ID never changes after release. Each permission states its scope (`Tenant` or `ResourceGroup`) and
 the lowest built-in role that receives it. A feature exposes a `<Feature>Permissions` class or F#
 module and registers its set with `AddTenantPermissions`. At startup the catalog rejects malformed
 IDs, duplicate IDs, IDs outside the owner's namespace and a namespace declared by two owners.

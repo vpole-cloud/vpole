@@ -27,6 +27,35 @@ public sealed class OperationAccessArchitectureTests
         Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors));
     }
 
+    /// <summary>Discovery reaches every feature Application project, and no other feature assembly defines a request.</summary>
+    [Fact]
+    public void Discovery_covers_every_feature_application_assembly()
+    {
+        var features = Path.Combine(RepositoryRoot(), "src", "features");
+        var expected = Directory.GetDirectories(features)
+            .SelectMany(feature => Directory.GetDirectories(feature, "*.Application"))
+            .Select(project => "Pole.Features." + Path.GetFileName(project))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var discovered = ProductionFeatures.ApplicationAssemblies
+            .Select(assembly => assembly.GetName().Name!)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(expected, discovered);
+
+        var outside = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name is { } name &&
+                name.StartsWith("Pole.Features.", StringComparison.Ordinal) &&
+                !name.EndsWith(".Application", StringComparison.Ordinal))
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type is { IsAbstract: false, IsInterface: false } && type.GetInterfaces()
+                .Any(candidate => candidate.IsGenericType &&
+                    candidate.GetGenericTypeDefinition() == typeof(Pole.Mediator.IMediatorRequest<>)))
+            .Select(type => type.FullName)
+            .ToArray();
+        Assert.Empty(outside);
+    }
+
     [Fact]
     public void The_transitional_read_and_write_markers_are_gone()
     {
@@ -41,6 +70,14 @@ public sealed class OperationAccessArchitectureTests
         Assert.Equal(
             ProductionFeatures.PermissionSets.Count,
             ProductionFeatures.PermissionSets.Select(set => set.Namespace).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "Pole.slnx")))
+                return directory.FullName;
+        throw new InvalidOperationException("The repository root containing Pole.slnx was not found.");
     }
 
     /// <summary>The agreed target matrix of issue #133 for sensitive actions.</summary>
