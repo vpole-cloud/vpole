@@ -88,6 +88,18 @@ public sealed class TenantAuthorizationBehaviorTests
     }
 
     [Fact]
+    public async Task AnUnclassifiedOperationIsRejected()
+    {
+        var behavior = CreateBehavior<UnclassifiedRequest>(Context(TenantRole.Owner), AdminClaim);
+
+        var result = await behavior.Handle(new UnclassifiedRequest(), MustNotRun, CancellationToken.None);
+
+        Assert.Equal(
+            nameof(UnclassifiedRequest),
+            Assert.IsType<OperationAccessUndeclared>(AssertRejected(result)).Operation);
+    }
+
+    [Fact]
     public async Task AnOperationWithSeveralClassificationsIsRejected()
     {
         var behavior = CreateBehavior<AmbiguousRequest>(Context(TenantRole.Owner), AdminClaim);
@@ -233,4 +245,6 @@ public sealed class TenantAuthorizationBehaviorTests
     private sealed record AmbiguousRequest(
         string? TenantId
     ) : IMediatorRequest<string>, ITenantOperation, IPlatformOperation;
+
+    private sealed record UnclassifiedRequest : IMediatorRequest<string>;
 }

@@ -40,7 +40,7 @@ public static class TenantEndpointConventionExtensions
                          .Where(IsMediatorRequest))
             {
                 var error = OperationAccess.Validate(operation, catalog);
-                if (error is not null && !(AllowUnclassifiedDuringMigration && OperationAccess.Of(operation).Count == 0))
+                if (error is not null)
                     throw new InvalidOperationException($"Endpoint '{endpoint.DisplayName}': {error}");
             }
 
@@ -56,9 +56,6 @@ public static class TenantEndpointConventionExtensions
         });
         return builder;
     }
-
-    // TODO(#133): remove when every operation is classified.
-    private const bool AllowUnclassifiedDuringMigration = true;
 
     private static bool IsMediatorRequest(Type type) => type.GetInterfaces()
         .Any(candidate => candidate.IsGenericType &&

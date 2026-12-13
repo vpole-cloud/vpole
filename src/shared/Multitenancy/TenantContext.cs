@@ -27,11 +27,3 @@ public sealed class TenantContextAccessor : ITenantContextAccessor
 {
     public TenantContext? Current { get; set; }
 }
-
-public static class TenantRoleExtensions
-{
-    public static bool CanRead(this TenantRole role) => role >= TenantRole.Viewer;
-    public static bool CanWrite(this TenantRole role) => role >= TenantRole.Member;
-    public static bool CanManageMembers(this TenantRole role) => role >= TenantRole.Admin;
-    public static bool CanManageTenant(this TenantRole role) => role >= TenantRole.Owner;
-}

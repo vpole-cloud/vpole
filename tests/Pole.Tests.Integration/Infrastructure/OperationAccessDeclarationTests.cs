@@ -4,6 +4,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Pole.ASP.Helpers;
@@ -62,6 +63,15 @@ public sealed class OperationAccessDeclarationTests
             api.MapGet("/cs", ([AsParameters] UnknownPermissionRequest request) => request.TenantId)));
 
         Assert.Contains("undeclared permission 'test/fixtures.unknown'", error.Message);
+    }
+
+    [Fact]
+    public async Task AnUnclassifiedRequestPreventsStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
+            api.MapGet("/cs", ([AsParameters] UnclassifiedRequest _) => "ok").WithoutTenantContext()));
+
+        Assert.Contains("declares no access classification", error.Message);
     }
 
     [Fact]
@@ -130,6 +140,8 @@ public sealed class OperationAccessDeclarationTests
     [RequiresTenantPermission("test/fixtures.unknown")]
     private sealed record UnknownPermissionRequest([FromTenantHeader] string TenantId)
         : IMediatorRequest<string>, ITenantOperation;
+
+    private sealed record UnclassifiedRequest([FromQuery] string? Name) : IMediatorRequest<string>;
 
     [RequiresTenantPermission(ReadPermission)]
     private sealed record AmbiguousRequest([FromTenantHeader] string TenantId)

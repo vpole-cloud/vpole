@@ -27,14 +27,63 @@ Each `TenantMember` stores:
 
 `PoleUser` records are stored in the `Users` collection and use the Keycloak user id as `Id`. A user also has a `DefaultTenantId`. Explicit platform-admin user creation provisions Keycloak first, then commits the Pole user and default-tenant request outbox atomically; a consumer creates the personal tenant. Invitation acceptance instead creates the Pole user, invited membership, first default and acceptance receipt atomically, without a personal tenant.
 
-Tenant roles are ordered by capability:
+Each member has one built-in role: `Viewer`, `Member`, `Admin` or `Owner`. A role is a set of
+feature-owned permissions; see [roles and permissions](#roles-and-permissions).
 
-- `Viewer`: read tenant resources.
-- `Member`: read and write tenant resources.
-- `Admin`: member capabilities plus member management.
-- `Owner`: admin capabilities plus tenant management.
+The platform admin role is separate from tenant roles. Pole checks for the `pole-platform-admin`
+role through the `roles` claim and uses it only for platform-level actions such as creating tenants
+and users, quotas and deployment targets. It grants no access to tenant resources: a platform
+administrator who needs to support a tenant is invited like any other user.
 
-The platform admin role is separate from tenant roles. Pole checks for the `pole-platform-admin` role through the `roles` claim and uses it for platform-level actions such as creating tenants and users.
+## Roles and permissions
+
+Features declare stable permission IDs in their own namespace, such as
+`pole/postgres.credentials.read`. Each permission states its scope (`Tenant` or `ResourceGroup`) and
+the lowest built-in role that receives it. A feature exposes a `<Feature>Permissions` class or F#
+module and registers its set with `AddTenantPermissions`. At startup the catalog rejects malformed
+IDs, duplicate IDs, IDs outside the owner's namespace and a namespace declared by two owners.
+Every role assignment is currently tenant-wide; the scope prepares resource-group roles (#132).
+
+| Action | Viewer | Member | Admin | Owner |
+| --- | :-: | :-: | :-: | :-: |
+| View resource metadata, logs and search | yes | yes | yes | yes |
+| Create, change, deploy and delete resources | no | yes | yes | yes |
+| Read or rotate database and storage credentials | no | no | yes | yes |
+| Bind a provider-managed secret to another consumer | no | no | yes | yes |
+| Create or revoke deployment tokens | no | no | yes | yes |
+| Manage GitOps sources and Git provider connections | no | no | yes | yes |
+| Restore or forget backups, manage Private Access grants | no | no | yes | yes |
+| Read the tenant audit history | no | no | yes | yes |
+| Manage members other than Owners | no | no | yes | yes |
+| Manage Owners | no | no | no | yes |
+
+Resource deletion and runtime or build log access use their own permissions with the roles shown.
+Private Access grants and deployment tokens remain separate, narrow credentials: they authorize only
+their own operations and are never roles.
+
+Every Mediator request declares exactly one access classification from
+`src/shared/Multitenancy/TenantOperations.cs`:
+
+| Classification | Meaning |
+| --- | --- |
+| `ITenantOperation` + `[RequiresTenantPermission]` | Runs in the active tenant with the declared permission. |
+| `ITenantMemberOperation` family | Member management on the route tenant, evaluated against live membership. |
+| `IPlatformOperation` | Requires the platform administrator role; grants no tenant access. |
+| `ISelfServiceOperation` | An authenticated user acting on their own identity, memberships or sessions. |
+| `IPublicOperation` | Anonymous; verifies a capability carried by the request, such as an invitation token. |
+| `ICredentialOperation` | Authenticates its own credential, such as a deployment token. |
+
+Endpoint construction fails when a mapped request has no classification or several, when a tenant
+operation declares no permission, or when its permission is missing from the catalog. A reflection
+test applies the same rule to every request in the feature Application assemblies, including ones a
+handler constructs itself. The Mediator rejects the same omissions at runtime (500
+`authorization.operation-undeclared`). A caller without the permission receives 403
+`tenant.authorization.permission-required` naming the permission. Handlers use
+`ITenantPermissionEvaluator.Has` only for data-dependent checks, such as binding a provider-managed
+secret. Transactional membership fences re-check a live role with the owning feature's permission set.
+
+These rules protect the Pole API. Operators with direct access to Kubernetes, MongoDB or backups can
+still read tenant data; that is an infrastructure trust boundary, not an API permission.
 
 ## Request Flow
 
@@ -83,7 +132,7 @@ route-prefix list. The underlying metadata has three modes:
 | `None`               | Continue without an active context | Ignore the header; it is not an active selection for this operation |
 
 Resolution requires authentication, a nonblank user ID claim, exactly one ObjectId header, an
-existing tenant, and tenant membership or the platform-admin claim. An authenticated token without
+existing tenant, and tenant membership. The platform-admin claim does not substitute for membership. An authenticated token without
 a user ID claim returns 401, including for platform administrators. Missing, blank, malformed, repeated, or comma-joined
 headers return the same structured 400 validation problem before ASP.NET binds endpoint arguments.
 An unknown tenant returns 404; an unjoined tenant returns 403. Uppercase ObjectIds are accepted and
@@ -93,14 +142,15 @@ standard infrastructure exception path.
 Use `[FromTenantHeader]` in C# or `[<Pole.ASP.Helpers.FromTenantHeader>]` in F# for the request's
 active selection. This is an ASP.NET header-binding attribute with one centrally owned header name;
 it is not a service locator or an ambient-context binder. Middleware validates and canonicalizes the
-header first. `ITenantReadOperation`, `ITenantWriteOperation`, and `ITenantCreateOperation` retain
-the active `TenantId` and role requirements. The Mediator rejects an absent resolved context or a
-request whose tenant differs from that context, even for platform admins. Programmatic callers
+header first. `ITenantOperation` retains the active `TenantId`, and its declared permission is
+evaluated against the resolved membership role. The Mediator rejects an absent resolved context or
+a request whose tenant differs from that context. Programmatic callers
 must establish the context explicitly; a supplied tenant string and admin claim are not a substitute.
 
 `RequireTenantContext()` also installs `ValidateTenantContextDeclarations`. This bounded endpoint
-convention inspects mapped handler parameter types and rejects an `ITenantOperation` request whose
-effective context requirement is missing, optional or disabled. It covers C# lambdas and F#
+convention inspects mapped handler parameter types, applies the access-classification rules above
+and rejects an `ITenantOperation` request whose effective context requirement is missing, optional
+or disabled. It covers C# lambdas and F#
 `MapMethod` handlers, including nested group overrides. New API roots must install the default too.
 
 ### One tenant per operation
@@ -108,12 +158,12 @@ effective context requirement is missing, optional or disabled. It covers C# lam
 Every operation has one tenant identity with a defined source:
 
 - Ordinary resource requests bind `TenantId` from the header. Middleware resolves membership and
-  Mediator checks the request against that verified context before enforcing read/write roles.
+  Mediator checks the request against that verified context before enforcing its permission.
 - Platform quota-policy requests bind `TenantId` from the route. `IPlatformTenantOperation`
   requires an authenticated platform administrator; no tenant header or membership is needed.
-- Member-management requests bind `TenantId` from the route. `ITenantMemberOperation` uses the
-  existing Viewer/Admin/Owner checks in `TenantMemberAuthorizationBehavior`; last-owner invariants
-  remain in the member mutation.
+- Member-management requests bind `TenantId` from the route. `ITenantMemberOperation` checks the
+  `pole/tenants` member and Owner permissions in `TenantMemberAuthorizationBehavior`; last-owner
+  invariants remain in the member mutation.
 
 Route-scoped operations ignore the tenant header, including stale or malformed values. They do
 not carry an additional active/target tenant pair. Platform administration needs no active tenant;
@@ -128,8 +178,9 @@ The WebService image-tag endpoint explicitly declares `TenantCredentialMetadata(
 request presents a single bearer header with that prefix. This selects the credential flow; it does
 not authenticate the token. The feature validates its hash, revocation, resource, allowed operation,
 and any supplied tenant assertion. Invalid tokens never acquire tenant membership. Other anonymous
-endpoints and normal tenant endpoints cannot use this exception. Authenticated user calls to the
-image-tag endpoint still resolve the required active context and enforce the write role.
+endpoints and normal tenant endpoints cannot use this exception. The request is an
+`ICredentialOperation`. Authenticated user calls to the image-tag endpoint still resolve the required
+active context, and the handler requires `pole/web-services.write`.
 
 Global fleet operations must use an explicit platform endpoint and must not be
 implemented by treating a missing tenant id as an empty MongoDB filter. Internal
@@ -162,15 +213,10 @@ Tenant-owned domain documents include `TenantId`:
 - `SearchProjectionVersionDocument`
 - `OutboxMessage`
 
-Handlers mark tenant-scoped requests with one of:
-
-- `ITenantReadOperation`
-- `ITenantWriteOperation`
-- `ITenantCreateOperation`
-
-`TenantAuthorizationBehavior` uses these marker interfaces to enforce role
-checks and require explicit tenant selection. Handlers take tenant id from the
-request and must combine resource identity filters with tenant filters.
+Tenant-scoped requests implement `ITenantOperation` and declare their permission.
+`TenantAuthorizationBehavior` requires explicit tenant selection and the permission.
+Handlers take tenant id from the request and must combine resource identity filters
+with tenant filters.
 `Builders<T>.Filter.ForTenant(request.TenantId)` rejects a missing tenant id
 instead of producing an unscoped filter.
 
@@ -241,7 +287,7 @@ Tenant member endpoints are protected by mediator authorization:
 - Listing members requires tenant membership with `Viewer` or higher.
 - Inviting, updating, and deleting members requires `Admin` or higher; invitations always require live tenant authority.
 - Granting `Owner`, changing an existing `Owner`, or removing an existing `Owner` requires `Owner`.
-- Platform admins retain member-management authority but still cannot remove or demote the last tenant owner. Invitation issuance, resend and acceptance recheck live tenant Owner/Admin authority for the current grant.
+- Until #134, platform admins retain member-management authority without membership, but still cannot remove or demote the last tenant owner. #134 replaces this with an explicit, audited Owner-recovery platform operation. Invitation issuance, resend and acceptance recheck live tenant Owner/Admin authority for the current grant.
 
 Frontend tenant behavior:
 
@@ -267,7 +313,9 @@ For a new tenant-owned feature:
 3. Map resource endpoints under the API group with `RequireTenantContext()` and add a non-nullable
    `[FromTenantHeader]` member to request models. Route-scoped administration/member endpoints
    explicitly use `WithoutTenantContext()` and retain their operation-specific authorization.
-4. Implement the correct tenant marker interface on request models.
+4. Declare the feature's permissions, implement `ITenantOperation` with `[RequiresTenantPermission]`
+   on tenant request models and classify every other request. Add role-matrix tests for sensitive
+   actions in `tests/Pole.Tests.Integration/Authorization/`.
 5. Validate all cross-resource references with both id and tenant id.
 6. Filter reads, updates, deletes, and consumer lookups by tenant id.
 7. Include `TenantId` in search projections, outbox messages, and any denormalized read model.

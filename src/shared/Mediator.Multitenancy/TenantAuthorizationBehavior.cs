@@ -27,9 +27,7 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
     {
         var kinds = OperationAccess.Of(request.GetType());
         if (kinds.Count != 1)
-            return kinds.Count == 0 && AllowUnclassifiedDuringMigration
-                ? await next()
-                : new PipelineRejected(new OperationAccessUndeclared(request.GetType().Name));
+            return new PipelineRejected(new OperationAccessUndeclared(request.GetType().Name));
 
         var rejection = kinds[0] switch
         {
@@ -39,9 +37,6 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         };
         return rejection is null ? await next() : new PipelineRejected(rejection);
     }
-
-    // TODO(#133): remove when every operation is classified.
-    private const bool AllowUnclassifiedDuringMigration = true;
 
     private IMediatorRejection? AuthorizePlatform()
     {
@@ -72,17 +67,10 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
             return new TenantContextMismatch();
 
         var permission = TenantPermissionDeclarations.Of(operation.GetType());
-        if (permission is not null)
-            return permissions.Has(permission) ? null : new TenantPermissionRequired(permission);
+        if (permission is null)
+            return new OperationAccessUndeclared(operation.GetType().Name);
 
-        // TODO(#133): transitional markers; an operation without a permission is rejected afterwards.
-        return operation switch
-        {
-            ITenantWriteOperation when !tenantContext.Role.CanWrite() => new TenantRoleRequired(TenantRole.Member),
-            ITenantReadOperation when !tenantContext.Role.CanRead() => new TenantRoleRequired(TenantRole.Viewer),
-            ITenantReadOperation or ITenantWriteOperation => null,
-            _ => new OperationAccessUndeclared(operation.GetType().Name),
-        };
+        return permissions.Has(permission) ? null : new TenantPermissionRequired(permission);
     }
 }
 

@@ -20,13 +20,6 @@ public interface ITenantOperation
     string? TenantId { get; }
 }
 
-// Transitional markers: removed once every operation declares a permission.
-public interface ITenantReadOperation : ITenantOperation;
-
-public interface ITenantWriteOperation : ITenantOperation;
-
-public interface ITenantCreateOperation : ITenantWriteOperation;
-
 /// <summary>Requires the platform administrator role. It never grants tenant access.</summary>
 public interface IPlatformOperation;
 
@@ -109,9 +102,7 @@ public static class OperationAccess
                 : $"Operation '{operationType.FullName}' declares several access classifications: {string.Join(", ", kinds)}.";
 
         var permission = TenantPermissionDeclarations.Of(operationType);
-        if (kinds[0] == OperationAccessKind.Tenant && permission is null &&
-            !typeof(ITenantReadOperation).IsAssignableFrom(operationType) &&
-            !typeof(ITenantWriteOperation).IsAssignableFrom(operationType))
+        if (kinds[0] == OperationAccessKind.Tenant && permission is null)
             return $"Tenant operation '{operationType.FullName}' declares no required permission.";
 
         if (permission is not null && kinds[0] is not (OperationAccessKind.Tenant or OperationAccessKind.Credential))
