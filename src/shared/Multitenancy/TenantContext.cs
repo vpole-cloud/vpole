@@ -11,11 +11,11 @@ public enum TenantRole
     Owner = 3,
 }
 
+/// <summary>The caller's verified membership in the active tenant. Platform administration grants none.</summary>
 public sealed record TenantContext(
     string TenantId,
     string TenantName,
-    TenantRole Role,
-    bool IsPlatformAdmin
+    TenantRole Role
 );
 
 public interface ITenantContextAccessor

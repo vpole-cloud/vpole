@@ -29,6 +29,7 @@ public sealed class TenantMemberAuthorizationBehavior<TRequest, TResponse>(
         if (user is null || user.Identity?.IsAuthenticated != true)
             return Reject(new TenantAuthenticationRequired());
 
+        // TODO(#134): remove with the platform-administrator recovery operation.
         if (user.Claims.Any(c => c.Type == Claims.Roles && c.Value == Roles.Admin))
             return await next();
 
@@ -45,15 +46,18 @@ public sealed class TenantMemberAuthorizationBehavior<TRequest, TResponse>(
         if (currentMember is null)
             return Reject(new TenantMembershipRequired(tenantOperation.TenantId));
 
-        if (request is ITenantMemberReadOperation && !currentMember.Role.CanRead())
-            return Reject(new TenantRoleRequired(TenantRole.Viewer));
+        var permissions = TenantsPermissions.Set;
+        if (request is ITenantMemberReadOperation &&
+            !permissions.Grants(currentMember.Role, TenantsPermissions.MembersRead))
+            return Reject(new TenantPermissionRequired(TenantsPermissions.MembersRead));
 
-        if (request is ITenantMemberManageOperation && !currentMember.Role.CanManageMembers())
-            return Reject(new TenantRoleRequired(TenantRole.Admin));
+        if (request is ITenantMemberManageOperation &&
+            !permissions.Grants(currentMember.Role, TenantsPermissions.MembersManage))
+            return Reject(new TenantPermissionRequired(TenantsPermissions.MembersManage));
 
-        if (request is ITenantMemberRoleOperation roleOperation && roleOperation.Role == TenantRole.Owner &&
-            !currentMember.Role.CanManageTenant())
-            return Reject(new TenantRoleRequired(TenantRole.Owner));
+        if (request is ITenantMemberRoleOperation { Role: TenantRole.Owner } &&
+            !permissions.Grants(currentMember.Role, TenantsPermissions.OwnersManage))
+            return Reject(new TenantPermissionRequired(TenantsPermissions.OwnersManage));
 
         var targetMemberId = request switch
         {
@@ -67,8 +71,9 @@ public sealed class TenantMemberAuthorizationBehavior<TRequest, TResponse>(
             if (targetMember is null)
                 return Reject(new TenantMemberNotFound(tenantOperation.TenantId, targetMemberId));
 
-            if (targetMember.Role == TenantRole.Owner && !currentMember.Role.CanManageTenant())
-                return Reject(new TenantRoleRequired(TenantRole.Owner));
+            if (targetMember.Role == TenantRole.Owner &&
+                !permissions.Grants(currentMember.Role, TenantsPermissions.OwnersManage))
+                return Reject(new TenantPermissionRequired(TenantsPermissions.OwnersManage));
         }
 
         return await next();

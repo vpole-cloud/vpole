@@ -227,7 +227,7 @@ public sealed class UpdateWebServiceImageTagHandler(
         if (tenantContext is null)
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagUnauthorized());
 
-        if (!tenantContext.IsPlatformAdmin && !tenantContext.Role.CanWrite())
+        if (!tenantContext.Role.CanWrite())
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagForbidden());
 
         // A tenant context without a user identity cannot be attributed in the audit log.

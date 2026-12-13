@@ -96,7 +96,7 @@ public sealed class RestoreBackupHandler(
 {
     public async Task<RestoreBackupOutcome> HandleAsync(RestoreBackupRequest request, CancellationToken ct = default)
     {
-        if (tenant.Current is not { } current || (!current.IsPlatformAdmin && !current.Role.CanManageMembers()))
+        if (tenant.Current is not { } current || !current.Role.CanManageMembers())
             return new BackupAdministrationRequired();
         BackupRestoreSelection selection;
         switch (request.Body)

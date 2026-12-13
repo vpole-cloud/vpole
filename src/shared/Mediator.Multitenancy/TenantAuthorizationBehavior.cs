@@ -8,8 +8,13 @@ using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Mediator;
 
+/// <summary>
+///     Enforces each operation's access classification. Tenant operations run only in the caller's resolved
+///     active tenant and only with their declared permission; platform administration grants no tenant access.
+/// </summary>
 public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
     ITenantContextAccessor tenantContextAccessor,
+    ITenantPermissionEvaluator permissions,
     IHttpContextAccessor httpContextAccessor
 ) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IMediatorRequest<TResponse>
@@ -20,27 +25,36 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        var user = httpContextAccessor.HttpContext?.User;
-        if (request is IPlatformTenantOperation && (user?.Identity?.IsAuthenticated != true ||
-                !user.Claims.Any(claim => claim.Type == Claims.Roles && claim.Value == Roles.Admin)))
-            return new PipelineRejected(new TenantPlatformAdminRequired());
+        var kinds = OperationAccess.Of(request.GetType());
+        if (kinds.Count != 1)
+            return kinds.Count == 0 && AllowUnclassifiedDuringMigration
+                ? await next()
+                : new PipelineRejected(new OperationAccessUndeclared(request.GetType().Name));
 
-        var isRead = request is ITenantReadOperation;
-        var isWrite = request is ITenantWriteOperation;
-
-        if (!isRead && !isWrite)
-            return await next();
-
-        var rejection = Authorize(request);
-        if (rejection is not null)
-            return new PipelineRejected(rejection);
-
-        return await next();
+        var rejection = kinds[0] switch
+        {
+            OperationAccessKind.Platform => AuthorizePlatform(),
+            OperationAccessKind.Tenant => AuthorizeTenant((ITenantOperation)request),
+            _ => null,
+        };
+        return rejection is null ? await next() : new PipelineRejected(rejection);
     }
 
-    private IMediatorRejection? Authorize(TRequest request)
+    // TODO(#133): remove when every operation is classified.
+    private const bool AllowUnclassifiedDuringMigration = true;
+
+    private IMediatorRejection? AuthorizePlatform()
     {
-        if (request is ITenantOperation operation && string.IsNullOrWhiteSpace(operation.TenantId))
+        var user = httpContextAccessor.HttpContext?.User;
+        return user?.Identity?.IsAuthenticated == true &&
+            user.Claims.Any(claim => claim.Type == Claims.Roles && claim.Value == Roles.Admin)
+                ? null
+                : new TenantPlatformAdminRequired();
+    }
+
+    private IMediatorRejection? AuthorizeTenant(ITenantOperation operation)
+    {
+        if (string.IsNullOrWhiteSpace(operation.TenantId))
             return new RequestValidationRejected(
                 new Dictionary<string, string[]>
                 {
@@ -54,22 +68,21 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         if (tenantContext is null)
             return new TenantContextRequired();
 
-        if (request is ITenantOperation scoped && !string.Equals(
-                scoped.TenantId,
-                tenantContext.TenantId,
-                StringComparison.Ordinal))
+        if (!string.Equals(operation.TenantId, tenantContext.TenantId, StringComparison.Ordinal))
             return new TenantContextMismatch();
 
-        if (!tenantContext.IsPlatformAdmin)
-            switch (request)
-            {
-                case ITenantWriteOperation when !tenantContext.Role.CanWrite():
-                    return new TenantRoleRequired(TenantRole.Member);
-                case ITenantReadOperation when !tenantContext.Role.CanRead():
-                    return new TenantRoleRequired(TenantRole.Viewer);
-            }
+        var permission = TenantPermissionDeclarations.Of(operation.GetType());
+        if (permission is not null)
+            return permissions.Has(permission) ? null : new TenantPermissionRequired(permission);
 
-        return null;
+        // TODO(#133): transitional markers; an operation without a permission is rejected afterwards.
+        return operation switch
+        {
+            ITenantWriteOperation when !tenantContext.Role.CanWrite() => new TenantRoleRequired(TenantRole.Member),
+            ITenantReadOperation when !tenantContext.Role.CanRead() => new TenantRoleRequired(TenantRole.Viewer),
+            ITenantReadOperation or ITenantWriteOperation => null,
+            _ => new OperationAccessUndeclared(operation.GetType().Name),
+        };
     }
 }
 

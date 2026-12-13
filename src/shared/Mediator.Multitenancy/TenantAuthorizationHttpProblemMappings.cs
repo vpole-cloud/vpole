@@ -20,7 +20,23 @@ public static class TenantAuthorizationHttpProblemMappings
             "The operation tenant must match the active tenant.")),
         HttpProblemMapping.For<TenantPlatformAdminRequired>(MapPlatformAdminRequired),
         HttpProblemMapping.For<TenantRoleRequired>(MapTenantRoleRequired),
+        HttpProblemMapping.For<TenantPermissionRequired>(MapTenantPermissionRequired),
+        HttpProblemMapping.For<OperationAccessUndeclared>(_ => new HttpProblem(
+            (int)HttpStatusCode.InternalServerError,
+            PoleProblemTypeId.FromCode("authorization.operation-undeclared"),
+            "Operation access is not declared",
+            "authorization.operation-undeclared",
+            "The operation does not declare how it is authorized.")),
     ]);
+
+    private static HttpProblem MapTenantPermissionRequired(TenantPermissionRequired required) => Problem(
+        "Tenant permission required",
+        "tenant.authorization.permission-required",
+        "Your role in the active tenant does not allow this action.",
+        new Dictionary<string, object>
+        {
+            ["permission"] = required.Permission,
+        });
 
     private static HttpProblem MapPlatformAdminRequired(TenantPlatformAdminRequired _) => Problem(
         "Platform administrator role required",

@@ -152,7 +152,7 @@ public sealed class WebServiceAuditTests(
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
         var context = new TenantContextAccessor
         {
-            Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member, false),
+            Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member),
         };
         var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(Services, context);
 

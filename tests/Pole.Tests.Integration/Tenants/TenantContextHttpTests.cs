@@ -196,7 +196,7 @@ public sealed class TenantContextHttpTests
     }
 
     [Fact]
-    public async Task PlatformAdminStillNeedsSelectionButMaySelectAnUnjoinedTenant()
+    public async Task PlatformAdminStillNeedsSelectionAndCannotSelectAnUnjoinedTenant()
     {
         await using var app = await StartAsync(userId: "outsider", platformAdmin: true);
         using var client = app.GetTestClient();
@@ -204,7 +204,9 @@ public sealed class TenantContextHttpTests
             HttpStatusCode.BadRequest,
             (await client.GetAsync("/unlisted/redis?PageNumber=1&PageSize=10")).StatusCode);
         client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, TenantId);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/unlisted/redis?PageNumber=1&PageSize=10")).StatusCode);
+        var response = await client.GetAsync("/unlisted/redis?PageNumber=1&PageSize=10");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("tenant.authorization.membership-required", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

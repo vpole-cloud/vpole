@@ -17,6 +17,16 @@ public sealed record TenantRoleRequired(
     TenantRole MinimumRole
 ) : IMediatorRejection;
 
+/// <summary>The caller's active-tenant role does not grant the permission the operation declares.</summary>
+public sealed record TenantPermissionRequired(
+    string Permission
+) : IMediatorRejection;
+
+/// <summary>An operation without exactly one access classification or a tenant operation without a permission.</summary>
+public sealed record OperationAccessUndeclared(
+    string Operation
+) : IMediatorRejection;
+
 /// <summary>A tenant-owned operation requires a resolved active tenant, including for admins.</summary>
 public sealed record TenantContextRequired : IMediatorRejection;
 

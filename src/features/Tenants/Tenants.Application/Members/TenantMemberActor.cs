@@ -20,11 +20,14 @@ public sealed record TenantMemberActor(
         TenantMember target,
         TenantRole? nextRole)
     {
+        // TODO(#134): remove the platform-administrator bypass with the recovery operation.
         if (PlatformAdmin)
             return true;
         var current = tenant.Members.FirstOrDefault(member => member.UserId == Subject);
-        return current is not null && current.Role.CanManageMembers() &&
-            ((target.Role != TenantRole.Owner && nextRole != TenantRole.Owner) || current.Role.CanManageTenant());
+        var permissions = TenantsPermissions.Set;
+        return current is not null && permissions.Grants(current.Role, TenantsPermissions.MembersManage) &&
+            ((target.Role != TenantRole.Owner && nextRole != TenantRole.Owner) ||
+                permissions.Grants(current.Role, TenantsPermissions.OwnersManage));
     }
 }
 

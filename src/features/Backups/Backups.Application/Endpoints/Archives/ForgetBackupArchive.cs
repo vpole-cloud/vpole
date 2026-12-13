@@ -48,7 +48,7 @@ public sealed class ForgetBackupArchiveHandler(
         ForgetBackupArchiveRequest request,
         CancellationToken ct = default)
     {
-        if (tenant.Current is not { } current || (!current.IsPlatformAdmin && !current.Role.CanManageMembers()))
+        if (tenant.Current is not { } current || !current.Role.CanManageMembers())
             return new BackupAdministrationRequired();
         return (await archives.ExecuteAsync(request.TenantId, request.Id, BackupAudit.User(request.User), ct)) switch
         {
