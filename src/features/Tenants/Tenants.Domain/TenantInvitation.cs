@@ -10,6 +10,12 @@ public enum TenantInvitationStatus { Pending, Revoked, Accepted }
 
 public enum InvitationDeliveryStatus { Pending, Sent, Failed }
 
+/// <summary>
+///     Where an invitation's authority comes from. A member's invitation needs the issuer's live tenant role; a
+///     platform Owner recovery invitation carries the authority of that audited platform operation instead.
+/// </summary>
+public enum TenantInvitationIssuerKind { Member, PlatformRecovery }
+
 /// <summary>One durable slot per tenant and normalized recipient; each resend changes the revision and secret.</summary>
 public sealed record TenantInvitation(
     string Id,
@@ -17,6 +23,7 @@ public sealed record TenantInvitation(
     string Email,
     TenantRole Role,
     string IssuerId,
+    TenantInvitationIssuerKind IssuerKind,
     string TokenHash,
     EncryptedValue DeliveryToken,
     long Revision,
@@ -35,6 +42,7 @@ public sealed record TenantInvitation(
         string email,
         TenantRole role,
         string issuerId,
+        TenantInvitationIssuerKind issuerKind,
         string tokenHash,
         EncryptedValue deliveryToken,
         long revision,
@@ -44,6 +52,7 @@ public sealed record TenantInvitation(
         email,
         role,
         issuerId,
+        issuerKind,
         tokenHash,
         deliveryToken,
         revision,

@@ -118,7 +118,8 @@ public sealed class ManageInvitation(
                 return context.Abort(new InvitationEncryptionUnavailable());
             var updated = invitation with
             {
-                Role = role, IssuerId = request.Actor.Subject, TokenHash = InvitationIdentity.Hash(token),
+                Role = role, IssuerId = request.Actor.Subject, IssuerKind = TenantInvitationIssuerKind.Member,
+                TokenHash = InvitationIdentity.Hash(token),
                 DeliveryToken = encrypted, Revision = revision,
                 ExpiresAtUtc = timeProvider.GetUtcNow().UtcDateTime + TenantInvitation.Lifetime,
                 DeliveryStatus = InvitationDeliveryStatus.Pending,

@@ -37,10 +37,7 @@ public sealed class DeliverTenantInvitation(
             invitation.ExpiresAtUtc <= timeProvider.GetUtcNow().UtcDateTime)
             return;
         var tenant = await tenants.Find(TenantFilters.ById(invitation.TenantId)).SingleOrDefaultAsync(ct);
-        if (tenant is null || !InvitationIdentity.CanGrant(
-                tenant,
-                new InvitationActor(invitation.IssuerId),
-                invitation.Role))
+        if (tenant is null || !InvitationIdentity.IssuerCanGrant(tenant, invitation))
         {
             await RecordAsync(invitation, InvitationDeliveryStatus.Failed, ct);
             return;

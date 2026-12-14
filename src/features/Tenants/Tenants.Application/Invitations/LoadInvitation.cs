@@ -30,12 +30,7 @@ public sealed class MongoLoadInvitation(
             invitation.ExpiresAtUtc <= timeProvider.GetUtcNow().UtcDateTime)
             return null;
         var tenant = await tenants.Find(TenantFilters.ById(invitation.TenantId)).SingleOrDefaultAsync(ct);
-        return tenant is not null && InvitationIdentity.CanGrant(
-            tenant,
-            new InvitationActor(invitation.IssuerId),
-            invitation.Role)
-            ? invitation
-            : null;
+        return tenant is not null && InvitationIdentity.IssuerCanGrant(tenant, invitation) ? invitation : null;
     }
 
     public async Task<InvitationPreviewDto?> PreviewAsync(string token, CancellationToken ct)

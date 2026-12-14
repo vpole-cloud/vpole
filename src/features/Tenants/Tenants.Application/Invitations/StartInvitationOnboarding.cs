@@ -49,10 +49,7 @@ public sealed class StartInvitationOnboarding(
                 return context.Abort(new InvitationUnavailable());
             var tenant = await tenants.Find(context.Session, TenantFilters.ById(current.TenantId))
                 .SingleOrDefaultAsync(cancellationToken);
-            if (tenant is null || !InvitationIdentity.CanGrant(
-                    tenant,
-                    new InvitationActor(current.IssuerId),
-                    current.Role))
+            if (tenant is null || !InvitationIdentity.IssuerCanGrant(tenant, current))
                 return context.Abort(new InvitationUnavailable());
             if (current.OnboardingSubject is not null && current.OnboardingSubject != started.Subject)
                 return context.Abort(new InvitationUnavailable());

@@ -4,13 +4,9 @@
 using MongoDB.Driver;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.Database;
-using Pole.Encryption;
 using Pole.Features.Core.Multitenancy;
-using Pole.Features.Events.Abstractions;
-using Pole.Features.Outbox.Contracts;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
-using Pole.Features.Tenants.Events;
 
 namespace Pole.Features.Tenants.Application.Invitations;
 
@@ -28,12 +24,9 @@ public delegate Task<CreateTenantInvitationOutcome> PersistTenantInvitation(
 
 internal sealed class MongoPersistTenantInvitation(
     IMongoCollection<Tenant> tenants,
-    IMongoCollection<TenantInvitation> invitations,
-    IEnvelopeEncryptionService encryption,
-    StoreOutboxWrites storeOutboxWrites,
+    IssueTenantInvitation issue,
     AppendTenantAuditRecord appendAuditRecord,
-    MongoRunTransaction transaction,
-    TimeProvider timeProvider
+    MongoRunTransaction transaction
 )
 {
     public Task<CreateTenantInvitationOutcome> InvokeAsync(
@@ -51,56 +44,29 @@ internal sealed class MongoPersistTenantInvitation(
             var email = InvitationIdentity.NormalizeEmail(request.Email);
             if (tenant.Members.Any(member => InvitationIdentity.NormalizeEmail(member.Email) == email))
                 return context.Abort(new InvitationRecipientAlreadyMember());
-            var id = InvitationIdentity.Slot(tenant.Id, email);
-            var existing = await invitations.Find(context.Session, InvitationFilters.ById(id)).SingleOrDefaultAsync(ct);
-            var now = timeProvider.GetUtcNow().UtcDateTime;
-            if (existing is { Status: TenantInvitationStatus.Pending } && existing.ExpiresAtUtc > now)
-                return context.Abort(new InvitationAlreadyPending());
 
-            var revision = (existing?.Revision ?? 0) + 1;
-            var token = InvitationIdentity.CreateToken();
-            var protectedToken = await encryption.EncryptStringAsync(
-                token,
-                EnvelopeEncryptionContext.ForTenant(tenant.Id, "TenantInvitation", id, "delivery-token", revision),
-                ct);
-            if (protectedToken is not EncryptedValue encrypted)
-                return context.Abort(new InvitationEncryptionUnavailable());
-            var invitation = TenantInvitation.CreatePending(
-                id,
-                tenant.Id,
+            var issued = await issue.InvokeAsync(
+                context.Session,
+                tenant,
                 email,
                 request.Role,
-                request.Actor.Subject,
-                InvitationIdentity.Hash(token),
-                encrypted,
-                revision,
-                now);
+                new InvitationIssuer(request.Actor.Subject, TenantInvitationIssuerKind.Member),
+                ct);
+            return issued switch
+            {
+                TenantInvitation invitation => await CommitAsync(invitation),
+                InvitationAlreadyPending pending => context.Abort(pending),
+                InvitationEncryptionUnavailable unavailable => context.Abort(unavailable),
+            };
 
-            // Any concurrent issuer downgrade/removal conflicts with this same tenant write.
-            await tenants.UpdateOneAsync(
-                context.Session,
-                TenantFilters.ById(tenant.Id),
-                Builders<Tenant>.Update.Inc(item => item.ReferenceFence, 1),
-                cancellationToken: ct);
-            await invitations.ReplaceOneAsync(
-                context.Session,
-                InvitationFilters.ById(id),
-                invitation,
-                new ReplaceOptions { IsUpsert = true },
-                ct);
-            await storeOutboxWrites(
-                context.Session,
-                [
-                    OutboxWrite.Create(
-                        new TenantInvitationDeliveryRequested(id, revision, EventCore.Create(tenant.Id))),
-                    ManageInvitation.Changed(tenant.Id)
-                ],
-                ct);
-            await appendAuditRecord(
-                TenantAccessAudit.InvitationCreatedRecord(invitation, request.AuditActor),
-                context.Session,
-                ct);
-            return context.Commit(InvitationDto.From(invitation));
+            async Task<MongoTransactionDecision<CreateTenantInvitationOutcome>> CommitAsync(TenantInvitation invitation)
+            {
+                await appendAuditRecord(
+                    TenantAccessAudit.InvitationCreatedRecord(invitation, request.AuditActor),
+                    context.Session,
+                    ct);
+                return context.Commit(InvitationDto.From(invitation));
+            }
         },
         cancellationToken);
 }

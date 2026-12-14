@@ -35,6 +35,7 @@ public static class TenantFeature
             .GetCollection<TenantInvitation>("TenantInvitations"));
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<TenantInvitationAcceptance>("TenantInvitationAcceptances"));
+        services.TryAddScoped<IssueTenantInvitation>();
         services.TryAddScoped<MongoPersistTenantInvitation>();
         services.TryAddScoped<PersistTenantInvitation>(provider => provider
             .GetRequiredService<MongoPersistTenantInvitation>()
@@ -72,6 +73,10 @@ public static class TenantFeature
         services.TryAddScoped<MongoPersistUpdatedTenantMemberRole>();
         services.TryAddScoped<PersistUpdatedTenantMemberRole>(provider => provider
             .GetRequiredService<MongoPersistUpdatedTenantMemberRole>()
+            .InvokeAsync);
+        services.TryAddScoped<MongoPersistTenantOwnerRecovery>();
+        services.TryAddScoped<PersistTenantOwnerRecovery>(provider => provider
+            .GetRequiredService<MongoPersistTenantOwnerRecovery>()
             .InvokeAsync);
         services.TryAddScoped<MongoPersistRemovedTenantMember>();
         services.TryAddScoped<PersistRemovedTenantMember>(provider => provider

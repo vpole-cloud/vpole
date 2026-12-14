@@ -384,14 +384,14 @@ public sealed class TenantInvitationTransactionTests(
     [Fact]
     public async Task MigrationIsRepeatableAndEnforcesActualBsonShapeAndIdentityIndexes()
     {
-        var migration = new TenantInvitationIndexesMigration();
-        await migration.Up(DbContext.Database);
-        await migration.Up(DbContext.Database);
+        await ApplyInvitationMigrationsAsync();
+        await ApplyInvitationMigrationsAsync();
         var tenant = await CreateTenant();
         var token = await Invite(tenant);
         var invitation = await Invitations.Find(item => item.TenantId == tenant.Id).SingleAsync();
         var bson = invitation.ToBsonDocument();
         Assert.True(bson["Role"].IsInt32);
+        Assert.Equal((int)TenantInvitationIssuerKind.Member, bson["IssuerKind"].AsInt32);
         Assert.True(bson["Revision"].IsInt64);
         Assert.True(bson["DeliveryToken"]["Ciphertext"].IsBsonBinaryData);
         Assert.DoesNotContain(token, bson.ToJson());
@@ -401,6 +401,18 @@ public sealed class TenantInvitationTransactionTests(
         malformed.Remove("IssuerId");
         var validation = await Assert.ThrowsAsync<MongoWriteException>(() => raw.InsertOneAsync(malformed));
         Assert.Equal(121, validation.WriteError.Code);
+        foreach (var issuerKind in new BsonValue?[] { null, 2 })
+        {
+            var unknownIssuer = bson.DeepClone().AsBsonDocument;
+            unknownIssuer["_id"] = new string('A', 64);
+            if (issuerKind is null)
+                unknownIssuer.Remove("IssuerKind");
+            else
+                unknownIssuer["IssuerKind"] = issuerKind;
+            validation = await Assert.ThrowsAsync<MongoWriteException>(() => raw.InsertOneAsync(unknownIssuer));
+            Assert.Equal(121, validation.WriteError.Code);
+        }
+
         var paddedHash = bson.DeepClone().AsBsonDocument;
         paddedHash["_id"] = new string('A', 64);
         paddedHash["TokenHash"] = new string('C', 64) + "\n";
@@ -419,6 +431,26 @@ public sealed class TenantInvitationTransactionTests(
         receipt.Remove("Subject");
         validation = await Assert.ThrowsAsync<MongoWriteException>(() => receipts.InsertOneAsync(receipt));
         Assert.Equal(121, validation.WriteError.Code);
+    }
+
+    [Fact]
+    public async Task IssuerKindMigrationMarksExistingInvitationsAsMemberIssued()
+    {
+        await ApplyInvitationMigrationsAsync();
+        var tenant = await CreateTenant();
+        await Invite(tenant);
+        var raw = DbContext.Database.GetCollection<BsonDocument>("TenantInvitations");
+        var legacy = (await raw.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).DeepClone().AsBsonDocument;
+        legacy["_id"] = new string('E', 64);
+        legacy["Email"] = "legacy@example.test";
+        legacy["TokenHash"] = new string('F', 64);
+        legacy.Remove("IssuerKind");
+        await raw.InsertOneAsync(legacy, new InsertOneOptions { BypassDocumentValidation = true });
+
+        await new TenantInvitationIssuerKindMigration().Up(DbContext.Database);
+
+        var migrated = await Invitations.Find(item => item.Id == legacy["_id"].AsString).SingleAsync();
+        Assert.Equal(TenantInvitationIssuerKind.Member, migrated.IssuerKind);
     }
 
     [Theory]
@@ -528,6 +560,12 @@ public sealed class TenantInvitationTransactionTests(
             InvitationDeliveryStatus.Sent,
             (await Invitations.Find(item => item.Id == invitation.Id).SingleAsync()).DeliveryStatus);
         Assert.Equal(eventsAfterSent, await DbContext.CountAllOutboxMessagesAsync("pole.tenants/v1/members-changed"));
+    }
+
+    private async Task ApplyInvitationMigrationsAsync()
+    {
+        await new TenantInvitationIndexesMigration().Up(DbContext.Database);
+        await new TenantInvitationIssuerKindMigration().Up(DbContext.Database);
     }
 
     private async Task<Tenant> CreateTenant(TenantRole role = TenantRole.Owner)

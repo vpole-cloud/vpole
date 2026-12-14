@@ -81,8 +81,7 @@ internal sealed class MongoAcceptTenantInvitation(
 
                 var tenant = await tenants.Find(context.Session, TenantFilters.ById(invitation.TenantId))
                     .SingleOrDefaultAsync(ct);
-                var issuer = new InvitationActor(invitation.IssuerId);
-                if (tenant is null || !InvitationIdentity.CanGrant(tenant, issuer, invitation.Role))
+                if (tenant is null || !InvitationIdentity.IssuerCanGrant(tenant, invitation))
                     return context.Abort(new InvitationUnavailable());
 
                 var joined = await joinInvitedUser(

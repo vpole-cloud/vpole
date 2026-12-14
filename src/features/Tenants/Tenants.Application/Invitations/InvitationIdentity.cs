@@ -33,6 +33,17 @@ internal static class InvitationIdentity
         return member is not null && permissions.Grants(member.Role, TenantsPermissions.MembersManage) &&
             (role != TenantRole.Owner || permissions.Grants(member.Role, TenantsPermissions.OwnersManage));
     }
+
+    /// <summary>
+    ///     Whether the invitation's issuer may still grant its role. A member's grant follows their live role; an
+    ///     Owner recovery invitation was authorized by the audited platform operation that issued it.
+    /// </summary>
+    public static bool IssuerCanGrant(Tenant tenant, TenantInvitation invitation) => invitation.IssuerKind switch
+    {
+        TenantInvitationIssuerKind.Member => CanGrant(tenant, new InvitationActor(invitation.IssuerId), invitation.Role),
+        TenantInvitationIssuerKind.PlatformRecovery => invitation.Role == TenantRole.Owner,
+        _ => false,
+    };
 }
 
 public sealed record InvitationNotFound;

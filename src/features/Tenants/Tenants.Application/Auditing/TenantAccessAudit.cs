@@ -104,8 +104,8 @@ internal static class TenantAccessAudit
         [Subject(invitation), Subject(member)],
         addsMember ? [AuditChange.WithValues(RoleField, null, member.Role.ToString())] : []);
 
-    private static AuditSubject Subject(TenantMember member) => new(MemberNamespace, member.Id, member.Email, null);
+    public static AuditSubject Subject(TenantMember member) => new(MemberNamespace, member.Id, member.Email, null);
 
-    private static AuditSubject Subject(TenantInvitation invitation) =>
+    public static AuditSubject Subject(TenantInvitation invitation) =>
         new(InvitationNamespace, invitation.Id, invitation.Email, null);
 }

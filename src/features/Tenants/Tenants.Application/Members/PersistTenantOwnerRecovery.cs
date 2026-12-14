@@ -1,0 +1,134 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.Outbox.Contracts;
+using Pole.Features.Tenants.Application.Common;
+using Pole.Features.Tenants.Application.Endpoints;
+using Pole.Features.Tenants.Application.Invitations;
+using Pole.Features.Tenants.Application.Mongo;
+using Pole.Features.Tenants.Domain;
+
+namespace Pole.Features.Tenants.Application.Members;
+
+/// <summary>A platform administrator's Owner recovery for one email address, with its mandatory reason.</summary>
+public sealed record RecoverTenantOwner(
+    string TenantId,
+    string Email,
+    string Reason,
+    string AdministratorId,
+    AuditActor AuditActor
+);
+
+public delegate Task<RecoverTenantOwnerOutcome> PersistTenantOwnerRecovery(
+    RecoverTenantOwner request,
+    CancellationToken cancellationToken = default);
+
+/// <summary>
+///     Promotes the current member with the email to Owner, or issues an Owner invitation that grants
+///     membership only when accepted. It never demotes or removes anyone. The change, its outbox writes and
+///     both audit records commit in one transaction.
+/// </summary>
+internal sealed class MongoPersistTenantOwnerRecovery(
+    IMongoCollection<Tenant> tenants,
+    IssueTenantInvitation issueInvitation,
+    StoreOutboxWrites storeOutboxWrites,
+    AppendPlatformAuditRecord appendPlatformAuditRecord,
+    AppendTenantAuditRecord appendTenantAuditRecord,
+    MongoRunTransaction transaction
+)
+{
+    public Task<RecoverTenantOwnerOutcome> InvokeAsync(
+        RecoverTenantOwner request,
+        CancellationToken cancellationToken = default) => transaction.InvokeOutcomeAsync<RecoverTenantOwnerOutcome>(
+        async (context, ct) =>
+        {
+            var tenant = await tenants.Find(context.Session, TenantFilters.ById(request.TenantId))
+                .SingleOrDefaultAsync(ct);
+            if (tenant is null)
+                return context.Abort(new TenantNotFound(request.TenantId));
+
+            var email = InvitationIdentity.NormalizeEmail(request.Email);
+            var member = tenant.Members.FirstOrDefault(item => InvitationIdentity.NormalizeEmail(item.Email) == email);
+            if (member is { Role: TenantRole.Owner })
+                return context.Abort(TenantOwnerRecoveryDto.AlreadyOwner(tenant.Id, email, member));
+
+            if (member is not null)
+            {
+                var updatedTenant = await tenants.FindOneAndUpdateAsync(
+                    context.Session,
+                    TenantFilters.ByIdWithMember(tenant.Id, member.Id),
+                    TenantUpdates.SetMemberRole(TenantRole.Owner),
+                    new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
+                    ct);
+                var promoted = updatedTenant?.Members.FirstOrDefault(item => item.Id == member.Id);
+                if (promoted is null)
+                    return context.Abort(new TenantNotFound(request.TenantId));
+
+                await storeOutboxWrites(
+                    context.Session,
+                    [TenantAccessEventExtensions.MembershipChanged(tenant.Id, promoted.UserId)],
+                    ct);
+                await AppendAuditAsync(request, tenant, TenantAccessAudit.Subject(promoted), member.Role, context.Session, ct);
+                return context.Commit(TenantOwnerRecoveryDto.Promoted(tenant.Id, email, promoted));
+            }
+
+            var issued = await issueInvitation.InvokeAsync(
+                context.Session,
+                tenant,
+                email,
+                TenantRole.Owner,
+                new InvitationIssuer(request.AdministratorId, TenantInvitationIssuerKind.PlatformRecovery),
+                ct);
+            return issued switch
+            {
+                TenantInvitation invitation => await CommitInvitationAsync(invitation),
+                InvitationAlreadyPending pending => context.Abort(pending),
+                InvitationEncryptionUnavailable unavailable => context.Abort(unavailable),
+            };
+
+            async Task<MongoTransactionDecision<RecoverTenantOwnerOutcome>> CommitInvitationAsync(
+                TenantInvitation invitation)
+            {
+                await AppendAuditAsync(
+                    request,
+                    tenant,
+                    TenantAccessAudit.Subject(invitation),
+                    null,
+                    context.Session,
+                    ct);
+                return context.Commit(TenantOwnerRecoveryDto.Invited(invitation));
+            }
+        },
+        cancellationToken);
+
+    private async Task AppendAuditAsync(
+        RecoverTenantOwner request,
+        Tenant tenant,
+        AuditSubject recovered,
+        TenantRole? previousRole,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        await appendPlatformAuditRecord(
+            TenantAudit.PlatformOwnerRecoveredRecord(
+                tenant,
+                recovered,
+                previousRole,
+                request.Reason,
+                request.AuditActor),
+            session,
+            ct);
+        await appendTenantAuditRecord(
+            TenantAudit.TenantOwnerRecoveredRecord(
+                tenant,
+                recovered,
+                previousRole,
+                request.Reason,
+                request.AuditActor),
+            session,
+            ct);
+    }
+}
