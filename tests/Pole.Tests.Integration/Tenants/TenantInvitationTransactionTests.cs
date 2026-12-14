@@ -169,7 +169,7 @@ public sealed class TenantInvitationTransactionTests(
         var member = (await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync()).Members.Single(item =>
             item.UserId == "recipient");
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
-            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true), TestAuditActors.User));
+            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("issuer"), TestAuditActors.User));
         Assert.IsType<InvitationUnavailable>((await accept(request)).Value);
         Assert.DoesNotContain(
             (await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync()).Members,
@@ -366,7 +366,7 @@ public sealed class TenantInvitationTransactionTests(
         var member = (await DbContext.Tenants.Find(item => item.Id == first.Id).SingleAsync()).Members.Single(item =>
             item.UserId == "recipient");
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
-            new RemoveTenantMember(first.Id, member.Id, new TenantMemberActor("issuer", false), TestAuditActors.User));
+            new RemoveTenantMember(first.Id, member.Id, new TenantMemberActor("issuer"), TestAuditActors.User));
         var user = await DbContext.Users.Find(item => item.Id == "recipient").SingleAsync();
         Assert.Equal("", user.DefaultTenantId);
         var next = await CreateTenant();
@@ -434,7 +434,7 @@ public sealed class TenantInvitationTransactionTests(
         var target = TenantFactory.CreateMember(tenant.Id, "target", "target@example.test", targetRole);
         tenant = tenant with { Members = tenant.Members.Add(target) };
         await DbContext.Tenants.ReplaceOneAsync(item => item.Id == tenant.Id, tenant);
-        var actor = new TenantMemberActor("issuer", false);
+        var actor = new TenantMemberActor("issuer");
         var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRole>()(
             new UpdateTenantMemberRole(tenant.Id, target.Id, TenantRole.Viewer, actor, TestAuditActors.User));
         Assert.Equal(allowed, result.Value is TenantMember);

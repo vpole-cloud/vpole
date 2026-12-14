@@ -29,10 +29,6 @@ public sealed class TenantMemberAuthorizationBehavior<TRequest, TResponse>(
         if (user is null || user.Identity?.IsAuthenticated != true)
             return Reject(new TenantAuthenticationRequired());
 
-        // TODO(#134): remove with the platform-administrator recovery operation.
-        if (user.Claims.Any(c => c.Type == Claims.Roles && c.Value == Roles.Admin))
-            return await next();
-
         var userId = user.FindFirstValue(Claims.UserId);
         if (string.IsNullOrWhiteSpace(userId))
             return Reject(new TenantUserIdentityRequired());

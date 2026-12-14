@@ -310,7 +310,7 @@ public sealed class TenantUserControlPlaneTests(
     {
         var tenant = await InsertTenantAsync(TenantRole.Owner);
         const string missingMemberId = "missing-member";
-        var request = new DeleteTenantMemberRequest(tenant.Id, missingMemberId, new(null), new CurrentUser("user-1", null));
+        var request = new DeleteTenantMemberRequest(tenant.Id, missingMemberId, new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<DeleteTenantMemberRequest, DeleteTenantMemberOutcome>("user-1");
 
@@ -338,8 +338,7 @@ public sealed class TenantUserControlPlaneTests(
         var request = new DeleteTenantMemberRequest(
             tenant.Id,
             owner.Id,
-            new([Roles.Admin]),
-            new CurrentUser("test-admin", null));
+            new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<DeleteTenantMemberRequest, DeleteTenantMemberOutcome>("user-1");
 
@@ -354,9 +353,28 @@ public sealed class TenantUserControlPlaneTests(
     }
 
     [Fact]
-    public async Task TenantMemberAuthorization_PlatformAdminBypassesMembershipLookup()
+    public async Task TenantMemberAuthorization_PlatformAdminWithoutMembershipIsRejected()
     {
-        var request = new GetTenantMembersRequest("missing-tenant");
+        var tenant = await InsertTenantAsync(TenantRole.Owner, "owner-user");
+        var request = new GetTenantMembersRequest(tenant.Id);
+        var behavior
+            = CreateTenantMemberAuthorizationBehavior<GetTenantMembersRequest, GetTenantMembersOutcome>(
+                "platform-admin",
+                roles: [Roles.Admin]);
+
+        var result = await behavior.Handle(
+            request,
+            () => throw new XunitException("A platform administrator without membership must not reach the handler."),
+            CancellationToken.None);
+
+        var rejection = Assert.IsType<TenantMembershipRequired>(AssertRejected(result));
+        Assert.Equal(tenant.Id, rejection.TenantId);
+    }
+
+    [Fact]
+    public async Task TenantMemberAuthorization_PlatformAdminWithoutUserIdIsRejected()
+    {
+        var request = new GetTenantMembersRequest(ObjectId.GenerateNewId().ToString());
         var behavior
             = CreateTenantMemberAuthorizationBehavior<GetTenantMembersRequest, GetTenantMembersOutcome>(
                 userId: null,
@@ -364,18 +382,39 @@ public sealed class TenantUserControlPlaneTests(
 
         var result = await behavior.Handle(
             request,
+            () => throw new XunitException("A platform administrator must not bypass the user identity check."),
+            CancellationToken.None);
+
+        Assert.IsType<TenantUserIdentityRequired>(AssertRejected(result));
+    }
+
+    [Fact]
+    public async Task TenantMemberAuthorization_PlatformAdminMemberHasOnlyTheirTenantRole()
+    {
+        var tenant = await InsertTenantAsync(TenantRole.Viewer, "platform-admin");
+        var target = TenantFactory.CreateMember(tenant.Id, "target", "target@example.com", TenantRole.Member);
+        tenant = tenant with { Members = tenant.Members.Add(target) };
+        await Fixture.DbContext.Tenants.ReplaceOneAsync(stored => stored.Id == tenant.Id, tenant);
+        var read = CreateTenantMemberAuthorizationBehavior<GetTenantMembersRequest, GetTenantMembersOutcome>(
+            "platform-admin",
+            roles: [Roles.Admin]);
+        var manage = CreateTenantMemberAuthorizationBehavior<DeleteTenantMemberRequest, DeleteTenantMemberOutcome>(
+            "platform-admin",
+            roles: [Roles.Admin]);
+
+        var listed = await read.Handle(
+            new GetTenantMembersRequest(tenant.Id),
             () => Task.FromResult<MediatorResult<GetTenantMembersOutcome>>(
                 new GetTenantMembersOutcome(Array.Empty<TenantMemberDto>())),
             CancellationToken.None);
+        var removed = await manage.Handle(
+            new DeleteTenantMemberRequest(tenant.Id, target.Id, new CurrentUser("platform-admin", null)),
+            () => throw new XunitException("A Viewer must not manage members, even as a platform administrator."),
+            CancellationToken.None);
 
-        var outcome = AssertOutcome(result);
-        var members = outcome switch
-        {
-            IReadOnlyCollection<TenantMemberDto> value => value,
-            TenantNotFound error => throw new XunitException(
-                $"Expected a platform-admin outcome, but tenant '{error.TenantId}' was not found."),
-        };
-        Assert.Empty(members);
+        AssertOutcome(listed);
+        var rejection = Assert.IsType<TenantPermissionRequired>(AssertRejected(removed));
+        Assert.Equal(TenantsPermissions.MembersManage, rejection.Permission);
     }
 
     [Fact]
@@ -392,8 +431,7 @@ public sealed class TenantUserControlPlaneTests(
                 tenant.Id,
                 owner.Id,
                 new UpdateTenantMemberRequestBody(TenantRole.Admin),
-                new([Roles.Admin]),
-                new CurrentUser("test-admin", null)));
+                new CurrentUser("user-1", null)));
 
         Assert.True(result is TenantLastOwner);
     }
@@ -418,8 +456,7 @@ public sealed class TenantUserControlPlaneTests(
                 tenant.Id,
                 firstOwner.Id,
                 new UpdateTenantMemberRequestBody(TenantRole.Admin),
-                new([Roles.Admin]),
-                new CurrentUser("test-admin", null)));
+                new CurrentUser("user-1", null)));
 
         Assert.True(result is TenantMemberDto { Role: TenantRole.Admin });
         var stored = await Fixture.DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
@@ -436,7 +473,7 @@ public sealed class TenantUserControlPlaneTests(
             scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>());
 
         var result = await handler.HandleAsync(
-            new DeleteTenantMemberRequest(tenant.Id, owner.Id, new([Roles.Admin]), new CurrentUser("test-admin", null)));
+            new DeleteTenantMemberRequest(tenant.Id, owner.Id, new CurrentUser("user-1", null)));
 
         Assert.True(result is TenantLastOwner);
     }
@@ -457,7 +494,7 @@ public sealed class TenantUserControlPlaneTests(
         var handler = new DeleteTenantMemberHandler(
             scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>());
         var result = await handler.HandleAsync(
-            new DeleteTenantMemberRequest(tenant.Id, firstOwner.Id, new([Roles.Admin]), new CurrentUser("test-admin", null)));
+            new DeleteTenantMemberRequest(tenant.Id, firstOwner.Id, new CurrentUser("user-1", null)));
 
         Assert.True(result is TenantMemberRemoved removed && removed.MemberId == firstOwner.Id);
         var stored = await Fixture.DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
@@ -484,32 +521,33 @@ public sealed class TenantUserControlPlaneTests(
         var update = scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>();
         var remove = scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>();
 
-        var successes = await Task.WhenAll(Mutate(first.Id, removeFirst), Mutate(second.Id, removeSecond));
+        // Each Owner changes their own membership, so neither depends on the other's authority.
+        var successes = await Task.WhenAll(Mutate(first, removeFirst), Mutate(second, removeSecond));
 
         Assert.Single(successes, succeeded => succeeded);
         var stored = await Fixture.DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
         Assert.Single(stored.Members, member => member.Role == TenantRole.Owner);
 
-        async Task<bool> Mutate(string memberId, bool delete)
+        async Task<bool> Mutate(TenantMember member, bool delete)
         {
             if (delete)
                 return await remove(
-                        new RemoveTenantMember(tenant.Id, memberId, new TenantMemberActor("test-admin", true), TestAuditActors.User)) switch
+                        new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor(member.UserId), TestAuditActors.User)) switch
                     {
                         TenantMemberRemoved => true,
                         TenantLastOwner => false,
                         TenantNotFound => throw new XunitException("Tenant unexpectedly missing."),
                         TenantMemberNotFound => throw new XunitException("Member unexpectedly missing."),
                         TenantMemberManagementForbidden => throw new XunitException(
-                            "Test platform actor unexpectedly forbidden."),
+                            "Owner unexpectedly forbidden."),
                     };
 
             return await update(
                     new UpdateTenantMemberRole(
                         tenant.Id,
-                        memberId,
+                        member.Id,
                         TenantRole.Member,
-                        new TenantMemberActor("test-admin", true),
+                        new TenantMemberActor(member.UserId),
                         TestAuditActors.User)) switch
                 {
                     TenantMember => true,
@@ -517,7 +555,7 @@ public sealed class TenantUserControlPlaneTests(
                     TenantNotFound => throw new XunitException("Tenant unexpectedly missing."),
                     TenantMemberNotFound => throw new XunitException("Member unexpectedly missing."),
                     TenantMemberManagementForbidden => throw new XunitException(
-                        "Test platform actor unexpectedly forbidden."),
+                        "Owner unexpectedly forbidden."),
                 };
         }
     }
