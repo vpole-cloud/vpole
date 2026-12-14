@@ -8,7 +8,8 @@ namespace Pole.Tests.Integration.Infrastructure;
 
 /// <summary>
 ///     Skips authorization for Mediator-level tests. Like the production pipeline, it gives a tenant operation a
-///     resolved active tenant, here with the Owner role, so handlers can resolve the caller's read scope.
+///     resolved active tenant, here with the Owner role, so handlers can resolve the caller's read scope. A context
+///     the test already set is kept; one for a different tenant than the request fails the test.
 /// </summary>
 public class FakeAuthBehaviour<TRequest, TResponse>(
     ITenantContextAccessor tenantContextAccessor
@@ -21,9 +22,15 @@ public class FakeAuthBehaviour<TRequest, TResponse>(
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        if (request is ITenantOperation { TenantId: { Length: > 0 } tenantId } &&
-            tenantContextAccessor.Current?.TenantId != tenantId)
-            tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner);
+        if (request is ITenantOperation { TenantId: { Length: > 0 } tenantId })
+        {
+            if (tenantContextAccessor.Current is null)
+                tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner);
+            else if (tenantContextAccessor.Current.TenantId != tenantId)
+                throw new InvalidOperationException(
+                    $"Test setup error: {typeof(TRequest).Name} targets tenant '{tenantId}', but this scope's " +
+                    $"active tenant is '{tenantContextAccessor.Current.TenantId}'. Send it from a new service scope.");
+        }
 
         return next();
     }
