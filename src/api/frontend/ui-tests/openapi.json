@@ -4258,6 +4258,44 @@
         }
       }
     },
+    "/api/v1/tenants/{TenantId}/access": {
+      "get": {
+        "tags": ["Tenants"],
+        "operationId": "GetTenantAccess",
+        "parameters": [
+          {
+            "name": "TenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantAccessDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{TenantId}/members": {
       "get": {
         "tags": ["Tenants"],
@@ -18802,6 +18840,27 @@
         },
         "additionalProperties": false
       },
+      "TenantAccessDto": {
+        "required": ["tenantId", "role", "tenant", "resourceGroups"],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TenantRole"
+          },
+          "tenant": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "resourceGroups": {
+            "$ref": "#/components/schemas/TenantResourceGroupAccessDto"
+          }
+        }
+      },
       "TenantDto": {
         "required": ["id", "name", "role", "isDefault"],
         "type": "object",
@@ -18948,6 +19007,27 @@
           "usageUpdatedAtUtc": {
             "type": ["null", "string"],
             "format": "date-time"
+          }
+        }
+      },
+      "TenantResourceGroupAccessDto": {
+        "required": ["all", "groups"],
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "groups": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       },

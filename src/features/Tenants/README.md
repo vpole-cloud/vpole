@@ -12,6 +12,13 @@ membership fences in invitation and member transactions re-check them with `Tena
 Invitation and member-management authority requires current tenant membership, including for a
 platform administrator; the platform role adds nothing to a tenant role.
 
+`GET /api/v1/tenants/{tenantId}/access` (`GetTenantAccess`, a self-service operation) returns the
+caller's effective permissions in the route tenant from `TenantPermissionCatalog`: the role, its
+Tenant-scoped permissions, and its ResourceGroup-scoped permissions for every group, with an empty
+per-group map until resource-group roles exist. A non-member, platform administrators included, and
+an unknown tenant both receive 403 `tenant.authorization.membership-required`. The console
+authorizes every action from this response; see [multitenancy](../../../docs/multitenancy.md#effective-permissions).
+
 A platform administrator restores an Owner to a tenant with none reachable through
 `POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason.
 Recovery is for someone else: the caller's own email, from the token claim or their stored member
@@ -120,6 +127,7 @@ the same transaction, with the role as the only value; tokens are never recorded
 
 `TenantInvitationTransactionTests` proves Mongo acceptance, retries, concurrent first joins,
 identity checks, live issuer authority and rollback. HTTP tests prove public capability boundaries,
-route scoping and actual management authorization. Frontend tests cover role restrictions,
+route scoping and actual management authorization. `TenantAccessHttpTests` proves that every role
+receives exactly the permissions the evaluator allows. Frontend tests cover permission restrictions,
 origin changes and capability handoff. The real Aspire browser journeys exercise Keycloak,
 both SMTP senders, new/existing invitees, revocation during setup and zero-membership re-entry.
