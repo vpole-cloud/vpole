@@ -5,7 +5,6 @@
 import { act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const { webcrypto } = await vi.importActual<{ webcrypto: Crypto }>('node:crypto')
 import { fetchAvailableStorageProfiles, fetchStorageProfiles } from '../../api'
 import { SessionQueries } from '../../data/SessionQueries'
 import { scopedQueryKey, useQuerySession, type QuerySession } from '../../data/querySession'
@@ -19,6 +18,7 @@ import type { RealtimeController } from '../../realtime/controller'
 import { createRealtimeSession } from '../../realtime/sessionApi'
 import { AppShell } from '../../shell/AppShell'
 import { createAppRegistry } from '../../shell/moduleRegistry'
+import { immediateWebCrypto } from '../../test/crypto'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
 import { deferred, strictFetch } from '../../test/http'
 import type { StorageProfile } from '../../types'
@@ -74,7 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   http.reset()
-  vi.stubGlobal('crypto', webcrypto)
+  vi.stubGlobal('crypto', immediateWebCrypto)
   hidden = false
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
   window.dispatchEvent(new Event('pageshow'))

@@ -13,6 +13,7 @@ import { useRealtime } from '../../realtime/context'
 import type { RealtimeController } from '../../realtime/controller'
 import { createRealtimeSession } from '../../realtime/sessionApi'
 import type { RealtimeSubscription } from '../../realtime/types'
+import { immediateWebCrypto } from '../../test/crypto'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
 import type { StorageObservation } from './storageTypes'
@@ -39,6 +40,8 @@ let hidden: boolean
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   vi.useFakeTimers()
+  // Platform authority returns only after a credential fingerprint; keep it within fake time.
+  vi.stubGlobal('crypto', immediateWebCrypto)
   vi.clearAllMocks()
   http.reset()
   hidden = false
