@@ -92,7 +92,13 @@ export function PostgresResourceView({
     enabled: Boolean(cluster),
     ...interest,
     load: (signal) =>
-      fetchResourceGroup(api.baseUrl, cluster!.resourceGroupId, origin.credential(), api.tenantId, signal),
+      fetchResourceGroup(
+        api.baseUrl,
+        cluster!.resourceGroupId,
+        origin.credential(),
+        api.tenantId,
+        signal,
+      ),
   })
   const scopes = useScopedQuery({
     scope,

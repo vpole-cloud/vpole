@@ -77,7 +77,7 @@ public sealed class DependencyBrowserE2ETests(
                 new
                 {
                     name = pgName,
-                    groupId,
+                    resourceGroupId = groupId,
                     version = 17,
                     instances = 1,
                     storage = 1,
