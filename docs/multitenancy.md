@@ -81,7 +81,8 @@ handler constructs itself. The Mediator rejects the same omissions at runtime (5
 `authorization.operation-undeclared`). A caller without the permission receives 403
 `tenant.authorization.permission-required` naming the permission. Handlers use
 `ITenantPermissionEvaluator.Has` only for data-dependent checks, such as binding a provider-managed
-secret, and `Has(permission, resourceGroupId)` for actions on group-owned resources; see the
+secret. An operation whose permission is resource-group scoped declares its target, and the Mediator
+checks the permission in that group instead; see the
 [resource-group read scope](#resource-group-read-scope). Transactional membership fences re-check a
 live role with the owning feature's permission set.
 
@@ -257,18 +258,41 @@ implementation of the all/selected decision. User-facing list query types take a
 instead of a tenant ID. Worker, reconciliation and consumer queries stay tenant-scoped and never
 take a read scope: they do not act for a user.
 
-Reads by ID load through the scope: a resource outside it is indistinguishable from a missing one
-(404). An action on an existing resource loads it through the scope and then checks
-`Has(permission, storedResourceGroupId)`; a visible resource without the permission returns the
-standard 403 `tenant.authorization.permission-required` problem. Creation checks
-`Has(permission, requestedResourceGroupId)` before reading or writing anything. WebServices is the
-reference implementation.
+#### Declared targets and the pipeline check
+
+An operation whose `[RequiresTenantPermission]` names a `ResourceGroup`-scoped permission declares
+exactly one target from `ResourceGroupAuthorization.cs`. `TenantAuthorizationBehavior` checks the
+permission there, after validation and the active-tenant checks, and handlers never repeat it:
+
+- `ITenantResourceOperation<TResource>` with `ResourceId`: an existing resource. Nested routes
+  (deployments, hostnames, tokens, releases) target their parent. The feature's
+  `IResourceGroupLocator<TResource>` finds the group within `ReadScope`; a missing resource or one
+  outside the scope gets the feature's own 404. Otherwise `Has(permission, group)` decides.
+- `ITenantResourceGroupTarget` with `ResourceGroupId`: a creation in a group, checked with
+  `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
+- `ITenantReadScopedOperation`: a group-scoped list. The caller needs the permission in at least one
+  readable group (`HasInAnyResourceGroup`); the handler filters with `ReadScope`.
+
+Records usually implement the member explicitly, for example
+`string ITenantResourceOperation<WebService>.ResourceId => Id;`. A declared operation gets no
+tenant-level check, so a group-only membership (#141) needs no change here. The 403 is the standard
+`tenant.authorization.permission-required` problem; the 404 uses the `ResourceNotFoundProblem` the
+feature registers with its locator through `AddResourceGroupLocator<TResource, TLocator>` next to
+its permission set. A locator is one small query: `ForReadScope` plus the ID, projecting
+`ResourceGroupId`. Handlers then load by tenant and ID as before.
+
+Startup (the endpoint convention) and `OperationAccessArchitectureTests` reject a group-scoped
+operation without exactly one target, a target on a tenant-scoped permission, and a targeted resource
+type without a registered locator. Features not migrated yet are listed in
+`OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. The list
+only shrinks: #137 migrates the remaining group-owned resources, #138 search and #139 connections,
+builds, backup history, domains and tenant-wide views. A credential operation such as the WebService
+image-tag update is not authorized by the pipeline; its signed-in path calls the same
+`ResourceGroupAuthorizer`.
 
 Until resource-group memberships exist (#141), production resolves every membership to all groups
-with the tenant role, so `Has(permission, group)` equals `Has(permission)`. The Mediator's declared
-permission check remains tenant-level; #141 decides how a group-only membership passes it. Tests
-substitute `IResourceGroupAccessResolver` to select groups and per-group roles; there is no
-production switch.
+with the tenant role, so the group checks give the same answers as the tenant role. Tests substitute
+`IResourceGroupAccessResolver` to select groups and per-group roles; there is no production switch.
 
 Hostname ownership is intentionally unique across tenants. Tenant filters protect zone and binding
 access, while a global canonical-hostname index prevents two tenants or deployment targets from
@@ -402,9 +426,10 @@ For a new tenant-owned feature:
    actions in `tests/Pole.Tests.Integration/Authorization/`.
 5. Validate all cross-resource references with both id and tenant id.
 6. Filter reads, updates, deletes, and consumer lookups by tenant id. For a group-owned document,
-   implement `IResourceGroupOwned`, filter user-facing reads with `ForReadScope` and check actions in
-   the stored or requested group; extend `ResourceGroupReadScopeContractTestBase` in
-   `tests/Pole.Tests.Integration/Authorization/` for its API.
+   implement `IResourceGroupOwned`, register its locator with the permission set, declare a target on
+   every group-scoped operation, filter user-facing lists with `ForReadScope`, and extend
+   `ResourceGroupReadScopeContractTestBase` in `tests/Pole.Tests.Integration/Authorization/` for its
+   API.
 7. Include `TenantId` in search projections, outbox messages, and any denormalized read model.
 8. Add tests for same-id or same-name resources in two tenants, cross-tenant reference rejection, and missing or invalid tenant headers.
 

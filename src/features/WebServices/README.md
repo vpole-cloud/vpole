@@ -184,15 +184,20 @@ replacement that moves it.
 - `GET /` builds `WebServiceListQuery` from the caller's `ReadScope`, narrowed by the optional
   `resourceGroupId` filter. Items and `TotalCount` use the same `ForReadScope` filter, backed by
   `IX_WebServices_Tenant_Group_Name` on `TenantId`, `ResourceGroupId`, `Name` and `_id`.
-- Reads by ID (service, releases, deployments, hostnames and token metadata) use
-  `LoadVisibleWebServiceById`; a service outside the scope returns 404.
-- User writes by ID (update, delete, redeploy, rollback, deployment add/update/delete/retry,
-  hostnames, deployment tokens and the signed-in image-tag path) load through the scope and then
-  require the action's permission in the stored group (`WebServiceAccess`), returning the standard
-  403 permission problem.
-- Creation requires `pole/web-services.write` in the requested group before any read or write.
-- `LoadWebServiceById`, consumers, reconciliation, GitOps and source-build paths stay tenant-scoped.
-  A deployment token authorizes the image-tag update for its own service without a read scope.
+- Every request on an existing service, including its releases, deployments, hostnames and
+  deployment tokens, declares `ITenantResourceOperation<WebService>`. The Mediator finds the
+  service's group with `WebServiceGroupLocator`: a service outside the scope returns 404
+  `web-services.not-found`, and a role without the permission in that group returns the standard
+  403 permission problem. Handlers load by tenant and ID with `LoadWebServiceById`.
+- `CreateWebServiceRequest` declares `ITenantResourceGroupTarget`: `pole/web-services.write` is
+  required in the requested group before the handler runs.
+- `GetWebServicesRequest` declares `ITenantReadScopedOperation`.
+- `AddWebServicesAuthorization` registers the permission set and the locator together.
+- The image-tag update is a credential operation. A deployment token authorizes it for its own
+  service without a read scope; a signed-in caller gets the same check through
+  `ResourceGroupAuthorizer` (404 outside the scope, `web-services.image-tag.forbidden` without the
+  write permission in the group).
+- Consumers, reconciliation, GitOps and source-build paths stay tenant-scoped.
 
 `WebServicesReadScopeContractTests` applies the shared API contract.
 
