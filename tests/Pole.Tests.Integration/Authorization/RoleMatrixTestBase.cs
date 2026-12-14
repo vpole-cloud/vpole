@@ -39,8 +39,15 @@ public abstract class RoleMatrixTestBase(
 {
     private const string PermissionRequired = "tenant.authorization.permission-required";
 
+    /// <summary>
+    ///     Replaces route placeholders with resources the test seeds. An operation on an existing group-owned
+    ///     resource is authorized in that resource's group, so it needs a real resource to reach the check.
+    /// </summary>
+    protected virtual Task<GuardedAction> PrepareAsync(GuardedAction action) => Task.FromResult(action);
+
     protected async Task AssertRoleMatrixAsync(GuardedAction action)
     {
+        action = await PrepareAsync(action);
         foreach (var role in Enum.GetValues<TenantRole>())
         {
             await SetCurrentUserRoleAsync(role);

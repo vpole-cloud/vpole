@@ -45,8 +45,7 @@ public sealed class TenantContextHttpTests
         builder.Services.AddGitProvidersFeature(builder.Configuration);
         builder.Services.AddTenantsFeature();
         builder.Services.AddPoleMediator();
-        foreach (var permissions in ProductionFeatures.PermissionSets)
-            builder.Services.AddTenantPermissions(permissions);
+        ProductionFeatures.AddTenantAuthorization(builder.Services);
         await using var app = builder.Build();
         app.MapApiEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
@@ -322,8 +321,7 @@ public sealed class TenantContextHttpTests
         builder.Services.AddPoleHttpJson();
         builder.Services.AddTenantsFeature();
         builder.Services.AddPoleMediator();
-        foreach (var permissions in ProductionFeatures.PermissionSets)
-            builder.Services.AddTenantPermissions(permissions);
+        ProductionFeatures.AddTenantAuthorization(builder.Services);
         builder.Services.AddAuthorization();
         var tenant = TenantFactory.Create("test") with
         {

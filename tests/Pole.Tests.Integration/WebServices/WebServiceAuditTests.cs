@@ -157,10 +157,13 @@ public sealed class WebServiceAuditTests(
         var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
                     Services,
                     context,
-                    new TenantPermissionEvaluator(
-                        context,
-                        Services.GetRequiredService<TenantPermissionCatalog>(),
-                        new TenantWideResourceGroupAccessResolver()));
+                    new ResourceGroupAuthorizer(
+                        new TenantPermissionEvaluator(
+                            context,
+                            Services.GetRequiredService<TenantPermissionCatalog>(),
+                            new TenantWideResourceGroupAccessResolver()),
+                        Services.GetRequiredService<ResourceGroupLocators>(),
+                        Services));
 
         var outcome = await handler.HandleAsync(
             new UpdateWebServiceImageTagRequest(

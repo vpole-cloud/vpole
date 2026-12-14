@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.WebServices.Application;
 using Pole.Server.Extensions;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -20,6 +23,17 @@ public static class ProductionFeatures
         .Select(type => type.GetProperty("Set", BindingFlags.Public | BindingFlags.Static)?.GetValue(null))
         .OfType<TenantPermissionSet>()
         .ToArray();
+
+    /// <summary>
+    ///     Registers every feature permission set and each migrated feature's resource-group locator, as the
+    ///     production feature registrations do.
+    /// </summary>
+    public static void AddTenantAuthorization(IServiceCollection services)
+    {
+        foreach (var permissions in PermissionSets)
+            services.AddTenantPermissions(permissions);
+        services.AddWebServicesAuthorization();
+    }
 
     /// <summary>Every Mediator request type the feature Application assemblies define.</summary>
     public static IReadOnlyList<Type> MediatorRequests { get; } = ApplicationAssemblies
