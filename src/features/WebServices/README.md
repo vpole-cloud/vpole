@@ -173,6 +173,28 @@ documents.
 shape, including polymorphic provenance and exact deployment entries. Deployment tokens retain
 their own migration and persistence rules.
 
+## Resource-group read scope
+
+WebServices is the reference implementation of the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope). `WebService`
+implements `IResourceGroupOwned`, and its group never changes: the persistence guards reject a
+replacement that moves it.
+
+- `GET /` builds `WebServiceListQuery` from the caller's `ReadScope`, narrowed by the optional
+  `resourceGroupId` filter. Items and `TotalCount` use the same `ForReadScope` filter, backed by
+  `IX_WebServices_Tenant_Group_Name` on `TenantId`, `ResourceGroupId`, `Name` and `_id`.
+- Reads by ID (service, releases, deployments, hostnames and token metadata) use
+  `LoadVisibleWebServiceById`; a service outside the scope returns 404.
+- User writes by ID (update, delete, redeploy, rollback, deployment add/update/delete/retry,
+  hostnames, deployment tokens and the signed-in image-tag path) load through the scope and then
+  require the action's permission in the stored group (`WebServiceAccess`), returning the standard
+  403 permission problem.
+- Creation requires `pole/web-services.write` in the requested group before any read or write.
+- `LoadWebServiceById`, consumers, reconciliation, GitOps and source-build paths stay tenant-scoped.
+  A deployment token authorizes the image-tag update for its own service without a read scope.
+
+`WebServicesReadScopeContractTests` applies the shared API contract.
+
 ## Tenant audit records
 
 Every mutating WebService endpoint, the GitOps prepare, configure and remove paths, GitOps

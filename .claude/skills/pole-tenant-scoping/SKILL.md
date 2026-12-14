@@ -16,6 +16,7 @@ Read `docs/multitenancy.md`, the owning feature README, and the nearest tenant-s
 - Use one `TenantId` per operation, from either header or route as defined in `docs/multitenancy.md`. Platform administration and member management explicitly use `WithoutTenantContext()` and authorize the route tenant without consuming the header. Do not add route-prefix or token-path checks to middleware.
 - Give every Mediator request exactly one access classification from `TenantOperations.cs`. A tenant request implements `ITenantOperation` and declares `[RequiresTenantPermission(<Feature>Permissions.X)]`; the feature owns `<Feature>Permissions` (namespace `pole/<feature>`, scope, default role) and registers it with `AddTenantPermissions`. Use `ITenantPermissionEvaluator.Has` only for data-dependent checks. Startup and the Mediator reject missing declarations.
 - Combine resource identity filters with tenant filters. Prefer `Builders<T>.Filter.ForTenant(request.TenantId)` plus the resource-specific predicate.
+- Group-owned root documents implement `IResourceGroupOwned`. User-facing lists, totals and reads by ID filter with `Builders<T>.Filter.ForReadScope(permissions.ReadScope)` (narrow a requested group with `Narrow`, never replace the scope); other group fields use `InReadScope`. A hidden resource is 404. Actions load through the scope, then check `permissions.Has(permission, storedGroupId)` (403 `ResourceGroupPermissionRequired`); creation checks the requested group before any write. Never skip the group condition for an empty selection. Worker and consumer queries stay tenant-scoped and take no read scope. See `docs/multitenancy.md#resource-group-read-scope` and the WebServices reference slice.
 - Resolve cross-feature references through provider-owned tenant-aware Contracts; never read another feature's collection directly.
 - Preserve tenant context in events with `EventCore.Create(tenantId)`. Consumers should read `context.Message.EventCore.TenantId` instead of trusting a stale ambient request.
 - Platform administration grants no tenant access: an administrator joins a tenant like any user. Never add a platform-admin bypass to a tenant permission check, and never run an unscoped tenant-data query. Keep tenant filters explicit unless the endpoint intentionally exposes a platform-wide view.
@@ -34,6 +35,7 @@ Cover the cheapest boundary that proves the tenant rule:
 - Cross-tenant resource group references are rejected.
 - Missing or invalid tenant headers fail for create operations.
 - Sensitive actions have role-matrix tests in `tests/Pole.Tests.Integration/Authorization/`.
+- Group-owned APIs extend `ResourceGroupReadScopeContractTestBase` (mixed visible/hidden groups, pages and totals, empty selection, 404/403, access changes).
 - Reads, updates, deletes, and consumers do not touch another tenant's documents.
 - Search and outbox projections carry the correct `TenantId`.
 
