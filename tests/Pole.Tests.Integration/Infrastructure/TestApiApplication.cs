@@ -45,6 +45,9 @@ using Pole.Features.PrivateAccess.Application;
 using Pole.Features.Quotas.Application;
 using Pole.Features.Quotas.Application.Common;
 using Pole.Features.RedisServices.Application;
+using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.SeaweedFS.Application;
+using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.RedisServices.Migrations;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Migrations;
@@ -93,6 +96,8 @@ public sealed class TestApiApplication : IAsyncDisposable
         typeof(PrivateAccessFeature).Assembly,
         typeof(PostgresFeatureRegistration).Assembly,
         typeof(WebServiceEndpoints).Assembly,
+        typeof(RedisServiceEndpoints).Assembly,
+        typeof(SeaweedFSFeatureRegistration).Assembly,
         typeof(ComputeProfileApplicationRegistration).Assembly,
         typeof(FunctionAppFeature).Assembly,
         typeof(FunctionRuntimeFeature).Assembly,
@@ -229,6 +234,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         builder.Services.AddScoped<EnsureRuntimeCellIngressBaseline>(_ => (request, cancellationToken) =>
             Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()));
         builder.Services.AddRedisServicesFeature();
+        builder.Services.AddSeaweedFSFeature();
         builder.Services.AddPostgresFeature(builder.Configuration);
         builder.Services.AddBackupsFeature();
         builder.Services.AddSecretsFeature();
@@ -368,6 +374,8 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapDeploymentTargetAvailabilityEndpoints()
             .MapDeploymentTargetEncryptionEndpoints()
             .MapWebServiceEndpoints()
+            .MapRedisServiceEndpoints()
+            .MapSeaweedFSEndpoints()
             .MapResourceDeploymentEndpoints()
             .MapBackupsEndpoints()
             .MapResourceConnectionEndpoints()

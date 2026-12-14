@@ -38,8 +38,8 @@ GET /api/v1/compute-profiles/available?resourceType=...&deploymentTargetId=...
 X-Pole-Tenant-ID: <tenant-id>
 ```
 
-Availability requires an enabled profile, an allowed resource type, tenant access, and a mapping
-for the selected target. Admin authorization does not replace these contextual checks during
+Availability requires `pole/compute-profiles.read` (Viewer) in the active tenant, an enabled
+profile, an allowed resource type, tenant access, and a mapping for the selected target. Admin authorization does not replace these contextual checks during
 workload resolution.
 
 ## Resolution and adoption

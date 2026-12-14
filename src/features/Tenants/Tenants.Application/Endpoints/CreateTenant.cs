@@ -43,7 +43,7 @@ public static class CreateTenant
 public sealed record CreateTenantRequest(
     [FromBody] CreateTenantRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateTenantOutcome>;
+) : IMediatorRequest<CreateTenantOutcome>, IPlatformOperation;
 
 public union CreateTenantOutcome(TenantDto);
 

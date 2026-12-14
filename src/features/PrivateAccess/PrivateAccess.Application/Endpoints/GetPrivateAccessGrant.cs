@@ -17,11 +17,12 @@ using Pole.Validation;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+[RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record GetPrivateAccessGrantRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue ActorUserId
-) : IMediatorRequest<GetPrivateAccessGrantOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetPrivateAccessGrantOutcome>, ITenantOperation;
 
 public union GetPrivateAccessGrantOutcome(
     PrivateAccessGrantDto,
@@ -47,7 +48,8 @@ public sealed class GetPrivateAccessGrantHandler(
         var grant = await loadGrant(request.TenantId, request.Id, cancellationToken);
         if (grant is null)
             return new PrivateAccessGrantMissing();
-        if (grant.SubjectUserId != actor && membership.Role < TenantMembershipRole.Admin)
+        if (grant.SubjectUserId != actor &&
+            !PrivateAccessPermissions.Grants(membership, PrivateAccessPermissions.GrantsManage))
             return new PrivateAccessSessionSubjectMismatch();
         return grant.ToDto();
     }

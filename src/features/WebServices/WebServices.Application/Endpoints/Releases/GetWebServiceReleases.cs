@@ -42,7 +42,8 @@ public static class GetWebServiceReleases
 
 public union GetWebServiceReleasesOutcome(WebServiceReleaseHistoryDto, WebServiceNotFound);
 
-public sealed record GetWebServiceReleasesRequest : IMediatorRequest<GetWebServiceReleasesOutcome>, ITenantReadOperation
+[RequiresTenantPermission(WebServicesPermissions.Read)]
+public sealed record GetWebServiceReleasesRequest : IMediatorRequest<GetWebServiceReleasesOutcome>, ITenantOperation
 {
     [FromRoute] public string Id { get; init; } = "";
     [FromQuery] public int? PageNumber { get; init; }

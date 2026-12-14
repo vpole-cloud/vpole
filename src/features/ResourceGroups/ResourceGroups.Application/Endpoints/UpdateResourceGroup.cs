@@ -49,12 +49,13 @@ public static class UpdateResourceGroup
     }
 }
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Write)]
 public sealed record UpdateResourceGroupRequest(
     [FromRoute] string Id,
     [FromBody] UpdateResourceGroupRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateResourceGroupOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateResourceGroupOutcome>, ITenantOperation;
 
 public union UpdateResourceGroupError(ResourceGroupNotFound, ResourceGroupRevisionConflict);
 

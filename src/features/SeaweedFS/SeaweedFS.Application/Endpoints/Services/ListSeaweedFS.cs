@@ -26,13 +26,14 @@ public sealed record ListSeaweedFSOutcome(
     int PageSize
 );
 
+[RequiresTenantPermission(SeaweedFSPermissions.Read)]
 public sealed record ListSeaweedFSRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? Search = null,
     [FromQuery] string? ResourceGroupId = null,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 20
-) : IMediatorRequest<ListSeaweedFSOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListSeaweedFSOutcome>, ITenantOperation;
 
 public sealed class ListSeaweedFSValidator : AbstractValidator<ListSeaweedFSRequest>
 {

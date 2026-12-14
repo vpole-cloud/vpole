@@ -62,11 +62,12 @@ public sealed record CreateDomainZoneBody(
     string TechnicalName
 );
 
+[RequiresTenantPermission(DomainsPermissions.Write)]
 public sealed record CreateDomainZoneRequest(
     [FromBody] CreateDomainZoneBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateDomainZoneOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateDomainZoneOutcome>, ITenantOperation;
 
 public union CreateDomainZoneOutcome(
     TenantDomainZoneSnapshot,

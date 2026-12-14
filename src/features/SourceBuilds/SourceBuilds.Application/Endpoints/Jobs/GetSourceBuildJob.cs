@@ -16,10 +16,11 @@ using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappin
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Jobs;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Read)]
 public sealed record GetSourceBuildJobRequest(
     [FromRoute] string BuildJobId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSourceBuildJobOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSourceBuildJobOutcome>, ITenantOperation;
 
 public union GetSourceBuildJobOutcome(SourceBuildJobDto, SourceBuildJobNotFound);
 

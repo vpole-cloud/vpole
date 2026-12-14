@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Catalog;
 using Pole.Features.DeploymentTargets.Application.Common;
@@ -29,7 +30,7 @@ public sealed record RotateDeploymentTargetCredentialsRequest(
     [FromRoute] string Id,
     [FromBody] RotateDeploymentTargetCredentialsRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<RotateDeploymentTargetCredentialsOutcome>;
+) : IMediatorRequest<RotateDeploymentTargetCredentialsOutcome>, IPlatformOperation;
 
 public union RotateDeploymentTargetCredentialsOutcome(
     DeploymentTargetDto,

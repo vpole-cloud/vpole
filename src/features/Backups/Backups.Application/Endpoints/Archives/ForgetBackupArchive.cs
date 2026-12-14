@@ -16,19 +16,19 @@ using static Pole.Features.Backups.Application.Common.BackupArchiveHttpMappings;
 
 namespace Pole.Features.Backups.Application.Endpoints.Archives;
 
+[RequiresTenantPermission(BackupsPermissions.ArchivesForget)]
 public sealed record ForgetBackupArchiveRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromQuery] bool Confirmed,
     CurrentUser User
-) : IMediatorRequest<ForgetBackupArchiveOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<ForgetBackupArchiveOutcome>, ITenantOperation;
 
 public union ForgetBackupArchiveOutcome(
     BackupArchiveForgotten,
     BackupArchiveMissing,
     BackupArchiveInUse,
-    ArchivePlacementConflict,
-    BackupAdministrationRequired);
+    ArchivePlacementConflict);
 
 public sealed class ForgetBackupArchiveValidator : AbstractValidator<ForgetBackupArchiveRequest>
 {
@@ -40,16 +40,13 @@ public sealed class ForgetBackupArchiveValidator : AbstractValidator<ForgetBacku
 }
 
 public sealed class ForgetBackupArchiveHandler(
-    ForgetRetiredArchive archives,
-    ITenantContextAccessor tenant
+    ForgetRetiredArchive archives
 ) : IMediatorOutcomeHandler<ForgetBackupArchiveRequest, ForgetBackupArchiveOutcome>
 {
     public async Task<ForgetBackupArchiveOutcome> HandleAsync(
         ForgetBackupArchiveRequest request,
         CancellationToken ct = default)
     {
-        if (tenant.Current is not { } current || (!current.IsPlatformAdmin && !current.Role.CanManageMembers()))
-            return new BackupAdministrationRequired();
         return (await archives.ExecuteAsync(request.TenantId, request.Id, BackupAudit.User(request.User), ct)) switch
         {
             BackupArchiveForgotten forgotten => forgotten,
@@ -73,8 +70,7 @@ public static class ForgetBackupArchiveEndpoint
                     BackupArchiveForgotten => Results.NoContent(),
                     BackupArchiveMissing error => MapArchiveMissing(error),
                     BackupArchiveInUse error => MapArchiveInUse(error),
-                    ArchivePlacementConflict error => MapArchivePlacementConflict(error),
-                    BackupAdministrationRequired error => MapAdministrationRequired(error)
+                    ArchivePlacementConflict error => MapArchivePlacementConflict(error)
                 }))
             .WithName("Backups.ForgetBackupArchive")
             .WithAuditActions(BackupAudit.ArchiveForgotten)

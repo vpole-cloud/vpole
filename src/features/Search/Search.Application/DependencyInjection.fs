@@ -5,6 +5,7 @@ namespace Pole.Features.Search.Application
 
 open System
 open Microsoft.Extensions.DependencyInjection
+open Pole.ASP.Helpers
 open Pole.Features.Realtime.Contracts
 open Pole.Features.Search.Application.Common
 open Pole.Features.Search.Application.Projection
@@ -15,6 +16,7 @@ open Pole.Features.Search.Contracts
 type SearchFeatureRegistration =
     [<System.Runtime.CompilerServices.Extension>]
     static member AddSearchFeature(services: IServiceCollection) =
+        services.AddTenantPermissions(SearchPermissions.Set) |> ignore
         SearchPersistenceRegistration.registerCollections services
         services.AddSingleton(RealtimeTopic("search", RealtimeScope.Tenant)) |> ignore
         services.AddSingleton<SearchSourceTypeRegistry>() |> ignore

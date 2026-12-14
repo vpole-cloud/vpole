@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.ComputeProfiles.Contracts.HttpMapping.ComputeProfileContractHttpMappings;
@@ -18,7 +19,7 @@ namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 
 public sealed record GetComputeProfileRequest(
     [FromRoute(Name = "computeProfileId")] string ComputeProfileId
-) : IMediatorRequest<GetComputeProfileOutcome>;
+) : IMediatorRequest<GetComputeProfileOutcome>, IPlatformOperation;
 
 public union GetComputeProfileOutcome(ComputeProfileDto, ComputeProfileNotFound);
 

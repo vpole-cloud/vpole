@@ -9,6 +9,8 @@ open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
+open Pole.Features.Core.Multitenancy
+open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Common
 open Pole.Mediator
 
@@ -18,8 +20,15 @@ type GetSupportedPostgresVersionsResponse =
 
 type GetSupportedPostgresVersionsOutcome = SupportedPostgresVersions of GetSupportedPostgresVersionsResponse
 
-type GetSupportedPostgresVersionsRequest() =
+[<RequiresTenantPermission(PostgresPermissions.Read)>]
+type GetSupportedPostgresVersionsRequest =
+    { [<Pole.ASP.Helpers.FromTenantHeader>]
+      TenantId: string }
+
     interface IMediatorRequest<GetSupportedPostgresVersionsOutcome>
+
+    interface ITenantOperation with
+        member this.TenantId = this.TenantId
 
 type GetSupportedPostgresVersionsHandler(settings: PostgresSettings) =
     interface IMediatorOutcomeHandler<GetSupportedPostgresVersionsRequest, GetSupportedPostgresVersionsOutcome> with
@@ -47,9 +56,14 @@ type GetSupportedPostgresVersions =
 
         endpoints
 
-    static member Handle([<FromServices>] mediator: IMediator) =
+    static member Handle
+        (
+            [<AsParameters>] request: GetSupportedPostgresVersionsRequest,
+            [<FromServices>] mediator: IMediator,
+            cancellationToken: System.Threading.CancellationToken
+        ) =
         task {
-            let! result = mediator.Send(GetSupportedPostgresVersionsRequest())
+            let! result = mediator.Send(request, cancellationToken)
 
             return
                 result.ToHttpResult(fun outcome ->

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Mediator;
@@ -33,7 +34,7 @@ public static class GetStorageProfiles
     }
 }
 
-public sealed record GetStorageProfilesRequest : IMediatorRequest<GetStorageProfilesOutcome>;
+public sealed record GetStorageProfilesRequest : IMediatorRequest<GetStorageProfilesOutcome>, IPlatformOperation;
 
 public union GetStorageProfilesOutcome(IReadOnlyCollection<StorageProfileDto>);
 

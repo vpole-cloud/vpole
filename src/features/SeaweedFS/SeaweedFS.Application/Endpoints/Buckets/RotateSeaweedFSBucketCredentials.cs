@@ -26,13 +26,14 @@ public union RotateSeaweedFSBucketCredentialsOutcome(
     SeaweedFSConflict,
     SeaweedFSCredentialFailure);
 
+[RequiresTenantPermission(SeaweedFSPermissions.CredentialsRotate)]
 public sealed record RotateSeaweedFSBucketCredentialsRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromBody] RotateSeaweedFSBucketCredentialsBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RotateSeaweedFSBucketCredentialsOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RotateSeaweedFSBucketCredentialsOutcome>, ITenantOperation;
 
 public sealed class RotateSeaweedFSBucketCredentialsValidator
     : AbstractValidator<RotateSeaweedFSBucketCredentialsRequest>

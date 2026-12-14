@@ -22,12 +22,13 @@ public sealed record PauseRepositorySourceBody(
     long ExpectedRevision
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record PauseRepositorySourceRequest(
     [FromBody] PauseRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<PauseRepositorySourceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<PauseRepositorySourceOutcome>, ITenantOperation;
 
 public union PauseRepositorySourceOutcome(
     RepositorySourceView,

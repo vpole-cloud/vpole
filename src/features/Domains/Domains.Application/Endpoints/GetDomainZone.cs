@@ -40,10 +40,11 @@ public static class GetDomainZone
     };
 }
 
+[RequiresTenantPermission(DomainsPermissions.Read)]
 public sealed record GetDomainZoneRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetDomainZoneOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetDomainZoneOutcome>, ITenantOperation;
 
 public union GetDomainZoneOutcome(DomainZoneDto, DomainZoneNotFound);
 

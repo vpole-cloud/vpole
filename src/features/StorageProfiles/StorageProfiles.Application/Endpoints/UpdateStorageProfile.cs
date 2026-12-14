@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
@@ -48,7 +49,7 @@ public sealed record UpdateStorageProfileRequest(
     [FromRoute] string Id,
     [FromBody] UpdateStorageProfileRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<UpdateStorageProfileOutcome>;
+) : IMediatorRequest<UpdateStorageProfileOutcome>, IPlatformOperation;
 
 public union UpdateStorageProfileOutcome(
     StorageProfileDto,

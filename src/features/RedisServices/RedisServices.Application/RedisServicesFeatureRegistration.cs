@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Realtime.Contracts;
@@ -20,6 +21,7 @@ public static class RedisServicesFeatureRegistration
 {
     public static IServiceCollection AddRedisServicesFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(RedisServicesPermissions.Set);
         services.AddSingleton(RedisAudit.Actions);
         services.AddSingleton(new RealtimeTopic("redis", RealtimeScope.Tenant));
         services.AddSingleton<SearchSourceType>(RedisServiceSearchProjection.SourceType);

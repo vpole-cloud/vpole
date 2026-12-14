@@ -17,6 +17,7 @@ public static class DomainsFeatureRegistration
 {
     public static IServiceCollection AddDomainsFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(DomainsPermissions.Set);
         services.AddSingleton(DomainZoneAudit.Actions);
         services.AddSingleton(new RealtimeTopic("domains", RealtimeScope.Tenant));
         services.AddDomainPersistence();

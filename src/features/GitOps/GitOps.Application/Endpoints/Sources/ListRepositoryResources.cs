@@ -36,12 +36,13 @@ public sealed record RepositoryResourcePage(
     long InventoryRevision
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Read)]
 public sealed record ListRepositoryResourcesRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromQuery] int Page = 1,
     [FromQuery] int PageSize = 50
-) : IMediatorRequest<ListRepositoryResourcesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListRepositoryResourcesOutcome>, ITenantOperation;
 
 public union ListRepositoryResourcesOutcome(RepositoryResourcePage, GitSourceNotFound);
 

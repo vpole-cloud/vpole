@@ -25,7 +25,8 @@ public union BindSecretOutcome(
     SecretBindingLimitReached,
     SecretConsumerAlreadyBound,
     SecretUnknownKeys,
-    SecretReferenceRejected);
+    SecretReferenceRejected,
+    SecretManagedBindingForbidden);
 
 public sealed record BindSecretBody(
     string ConsumerType,
@@ -35,12 +36,13 @@ public sealed record BindSecretBody(
     Dictionary<string, string>? KeyMappings = null
 );
 
+[RequiresTenantPermission(SecretsPermissions.Write)]
 public sealed record BindSecretRequest(
     [FromRoute] string Id,
     [FromBody] BindSecretBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<BindSecretOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<BindSecretOutcome>, ITenantOperation;
 
 public sealed class BindSecretValidator : AbstractValidator<BindSecretRequest>
 {
@@ -74,7 +76,8 @@ public sealed class BindSecretValidator : AbstractValidator<BindSecretRequest>
 }
 
 public sealed class BindSecretHandler(
-    PersistSecretBinding persist
+    PersistSecretBinding persist,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<BindSecretRequest, BindSecretOutcome>
 {
     public async Task<BindSecretOutcome>
@@ -89,6 +92,7 @@ public sealed class BindSecretHandler(
                     ? new AllSecretDeployments()
                     : new SelectedSecretDeployments(request.Body.DeploymentIds.ToImmutableArray()),
                 request.Body.KeyMappings ?? []),
+            new SecretBindingAuthority(permissions.Has(SecretsPermissions.ManagedBindingsWrite)),
             SecretAudit.User(request.User),
             cancellationToken) switch
         {
@@ -98,6 +102,7 @@ public sealed class BindSecretHandler(
             SecretConsumerAlreadyBound error => error,
             SecretUnknownKeys error => error,
             SecretReferenceRejected error => error,
+            SecretManagedBindingForbidden error => error,
         };
 }
 
@@ -117,6 +122,7 @@ public static class BindSecretEndpoint
                     SecretConsumerAlreadyBound error => MapConsumerAlreadyBound(error),
                     SecretUnknownKeys error => MapUnknownKeys(error),
                     SecretReferenceRejected error => MapReferenceRejected(error),
+                    SecretManagedBindingForbidden error => MapManagedBindingForbidden(error),
                 }))
             .WithName("BindSecret")
             .WithAuditActions(SecretAudit.Bound)

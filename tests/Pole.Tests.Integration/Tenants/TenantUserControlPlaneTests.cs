@@ -162,8 +162,8 @@ public sealed class TenantUserControlPlaneTests(
             },
             CancellationToken.None);
 
-        var rejection = Assert.IsType<TenantRoleRequired>(AssertRejected(result));
-        Assert.Equal(TenantRole.Admin, rejection.MinimumRole);
+        var rejection = Assert.IsType<TenantPermissionRequired>(AssertRejected(result));
+        Assert.Equal(TenantsPermissions.MembersManage, rejection.Permission);
         Assert.False(nextCalled);
     }
 
@@ -231,8 +231,8 @@ public sealed class TenantUserControlPlaneTests(
                         InvitationDeliveryStatus.Pending))),
             CancellationToken.None);
 
-        var rejection = Assert.IsType<TenantRoleRequired>(AssertRejected(result));
-        Assert.Equal(TenantRole.Owner, rejection.MinimumRole);
+        var rejection = Assert.IsType<TenantPermissionRequired>(AssertRejected(result));
+        Assert.Equal(TenantsPermissions.OwnersManage, rejection.Permission);
     }
 
     [Fact]
@@ -349,8 +349,8 @@ public sealed class TenantUserControlPlaneTests(
                 new DeleteTenantMemberOutcome(new TenantMemberRemoved(owner.Id))),
             CancellationToken.None);
 
-        var rejection = Assert.IsType<TenantRoleRequired>(AssertRejected(result));
-        Assert.Equal(TenantRole.Owner, rejection.MinimumRole);
+        var rejection = Assert.IsType<TenantPermissionRequired>(AssertRejected(result));
+        Assert.Equal(TenantsPermissions.OwnersManage, rejection.Permission);
     }
 
     [Fact]

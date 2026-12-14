@@ -16,10 +16,11 @@ using Pole.Validation;
 
 namespace Pole.Features.ResourceGroups.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Read)]
 public sealed record GetRuntimeCellsRequest(
     [FromRoute] string ResourceGroupId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetRuntimeCellsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetRuntimeCellsOutcome>, ITenantOperation;
 
 public union GetRuntimeCellsOutcome(IReadOnlyList<RuntimeCellDto>, ResourceGroupNotFound);
 

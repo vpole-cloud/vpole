@@ -13,6 +13,7 @@ open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
 open Pole.Features.Core.Multitenancy
 open Pole.Features.GitOps.Contracts
+open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Domain
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Clusters
@@ -22,10 +23,11 @@ open Pole.Mediator
 
 type GetPostgresClustersOutcome = PostgresClusterPage of PaginatedResponse<PostgresClusterDto>
 
+[<RequiresTenantPermission(PostgresPermissions.Read)>]
 type GetPostgresClustersRequest() =
     interface IMediatorRequest<GetPostgresClustersOutcome>
 
-    interface ITenantReadOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
     [<Pole.ASP.Helpers.FromTenantHeader>]

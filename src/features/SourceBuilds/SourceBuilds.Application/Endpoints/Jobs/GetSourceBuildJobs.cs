@@ -16,13 +16,14 @@ using Pole.Validation;
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Jobs;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Read)]
 public sealed record GetSourceBuildJobsRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? ConfigurationId = null,
     [FromQuery] string? WebServiceId = null,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 20
-) : IMediatorRequest<GetSourceBuildJobsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSourceBuildJobsOutcome>, ITenantOperation;
 
 public union GetSourceBuildJobsOutcome(PaginatedResponse<SourceBuildJobDto>);
 

@@ -52,13 +52,14 @@ public delegate Task<RetryResourceDeploymentOutcome> RetryResourceDeployment(
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
+[RequiresTenantPermission(ResourceDeploymentsPermissions.Write)]
 public sealed record RetryResourceDeploymentRequest(
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId,
     CurrentUser User,
     [FromQuery] long? ExpectedRevision = null,
     [FromQuery] string? ExpectedOperation = null
-) : IMediatorRequest<RetryResourceDeploymentOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RetryResourceDeploymentOutcome>, ITenantOperation;
 
 public sealed class RetryResourceDeploymentHandler(
     RunMongoOutcomeTransaction<RetryResourceDeploymentOutcome> runMongoTransaction,

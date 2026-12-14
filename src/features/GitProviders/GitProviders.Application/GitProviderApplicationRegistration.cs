@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitProviders.Application.Analysis;
 using Pole.Features.GitProviders.Application.Common;
@@ -30,6 +31,7 @@ public static class GitProviderApplicationRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddTenantPermissions(GitProvidersPermissions.Set);
         services.AddSingleton(new RealtimeTopic("git", RealtimeScope.Tenant));
         // The rest of this registration tolerates repeated calls; the audit catalog rejects duplicate actions.
         if (!services.Any(descriptor => descriptor.ServiceType == typeof(TenantAuditActions) &&

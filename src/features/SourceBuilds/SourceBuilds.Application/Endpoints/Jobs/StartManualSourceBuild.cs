@@ -24,11 +24,12 @@ using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappin
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Jobs;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Write)]
 public sealed record StartManualSourceBuildRequest(
     [FromRoute] string ConfigurationId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<StartManualSourceBuildOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<StartManualSourceBuildOutcome>, ITenantOperation;
 
 public union StartManualSourceBuildOutcome(
     SourceBuildJobDto,

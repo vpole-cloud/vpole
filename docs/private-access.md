@@ -10,6 +10,11 @@ the commands.
 
 1. A tenant Owner or Admin grants a current tenant member access to an exact resource deployment
    and provider endpoint. The grant contains no destination address or service credential.
+   Creating, revoking and listing all tenant grants require `pole/private-access.grants.manage`
+   (Admin, Owner); listing and reading one's own grants require `grants.read`, and issuing a
+   session requires `sessions.create` (all roles). Grant writes re-check `grants.manage` against
+   the live membership inside their transaction, and reading another member's grant requires it
+   too. A platform administrator has no tenant access without a membership.
 2. Pole reconciles one Access Gateway Deployment per `(tenant, deployment target)` that has an
    active, applicable grant. It uses the target's existing Kubernetes credentials to create a
    separate restricted namespace, identity Secret, default-deny policy, exact destination rules,

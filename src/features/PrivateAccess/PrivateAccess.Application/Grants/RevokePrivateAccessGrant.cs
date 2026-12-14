@@ -52,7 +52,8 @@ internal sealed class MongoRevokePrivateAccessGrant(
                 new LoadTenantMemberRequest(TenantId: tenantId, UserId: actorUserId),
                 session: transaction.Session,
                 cancellationToken: ct);
-            if (member is not TenantMemberSnapshot { Role: >= TenantMembershipRole.Admin })
+            if (member is not TenantMemberSnapshot snapshot ||
+                !PrivateAccessPermissions.Grants(snapshot, PrivateAccessPermissions.GrantsManage))
                 return transaction.Abort(
                     new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessManageRoleRequired()));
 

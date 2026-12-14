@@ -18,11 +18,12 @@ using static Pole.Features.ResourceConnections.Application.ResourceConnectionHtt
 
 namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceConnectionsPermissions.Delete)]
 public sealed record DeleteResourceConnectionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteResourceConnectionOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteResourceConnectionOutcome>, ITenantOperation;
 
 public sealed record DeleteResourceConnectionResponse(
     string Id,

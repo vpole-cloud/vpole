@@ -12,6 +12,7 @@ open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
 open Pole.Features.Core.Multitenancy
+open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.ManagedDatabases
 open Pole.Features.Postgres.Contracts
 open Pole.Mediator
@@ -19,11 +20,12 @@ open Pole.Validation
 
 type GetPostgresManagedDatabaseCandidatesOutcome = ManagedDatabaseCandidates of PostgresManagedDatabaseCandidate array
 
+[<RequiresTenantPermission(PostgresPermissions.Read)>]
 type GetPostgresManagedDatabaseCandidatesRequest =
     { [<FromQuery>] DeploymentTargetId: string
       [<FromTenantHeader>] TenantId: string }
     interface IMediatorRequest<GetPostgresManagedDatabaseCandidatesOutcome>
-    interface ITenantReadOperation with member this.TenantId = this.TenantId
+    interface ITenantOperation with member this.TenantId = this.TenantId
 
 type GetPostgresManagedDatabaseCandidatesValidator() as this =
     inherit AbstractValidator<GetPostgresManagedDatabaseCandidatesRequest>()

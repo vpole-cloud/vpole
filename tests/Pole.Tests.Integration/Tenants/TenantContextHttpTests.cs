@@ -24,6 +24,7 @@ using Pole.Features.Tenants.Domain;
 using Pole.Mediator;
 using Pole.Platform.Hosting;
 using Pole.Server.Extensions;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.Tenants;
@@ -44,6 +45,8 @@ public sealed class TenantContextHttpTests
         builder.Services.AddGitProvidersFeature(builder.Configuration);
         builder.Services.AddTenantsFeature();
         builder.Services.AddPoleMediator();
+        foreach (var permissions in ProductionFeatures.PermissionSets)
+            builder.Services.AddTenantPermissions(permissions);
         await using var app = builder.Build();
         app.MapApiEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
@@ -196,7 +199,7 @@ public sealed class TenantContextHttpTests
     }
 
     [Fact]
-    public async Task PlatformAdminStillNeedsSelectionButMaySelectAnUnjoinedTenant()
+    public async Task PlatformAdminStillNeedsSelectionAndCannotSelectAnUnjoinedTenant()
     {
         await using var app = await StartAsync(userId: "outsider", platformAdmin: true);
         using var client = app.GetTestClient();
@@ -204,7 +207,9 @@ public sealed class TenantContextHttpTests
             HttpStatusCode.BadRequest,
             (await client.GetAsync("/unlisted/redis?PageNumber=1&PageSize=10")).StatusCode);
         client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, TenantId);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/unlisted/redis?PageNumber=1&PageSize=10")).StatusCode);
+        var response = await client.GetAsync("/unlisted/redis?PageNumber=1&PageSize=10");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("tenant.authorization.membership-required", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]
@@ -317,6 +322,8 @@ public sealed class TenantContextHttpTests
         builder.Services.AddPoleHttpJson();
         builder.Services.AddTenantsFeature();
         builder.Services.AddPoleMediator();
+        foreach (var permissions in ProductionFeatures.PermissionSets)
+            builder.Services.AddTenantPermissions(permissions);
         builder.Services.AddAuthorization();
         var tenant = TenantFactory.Create("test") with
         {

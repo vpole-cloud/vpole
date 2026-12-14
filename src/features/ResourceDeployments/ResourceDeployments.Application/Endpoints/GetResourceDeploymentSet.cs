@@ -17,11 +17,12 @@ namespace Pole.Features.ResourceDeployments.Application.Endpoints;
 
 public union GetResourceDeploymentSetOutcome(PlacementSummaryDto[]);
 
+[RequiresTenantPermission(ResourceDeploymentsPermissions.Read)]
 public sealed record GetResourceDeploymentSetRequest(
     [FromQuery] string ResourceType,
     [FromQuery] string ResourceId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceDeploymentSetOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceDeploymentSetOutcome>, ITenantOperation;
 
 public sealed class GetResourceDeploymentSetValidator : AbstractValidator<GetResourceDeploymentSetRequest>
 {

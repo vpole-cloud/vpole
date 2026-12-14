@@ -23,11 +23,12 @@ public sealed record RepositorySourcePage(
 
 public union ListRepositorySourcesOutcome(RepositorySourcePage);
 
+[RequiresTenantPermission(GitOpsPermissions.Read)]
 public sealed record ListRepositorySourcesRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] int Page = 1,
     [FromQuery] int PageSize = 50
-) : IMediatorRequest<ListRepositorySourcesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListRepositorySourcesOutcome>, ITenantOperation;
 
 public sealed class ListRepositorySourcesValidator : AbstractValidator<ListRepositorySourcesRequest>
 {

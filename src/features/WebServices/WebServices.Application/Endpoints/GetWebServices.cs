@@ -88,7 +88,8 @@ public sealed class GetWebServicesHandler(
 
 public union GetWebServicesOutcome(PaginatedResponse<WebServiceDto>);
 
-public record GetWebServicesRequest : PaginatedRequest, IMediatorRequest<GetWebServicesOutcome>, ITenantReadOperation
+[RequiresTenantPermission(WebServicesPermissions.Read)]
+public record GetWebServicesRequest : PaginatedRequest, IMediatorRequest<GetWebServicesOutcome>, ITenantOperation
 {
     [FromQuery] public string? ResourceGroupId { get; init; }
     [FromQuery] public string? Search { get; init; }

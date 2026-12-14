@@ -21,11 +21,12 @@ using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappin
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Write)]
 public sealed record CreateSourceBuildConfigurationRequest(
     [FromBody] CreateSourceBuildConfigurationBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSourceBuildConfigurationOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<CreateSourceBuildConfigurationOutcome>, ITenantOperation;
 
 public sealed record CreateSourceBuildConfigurationBody(
     string TechnicalName,

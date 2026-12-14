@@ -171,8 +171,9 @@ Generic Secret mutation cannot bypass the owning PostgreSQL rotation policy.
 Final owner deletion releases its managed Secret in the same transaction as resource finalization.
 If no other consumer remains, Secrets removes the encrypted value and metadata. A Secret still bound
 to another consumer remains as an ordinary tenant Secret, with its other projections intact.
-Connection-string reads continue to require a tenant write role and resolve credentials through the
-owning PostgreSQL identity; callers never supply a native Kubernetes Secret name.
+Connection-string reads require `pole/postgres.credentials.read` and password rotation requires
+`pole/postgres.credentials.rotate`; both belong to Admin and Owner. They resolve credentials through
+the owning PostgreSQL identity; callers never supply a native Kubernetes Secret name.
 
 Creation, updates, password changes and deletion requests append one `pole/postgresql` audit
 record in their mutation transaction; GitOps runs record as their source and run. Each disclosed

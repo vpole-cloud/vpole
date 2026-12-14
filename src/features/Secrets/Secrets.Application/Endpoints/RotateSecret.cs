@@ -32,12 +32,13 @@ public sealed record RotateSecretBody(
     public override string ToString() => "RotateSecretBody([REDACTED])";
 }
 
+[RequiresTenantPermission(SecretsPermissions.Write)]
 public sealed record RotateSecretRequest(
     [FromRoute] string Id,
     [FromBody] RotateSecretBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RotateSecretOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RotateSecretOutcome>, ITenantOperation;
 
 public sealed class RotateSecretValidator : AbstractValidator<RotateSecretRequest>
 {

@@ -10,6 +10,7 @@ open Microsoft.Extensions.DependencyInjection.Extensions
 open Microsoft.Extensions.Options
 open Pole.Features.Backups.Contracts
 open Pole.Features.Postgres.Application.Backups
+open Pole.ASP.Helpers
 open Pole.Database
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Endpoints
@@ -32,6 +33,7 @@ open Hangfire
 type PostgresFeatureRegistration =
     [<System.Runtime.CompilerServices.Extension>]
     static member AddPostgresFeature(services: IServiceCollection, configuration: IConfiguration) =
+        services.AddTenantPermissions(PostgresPermissions.Set) |> ignore
         services.AddSingleton(PostgresAudit.Actions) |> ignore
         services.AddSingleton(RealtimeTopic("postgres", RealtimeScope.Tenant)) |> ignore
 

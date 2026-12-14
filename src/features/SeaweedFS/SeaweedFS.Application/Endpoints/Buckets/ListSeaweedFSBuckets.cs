@@ -24,10 +24,11 @@ public sealed record SeaweedFSBucketList(
 
 public union ListSeaweedFSBucketsOutcome(SeaweedFSBucketList, SeaweedFSNotFound);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Read)]
 public sealed record ListSeaweedFSBucketsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListSeaweedFSBucketsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListSeaweedFSBucketsOutcome>, ITenantOperation;
 
 public sealed class ListSeaweedFSBucketsValidator : AbstractValidator<ListSeaweedFSBucketsRequest>
 {

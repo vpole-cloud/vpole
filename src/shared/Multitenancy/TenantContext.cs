@@ -11,11 +11,11 @@ public enum TenantRole
     Owner = 3,
 }
 
+/// <summary>The caller's verified membership in the active tenant. Platform administration grants none.</summary>
 public sealed record TenantContext(
     string TenantId,
     string TenantName,
-    TenantRole Role,
-    bool IsPlatformAdmin
+    TenantRole Role
 );
 
 public interface ITenantContextAccessor
@@ -26,12 +26,4 @@ public interface ITenantContextAccessor
 public sealed class TenantContextAccessor : ITenantContextAccessor
 {
     public TenantContext? Current { get; set; }
-}
-
-public static class TenantRoleExtensions
-{
-    public static bool CanRead(this TenantRole role) => role >= TenantRole.Viewer;
-    public static bool CanWrite(this TenantRole role) => role >= TenantRole.Member;
-    public static bool CanManageMembers(this TenantRole role) => role >= TenantRole.Admin;
-    public static bool CanManageTenant(this TenantRole role) => role >= TenantRole.Owner;
 }

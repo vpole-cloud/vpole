@@ -175,11 +175,12 @@ public sealed class FinalizeRedisServiceDeletionConsumer(
     }
 }
 
+[RequiresTenantPermission(RedisServicesPermissions.Delete)]
 public sealed record DeleteRedisServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteRedisServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteRedisServiceOutcome>, ITenantOperation;
 
 public sealed record DeleteRedisServiceResponse(
     string Id,

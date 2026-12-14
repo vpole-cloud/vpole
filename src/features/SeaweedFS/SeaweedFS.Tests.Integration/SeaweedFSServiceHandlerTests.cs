@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Net;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
@@ -14,6 +15,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.SeaweedFS.Application;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Application.Services;
@@ -376,10 +378,15 @@ public sealed class SeaweedFSServiceHandlerTests(
     {
         var instance = await Case.SeedInstanceAsync();
         await Case.SetRoleAsync(role);
+        using var client = Case.CreateClient();
 
-        var outcome = await CredentialsAsync(instance.Id);
+        // The request pipeline enforces the declared permission before the handler runs.
+        using var response = await client.GetAsync(SeaweedFSTestCase.Route + instance.Id + "/credentials");
 
-        Assert.IsType(allowed ? typeof(SeaweedFSCredentialsDto) : typeof(SeaweedFSForbidden), outcome.Value);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == (allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden), body);
+        if (!allowed)
+            Assert.Contains(SeaweedFSPermissions.CredentialsRead, body, StringComparison.Ordinal);
         Assert.Equal(allowed ? 1 : 0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
 

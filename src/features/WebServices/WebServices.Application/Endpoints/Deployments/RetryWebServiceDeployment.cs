@@ -47,13 +47,14 @@ public static class RetryWebServiceDeployment
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record RetryWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromBody] RetryWebServiceDeploymentBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryWebServiceDeploymentOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RetryWebServiceDeploymentOutcome>, ITenantOperation;
 
 public sealed record RetryWebServiceDeploymentBody(
     long ExpectedDeploymentRevision,

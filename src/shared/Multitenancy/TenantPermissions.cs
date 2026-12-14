@@ -1,0 +1,150 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using System.Reflection;
+using System.Text.RegularExpressions;
+
+namespace Pole.Features.Core.Multitenancy;
+
+/// <summary>Where a permission can be granted. Every grant is currently tenant-wide.</summary>
+public enum TenantPermissionScope
+{
+    Tenant,
+    ResourceGroup,
+}
+
+/// <summary>
+///     A stable, feature-owned permission. <paramref name="DefaultRole" /> is the lowest built-in role that
+///     receives it; the built-in roles are the permission sets derived from these values.
+/// </summary>
+public sealed record TenantPermission(
+    string Id,
+    TenantPermissionScope Scope,
+    TenantRole DefaultRole
+)
+{
+    public bool IsGrantedTo(TenantRole role) => role >= DefaultRole;
+}
+
+/// <summary>The permissions one owner declares in its namespace, such as <c>pole/postgres</c>.</summary>
+public sealed record TenantPermissionSet(
+    string Namespace,
+    IReadOnlyList<TenantPermission> Permissions
+)
+{
+    /// <summary>
+    ///     For an owner's transactional fences that re-check a live role. Gives the same answer as the catalog.
+    /// </summary>
+    public bool Grants(TenantRole role, string permissionId) =>
+        Permissions.Any(permission => permission.Id == permissionId && permission.IsGrantedTo(role));
+}
+
+/// <summary>Declares the permission a tenant operation requires in its active tenant.</summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+public sealed class RequiresTenantPermissionAttribute(
+    string permissionId
+) : Attribute
+{
+    public string PermissionId { get; } = permissionId;
+}
+
+public static class TenantPermissionDeclarations
+{
+    private static readonly ConcurrentDictionary<Type, string?> Cache = new();
+
+    /// <summary>The permission declared by an operation type, or null when it declares none.</summary>
+    public static string? Of(Type operationType) => Cache.GetOrAdd(
+        operationType,
+        static type => type.GetCustomAttribute<RequiresTenantPermissionAttribute>(false)?.PermissionId);
+}
+
+/// <summary>The validated permissions of every feature and the built-in role sets derived from them.</summary>
+public sealed partial class TenantPermissionCatalog
+{
+    private readonly FrozenDictionary<string, TenantPermission> permissions;
+    private readonly FrozenDictionary<TenantRole, FrozenSet<string>> roles;
+
+    public TenantPermissionCatalog(IEnumerable<TenantPermissionSet> sets)
+    {
+        var errors = new List<string>();
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        var declared = new Dictionary<string, TenantPermission>(StringComparer.Ordinal);
+
+        foreach (var set in sets)
+        {
+            if (!NamespacePattern().IsMatch(set.Namespace))
+                errors.Add($"Permission namespace '{set.Namespace}' must look like 'owner/feature'.");
+            else if (!namespaces.Add(set.Namespace))
+                errors.Add($"Permission namespace '{set.Namespace}' is declared by more than one owner.");
+
+            if (set.Permissions.Count == 0)
+                errors.Add($"Permission namespace '{set.Namespace}' declares no permissions.");
+
+            foreach (var permission in set.Permissions)
+            {
+                if (!PermissionPattern().IsMatch(permission.Id))
+                    errors.Add($"Permission '{permission.Id}' must look like 'owner/feature.action'.");
+                else if (!permission.Id.StartsWith(set.Namespace + ".", StringComparison.Ordinal))
+                    errors.Add($"Permission '{permission.Id}' is outside its owner's namespace '{set.Namespace}'.");
+
+                if (!Enum.IsDefined(permission.Scope))
+                    errors.Add($"Permission '{permission.Id}' has an unknown scope.");
+                if (!Enum.IsDefined(permission.DefaultRole))
+                    errors.Add($"Permission '{permission.Id}' has an unknown default role.");
+
+                if (!declared.TryAdd(permission.Id, permission))
+                    errors.Add($"Permission '{permission.Id}' is declared more than once.");
+            }
+        }
+
+        if (errors.Count > 0)
+            throw new InvalidOperationException(
+                "The tenant permission catalog is invalid:" + Environment.NewLine + string.Join(
+                    Environment.NewLine,
+                    errors));
+
+        permissions = declared.ToFrozenDictionary(StringComparer.Ordinal);
+        roles = Enum.GetValues<TenantRole>()
+            .ToFrozenDictionary(
+                role => role,
+                role => permissions.Values
+                    .Where(permission => permission.IsGrantedTo(role))
+                    .Select(permission => permission.Id)
+                    .ToFrozenSet(StringComparer.Ordinal));
+    }
+
+    public IReadOnlyCollection<TenantPermission> Permissions => permissions.Values;
+
+    public bool Contains(string permissionId) => permissions.ContainsKey(permissionId);
+
+    /// <summary>Unknown permissions are granted to no role.</summary>
+    public bool Grants(TenantRole role, string permissionId) =>
+        roles.TryGetValue(role, out var granted) && granted.Contains(permissionId);
+
+    public IReadOnlySet<string> PermissionsOf(TenantRole role) =>
+        roles.TryGetValue(role, out var granted) ? granted : FrozenSet<string>.Empty;
+
+    [GeneratedRegex("^[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$")]
+    private static partial Regex NamespacePattern();
+
+    [GeneratedRegex("^[a-z][a-z0-9-]*/[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")]
+    private static partial Regex PermissionPattern();
+}
+
+/// <summary>Answers permission questions for the caller's resolved active tenant.</summary>
+public interface ITenantPermissionEvaluator
+{
+    /// <summary>False without a resolved active tenant or for an undeclared permission.</summary>
+    bool Has(string permissionId);
+}
+
+public sealed class TenantPermissionEvaluator(
+    ITenantContextAccessor tenantContextAccessor,
+    TenantPermissionCatalog catalog
+) : ITenantPermissionEvaluator
+{
+    public bool Has(string permissionId) =>
+        tenantContextAccessor.Current is { } context && catalog.Grants(context.Role, permissionId);
+}

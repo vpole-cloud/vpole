@@ -39,12 +39,13 @@ public static class RetryFunctionInvocation
     }
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Write)]
 public sealed record RetryFunctionInvocationRequest(
     [FromRoute] string Id,
     [FromRoute] string InvocationId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryFunctionInvocationOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RetryFunctionInvocationOutcome>, ITenantOperation;
 
 public sealed record RetryFunctionInvocationResponse(
     string InvocationId,

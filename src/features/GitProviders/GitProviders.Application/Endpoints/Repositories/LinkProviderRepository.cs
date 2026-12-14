@@ -20,13 +20,14 @@ using static Pole.Features.GitProviders.Application.Common.GitProviderHttpMappin
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Repositories;
 
+[RequiresTenantPermission(GitProvidersPermissions.Manage)]
 public sealed record LinkProviderRepositoryRequest(
     [FromRoute] string ConnectionId,
     [FromRoute] string RepositoryId,
     [FromTenantHeader] string TenantId,
     [FromBody] LinkSourceRepositoryRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<LinkProviderRepositoryOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<LinkProviderRepositoryOutcome>, ITenantOperation;
 
 public union LinkProviderRepositoryOutcome(
     SourceRepositoryDto,

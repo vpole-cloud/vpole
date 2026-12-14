@@ -65,12 +65,13 @@ public static class UpdateFunctionApp
     };
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Write)]
 public sealed record UpdateFunctionAppRequest(
     [FromRoute] string Id,
     [FromBody] UpdateFunctionAppRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateFunctionAppOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateFunctionAppOutcome>, ITenantOperation;
 
 public sealed record UpdateFunctionAppRequestBody(
     FunctionRevisionRequest Spec,

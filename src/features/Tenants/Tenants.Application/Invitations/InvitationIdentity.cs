@@ -29,8 +29,9 @@ internal static class InvitationIdentity
         TenantRole role)
     {
         var member = tenant.Members.FirstOrDefault(item => item.UserId == actor.Subject);
-        return member is not null && member.Role.CanManageMembers() &&
-            (role != TenantRole.Owner || member.Role.CanManageTenant());
+        var permissions = TenantsPermissions.Set;
+        return member is not null && permissions.Grants(member.Role, TenantsPermissions.MembersManage) &&
+            (role != TenantRole.Owner || permissions.Grants(member.Role, TenantsPermissions.OwnersManage));
     }
 }
 

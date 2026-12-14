@@ -25,12 +25,13 @@ public sealed record RunBackupBody(
     string IdempotencyKey
 );
 
+[RequiresTenantPermission(BackupsPermissions.Write)]
 public sealed record RunBackupRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromBody] RunBackupBody Body,
     CurrentUser User
-) : IMediatorRequest<RunBackupOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RunBackupOutcome>, ITenantOperation;
 
 public union RunBackupOutcome(
     BackupOperationDto,

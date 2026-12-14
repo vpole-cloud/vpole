@@ -36,6 +36,9 @@ A missing previously created resource is blocked. Current catalog policy and his
 scope admission, placement and root versions take transactional write fences before mutation or no-op.
 Root, quota, registration, placement, ownership, receipt and outbox changes commit together.
 
+Reads require `pole/redis.read` (Viewer). Create and update require `pole/redis.write`; delete
+requires `pole/redis.delete` (both Member).
+
 Read DTOs expose GitOps ownership. The UI disables configuration edits and deletion for owned
 resources; persistence guards enforce the same restriction. Deployment retries remain available.
 

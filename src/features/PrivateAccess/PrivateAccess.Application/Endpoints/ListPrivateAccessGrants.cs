@@ -14,10 +14,11 @@ using Pole.Mediator;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+[RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record ListPrivateAccessGrantsRequest(
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<ListPrivateAccessGrantsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListPrivateAccessGrantsOutcome>, ITenantOperation;
 
 public sealed record PrivateAccessGrantList(
     IReadOnlyList<PrivateAccessGrantDto> Items

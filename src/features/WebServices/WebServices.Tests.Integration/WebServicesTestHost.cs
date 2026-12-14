@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.ASP.Helpers;
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,11 +28,12 @@ internal static class WebServicesTestHost
         services.AddSingleton<ITenantContextAccessor>(
             new TenantContextAccessor
             {
-                Current = new TenantContext(TestPlatformDefaults.TenantId, "Test tenant", TenantRole.Member, false),
+                Current = new TenantContext(TestPlatformDefaults.TenantId, "Test tenant", TenantRole.Member),
             });
         services.AddScoped<IMediator, Mediator.Mediator>();
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(TenantAuthorizationBehavior<,>));
+        services.AddTenantPermissions(WebServicesPermissions.Set);
         services.AddScoped<IValidator<CreateWebServiceRequest>, CreateWebServiceRequestValidator>();
         services
             .AddScoped<IMediatorOutcomeHandler<CreateWebServiceRequest, CreateWebServiceOutcome>,

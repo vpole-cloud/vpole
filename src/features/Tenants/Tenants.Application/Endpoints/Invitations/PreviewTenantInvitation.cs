@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Mediator;
@@ -15,7 +16,7 @@ namespace Pole.Features.Tenants.Application.Endpoints.Invitations;
 
 public sealed record PreviewTenantInvitationRequest(
     [FromBody] InvitationTokenBody Body
-) : IMediatorRequest<PreviewTenantInvitationOutcome>;
+) : IMediatorRequest<PreviewTenantInvitationOutcome>, IPublicOperation;
 
 public union PreviewTenantInvitationOutcome(InvitationPreviewDto, InvitationUnavailable);
 

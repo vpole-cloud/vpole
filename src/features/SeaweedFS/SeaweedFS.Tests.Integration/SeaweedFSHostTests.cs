@@ -10,6 +10,7 @@ using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.SeaweedFS.Application;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -83,7 +84,7 @@ public sealed class SeaweedFSHostTests(
     }
 
     [Fact]
-    public async Task Admin_credentials_require_current_admin_membership_and_reveals_are_audited_without_values()
+    public async Task Credentials_require_current_admin_membership_and_reveals_are_audited_without_values()
     {
         using var client = Case.CreateClient();
         using var created = await client.PostAsJsonAsync(Route, Case.CreateBody(), Json);
@@ -129,8 +130,15 @@ public sealed class SeaweedFSHostTests(
             Json);
         Assert.True(bucketCreated.StatusCode == HttpStatusCode.OK, await bucketCreated.Content.ReadAsStringAsync());
         var bucket = (await bucketCreated.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!;
-        using var bucketCredentials
-            = await client.GetAsync(Route + service.SeaweedFSId + "/buckets/" + bucket.Id + "/credentials");
+        var bucketCredentialsRoute = Route + service.SeaweedFSId + "/buckets/" + bucket.Id + "/credentials";
+        using var deniedBucketMember = await client.GetAsync(bucketCredentialsRoute);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedBucketMember.StatusCode);
+        Assert.Contains(
+            SeaweedFSPermissions.CredentialsRead,
+            await deniedBucketMember.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+        await Case.SetRoleAsync(TenantRole.Admin);
+        using var bucketCredentials = await client.GetAsync(bucketCredentialsRoute);
         Assert.True(
             bucketCredentials.StatusCode == HttpStatusCode.OK,
             await bucketCredentials.Content.ReadAsStringAsync());

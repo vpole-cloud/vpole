@@ -60,6 +60,7 @@ public sealed record AdoptionCandidatePage(
     bool HasMore
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Read)]
 public sealed record ListAdoptionCandidatesRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
@@ -71,7 +72,7 @@ public sealed record ListAdoptionCandidatesRequest(
     [FromQuery] string? ConsumerName = null,
     [FromQuery] int Page = 1,
     [FromQuery] int PageSize = 50
-) : IMediatorRequest<ListAdoptionCandidatesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListAdoptionCandidatesOutcome>, ITenantOperation;
 
 public sealed record AdoptionCandidateSearchUnsupported;
 

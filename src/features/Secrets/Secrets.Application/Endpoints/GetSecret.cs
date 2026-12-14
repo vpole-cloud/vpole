@@ -18,10 +18,11 @@ namespace Pole.Features.Secrets.Application.Endpoints;
 
 public union GetSecretOutcome(SecretMetadata, SecretMissing);
 
+[RequiresTenantPermission(SecretsPermissions.Read)]
 public sealed record GetSecretRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSecretOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSecretOutcome>, ITenantOperation;
 
 public sealed class GetSecretValidator : AbstractValidator<GetSecretRequest>
 {

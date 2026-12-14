@@ -14,11 +14,12 @@ using Pole.Validation;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+[RequiresTenantPermission(PrivateAccessPermissions.GrantsManage)]
 public sealed record RevokePrivateAccessGrantRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RevokePrivateAccessGrantOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RevokePrivateAccessGrantOutcome>, ITenantOperation;
 
 public union RevokePrivateAccessGrantOutcome(
     PrivateAccessGrantRevoked,

@@ -38,10 +38,11 @@ public static class CreateResourceNameEndpoint
     }
 }
 
+[RequiresTenantPermission(FeatureNamePermissions.Write)]
 public sealed record CreateResourceNameRequest(
     [FromBody] ResourceNameDetailsDto Body,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<CreateResourceNameOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateResourceNameOutcome>, ITenantOperation;
 
 public union CreateResourceNameOutcome(ResourceNameDto, ResourceNameNameAlreadyExists);
 

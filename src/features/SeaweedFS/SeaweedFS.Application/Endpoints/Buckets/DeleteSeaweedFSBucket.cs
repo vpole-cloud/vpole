@@ -21,13 +21,14 @@ public union DeleteSeaweedFSBucketOutcome(
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Delete)]
 public sealed record DeleteSeaweedFSBucketRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromQuery] long ExpectedRevision,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteSeaweedFSBucketOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteSeaweedFSBucketOutcome>, ITenantOperation;
 
 public sealed class DeleteSeaweedFSBucketValidator : AbstractValidator<DeleteSeaweedFSBucketRequest>
 {

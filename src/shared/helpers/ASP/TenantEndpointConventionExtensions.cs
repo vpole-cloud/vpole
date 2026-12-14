@@ -3,7 +3,9 @@
 
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Core.Multitenancy;
+using Pole.Mediator;
 
 namespace Pole.ASP.Helpers;
 
@@ -19,7 +21,10 @@ public static class TenantEndpointConventionExtensions
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new TenantEndpointMetadata(ActiveTenantRequirement.None));
 
-    /// <summary>Fails endpoint construction when a tenant request lacks required context.</summary>
+    /// <summary>
+    ///     Fails endpoint construction when a Mediator request lacks exactly one access classification, a tenant
+    ///     operation lacks its permission or required context, or a permission is missing from the catalog.
+    /// </summary>
     public static TBuilder ValidateTenantContextDeclarations<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder
     {
@@ -28,6 +33,16 @@ public static class TenantEndpointConventionExtensions
             var method = endpoint.Metadata.OfType<MethodInfo>().LastOrDefault();
             if (method is null)
                 return;
+
+            var catalog = endpoint.ApplicationServices.GetService<TenantPermissionCatalog>();
+            foreach (var operation in method.GetParameters()
+                         .Select(parameter => parameter.ParameterType)
+                         .Where(IsMediatorRequest))
+            {
+                var error = OperationAccess.Validate(operation, catalog);
+                if (error is not null)
+                    throw new InvalidOperationException($"Endpoint '{endpoint.DisplayName}': {error}");
+            }
 
             var requiresTenant = method.GetParameters()
                 .Any(parameter => typeof(ITenantOperation).IsAssignableFrom(parameter.ParameterType));
@@ -41,4 +56,8 @@ public static class TenantEndpointConventionExtensions
         });
         return builder;
     }
+
+    private static bool IsMediatorRequest(Type type) => type.GetInterfaces()
+        .Any(candidate => candidate.IsGenericType &&
+            candidate.GetGenericTypeDefinition() == typeof(IMediatorRequest<>));
 }

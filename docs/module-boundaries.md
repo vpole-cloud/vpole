@@ -156,12 +156,13 @@ can stop execution with its own rejection type without changing a request handle
 
 Request validation stops the pipeline with `RequestValidationRejected`, which retains structured
 field errors without depending on a generic failure hierarchy. Base tenant authorization emits `TenantPlatformAdminRequired` for platform administration,
-`TenantRoleRequired` for insufficient membership roles, and `TenantContextRequired` or
-`TenantContextMismatch` when an active operation lacks or disagrees with its resolved context;
-its missing-tenant case reuses `RequestValidationRejected`. The feature-owned
-tenant-member authorization behavior emits feature-owned authentication, identity, tenant,
-membership, and member-not-found rejections, and reuses `TenantRoleRequired` for its Viewer, Admin,
-and Owner requirements.
+`TenantPermissionRequired` when the caller's role lacks the operation's declared permission,
+`OperationAccessUndeclared` for an operation without exactly one access classification or a tenant
+operation without a permission, and `TenantContextRequired` or `TenantContextMismatch` when an
+active operation lacks or disagrees with its resolved context; its missing-tenant case reuses
+`RequestValidationRejected`. The feature-owned tenant-member authorization behavior emits
+feature-owned authentication, identity, tenant, membership, and member-not-found rejections, and
+reuses `TenantPermissionRequired` for the `pole/tenants` member and Owner permissions.
 
 New rejection reasons require an explicit transport mapping. The HTTP adapter resolves the existing
 `IHttpProblemMapper` from the active request when its deferred result executes. This lets a plugin

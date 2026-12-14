@@ -13,6 +13,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="PostgresPermissions.fs"/>
         <Compile Include="Common\PostgresSettings.fs"/>
         <Compile Include="Common\PostgresQuotaProfile.fs"/>
         <Compile Include="Common\PostgresClusterDto.fs"/>

@@ -37,8 +37,9 @@ public static class GetFunctionApps
     }
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Read)]
 public sealed record GetFunctionAppsRequest
-    : PaginatedRequest, IMediatorRequest<GetFunctionAppsOutcome>, ITenantReadOperation
+    : PaginatedRequest, IMediatorRequest<GetFunctionAppsOutcome>, ITenantOperation
 {
     [FromQuery] public string? Search { get; init; }
     [FromQuery] public string? ResourceGroupId { get; init; }

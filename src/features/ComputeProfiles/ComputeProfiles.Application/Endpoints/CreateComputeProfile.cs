@@ -13,6 +13,7 @@ using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Validation;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Mediator;
 using static Pole.Features.ComputeProfiles.Application.Common.ComputeProfileHttpMappings;
@@ -47,7 +48,7 @@ public sealed record CreateComputeProfileRequestBody(
 public sealed record CreateComputeProfileRequest(
     [FromBody] CreateComputeProfileRequestBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateComputeProfileOutcome>;
+) : IMediatorRequest<CreateComputeProfileOutcome>, IPlatformOperation;
 
 public union CreateComputeProfileOutcome(
     ComputeProfileDto,

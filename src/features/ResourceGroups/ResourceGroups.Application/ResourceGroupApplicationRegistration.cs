@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Realtime.Contracts;
@@ -45,6 +46,7 @@ public static class ResourceGroupApplicationRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddTenantPermissions(ResourceGroupsPermissions.Set);
         services.AddResourceGroupHttpMappings();
         services.AddSingleton(new RealtimeTopic("resource-groups", RealtimeScope.Tenant));
         services.AddSingleton(new RealtimeTopic("workspace-inventory", RealtimeScope.Tenant));

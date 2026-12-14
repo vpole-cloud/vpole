@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Realtime.Contracts;
@@ -31,6 +32,7 @@ public static class ResourceConnectionsFeature
 {
     public static IServiceCollection AddResourceConnectionsFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(ResourceConnectionsPermissions.Set);
         services.AddSingleton(new RealtimeTopic("resource-connections", RealtimeScope.Tenant));
         services.AddSingleton(ResourceConnectionAudit.Actions);
         services.TryAddSingleton(provider => provider

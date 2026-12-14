@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Quotas.Contracts;
@@ -31,6 +32,7 @@ public static class WebServicesFeatureRegistration
 {
     public static IServiceCollection AddWebServicesFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(WebServicesPermissions.Set);
         services.AddSingleton(
             new SecretDeclarationConsumer(
                 "WebService",

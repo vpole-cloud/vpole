@@ -25,11 +25,12 @@ public union DeleteSecretOutcome(
     SecretReferenceRejected,
     SecretGitOwned);
 
+[RequiresTenantPermission(SecretsPermissions.Delete)]
 public sealed record DeleteSecretRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteSecretOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteSecretOutcome>, ITenantOperation;
 
 public sealed class DeleteSecretValidator : AbstractValidator<DeleteSecretRequest>
 {

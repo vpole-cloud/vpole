@@ -451,11 +451,12 @@ public sealed class CreateWebServiceHandler(
     );
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record CreateWebServiceRequest(
     [FromBody] CreateWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateWebServiceOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateWebServiceOutcome>, ITenantOperation;
 
 public sealed record CreateWebServiceRequestBody(
     string Name,

@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.SeaweedFS.Application;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -270,16 +272,22 @@ public sealed class SeaweedFSBucketHandlerTests(
     [Theory]
     [InlineData(TenantRole.Owner, true)]
     [InlineData(TenantRole.Admin, true)]
-    [InlineData(TenantRole.Member, true)]
+    [InlineData(TenantRole.Member, false)]
     [InlineData(TenantRole.Viewer, false)]
-    public async Task Bucket_credential_requires_a_member_and_audits_only_a_reveal(TenantRole role, bool allowed)
+    public async Task Bucket_credential_requires_an_admin_and_audits_only_a_reveal(TenantRole role, bool allowed)
     {
         var bucket = await SeedAsync();
         await Case.SetRoleAsync(role);
+        using var client = Case.CreateClient();
 
-        var outcome = await CredentialsAsync(bucket.SeaweedFSId, bucket.Id);
+        // The request pipeline enforces the declared permission before the handler runs.
+        using var response = await client.GetAsync(
+            SeaweedFSTestCase.Route + bucket.SeaweedFSId + "/buckets/" + bucket.Id + "/credentials");
 
-        Assert.IsType(allowed ? typeof(SeaweedFSCredentialsDto) : typeof(SeaweedFSForbidden), outcome.Value);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == (allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden), body);
+        if (!allowed)
+            Assert.Contains(SeaweedFSPermissions.CredentialsRead, body, StringComparison.Ordinal);
         Assert.Equal(allowed ? 1 : 0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
 

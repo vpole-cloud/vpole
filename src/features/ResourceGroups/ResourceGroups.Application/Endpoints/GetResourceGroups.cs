@@ -42,7 +42,8 @@ public static class GetResourceGroups
     }
 }
 
-public record GetResourceGroupsRequest : IMediatorRequest<GetResourceGroupsOutcome>, ITenantReadOperation
+[RequiresTenantPermission(ResourceGroupsPermissions.Read)]
+public record GetResourceGroupsRequest : IMediatorRequest<GetResourceGroupsOutcome>, ITenantOperation
 {
     [FromQuery] [DefaultValue(1)] public int PageNumber { get; init; } = 1;
     [FromQuery] [DefaultValue(10)] public int PageSize { get; init; } = 10;

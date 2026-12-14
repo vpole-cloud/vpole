@@ -26,12 +26,13 @@ public union UpdateSeaweedFSServiceOutcome(
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Write)]
 public sealed record UpdateSeaweedFSServiceRequest(
     [FromRoute] string Id,
     [FromBody] UpdateSeaweedFSServiceBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateSeaweedFSServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateSeaweedFSServiceOutcome>, ITenantOperation;
 
 public sealed class UpdateSeaweedFSServiceValidator : AbstractValidator<UpdateSeaweedFSServiceRequest>
 {

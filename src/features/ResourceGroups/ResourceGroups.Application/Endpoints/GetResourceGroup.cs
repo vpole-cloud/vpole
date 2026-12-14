@@ -42,10 +42,11 @@ public static class GetResourceGroup
     }
 }
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Read)]
 public sealed record GetResourceGroupRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceGroupOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceGroupOutcome>, ITenantOperation;
 
 public union GetResourceGroupOutcome(ResourceGroupDto, ResourceGroupNotFound);
 

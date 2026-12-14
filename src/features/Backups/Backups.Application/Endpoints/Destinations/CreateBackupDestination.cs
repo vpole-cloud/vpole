@@ -43,11 +43,12 @@ public sealed record CreateBackupDestinationBody(
         SecretAccessKeyKey);
 }
 
+[RequiresTenantPermission(BackupsPermissions.Write)]
 public sealed record CreateBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
     [FromBody] CreateBackupDestinationBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantOperation;
 
 public union CreateBackupDestinationOutcome(
     BackupDestinationDto,

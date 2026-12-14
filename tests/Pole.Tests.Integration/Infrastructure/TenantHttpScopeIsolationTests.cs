@@ -16,7 +16,7 @@ public sealed class TenantHttpScopeIsolationTests(
 ) : ApiIntegrationTestBase(fixture)
 {
     [Fact]
-    public async Task PlatformAdminReadsAnUnjoinedTenantOnlyWhenItIsSelected()
+    public async Task PlatformAdminCannotReadAnUnjoinedTenantEvenWhenItIsSelected()
     {
         var other = IntegrationTestScope.Create(Fixture);
         await other.SeedAsync();
@@ -31,7 +31,8 @@ public sealed class TenantHttpScopeIsolationTests(
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
         Client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, other.TenantId);
         using var selected = await Client.GetAsync(route);
-        Assert.Equal(HttpStatusCode.OK, selected.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, selected.StatusCode);
+        Assert.Contains("tenant.authorization.membership-required", await selected.Content.ReadAsStringAsync());
     }
 
     [Fact]

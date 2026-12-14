@@ -15,6 +15,7 @@ using Pole.Validation;
 
 namespace Pole.Features.ResourceDeployments.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceDeploymentsPermissions.LogsRead)]
 public sealed record GetResourceDeploymentRuntimeLogsRequest(
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId,
@@ -24,7 +25,7 @@ public sealed record GetResourceDeploymentRuntimeLogsRequest(
     [FromQuery] bool Follow = false,
     [FromQuery] bool Previous = false,
     [FromQuery] int TailLines = 100
-) : IMediatorRequest<GetResourceDeploymentRuntimeLogsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceDeploymentRuntimeLogsOutcome>, ITenantOperation;
 
 public union GetResourceDeploymentRuntimeLogsOutcome(
     PreparedRuntimeLogSession,

@@ -56,7 +56,7 @@ public sealed record UpdateWebServiceImageTagRequest(
     [FromHeader(Name = "Authorization")] string? Authorization = null,
     [FromClaim(Claims.UserId)] ClaimValue<string?> ActorUserId = default,
     [FromClaim(Claims.Email)] ClaimValue<string?> ActorEmail = default
-) : IMediatorRequest<UpdateWebServiceImageTagOutcome>;
+) : IMediatorRequest<UpdateWebServiceImageTagOutcome>, ICredentialOperation;
 
 public sealed record UpdateWebServiceImageTagRequestBody(
     string Tag,
@@ -85,6 +85,7 @@ public sealed class UpdateWebServiceImageTagHandler(
     RunMongoOutcomeTransaction<UpdateWebServiceImageTagOutcome> runMongoTransaction,
     AppendTenantAuditRecord appendAuditRecord,
     ITenantContextAccessor tenantContextAccessor,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
     TimeProvider timeProvider
@@ -227,7 +228,7 @@ public sealed class UpdateWebServiceImageTagHandler(
         if (tenantContext is null)
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagUnauthorized());
 
-        if (!tenantContext.IsPlatformAdmin && !tenantContext.Role.CanWrite())
+        if (!permissions.Has(WebServicesPermissions.Write))
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagForbidden());
 
         // A tenant context without a user identity cannot be attributed in the audit log.

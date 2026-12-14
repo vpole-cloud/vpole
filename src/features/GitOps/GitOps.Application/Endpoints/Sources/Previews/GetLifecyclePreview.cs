@@ -17,13 +17,14 @@ using Pole.Validation;
 
 namespace Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
 
+[RequiresTenantPermission(GitOpsPermissions.Read)]
 public sealed record GetLifecyclePreviewRequest(
     [FromRoute] string Id,
     [FromRoute] string PreviewId,
     [FromTenantHeader] string TenantId,
     [FromQuery] int Page = 1,
     [FromQuery] int PageSize = 100
-) : IMediatorRequest<GetLifecyclePreviewOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetLifecyclePreviewOutcome>, ITenantOperation;
 
 public union GetLifecyclePreviewOutcome(
     LifecyclePreviewView,

@@ -44,8 +44,13 @@ additional-scope deletion while a Secret remains, including an unbound Secret.
 ## API and authorization
 
 All routes are under `/api/v1/secrets`, require authentication and `X-Pole-Tenant-ID`, and use the
-standard tenant Mediator authorization pipeline. Viewer can read; Member or higher can mutate.
-Platform admins must still select a tenant. Reads expose metadata/key names, never plaintext,
+standard tenant Mediator authorization pipeline. Reads require `pole/secrets.read` (Viewer);
+create, update, bind and unbind require `pole/secrets.write` and deletion `pole/secrets.delete`
+(Member). Binding a provider-managed Secret, such as a database or bucket credential, to another
+consumer additionally requires `pole/secrets.managed-bindings.write` (Admin, Owner). The bind
+transaction re-reads the Secret's management state and refuses with 403
+`tenant.authorization.permission-required` naming that permission. A platform administrator has
+no tenant access without a membership. Reads expose metadata/key names, never plaintext,
 ciphertext, wrapped keys or encrypted version documents.
 
 | Method | Route                        | Behavior                                                                           |
@@ -215,8 +220,9 @@ credential purpose, not an arbitrary Secret ID. The unique identity is tenant, r
 and purpose. A workload can own several independent Secrets, each with its own versions, protected owner
 binding and projections. The purpose is a stable ASCII identifier (`admin`, `bucket:<stable-bucket-id>`)
 and is distinct from the Secret's free-text purpose description. PostgreSQL uses `credentials` explicitly;
-its read, rotate, adoption, projection and release operations select only that purpose. PostgreSQL retains
-the existing role controls on its connection-string operation.
+its read, rotate, adoption, projection and release operations select only that purpose. Reading the
+connection string or rotating the password requires `pole/postgres.credentials.read` or
+`pole/postgres.credentials.rotate` (Admin, Owner).
 
 `Secret.Management` is required aggregate state. `SecretFactory.Create` constructs an unmanaged Secret;
 `CreateManaged` constructs provider ownership together with its binding. `KubernetesSecretType` describes

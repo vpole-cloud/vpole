@@ -49,13 +49,14 @@ public static class AddWebServiceDeploymentHostname
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record AddWebServiceDeploymentHostnameRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromBody] AddWebServiceDeploymentHostnameBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantOperation;
 
 public sealed record AddWebServiceDeploymentHostnameBody(
     string TenantDomainZoneId,

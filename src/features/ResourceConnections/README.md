@@ -65,8 +65,10 @@ and actual placements are resolved from provider-owned contracts rather than cli
 ## API
 
 All routes are under `/api/v1/resource-connections` and require the active tenant header
-`X-Pole-Tenant-ID` and normal bearer authentication. Owner, Admin, and Member can create or delete;
-Viewer can read. A foreign-tenant connection is not visible.
+`X-Pole-Tenant-ID` and normal bearer authentication. Creating requires
+`pole/resource-connections.write` and deleting `pole/resource-connections.delete` (Member and
+above); reads require `pole/resource-connections.read` (Viewer and above). A foreign-tenant
+connection is not visible.
 
 | Method and path                                  | Behavior                                                                                                                                                                                                         |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

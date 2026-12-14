@@ -15,12 +15,13 @@ using Pole.Validation;
 
 namespace Pole.Features.GitOps.Application.Endpoints.Sources;
 
+[RequiresTenantPermission(GitOpsPermissions.Read)]
 public sealed record ListRepositoryRunsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromQuery] int Page = 1,
     [FromQuery] int PageSize = 50
-) : IMediatorRequest<ListRepositoryRunsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListRepositoryRunsOutcome>, ITenantOperation;
 
 public union ListRepositoryRunsOutcome(RepositoryRunPage, GitSourceNotFound);
 

@@ -22,6 +22,7 @@ public static class DeploymentTargetsFeatureRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddTenantPermissions(DeploymentTargetsPermissions.Set);
         services.AddHttpProblemMappings(DeploymentTargetContractHttpMappings.All);
         services.TryAddSingleton(TimeProvider.System);
         services.AddDeploymentTargetPersistence();

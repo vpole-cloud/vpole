@@ -18,8 +18,9 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceConnectionsPermissions.Read)]
 public sealed record GetResourceConnectionsRequest
-    : IMediatorRequest<GetResourceConnectionsOutcome>, ITenantReadOperation
+    : IMediatorRequest<GetResourceConnectionsOutcome>, ITenantOperation
 {
     [FromQuery] public int PageNumber { get; init; } = 1;
     [FromQuery] public int PageSize { get; init; } = 10;

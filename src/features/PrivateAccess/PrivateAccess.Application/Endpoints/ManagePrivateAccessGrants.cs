@@ -8,24 +8,22 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Application.Grants;
-using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+[RequiresTenantPermission(PrivateAccessPermissions.GrantsManage)]
 public sealed record ManagePrivateAccessGrantsRequest(
-    [FromTenantHeader] string TenantId,
-    [FromClaim(Claims.UserId)] ClaimValue ActorUserId
-) : IMediatorRequest<ManagePrivateAccessGrantsOutcome>, ITenantReadOperation;
+    [FromTenantHeader] string TenantId
+) : IMediatorRequest<ManagePrivateAccessGrantsOutcome>, ITenantOperation;
 
 public sealed record ManagedPrivateAccessGrantList(
     IReadOnlyList<PrivateAccessGrantDto> Items
 );
 
-public union ManagePrivateAccessGrantsOutcome(ManagedPrivateAccessGrantList, PrivateAccessManageRoleRequired);
+public union ManagePrivateAccessGrantsOutcome(ManagedPrivateAccessGrantList);
 
 public sealed class ManagePrivateAccessGrantsHandler(
-    LoadTenantMember loadTenantMember,
     LoadTenantPrivateAccessGrants loadGrants
 ) : IMediatorOutcomeHandler<ManagePrivateAccessGrantsRequest, ManagePrivateAccessGrantsOutcome>
 {
@@ -33,14 +31,6 @@ public sealed class ManagePrivateAccessGrantsHandler(
         ManagePrivateAccessGrantsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var actor = request.ActorUserId.Value;
-        if (await loadTenantMember(
-                new LoadTenantMemberRequest(TenantId: request.TenantId, UserId: actor),
-                cancellationToken: cancellationToken) is not TenantMemberSnapshot
-            {
-                Role: >= TenantMembershipRole.Admin,
-            })
-            return new PrivateAccessManageRoleRequired();
         var grants = await loadGrants(request.TenantId, cancellationToken);
         return new ManagedPrivateAccessGrantList(grants.Select(item => item.ToDto()).ToArray());
     }
@@ -60,7 +50,6 @@ public static class ManagePrivateAccessGrantsEndpoint
                     (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                     {
                         ManagedPrivateAccessGrantList list => Results.Ok(list.Items),
-                        PrivateAccessManageRoleRequired error => PrivateAccessHttpProblemMappings.Map(error),
                     }))
             .WithName("ManagePrivateAccessGrants")
             .Produces<IReadOnlyList<PrivateAccessGrantDto>>();

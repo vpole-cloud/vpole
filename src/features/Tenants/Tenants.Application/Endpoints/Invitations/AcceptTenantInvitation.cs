@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Mediator;
@@ -45,7 +46,7 @@ public sealed record AcceptTenantInvitationRequest(
     [FromClaim("email_verified")] ClaimValue<string?> EmailVerified,
     [FromClaim("given_name")] ClaimValue<string?> FirstName,
     [FromClaim("family_name")] ClaimValue<string?> LastName
-) : IMediatorRequest<AcceptTenantInvitationHttpOutcome>
+) : IMediatorRequest<AcceptTenantInvitationHttpOutcome>, ISelfServiceOperation
 {
     public InvitationRecipient Recipient =>
         new(

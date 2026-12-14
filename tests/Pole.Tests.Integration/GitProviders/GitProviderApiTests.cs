@@ -227,9 +227,9 @@ public sealed class GitProviderApiTests(
     }
 
     [Fact]
-    public async Task Install_RequiresTenantMemberOrHigher()
+    public async Task Install_RequiresTenantAdminOrHigher()
     {
-        await SetCurrentUserRoleAsync(TenantRole.Viewer);
+        await SetCurrentUserRoleAsync(TenantRole.Member);
 
         var forbidden = await Client.PostAsJsonAsync(
             "/api/v1/git-provider-connections/github/install",
@@ -237,7 +237,7 @@ public sealed class GitProviderApiTests(
 
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
-        await SetCurrentUserRoleAsync(TenantRole.Member);
+        await SetCurrentUserRoleAsync(TenantRole.Admin);
         var allowed = await Client.PostAsJsonAsync(
             "/api/v1/git-provider-connections/github/install",
             new { TechnicalName = "github-test" });

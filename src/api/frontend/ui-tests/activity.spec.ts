@@ -94,8 +94,8 @@ test('a refused tenant view explains who can read it', async ({ page, api }) => 
   memberOf(api, alpha)
   noResourceGroups(api)
   api.problem('GET', history, 403, {
-    detail: 'The Admin tenant role or higher is required.',
-    code: 'tenant.authorization.role-required',
+    detail: 'Your role in the active tenant does not allow this action.',
+    code: 'tenant.authorization.permission-required',
   })
 
   await page.goto(view)

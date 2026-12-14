@@ -16,11 +16,12 @@ using static Pole.Features.GitProviders.Application.Common.GitProviderHttpMappin
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Connections;
 
+[RequiresTenantPermission(GitProvidersPermissions.Manage)]
 public sealed record DeleteGitProviderConnectionRequest(
     [FromRoute] string ConnectionId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteGitProviderConnectionOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteGitProviderConnectionOutcome>, ITenantOperation;
 
 public union DeleteGitProviderConnectionOutcome(
     string,

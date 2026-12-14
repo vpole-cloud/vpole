@@ -16,10 +16,11 @@ using static Pole.Features.ResourceConnections.Application.ResourceConnectionHtt
 
 namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceConnectionsPermissions.Read)]
 public sealed record GetResourceConnectionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceConnectionOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceConnectionOutcome>, ITenantOperation;
 
 public sealed record ResourceConnectionNotFound(
     string Id

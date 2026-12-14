@@ -87,12 +87,13 @@ public union UpdateRedisServiceOutcome(
     ResourceDeploymentMutationError,
     QuotaExecutionError);
 
+[RequiresTenantPermission(RedisServicesPermissions.Write)]
 public sealed record UpdateRedisServiceRequest(
     [FromRoute] string Id,
     [FromBody] UpdateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateRedisServiceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateRedisServiceOutcome>, ITenantOperation;
 
 public sealed record UpdateRedisServiceRequestBody(
     RedisSpecDto Spec,

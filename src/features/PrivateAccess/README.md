@@ -6,20 +6,22 @@ server-owned endpoint IDs and service names through `IResourceConnectionDestinat
 
 ## Control-plane API
 
-Tenant routes require an authenticated user and `X-Pole-Tenant-ID`. The platform
-status route requires a platform administrator and takes the tenant ID from its path;
-it does not require an active tenant or tenant header.
+Tenant routes require an authenticated user, `X-Pole-Tenant-ID` and the listed permission in
+that tenant. `grants.read` and `sessions.create` belong to every role; `grants.manage` belongs to
+Admin and Owner. Platform administrators have no tenant access without a membership. The platform
+status route requires a platform administrator and takes the tenant ID from its path; it does not
+require an active tenant or tenant header.
 
-| Route                                                                          | Access                                       | Result                                                                                                              |
-| ------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/v1/private-access/grants`                                           | Current tenant Owner or Admin                | Creates a grant for a current tenant member                                                                         |
-| `GET /api/v1/private-access/grants`                                            | Current member                               | Lists the caller's active grants                                                                                    |
-| `GET /api/v1/private-access/grants/manage`                                     | Current tenant Owner or Admin                | Lists tenant grants, including expired and revoked grants                                                           |
-| `GET /api/v1/private-access/grants/{id}`                                       | Subject or current tenant Owner or Admin     | Gets grant metadata                                                                                                 |
-| `DELETE /api/v1/private-access/grants/{id}`                                    | Current tenant Owner or Admin                | Revokes a grant                                                                                                     |
-| `POST /api/v1/private-access/grants/{id}/sessions`                             | Grant subject, still a current tenant member | Issues one session ticket                                                                                           |
-| `GET /api/v1/private-access/resources/{kind}/grants?name={name}`               | Current tenant member                        | Finds the caller's eligible grant options for an immutable provider resource name, including names containing `/`   |
-| `GET /api/v1/platform/private-access/gateways/{tenantId}/{deploymentTargetId}` | Platform administrator                       | Returns gateway requirement, availability, last contact, protocol and credential metadata for one tenant and target |
+| Route                                                                          | Access                                                        | Result                                                                                                              |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/private-access/grants`                                           | `pole/private-access.grants.manage`                           | Creates a grant for a current tenant member                                                                         |
+| `GET /api/v1/private-access/grants`                                            | `pole/private-access.grants.read`                             | Lists the caller's active grants                                                                                    |
+| `GET /api/v1/private-access/grants/manage`                                     | `pole/private-access.grants.manage`                           | Lists tenant grants, including expired and revoked grants                                                           |
+| `GET /api/v1/private-access/grants/{id}`                                       | `pole/private-access.grants.read`; subject or `grants.manage` | Gets grant metadata                                                                                                 |
+| `DELETE /api/v1/private-access/grants/{id}`                                    | `pole/private-access.grants.manage`                           | Revokes a grant                                                                                                     |
+| `POST /api/v1/private-access/grants/{id}/sessions`                             | `pole/private-access.sessions.create`; grant subject only     | Issues one session ticket                                                                                           |
+| `GET /api/v1/private-access/resources/{kind}/grants?name={name}`               | `pole/private-access.grants.read`                             | Finds the caller's eligible grant options for an immutable provider resource name, including names containing `/`   |
+| `GET /api/v1/platform/private-access/gateways/{tenantId}/{deploymentTargetId}` | Platform administrator                                        | Returns gateway requirement, availability, last contact, protocol and credential metadata for one tenant and target |
 
 Grant creation accepts subject user ID, resource type and ID, exact deployment ID, endpoint ID,
 and UTC expiry. The API never accepts or returns a raw destination address. Grant and session
@@ -28,9 +30,10 @@ one-use ticket once with `Cache-Control: no-store`. Only its SHA-256 hash is per
 
 ## Authorization and lifecycle
 
-Grant writes verify the actor's actual current tenant role, including when the caller also has a
-platform administrator claim. Creation write-fences membership, registration, and exact deployment
-inside one Mongo transaction before writing the grant, its tenant audit record, and outbox event.
+Grant writes re-check `grants.manage` against the actor's live membership inside their transaction,
+whatever claims the caller also has. Reading another member's grant uses the same live check.
+Creation write-fences membership, registration, and exact deployment inside one Mongo transaction
+before writing the grant, its tenant audit record, and outbox event.
 Grant creation and revocation are tenant audit actions for administrators; the feature's own audit
 rows record only session activity. A grant has
 explicit Active and Revoked BSON states and a monotonically increasing revision.

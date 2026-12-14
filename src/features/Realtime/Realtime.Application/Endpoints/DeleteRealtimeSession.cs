@@ -7,11 +7,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 
 namespace Pole.Features.Realtime.Application.Endpoints;
 
-public sealed record DeleteRealtimeSessionRequest : IMediatorRequest<DeleteRealtimeSessionOutcome>;
+public sealed record DeleteRealtimeSessionRequest
+    : IMediatorRequest<DeleteRealtimeSessionOutcome>, ISelfServiceOperation;
 
 public sealed record RealtimeSessionDeleted;
 

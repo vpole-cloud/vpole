@@ -40,10 +40,11 @@ public static class GetWebServiceResourceDeployments
 
 public union GetWebServiceResourceDeploymentsOutcome(IReadOnlyList<PlacementSummaryDto>, WebServiceNotFound);
 
+[RequiresTenantPermission(WebServicesPermissions.Read)]
 public sealed record GetWebServiceResourceDeploymentsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantOperation;
 
 public sealed class GetWebServiceResourceDeploymentsHandler(
     LoadWebServiceById loadWebServiceById,

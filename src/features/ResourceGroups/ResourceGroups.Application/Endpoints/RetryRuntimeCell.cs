@@ -16,12 +16,13 @@ using Pole.Validation;
 
 namespace Pole.Features.ResourceGroups.Application.Endpoints;
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Write)]
 public sealed record RetryRuntimeCellRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string CellId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryRuntimeCellOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RetryRuntimeCellOutcome>, ITenantOperation;
 
 public union RetryRuntimeCellError(
     RuntimeCellNotFound,

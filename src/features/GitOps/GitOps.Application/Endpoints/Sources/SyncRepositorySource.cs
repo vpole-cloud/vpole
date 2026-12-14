@@ -23,12 +23,13 @@ public sealed record SyncRepositorySourceBody(
     Guid IdempotencyKey
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record SyncRepositorySourceRequest(
     [FromBody] SyncRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<SyncRepositorySourceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<SyncRepositorySourceOutcome>, ITenantOperation;
 
 public union SyncRepositorySourceOutcome(
     GitSourceScheduled,

@@ -60,11 +60,12 @@ public sealed record FunctionInvocationDto(
     FunctionInvocationError? Error
 );
 
+[RequiresTenantPermission(FunctionsPermissions.LogsRead)]
 public sealed record GetFunctionInvocationsRequest(
     [FromRoute] string Id,
     [FromQuery] int Take,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionInvocationsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetFunctionInvocationsOutcome>, ITenantOperation;
 
 public union GetFunctionInvocationsOutcome(IReadOnlyList<FunctionInvocationDto>, FunctionAppNotFound);
 

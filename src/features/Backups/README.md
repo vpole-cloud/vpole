@@ -37,6 +37,11 @@ CNPG and Barman continue to own the physical schedule, WAL archiving and active-
 ## Tenant API
 
 Routes are under `/api/v1/backups` and require an authenticated tenant selection through `X-Pole-Tenant-ID`.
+Reads require `pole/backups.read` (every role). Creating or changing destinations and policies and
+requesting a manual backup require `pole/backups.write`; deleting a destination or policy requires
+`pole/backups.delete` (both Member and above). Restoring requires `pole/backups.restore` and
+forgetting an archive requires `pole/backups.archives.forget` (both Admin and Owner). Platform
+administrators have no tenant access without a membership.
 
 | Method           | Route                             | Result                                                                                                           |
 | ---------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -85,7 +90,7 @@ Activity timeline; credential references are recorded by field name only (see th
 
 ## PostgreSQL restore
 
-An Owner or Admin of the selected tenant, or a platform administrator acting in that tenant, confirms the archive, target and new resource name. Supply exactly one of `backupId` and `targetTime`. A backup ID restores the consistent state at the end of that specific copy. A timestamp includes an explicit UTC offset and supports microsecond precision. The provider checks for a suitable base backup before requesting WAL replay to the selected time. An absent WAL segment or an unreachable target is a failed restore. Recovery succeeds after the new primary reaches the target and is ready.
+A caller with `pole/backups.restore` in the selected tenant confirms the archive, target and new resource name. Supply exactly one of `backupId` and `targetTime`. A backup ID restores the consistent state at the end of that specific copy. A timestamp includes an explicit UTC offset and supports microsecond precision. The provider checks for a suitable base backup before requesting WAL replay to the selected time. An absent WAL segment or an unreachable target is a failed restore. Recovery succeeds after the new primary reaches the target and is ready.
 
 Restore creates a separate PostgreSQL resource on the source DeploymentTarget, subject to placement, storage and quota admission. Its single owner connection string uses the SQL superuser `postgres` and database `postgres`, with a fresh managed password. It also recovers customer databases and roles. The recovered resource starts under manual ownership and can be explicitly adopted by GitOps later
 through preview → adopt without replacing its managed password or recovery origin. Restore re-resolves
@@ -96,7 +101,7 @@ Retained archive access uses its destination registration, deployment placement 
 
 CloudNativePG, the Barman Cloud plugin and their CRDs must be installed on the selected target. The lab exercises the supported combination against S3-compatible storage. [Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/) · [CNPG recovery](https://cloudnative-pg.io/docs/1.30/recovery/)
 
-An Owner or Admin can forget an inactive archive by sending
+A caller with `pole/backups.archives.forget` can forget an inactive archive by sending
 `DELETE /api/v1/backups/archives/{id}?confirmed=true` after its policy reconciles and previously submitted
 operations finish. Pole removes the catalog and restore entry and releases the credential placement when
 no other archive uses it. S3 objects remain at the original endpoint under the owner's control.

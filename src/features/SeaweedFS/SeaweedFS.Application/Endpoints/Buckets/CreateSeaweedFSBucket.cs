@@ -26,12 +26,13 @@ public union CreateSeaweedFSBucketOutcome(
     SeaweedFSConflict,
     SeaweedFSCredentialFailure);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Write)]
 public sealed record CreateSeaweedFSBucketRequest(
     [FromRoute] string Id,
     [FromBody] CreateSeaweedFSBucketBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSeaweedFSBucketOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<CreateSeaweedFSBucketOutcome>, ITenantOperation;
 
 public sealed class CreateSeaweedFSBucketValidator : AbstractValidator<CreateSeaweedFSBucketRequest>
 {

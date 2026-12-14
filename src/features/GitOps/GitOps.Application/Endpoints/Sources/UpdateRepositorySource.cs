@@ -24,12 +24,13 @@ public sealed record UpdateRepositorySourceBody(
     GitPrunePolicy Prune = GitPrunePolicy.Retain
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record UpdateRepositorySourceRequest(
     [FromBody] UpdateRepositorySourceBody Body,
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateRepositorySourceOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateRepositorySourceOutcome>, ITenantOperation;
 
 public union UpdateRepositorySourceOutcome(
     RepositorySourceView,

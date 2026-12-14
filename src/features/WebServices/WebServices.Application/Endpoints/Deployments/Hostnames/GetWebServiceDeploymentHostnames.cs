@@ -81,11 +81,12 @@ public union GetWebServiceDeploymentHostnamesOutcome(
     IReadOnlyList<WebServiceHostnameBindingDto>,
     GetWebServiceDeploymentHostnamesError);
 
+[RequiresTenantPermission(WebServicesPermissions.Read)]
 public sealed record GetWebServiceDeploymentHostnamesRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantOperation;
 
 public sealed class GetWebServiceDeploymentHostnamesHandler(
     LoadWebServiceById loadWebService,

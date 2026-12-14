@@ -25,13 +25,14 @@ public union RestoreSeaweedFSBucketOutcome(
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
+[RequiresTenantPermission(SeaweedFSPermissions.Write)]
 public sealed record RestoreSeaweedFSBucketRequest(
     [FromRoute] string Id,
     [FromRoute] string BucketId,
     [FromBody] RestoreSeaweedFSBucketBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RestoreSeaweedFSBucketOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<RestoreSeaweedFSBucketOutcome>, ITenantOperation;
 
 public sealed class RestoreSeaweedFSBucketValidator : AbstractValidator<RestoreSeaweedFSBucketRequest>
 {

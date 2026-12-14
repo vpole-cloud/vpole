@@ -78,7 +78,8 @@ public sealed class GetRedisServiceByIdHandler(
     }
 }
 
+[RequiresTenantPermission(RedisServicesPermissions.Read)]
 public record GetRedisServiceByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetRedisServiceByIdOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetRedisServiceByIdOutcome>, ITenantOperation;

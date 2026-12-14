@@ -16,10 +16,11 @@ using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings
 
 namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 
+[RequiresTenantPermission(WebServicesPermissions.Read)]
 public sealed record GetWebServiceDeploymentTokensRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantOperation;
 
 public union GetWebServiceDeploymentTokensOutcome(IReadOnlyList<WebServiceDeploymentTokenDto>, WebServiceNotFound);
 

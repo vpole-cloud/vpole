@@ -43,12 +43,13 @@ public static class GetResourceGroupResources
     }
 }
 
+[RequiresTenantPermission(ResourceGroupsPermissions.Read)]
 public sealed record GetResourceGroupResourcesRequest(
     [FromRoute] string ResourceGroupId,
     [FromTenantHeader] string TenantId,
     [FromQuery] [DefaultValue(1)] int PageNumber = 1,
     [FromQuery] [DefaultValue(20)] int PageSize = 20
-) : IMediatorRequest<GetResourceGroupResourcesOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetResourceGroupResourcesOutcome>, ITenantOperation;
 
 public union GetResourceGroupResourcesOutcome(PaginatedResponse<ResourceRegistrationDto>, ResourceGroupNotFound);
 

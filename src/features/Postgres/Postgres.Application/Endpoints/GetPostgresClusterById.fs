@@ -12,6 +12,7 @@ open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
 open Pole.Features.Core.Multitenancy
 open Pole.Features.GitOps.Contracts
+open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Domain
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Clusters
@@ -23,6 +24,7 @@ type GetPostgresClusterByIdOutcome =
     | PostgresClusterFound of PostgresClusterDto
     | GetPostgresClusterByIdRejected of GetPostgresClusterByIdError
 
+[<RequiresTenantPermission(PostgresPermissions.Read)>]
 type GetPostgresClusterByIdRequest =
     { [<FromRoute>]
       ClusterId: string
@@ -31,7 +33,7 @@ type GetPostgresClusterByIdRequest =
 
     interface IMediatorRequest<GetPostgresClusterByIdOutcome>
 
-    interface ITenantReadOperation with
+    interface ITenantOperation with
         member this.TenantId = this.TenantId
 
 type GetPostgresClusterHandler

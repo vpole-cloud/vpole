@@ -23,13 +23,14 @@ public sealed record ConfirmLifecyclePreviewBody(
     long ExpectedRevision
 );
 
+[RequiresTenantPermission(GitOpsPermissions.Manage)]
 public sealed record ConfirmLifecyclePreviewRequest(
     [FromRoute] string Id,
     [FromRoute] string PreviewId,
     [FromBody] ConfirmLifecyclePreviewBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<ConfirmLifecyclePreviewOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<ConfirmLifecyclePreviewOutcome>, ITenantOperation;
 
 public sealed record ConfirmLifecyclePreviewResponse(
     string RunId

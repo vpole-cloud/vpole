@@ -16,11 +16,12 @@ using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappin
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Delete)]
 public sealed record DeleteSourceBuildConfigurationRequest(
     [FromRoute] string ConfigurationId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteSourceBuildConfigurationOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<DeleteSourceBuildConfigurationOutcome>, ITenantOperation;
 
 public sealed record SourceBuildConfigurationDeleted(
     string ConfigurationId

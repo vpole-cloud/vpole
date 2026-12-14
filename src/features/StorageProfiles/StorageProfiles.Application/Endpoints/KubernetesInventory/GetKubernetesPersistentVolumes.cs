@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Mediator;
@@ -17,7 +18,7 @@ namespace Pole.Features.StorageProfiles.Application.Endpoints.KubernetesInventor
 
 public sealed record GetKubernetesPersistentVolumesRequest(
     [FromQuery] string DeploymentTargetId
-) : IMediatorRequest<GetKubernetesPersistentVolumesOutcome>;
+) : IMediatorRequest<GetKubernetesPersistentVolumesOutcome>, IPlatformOperation;
 
 public union GetKubernetesPersistentVolumesOutcome(
     IReadOnlyCollection<KubernetesPersistentVolumeDto>,

@@ -71,11 +71,12 @@ public static class CreateFunctionApp
     };
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Write)]
 public sealed record CreateFunctionAppRequest(
     [FromBody] CreateFunctionAppRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateFunctionAppOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateFunctionAppOutcome>, ITenantOperation;
 
 public sealed record CreateFunctionAppRequestBody(
     string Name,

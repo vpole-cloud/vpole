@@ -12,7 +12,6 @@ using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Contracts;
-using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -21,15 +20,15 @@ namespace Pole.Features.SeaweedFS.Application.Endpoints.Services;
 public union GetSeaweedFSCredentialsOutcome(
     SeaweedFSCredentialsDto,
     SeaweedFSNotFound,
-    SeaweedFSForbidden,
     SeaweedFSConflict,
     SeaweedFSCredentialFailure);
 
+[RequiresTenantPermission(SeaweedFSPermissions.CredentialsRead)]
 public sealed record GetSeaweedFSCredentialsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<GetSeaweedFSCredentialsOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<GetSeaweedFSCredentialsOutcome>, ITenantOperation;
 
 public sealed class GetSeaweedFSCredentialsValidator : AbstractValidator<GetSeaweedFSCredentialsRequest>
 {
@@ -42,7 +41,6 @@ public sealed class GetSeaweedFSCredentialsValidator : AbstractValidator<GetSeaw
 public sealed class GetSeaweedFSCredentialsHandler(
     LoadSeaweedFSById load,
     ReadManagedSecret read,
-    LoadTenantMember loadTenantMember,
     SeaweedFSCredentialReveal reveal
 ) : IMediatorOutcomeHandler<GetSeaweedFSCredentialsRequest, GetSeaweedFSCredentialsOutcome>
 {
@@ -53,13 +51,6 @@ public sealed class GetSeaweedFSCredentialsHandler(
         var service = await load(request.TenantId, request.Id, cancellationToken);
         if (service is null || service.Lifecycle is not ActiveSeaweedFSLifecycle)
             return new SeaweedFSNotFound();
-        if (await loadTenantMember(
-                new(request.TenantId, request.User.UserId),
-                cancellationToken: cancellationToken) is not TenantMemberSnapshot
-            {
-                Role: >= TenantMembershipRole.Admin
-            })
-            return new SeaweedFSForbidden();
         var owner = SeaweedFSCredentials.AdminOwner(request.Id);
         var result = await read(request.TenantId, owner, cancellationToken);
         if (result is not ManagedSecretValues values)
@@ -97,10 +88,6 @@ public static class GetSeaweedFSCredentialsEndpoint
                             404,
                             "not-found",
                             "SeaweedFS resource not found"),
-                        SeaweedFSForbidden => SeaweedFSHttpMappings.Problem(
-                            403,
-                            "admin-required",
-                            "Tenant admin permission required"),
                         SeaweedFSConflict error => SeaweedFSHttpMappings.Problem(
                             409,
                             error.Code,

@@ -213,11 +213,12 @@ public sealed class CreateRedisServiceHandler(
             : null);
 }
 
+[RequiresTenantPermission(RedisServicesPermissions.Write)]
 public sealed record CreateRedisServiceRequest(
     [FromBody] CreateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantCreateOperation;
+) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantOperation;
 
 public sealed record CreateRedisServiceRequestBody(
     string Name,

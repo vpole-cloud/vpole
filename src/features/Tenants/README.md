@@ -6,9 +6,12 @@ Contracts. No tenant header is needed for discovery or invitation acceptance. Me
 uses the route tenant and ignores the active-tenant header.
 
 Tenant Owners and Admins invite by email. Admins can grant Viewer, Member or Admin; only Owners
-can grant or manage Owner invitations. Invitation authority requires current tenant membership,
-including for a platform administrator. Existing platform-administration and member-management
-operations retain their documented platform-admin authorization.
+can grant or manage Owner invitations. These rules are the `pole/tenants.members.read` (Viewer),
+`pole/tenants.members.manage` (Admin) and `pole/tenants.owners.manage` (Owner) permissions; live
+membership fences in invitation and member transactions re-check them with `TenantsPermissions.Set`.
+Invitation authority requires current tenant membership, including for a platform administrator.
+Member management still accepts a platform administrator without membership until issue #134
+replaces that path with an explicit, audited Owner-recovery operation.
 
 `POST /api/v1/tenants/{tenantId}/invitations` creates a seven-day invitation. Each tenant and
 normalized email has one durable slot, with at most one active invitation. A duplicate active

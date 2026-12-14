@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <AssemblyName>Pole.Tests.FSharpFixtures</AssemblyName>
+        <RootNamespace>Pole.Tests.FSharpFixtures</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="FSharp.Core"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="OperationAccessFixtures.fs"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../src/shared/Mediator/Mediator.csproj"/>
+        <ProjectReference Include="../../src/shared/Multitenancy/Multitenancy.csproj"/>
+    </ItemGroup>
+
+</Project>

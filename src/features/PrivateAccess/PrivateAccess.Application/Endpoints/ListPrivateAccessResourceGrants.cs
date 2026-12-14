@@ -16,6 +16,7 @@ using Pole.Mediator;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+[RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record ListPrivateAccessResourceGrantsRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Kind,
@@ -23,7 +24,7 @@ public sealed record ListPrivateAccessResourceGrantsRequest(
     [FromQuery] string? DeploymentId,
     [FromQuery] string? EndpointId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<ListPrivateAccessResourceGrantsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<ListPrivateAccessResourceGrantsOutcome>, ITenantOperation;
 
 public sealed record PrivateAccessResourceGrantOption(
     string GrantId,

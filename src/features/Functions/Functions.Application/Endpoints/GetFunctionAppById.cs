@@ -41,10 +41,11 @@ public static class GetFunctionAppById
     }
 }
 
+[RequiresTenantPermission(FunctionsPermissions.Read)]
 public sealed record GetFunctionAppByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionAppByIdOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetFunctionAppByIdOutcome>, ITenantOperation;
 
 public union GetFunctionAppByIdOutcome(FunctionAppDetailsDto, FunctionAppNotFound);
 

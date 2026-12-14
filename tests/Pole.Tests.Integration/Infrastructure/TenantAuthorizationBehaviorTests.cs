@@ -13,24 +13,30 @@ namespace Pole.Tests.Integration.Infrastructure;
 
 public sealed class TenantAuthorizationBehaviorTests
 {
+    private const string ReadPermission = "test/things.read";
+    private const string WritePermission = "test/things.write";
+    private const string SecretPermission = "test/things.secret.read";
+
+    private static readonly TenantPermissionCatalog Catalog = new(
+    [
+        new TenantPermissionSet(
+            "test/things",
+            [
+                new TenantPermission(ReadPermission, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
+                new TenantPermission(WritePermission, TenantPermissionScope.ResourceGroup, TenantRole.Member),
+                new TenantPermission(SecretPermission, TenantPermissionScope.ResourceGroup, TenantRole.Admin),
+            ]),
+    ]);
+
     [Fact]
     public async Task MissingTenantSelectionIsARequestValidationRejection()
     {
         var behavior = CreateBehavior<WriteRequest>(tenantContext: null);
-        var nextCalled = false;
 
-        var result = await behavior.Handle(new WriteRequest(null), Next, CancellationToken.None);
+        var result = await behavior.Handle(new WriteRequest(null), MustNotRun, CancellationToken.None);
 
         var rejected = Assert.IsType<RequestValidationRejected>(AssertRejected(result));
         Assert.Contains(TenantHeaders.TenantId, rejected.Errors.Keys);
-        Assert.False(nextCalled);
-        return;
-
-        Task<MediatorResult<string>> Next()
-        {
-            nextCalled = true;
-            return Task.FromResult<MediatorResult<string>>("handled");
-        }
     }
 
     [Fact]
@@ -38,71 +44,90 @@ public sealed class TenantAuthorizationBehaviorTests
     {
         var behavior = CreateBehavior<WriteRequest>(tenantContext: null);
 
-        var result = await behavior.Handle(
-            new WriteRequest("tenant-1"),
-            () => Task.FromResult<MediatorResult<string>>("handled"),
-            CancellationToken.None);
-
-        Assert.IsType<TenantContextRequired>(AssertRejected(result));
-    }
-
-    [Fact]
-    public async Task WriteOperationReportsTheMinimumTenantRole()
-    {
-        var behavior = CreateBehavior<WriteRequest>(
-            new TenantContext("tenant-1", "Tenant 1", TenantRole.Viewer, IsPlatformAdmin: false));
-
-        var result = await behavior.Handle(
-            new WriteRequest("tenant-1"),
-            () => Task.FromResult<MediatorResult<string>>("handled"),
-            CancellationToken.None);
-
-        var rejected = Assert.IsType<TenantRoleRequired>(AssertRejected(result));
-        Assert.Equal(TenantRole.Member, rejected.MinimumRole);
-    }
-
-    [Fact]
-    public async Task ViewerCanContinueAReadOperation()
-    {
-        var behavior = CreateBehavior<ReadRequest>(
-            new TenantContext("tenant-1", "Tenant 1", TenantRole.Viewer, IsPlatformAdmin: false));
-
-        var result = await behavior.Handle(
-            new ReadRequest("tenant-1"),
-            () => Task.FromResult<MediatorResult<string>>("handled"),
-            CancellationToken.None);
-
-        Assert.Equal(
-            "handled",
-            result.Match(
-                value => value,
-                rejected => throw new XunitException(
-                    $"Expected an outcome, but received '{rejected.Reason.GetType().Name}'.")));
-    }
-
-    [Fact]
-    public async Task PlatformAdministratorCannotContinueWithoutTenantContext()
-    {
-        var behavior = CreateBehavior<WriteRequest>(tenantContext: null, new Claim(Claims.Roles, Roles.Admin));
-
-        var result = await behavior.Handle(
-            new WriteRequest("tenant-1"),
-            () => Task.FromResult<MediatorResult<string>>("handled"),
-            CancellationToken.None);
+        var result = await behavior.Handle(new WriteRequest("tenant-1"), MustNotRun, CancellationToken.None);
 
         Assert.IsType<TenantContextRequired>(AssertRejected(result));
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ARequestCannotUseAnotherTenantEvenForAPlatformAdmin(bool admin)
+    [InlineData(TenantRole.Viewer, true, false, false)]
+    [InlineData(TenantRole.Member, true, true, false)]
+    [InlineData(TenantRole.Admin, true, true, true)]
+    [InlineData(TenantRole.Owner, true, true, true)]
+    public async Task RolesReceiveTheirDeclaredPermissions(TenantRole role, bool read, bool write, bool secret)
     {
-        var behavior = CreateBehavior<WriteRequest>(new TenantContext("tenant-1", "Tenant 1", TenantRole.Owner, admin));
+        await AssertAllowed(new ReadRequest("tenant-1"), role, read, ReadPermission);
+        await AssertAllowed(new WriteRequest("tenant-1"), role, write, WritePermission);
+        await AssertAllowed(new SecretRequest("tenant-1"), role, secret, SecretPermission);
+    }
+
+    [Fact]
+    public async Task APermissionMissingFromTheCatalogIsGrantedToNoRole()
+    {
+        var behavior = CreateBehavior<UnknownPermissionRequest>(Context(TenantRole.Owner));
+
         var result = await behavior.Handle(
-            new WriteRequest("tenant-2"),
-            () => throw new XunitException("Handler must not execute."),
+            new UnknownPermissionRequest("tenant-1"),
+            MustNotRun,
             CancellationToken.None);
+
+        Assert.Equal("test/things.unknown", Assert.IsType<TenantPermissionRequired>(AssertRejected(result)).Permission);
+    }
+
+    [Fact]
+    public async Task ATenantOperationWithoutAPermissionIsRejected()
+    {
+        var behavior = CreateBehavior<UndeclaredTenantRequest>(Context(TenantRole.Owner));
+
+        var result = await behavior.Handle(
+            new UndeclaredTenantRequest("tenant-1"),
+            MustNotRun,
+            CancellationToken.None);
+
+        Assert.IsType<OperationAccessUndeclared>(AssertRejected(result));
+    }
+
+    [Fact]
+    public async Task AnUnclassifiedOperationIsRejected()
+    {
+        var behavior = CreateBehavior<UnclassifiedRequest>(Context(TenantRole.Owner), AdminClaim);
+
+        var result = await behavior.Handle(new UnclassifiedRequest(), MustNotRun, CancellationToken.None);
+
+        Assert.Equal(
+            nameof(UnclassifiedRequest),
+            Assert.IsType<OperationAccessUndeclared>(AssertRejected(result)).Operation);
+    }
+
+    [Fact]
+    public async Task AnOperationWithSeveralClassificationsIsRejected()
+    {
+        var behavior = CreateBehavior<AmbiguousRequest>(Context(TenantRole.Owner), AdminClaim);
+
+        var result = await behavior.Handle(new AmbiguousRequest("tenant-1"), MustNotRun, CancellationToken.None);
+
+        Assert.IsType<OperationAccessUndeclared>(AssertRejected(result));
+    }
+
+    [Fact]
+    public async Task PlatformAdministratorReceivesNoTenantPermissions()
+    {
+        var withoutTenant = CreateBehavior<ReadRequest>(tenantContext: null, AdminClaim);
+        Assert.IsType<TenantContextRequired>(
+            AssertRejected(await withoutTenant.Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None)));
+
+        var asViewer = CreateBehavior<WriteRequest>(Context(TenantRole.Viewer), AdminClaim);
+        Assert.IsType<TenantPermissionRequired>(
+            AssertRejected(await asViewer.Handle(new WriteRequest("tenant-1"), MustNotRun, CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task ARequestCannotUseAnotherTenant()
+    {
+        var behavior = CreateBehavior<WriteRequest>(Context(TenantRole.Owner), AdminClaim);
+
+        var result = await behavior.Handle(new WriteRequest("tenant-2"), MustNotRun, CancellationToken.None);
+
         Assert.IsType<TenantContextMismatch>(AssertRejected(result));
     }
 
@@ -111,17 +136,11 @@ public sealed class TenantAuthorizationBehaviorTests
     {
         var request = new PlatformRequest("target-tenant");
         var unauthorized = CreateBehavior<PlatformRequest>(tenantContext: null);
-        var result = await unauthorized.Handle(
-            request,
-            () => throw new XunitException("Handler must not execute."),
-            CancellationToken.None);
-        Assert.IsType<TenantPlatformAdminRequired>(AssertRejected(result));
+        Assert.IsType<TenantPlatformAdminRequired>(
+            AssertRejected(await unauthorized.Handle(request, MustNotRun, CancellationToken.None)));
 
-        var authorized = CreateBehavior<PlatformRequest>(null, new Claim(Claims.Roles, Roles.Admin));
-        var allowed = await authorized.Handle(
-            request,
-            () => Task.FromResult<MediatorResult<string>>("handled"),
-            CancellationToken.None);
+        var authorized = CreateBehavior<PlatformRequest>(null, AdminClaim);
+        var allowed = await authorized.Handle(request, Handled, CancellationToken.None);
         Assert.Equal("handled", allowed.Match(value => value, _ => "rejected"));
     }
 
@@ -130,17 +149,40 @@ public sealed class TenantAuthorizationBehaviorTests
     {
         var context = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(Claims.Roles, Roles.Admin)])),
+            User = new ClaimsPrincipal(new ClaimsIdentity([AdminClaim])),
         };
+        var accessor = new TenantContextAccessor();
         var behavior = new TenantAuthorizationBehavior<PlatformRequest, string>(
-            new TenantContextAccessor(),
+            accessor,
+            new TenantPermissionEvaluator(accessor, Catalog),
             new HttpContextAccessor { HttpContext = context });
-        var result = await behavior.Handle(
-            new PlatformRequest("tenant-1"),
-            () => throw new XunitException("Handler must not execute."),
-            CancellationToken.None);
+
+        var result = await behavior.Handle(new PlatformRequest("tenant-1"), MustNotRun, CancellationToken.None);
+
         Assert.IsType<TenantPlatformAdminRequired>(AssertRejected(result));
     }
+
+    private static readonly Claim AdminClaim = new(Claims.Roles, Roles.Admin);
+
+    private static TenantContext Context(TenantRole role) => new("tenant-1", "Tenant 1", role);
+
+    private static async Task AssertAllowed<TRequest>(
+        TRequest request,
+        TenantRole role,
+        bool allowed,
+        string permission)
+        where TRequest : IMediatorRequest<string>
+    {
+        var result = await CreateBehavior<TRequest>(Context(role)).Handle(request, Handled, CancellationToken.None);
+        if (allowed)
+            Assert.Equal("handled", result.Match(value => value, rejected => rejected.Reason.ToString()!));
+        else
+            Assert.Equal(permission, Assert.IsType<TenantPermissionRequired>(AssertRejected(result)).Permission);
+    }
+
+    private static Task<MediatorResult<string>> Handled() => Task.FromResult<MediatorResult<string>>("handled");
+
+    private static Task<MediatorResult<string>> MustNotRun() => throw new XunitException("Handler must not execute.");
 
     private static TenantAuthorizationBehavior<TRequest, string> CreateBehavior<TRequest>(
         TenantContext? tenantContext,
@@ -159,7 +201,10 @@ public sealed class TenantAuthorizationBehaviorTests
             },
         };
 
-        return new TenantAuthorizationBehavior<TRequest, string>(tenantContextAccessor, httpContextAccessor);
+        return new TenantAuthorizationBehavior<TRequest, string>(
+            tenantContextAccessor,
+            new TenantPermissionEvaluator(tenantContextAccessor, Catalog),
+            httpContextAccessor);
     }
 
     private static IMediatorRejection AssertRejected(MediatorResult<string> result) => result switch
@@ -172,11 +217,34 @@ public sealed class TenantAuthorizationBehaviorTests
         string TenantId
     ) : IMediatorRequest<string>, IPlatformTenantOperation;
 
-    private sealed record WriteRequest(
-        string? TenantId
-    ) : IMediatorRequest<string>, ITenantWriteOperation;
-
+    [RequiresTenantPermission(ReadPermission)]
     private sealed record ReadRequest(
         string? TenantId
-    ) : IMediatorRequest<string>, ITenantReadOperation;
+    ) : IMediatorRequest<string>, ITenantOperation;
+
+    [RequiresTenantPermission(WritePermission)]
+    private sealed record WriteRequest(
+        string? TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
+
+    [RequiresTenantPermission(SecretPermission)]
+    private sealed record SecretRequest(
+        string? TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
+
+    [RequiresTenantPermission("test/things.unknown")]
+    private sealed record UnknownPermissionRequest(
+        string? TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
+
+    private sealed record UndeclaredTenantRequest(
+        string? TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
+
+    [RequiresTenantPermission(ReadPermission)]
+    private sealed record AmbiguousRequest(
+        string? TenantId
+    ) : IMediatorRequest<string>, ITenantOperation, IPlatformOperation;
+
+    private sealed record UnclassifiedRequest : IMediatorRequest<string>;
 }

@@ -73,21 +73,16 @@ public sealed class TenantContextMiddleware(
             return;
         }
 
+        // Platform administration grants no tenant access; administrators join a tenant like any user.
         var member = tenant.Members.FirstOrDefault(m => m.UserId == userId);
-        var isPlatformAdmin
-            = httpContext.User.Claims.Any(claim => claim.Type == Claims.Roles && claim.Value == Roles.Admin);
-        if (member is null && !isPlatformAdmin)
+        if (member is null)
         {
             await Reject(new TenantMembershipRequired(tenantId));
             return;
         }
 
         httpContext.Request.Headers[TenantHeaders.TenantId] = tenant.Id;
-        tenantContextAccessor.Current = new TenantContext(
-            tenant.Id,
-            tenant.Name,
-            member?.Role ?? TenantRole.Owner,
-            isPlatformAdmin);
+        tenantContextAccessor.Current = new TenantContext(tenant.Id, tenant.Name, member.Role);
         await next(httpContext);
         return;
 

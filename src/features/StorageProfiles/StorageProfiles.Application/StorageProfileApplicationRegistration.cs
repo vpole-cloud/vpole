@@ -23,6 +23,7 @@ public static class StorageProfileApplicationRegistration
 {
     public static IServiceCollection AddStorageProfilesFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(StorageProfilesPermissions.Set);
         services.AddHttpProblemMappings(StorageProfileHttpMappings.All);
         services.AddStorageProfilePersistence();
         services.AddSingleton(new RealtimeTopic("storage-profiles", RealtimeScope.Platform));

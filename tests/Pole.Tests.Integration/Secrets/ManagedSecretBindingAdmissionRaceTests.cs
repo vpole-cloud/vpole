@@ -51,6 +51,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 group.TenantId,
                 secret.Id,
                 binding,
+                new SecretBindingAuthority(ProviderManagedSecrets: true),
                 Data.Actor,
                 default))
             .Value);

@@ -40,11 +40,12 @@ public static class UpdateResourceNameEndpoint
     }
 }
 
+[RequiresTenantPermission(FeatureNamePermissions.Write)]
 public sealed record UpdateResourceNameRequest(
     [FromRoute] string Id,
     [FromBody] UpdateResourceNameBody Body,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<UpdateResourceNameOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateResourceNameOutcome>, ITenantOperation;
 
 public sealed record UpdateResourceNameBody(
     long ExpectedRevision,

@@ -17,12 +17,13 @@ using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappin
 
 namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 
+[RequiresTenantPermission(SourceBuildsPermissions.Write)]
 public sealed record UpdateSourceBuildConfigurationRequest(
     [FromRoute] string ConfigurationId,
     [FromBody] UpdateSourceBuildConfigurationBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateSourceBuildConfigurationOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateSourceBuildConfigurationOutcome>, ITenantOperation;
 
 public sealed record UpdateSourceBuildConfigurationBody(
     SourceBuildRecipeDto Recipe,

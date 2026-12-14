@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Pole.ASP.Helpers;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.Secrets.Application.Bindings;
 using Pole.Features.Secrets.Application.Endpoints;
@@ -26,6 +27,7 @@ public static class SecretFeature
 
     public static IServiceCollection AddSecretsFeature(this IServiceCollection services)
     {
+        services.AddTenantPermissions(SecretsPermissions.Set);
         services.AddSingleton(new RealtimeTopic("secrets", RealtimeScope.Tenant));
         services.AddSingleton(SecretAudit.Actions);
         services.AddSecretPersistence();

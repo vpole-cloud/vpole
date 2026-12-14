@@ -47,13 +47,14 @@ public static class UpdateWebServiceDeployment
     }
 }
 
+[RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record UpdateWebServiceDeploymentRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromBody] UpdateWebServiceDeploymentBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantOperation;
 
 public sealed record UpdateWebServiceDeploymentBody(
     int FixedReplicas,

@@ -48,11 +48,12 @@ public sealed record SecretProjectionStatusDto(
 
 public union GetSecretProjectionsOutcome(SecretProjectionStatusDto[], SecretMissing);
 
+[RequiresTenantPermission(SecretsPermissions.Read)]
 public sealed record GetSecretProjectionsRequest(
     [FromRoute] string Id,
     [FromHeader(Name = TenantHeaders.TenantId)]
     string TenantId
-) : IMediatorRequest<GetSecretProjectionsOutcome>, ITenantReadOperation;
+) : IMediatorRequest<GetSecretProjectionsOutcome>, ITenantOperation;
 
 public sealed class GetSecretProjectionsValidator : AbstractValidator<GetSecretProjectionsRequest>
 {

@@ -43,11 +43,12 @@ public sealed record UpdateBackupDestinationBody(
         SecretAccessKeyKey);
 }
 
+[RequiresTenantPermission(BackupsPermissions.Write)]
 public sealed record UpdateBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromBody] UpdateBackupDestinationBody Body
-) : IMediatorRequest<UpdateBackupDestinationOutcome>, ITenantWriteOperation;
+) : IMediatorRequest<UpdateBackupDestinationOutcome>, ITenantOperation;
 
 public union UpdateBackupDestinationOutcome(
     BackupDestinationDto,

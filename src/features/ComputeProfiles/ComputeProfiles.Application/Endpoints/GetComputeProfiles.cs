@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 
 namespace Pole.Features.ComputeProfiles.Application.Endpoints;
@@ -16,7 +17,7 @@ namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 public sealed record GetComputeProfilesRequest(
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 50
-) : IMediatorRequest<GetComputeProfilesOutcome>;
+) : IMediatorRequest<GetComputeProfilesOutcome>, IPlatformOperation;
 
 public union GetComputeProfilesOutcome(ComputeProfilePageDto);
 

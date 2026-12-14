@@ -21,6 +21,7 @@ public static class QuotaServiceCollectionExtensions
     public static IServiceCollection AddQuotasFeature(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        services.AddTenantPermissions(QuotasPermissions.Set);
         services.AddHttpProblemMappings(QuotaContractHttpMappings.All);
         services.AddOptions<QuotaSettings>()
             .Bind(configuration.GetSection(QuotaSettings.SectionName))
