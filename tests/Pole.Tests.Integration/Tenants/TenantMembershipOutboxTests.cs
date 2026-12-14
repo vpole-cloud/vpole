@@ -67,7 +67,7 @@ public sealed class TenantMembershipOutboxTests(
                 tenant.Id,
                 selected.Id,
                 TenantRole.Admin,
-                new TenantMemberActor("test-admin", true),
+                new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
 
         Assert.Equal(TenantRole.Admin, Assert.IsType<TenantMember>(result.Value).Role);
@@ -96,17 +96,17 @@ public sealed class TenantMembershipOutboxTests(
                 tenant.Id,
                 member.Id,
                 TenantRole.Viewer,
-                new TenantMemberActor("test-admin", true),
+                new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
         await update(
             new UpdateTenantMemberRole(
                 tenant.Id,
                 member.Id,
                 TenantRole.Viewer,
-                new TenantMemberActor("test-admin", true),
+                new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
-            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true), TestAuditActors.User));
+            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("owner-subject"), TestAuditActors.User));
         var records = await DbContext.OutboxMessages.Find(message => message.EventType == EventType).ToListAsync();
         Assert.Equal(3, records.Count);
         Assert.All(
@@ -182,13 +182,13 @@ public sealed class TenantMembershipOutboxTests(
                         tenant.Id,
                         member.Id,
                         TenantRole.Viewer,
-                        new TenantMemberActor("test-admin", true),
+                        new TenantMemberActor("owner-subject"),
                         TestAuditActors.User));
             },
             "remove" => async () =>
             {
                 await scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>()(
-                    new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true), TestAuditActors.User));
+                    new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("owner-subject"), TestAuditActors.User));
             },
             _ => throw new ArgumentException(nameof(operation)),
         };
@@ -219,14 +219,14 @@ public sealed class TenantMembershipOutboxTests(
                     tenant.Id,
                     tenant.Members[0].Id,
                     TenantRole.Viewer,
-                    new TenantMemberActor("test-admin", true),
+                    new TenantMemberActor(tenant.Members[0].UserId),
                     TestAuditActors.User)),
             secondScope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>()(
                 new UpdateTenantMemberRole(
                     tenant.Id,
                     second.Id,
                     TenantRole.Viewer,
-                    new TenantMemberActor("test-admin", true),
+                    new TenantMemberActor(second.UserId),
                     TestAuditActors.User)));
         Assert.Single(outcomes, outcome => outcome.Value is TenantMember);
         Assert.Single(outcomes, outcome => outcome.Value is TenantLastOwner);

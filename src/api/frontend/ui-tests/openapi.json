@@ -4617,6 +4617,84 @@
         }
       }
     },
+    "/api/v1/platform/tenants/{TenantId}/owner-recovery": {
+      "post": {
+        "tags": ["PlatformTenants"],
+        "operationId": "RecoverTenantOwner",
+        "parameters": [
+          {
+            "name": "TenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverTenantOwnerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantOwnerRecoveryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "post": {
         "tags": ["Users"],
@@ -15894,6 +15972,18 @@
           }
         }
       },
+      "RecoverTenantOwnerBody": {
+        "required": ["email", "reason"],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "RedeployWebServiceResponse": {
         "required": ["id", "resourceRevision", "releaseId", "deployments"],
         "type": "object",
@@ -18757,6 +18847,45 @@
           }
         }
       },
+      "TenantOwnerRecoveryDto": {
+        "required": [
+          "tenantId",
+          "email",
+          "result",
+          "memberId",
+          "invitationId",
+          "invitationExpiresAtUtc",
+          "replacedInvitation"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/TenantOwnerRecoveryResult"
+          },
+          "memberId": {
+            "type": ["null", "string"]
+          },
+          "invitationId": {
+            "type": ["null", "string"]
+          },
+          "invitationExpiresAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "replacedInvitation": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TenantOwnerRecoveryResult": {
+        "enum": ["Promoted", "AlreadyOwner", "Invited"]
+      },
       "TenantQuotaPolicyDto": {
         "required": ["tenantId", "limits", "createdAtUtc", "updatedAtUtc"],
         "type": "object",
@@ -20217,6 +20346,9 @@
     },
     {
       "name": "PlatformStorage"
+    },
+    {
+      "name": "PlatformTenants"
     },
     {
       "name": "Pole.Server"

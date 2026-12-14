@@ -6,7 +6,19 @@ import type { AppModule } from '../../shell/contracts'
 const MembersView = lazy(() =>
   import('./MembersView').then((module) => ({ default: module.MembersView })),
 )
+const OwnerRecoveryView = lazy(() =>
+  import('./OwnerRecoveryView').then((module) => ({ default: module.OwnerRecoveryView })),
+)
 export const tenantsModule: AppModule = {
   id: 'tenant-members',
-  views: [{ id: 'members', label: 'Members', component: MembersView, access: 'tenant' }],
+  views: [
+    { id: 'members', label: 'Members', component: MembersView, access: 'tenant' },
+    {
+      id: 'owner-recovery',
+      label: 'Owner recovery',
+      component: OwnerRecoveryView,
+      access: 'authenticated',
+      available: ({ auth }) => auth.isPlatformAdmin,
+    },
+  ],
 }

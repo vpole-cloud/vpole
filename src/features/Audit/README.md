@@ -318,6 +318,12 @@ What is recorded:
   with `Administrators` visibility in the same transaction. A personal tenant is recorded with the System actor
   `pole/personal-tenants` and the correlation ID of the user-creation event; a redelivered event
   records nothing.
+- `pole/tenant.owner-recovered`, in both logs, when a platform administrator restores an Owner: it
+  names the tenant and the promoted member or the Owner invitation, with the previous role (none
+  for a new invitation) and the stated `reason`; replacing a pending invitation adds an
+  `invitation` change from `Pending` to `Replaced`. A recovery for a member who already is an
+  Owner is recorded in the platform log only, with the reason and no role change. An existing
+  member who accepts a recovery invitation has the role change in `pole/tenant-invitation.accepted`.
 - `pole/tenant-quota.updated`, in both logs, with the old and new value of each changed limit
   (`unlimited` when absent). Identical limits record nothing. A stored limit that is no longer in
   the quota catalog is recorded by name only.
@@ -346,7 +352,8 @@ It is empty: every mutating endpoint is declared.
   refetch, tenant and role switches, layout, and the platform activity view.
 - Platform records: `PlatformAuditRecordReadApiTests`, `ComputeProfileAuditTests`,
   `StorageProfileAuditTests`, `DeploymentTargetAuditTests`, the rewrap tests of deployment
-  targets and container registries, `UserControlPlaneTests` and `PlatformTenantAuditTests`.
+  targets and container registries, `UserControlPlaneTests`, `PlatformTenantAuditTests` and
+  `TenantOwnerRecoveryTests`.
 - `tests/Pole.Tests.Integration/WebServices/WebServiceAudit*Tests`: WebService actions through
   the API and mediator, actor types, secret markers, idempotent token revocation and records
   surviving deletion.

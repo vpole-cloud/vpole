@@ -12,6 +12,7 @@ using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Tenants.Application;
+using Pole.Features.Tenants.Application.Endpoints;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Domain;
@@ -169,7 +170,7 @@ public sealed class TenantInvitationTransactionTests(
         var member = (await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync()).Members.Single(item =>
             item.UserId == "recipient");
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
-            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("test-admin", true), TestAuditActors.User));
+            new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("issuer"), TestAuditActors.User));
         Assert.IsType<InvitationUnavailable>((await accept(request)).Value);
         Assert.DoesNotContain(
             (await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync()).Members,
@@ -242,6 +243,47 @@ public sealed class TenantInvitationTransactionTests(
         Assert.IsType<InvitationUnavailable>(
             (await Services.GetRequiredService<PersistAcceptedTenantInvitation>()(
                 new AcceptTenantInvitation(oldToken, "recipient", "new@example.test", null, null))).Value);
+    }
+
+    [Fact]
+    public async Task RecoveryInvitationIsDeliveredAndAcceptedWithoutAMemberIssuerUntilAMemberRotatesIt()
+    {
+        var tenant = await CreateTenant();
+        var recovered = await Services.GetRequiredService<PersistTenantOwnerRecovery>()(
+            new RecoverTenantOwner(tenant.Id, "New@Example.test", "Ticket 1", "platform-admin", null, TestAuditActors.User));
+        var recovery = Assert.IsType<TenantOwnerRecoveryDto>(recovered.Value);
+        var invitation = await Invitations.Find(item => item.Id == recovery.InvitationId).SingleAsync();
+        Assert.Equal(
+            ("platform-admin", TenantInvitationIssuerKind.PlatformRecovery, TenantRole.Owner),
+            (invitation.IssuerId, invitation.IssuerKind, invitation.Role));
+
+        await Services.GetRequiredService<DeliverTenantInvitation>()
+            .InvokeAsync(
+                new TenantInvitationDeliveryRequested(invitation.Id, invitation.Revision, EventCore.Create(tenant.Id)),
+                CancellationToken.None);
+        Assert.Equal("new@example.test", Assert.Single(_delivered).Recipient);
+
+        var rotated = await Services.GetRequiredService<ManageInvitation>()
+            .ResendAsync(
+                new ManageInvitationRequest(
+                    tenant.Id,
+                    invitation.Id,
+                    invitation.Revision,
+                    new InvitationActor("issuer"),
+                    TestAuditActors.User),
+                CancellationToken.None);
+        Assert.IsType<InvitationDto>(rotated.Value);
+        var current = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
+        Assert.Equal(("issuer", TenantInvitationIssuerKind.Member), (current.IssuerId, current.IssuerKind));
+        var token = await DeliveryToken(current);
+
+        var accepted = await Services.GetRequiredService<PersistAcceptedTenantInvitation>()(
+            new AcceptTenantInvitation(token, "recipient", "new@example.test", null, null));
+
+        Assert.IsType<InvitationAcceptedDto>(accepted.Value);
+        var stored = await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
+        Assert.Equal(TenantRole.Owner, stored.Members.Single(item => item.UserId == "recipient").Role);
+        Assert.DoesNotContain(stored.Members, item => item.UserId == "platform-admin");
     }
 
     [Fact]
@@ -366,7 +408,7 @@ public sealed class TenantInvitationTransactionTests(
         var member = (await DbContext.Tenants.Find(item => item.Id == first.Id).SingleAsync()).Members.Single(item =>
             item.UserId == "recipient");
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
-            new RemoveTenantMember(first.Id, member.Id, new TenantMemberActor("issuer", false), TestAuditActors.User));
+            new RemoveTenantMember(first.Id, member.Id, new TenantMemberActor("issuer"), TestAuditActors.User));
         var user = await DbContext.Users.Find(item => item.Id == "recipient").SingleAsync();
         Assert.Equal("", user.DefaultTenantId);
         var next = await CreateTenant();
@@ -384,14 +426,14 @@ public sealed class TenantInvitationTransactionTests(
     [Fact]
     public async Task MigrationIsRepeatableAndEnforcesActualBsonShapeAndIdentityIndexes()
     {
-        var migration = new TenantInvitationIndexesMigration();
-        await migration.Up(DbContext.Database);
-        await migration.Up(DbContext.Database);
+        await ApplyInvitationMigrationsAsync();
+        await ApplyInvitationMigrationsAsync();
         var tenant = await CreateTenant();
         var token = await Invite(tenant);
         var invitation = await Invitations.Find(item => item.TenantId == tenant.Id).SingleAsync();
         var bson = invitation.ToBsonDocument();
         Assert.True(bson["Role"].IsInt32);
+        Assert.Equal((int)TenantInvitationIssuerKind.Member, bson["IssuerKind"].AsInt32);
         Assert.True(bson["Revision"].IsInt64);
         Assert.True(bson["DeliveryToken"]["Ciphertext"].IsBsonBinaryData);
         Assert.DoesNotContain(token, bson.ToJson());
@@ -401,6 +443,18 @@ public sealed class TenantInvitationTransactionTests(
         malformed.Remove("IssuerId");
         var validation = await Assert.ThrowsAsync<MongoWriteException>(() => raw.InsertOneAsync(malformed));
         Assert.Equal(121, validation.WriteError.Code);
+        foreach (var issuerKind in new BsonValue?[] { null, 2 })
+        {
+            var unknownIssuer = bson.DeepClone().AsBsonDocument;
+            unknownIssuer["_id"] = new string('A', 64);
+            if (issuerKind is null)
+                unknownIssuer.Remove("IssuerKind");
+            else
+                unknownIssuer["IssuerKind"] = issuerKind;
+            validation = await Assert.ThrowsAsync<MongoWriteException>(() => raw.InsertOneAsync(unknownIssuer));
+            Assert.Equal(121, validation.WriteError.Code);
+        }
+
         var paddedHash = bson.DeepClone().AsBsonDocument;
         paddedHash["_id"] = new string('A', 64);
         paddedHash["TokenHash"] = new string('C', 64) + "\n";
@@ -421,6 +475,26 @@ public sealed class TenantInvitationTransactionTests(
         Assert.Equal(121, validation.WriteError.Code);
     }
 
+    [Fact]
+    public async Task IssuerKindMigrationMarksExistingInvitationsAsMemberIssued()
+    {
+        await ApplyInvitationMigrationsAsync();
+        var tenant = await CreateTenant();
+        await Invite(tenant);
+        var raw = DbContext.Database.GetCollection<BsonDocument>("TenantInvitations");
+        var legacy = (await raw.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync()).DeepClone().AsBsonDocument;
+        legacy["_id"] = new string('E', 64);
+        legacy["Email"] = "legacy@example.test";
+        legacy["TokenHash"] = new string('F', 64);
+        legacy.Remove("IssuerKind");
+        await raw.InsertOneAsync(legacy, new InsertOneOptions { BypassDocumentValidation = true });
+
+        await new TenantInvitationIssuerKindMigration().Up(DbContext.Database);
+
+        var migrated = await Invitations.Find(item => item.Id == legacy["_id"].AsString).SingleAsync();
+        Assert.Equal(TenantInvitationIssuerKind.Member, migrated.IssuerKind);
+    }
+
     [Theory]
     [InlineData(TenantRole.Viewer, TenantRole.Member, false)]
     [InlineData(TenantRole.Admin, TenantRole.Owner, false)]
@@ -434,7 +508,7 @@ public sealed class TenantInvitationTransactionTests(
         var target = TenantFactory.CreateMember(tenant.Id, "target", "target@example.test", targetRole);
         tenant = tenant with { Members = tenant.Members.Add(target) };
         await DbContext.Tenants.ReplaceOneAsync(item => item.Id == tenant.Id, tenant);
-        var actor = new TenantMemberActor("issuer", false);
+        var actor = new TenantMemberActor("issuer");
         var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRole>()(
             new UpdateTenantMemberRole(tenant.Id, target.Id, TenantRole.Viewer, actor, TestAuditActors.User));
         Assert.Equal(allowed, result.Value is TenantMember);
@@ -530,6 +604,12 @@ public sealed class TenantInvitationTransactionTests(
         Assert.Equal(eventsAfterSent, await DbContext.CountAllOutboxMessagesAsync("pole.tenants/v1/members-changed"));
     }
 
+    private async Task ApplyInvitationMigrationsAsync()
+    {
+        await new TenantInvitationIndexesMigration().Up(DbContext.Database);
+        await new TenantInvitationIssuerKindMigration().Up(DbContext.Database);
+    }
+
     private async Task<Tenant> CreateTenant(TenantRole role = TenantRole.Owner)
     {
         var tenant = TenantFactory.Create("Invitation target");
@@ -547,20 +627,25 @@ public sealed class TenantInvitationTransactionTests(
             new CreateTenantInvitation(tenant.Id, email, TenantRole.Viewer, new InvitationActor("issuer"), TestAuditActors.User));
         var invitation = Assert.IsType<InvitationDto>(outcome.Value);
         var stored = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
-        var decrypted = await Services.GetRequiredService<IEnvelopeEncryptionService>()
-            .DecryptStringAsync(
-                stored.DeliveryToken,
-                EnvelopeEncryptionContext.ForTenant(
-                    stored.TenantId,
-                    "TenantInvitation",
-                    stored.Id,
-                    "delivery-token",
-                    stored.Revision));
-        var token = Assert.IsType<string>(decrypted.Value);
+        var token = await DeliveryToken(stored);
         var delivery = await DbContext.OutboxMessages
             .Find(item => item.EventType == "pole.tenants/v1/invitation-delivery-requested")
             .ToListAsync();
         Assert.All(delivery, item => Assert.DoesNotContain(token, item.PayloadJson));
         return token;
+    }
+
+    private async Task<string> DeliveryToken(TenantInvitation invitation)
+    {
+        var decrypted = await Services.GetRequiredService<IEnvelopeEncryptionService>()
+            .DecryptStringAsync(
+                invitation.DeliveryToken,
+                EnvelopeEncryptionContext.ForTenant(
+                    invitation.TenantId,
+                    "TenantInvitation",
+                    invitation.Id,
+                    "delivery-token",
+                    invitation.Revision));
+        return Assert.IsType<string>(decrypted.Value);
     }
 }

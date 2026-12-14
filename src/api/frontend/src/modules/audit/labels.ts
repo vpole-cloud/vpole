@@ -57,6 +57,7 @@ export const platformSubjectTypes: readonly { id: string; label: string }[] = [
   { id: 'pole/user', label: 'User' },
   { id: 'pole/tenant', label: 'Tenant' },
   { id: 'pole/tenant-member', label: 'Member' },
+  { id: 'pole/tenant-invitation', label: 'Invitation' },
 ]
 
 export function resourceTypeLabel(

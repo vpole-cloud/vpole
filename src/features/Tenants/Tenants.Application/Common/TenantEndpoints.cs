@@ -14,6 +14,7 @@ namespace Pole.Features.Tenants.Application.Common;
 public static class TenantEndpoints
 {
     public const string Route = "/tenants";
+    public const string PlatformRoute = "/platform/tenants";
 
     public static IEndpointRouteBuilder MapTenantEndpoints(this IEndpointRouteBuilder app)
     {
@@ -34,6 +35,10 @@ public static class TenantEndpoints
             .MapUpdateTenantInvitationEndpoint()
             .MapUpdateTenantMemberEndpoint()
             .MapDeleteTenantMemberEndpoint();
+        app.MapGroup(PlatformRoute)
+            .WithoutTenantContext()
+            .WithTags("PlatformTenants")
+            .MapRecoverTenantOwnerEndpoint();
 
         return app;
     }

@@ -9,9 +9,20 @@ Tenant Owners and Admins invite by email. Admins can grant Viewer, Member or Adm
 can grant or manage Owner invitations. These rules are the `pole/tenants.members.read` (Viewer),
 `pole/tenants.members.manage` (Admin) and `pole/tenants.owners.manage` (Owner) permissions; live
 membership fences in invitation and member transactions re-check them with `TenantsPermissions.Set`.
-Invitation authority requires current tenant membership, including for a platform administrator.
-Member management still accepts a platform administrator without membership until issue #134
-replaces that path with an explicit, audited Owner-recovery operation.
+Invitation and member-management authority requires current tenant membership, including for a
+platform administrator; the platform role adds nothing to a tenant role.
+
+A platform administrator restores an Owner to a tenant with none reachable through
+`POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason.
+Recovery is for someone else: the caller's own email, from the token claim or their stored member
+email, returns 422 `tenants.owner-recovery.self-target` without any write, and an administrator who
+needs access is invited by an Owner. A current member with the email is promoted to Owner; anyone
+else receives an Owner invitation whose issuer kind is `PlatformRecovery`, so its delivery and
+acceptance rely on that audited operation instead of a member's live role. An unexpired pending invitation for the email is replaced through
+the same slot rotation as a resend, so its earlier link stops working; an expired, revoked or
+accepted one leaves the slot free for a new invitation. A member who resends or updates a recovery
+invitation becomes its issuer. Recovery never removes or demotes anyone, and both the platform and
+the tenant audit log record it with the reason and any replacement. See [Owner recovery](../../../docs/multitenancy.md#owner-recovery).
 
 `POST /api/v1/tenants/{tenantId}/invitations` creates a seven-day invitation. Each tenant and
 normalized email has one durable slot, with at most one active invitation. A duplicate active
@@ -35,7 +46,8 @@ tokens. Reopen the original invitation email after finishing the separate Keyclo
 
 Acceptance requires the invited verified email and OIDC subject, live invitation state, and the
 issuer's current authority for its current role. Issuer removal or downgrade therefore invalidates
-unacceptable grants. Identity collisions with existing Pole accounts return a safe `409` with
+unacceptable grants. An existing member who accepts keeps their role, except that an Owner-recovery
+invitation makes them Owner in the same transaction. Identity collisions with existing Pole accounts return a safe `409` with
 `tenants.invitation.identity-conflict`; a wrong or unverified recipient receives `403`.
 A tenant-document write fences concurrent authority changes. Membership,
 first Pole user, default selection, immutable acceptance receipt and membership outbox write

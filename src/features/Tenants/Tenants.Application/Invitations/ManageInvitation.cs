@@ -3,7 +3,6 @@
 
 using MongoDB.Driver;
 using Pole.Database;
-using Pole.Encryption;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
@@ -25,11 +24,10 @@ public sealed record ManageInvitationRequest(
 public sealed class ManageInvitation(
     IMongoCollection<Tenant> tenants,
     IMongoCollection<TenantInvitation> invitations,
-    IEnvelopeEncryptionService encryption,
+    RotateTenantInvitation rotate,
     StoreOutboxWrites storeOutboxWrites,
     AppendTenantAuditRecord appendAuditRecord,
-    MongoRunTransaction transaction,
-    TimeProvider timeProvider
+    MongoRunTransaction transaction
 )
 {
     public Task<RevokeTenantInvitationOutcome> RevokeAsync(ManageInvitationRequest request, CancellationToken ct) =>
@@ -103,51 +101,27 @@ public sealed class ManageInvitation(
                 return context.Abort(new InvitationRevisionConflict());
             if (invitation.Status != TenantInvitationStatus.Pending)
                 return context.Abort(new InvitationUnavailable());
-            var token = InvitationIdentity.CreateToken();
-            var revision = invitation.Revision + 1;
-            var protectedToken = await encryption.EncryptStringAsync(
-                token,
-                EnvelopeEncryptionContext.ForTenant(
-                    tenant.Id,
-                    "TenantInvitation",
-                    invitation.Id,
-                    "delivery-token",
-                    revision),
+            var rotated = await rotate.InvokeAsync(
+                context.Session,
+                invitation,
+                role,
+                new InvitationIssuer(request.Actor.Subject, TenantInvitationIssuerKind.Member),
                 cancellationToken);
-            if (protectedToken is not EncryptedValue encrypted)
-                return context.Abort(new InvitationEncryptionUnavailable());
-            var updated = invitation with
+            return rotated switch
             {
-                Role = role, IssuerId = request.Actor.Subject, TokenHash = InvitationIdentity.Hash(token),
-                DeliveryToken = encrypted, Revision = revision,
-                ExpiresAtUtc = timeProvider.GetUtcNow().UtcDateTime + TenantInvitation.Lifetime,
-                DeliveryStatus = InvitationDeliveryStatus.Pending,
+                TenantInvitation updated => await CommitAsync(updated),
+                InvitationRevisionConflict conflict => context.Abort(conflict),
+                InvitationEncryptionUnavailable unavailable => context.Abort(unavailable),
             };
-            await tenants.UpdateOneAsync(
-                context.Session,
-                TenantFilters.ById(tenant.Id),
-                Builders<Tenant>.Update.Inc(item => item.ReferenceFence, 1),
-                cancellationToken: cancellationToken);
-            var replaced = await invitations.ReplaceOneAsync(
-                context.Session,
-                InvitationFilters.ForTenantAtRevision(tenant.Id, invitation.Id, request.ExpectedRevision),
-                updated,
-                cancellationToken: cancellationToken);
-            if (replaced.MatchedCount == 0)
-                return context.Abort(new InvitationRevisionConflict());
-            await storeOutboxWrites(
-                context.Session,
-                [
-                    OutboxWrite.Create(
-                        new TenantInvitationDeliveryRequested(updated.Id, revision, EventCore.Create(tenant.Id))),
-                    Changed(tenant.Id)
-                ],
-                cancellationToken);
-            await appendAuditRecord(
-                TenantAccessAudit.InvitationRotatedRecord(invitation, updated, request.AuditActor),
-                context.Session,
-                cancellationToken);
-            return context.Commit(InvitationDto.From(updated));
+
+            async Task<MongoTransactionDecision<ResendTenantInvitationOutcome>> CommitAsync(TenantInvitation updated)
+            {
+                await appendAuditRecord(
+                    TenantAccessAudit.InvitationRotatedRecord(invitation, updated, request.AuditActor),
+                    context.Session,
+                    cancellationToken);
+                return context.Commit(InvitationDto.From(updated));
+            }
         },
         ct);
 

@@ -36,7 +36,6 @@ public sealed class RealtimePublisherTests
                         ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                         : new TenantMemberMissing(request.TenantId, request.UserId));
             },
-            (id, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(id, "name")),
             registry);
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
         var tickets = new MemoryTickets();
@@ -98,7 +97,6 @@ public sealed class RealtimePublisherTests
             (
                 request, _,
                 _) => throw new InvalidOperationException("Not a tenant scope."),
-            (_, _) => throw new InvalidOperationException("Not a tenant scope."),
             registry);
         var tickets = new MemoryTickets();
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
@@ -155,7 +153,6 @@ public sealed class RealtimePublisherTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
-            (id, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(id, "name")),
             registry);
         var subscriptions = new MemorySubscriptions();
         await subscriptions.ReplaceAsync(
@@ -192,7 +189,6 @@ public sealed class RealtimePublisherTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
-            (id, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(id, "name")),
             registry);
         var tickets = new MemoryTickets();
         await tickets.StoreAsync(
@@ -238,7 +234,6 @@ public sealed class RealtimePublisherTests
                 ++checks == 1
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            (id, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(id, "name")),
             registry);
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
         var tickets = new MemoryTickets();
@@ -290,7 +285,6 @@ public sealed class RealtimePublisherTests
                 allowed
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            (id, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(id, "name")),
             registry);
         var tickets = new MemoryTickets();
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);

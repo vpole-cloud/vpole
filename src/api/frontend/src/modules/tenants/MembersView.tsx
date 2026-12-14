@@ -66,22 +66,16 @@ export function MembersView() {
   const app = useAppServices()
   if (!app.tenant.active) return <EmptyState title="Select an available tenant." />
   return (
-    <MembersContent
-      key={`${app.auth.userId}:${app.tenant.active.id}:${app.tenant.active.role}:${app.auth.isPlatformAdmin}`}
-    />
+    <MembersContent key={`${app.auth.userId}:${app.tenant.active.id}:${app.tenant.active.role}`} />
   )
 }
 function MembersContent() {
-  const { api, auth, tenant, notifications, navigation } = useAppServices()
+  const { api, tenant, notifications, navigation } = useAppServices()
   const id = tenant.active!.id
   const owner = tenant.active!.role === 'Owner'
   const canManage = owner || tenant.active!.role === 'Admin'
-  const canManageMembers = canManage || auth.isPlatformAdmin
-  const canManageOwners = owner || auth.isPlatformAdmin
   const origin = useProviderInvalidation(api)
-  const mutation = useScopedMutation(
-    `${origin.identity}:${tenant.active!.role}:${auth.isPlatformAdmin}`,
-  )
+  const mutation = useScopedMutation(`${origin.identity}:${tenant.active!.role}`)
   const members = useScopedQuery<TenantMember[]>({
     scope: [api.baseUrl, id],
     key: ['tenant-members', 'members'],
@@ -144,12 +138,7 @@ function MembersContent() {
       .catch(() => {})
   }
   const changeMember = (member: TenantMember, next: TenantRole | 'remove') => {
-    if (
-      !canManageMembers ||
-      !healthy ||
-      (!canManageOwners && (member.role === 'Owner' || next === 'Owner'))
-    )
-      return
+    if (!canManage || !healthy || (!owner && (member.role === 'Owner' || next === 'Owner'))) return
     void mutation
       .run(
         async (signal) => {
@@ -253,12 +242,12 @@ function MembersContent() {
                 const lastOwner =
                   member.role === 'Owner' &&
                   rows.filter((item) => item.role === 'Owner').length === 1
-                return canManageMembers && (canManageOwners || member.role !== 'Owner') ? (
+                return canManage && (owner || member.role !== 'Owner') ? (
                   <div className="row-actions">
                     <RoleActions
                       key={`${member.id}:${member.role}`}
                       current={member.role}
-                      owner={canManageOwners}
+                      owner={owner}
                       label={`Role for ${member.email}`}
                       disabled={mutation.busy || !healthy || lastOwner}
                       save={(next) => changeMember(member, next)}

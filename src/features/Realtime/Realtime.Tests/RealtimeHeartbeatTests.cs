@@ -708,7 +708,6 @@ public sealed class RealtimeHeartbeatTests
                 (
                     request, _,
                     _) => Task.FromResult(scenario.Membership(request.TenantId, request.UserId)),
-                (tenant, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(tenant, "name")),
                 registry);
             scenario.Hub = new RealtimeHub(
                 scenario.Subscriptions,

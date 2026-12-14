@@ -30,16 +30,16 @@ import type {
 type BackupEditor = { kind: 'destination' } | { kind: 'policy'; policyId: string | null } | null
 
 export function BackupsView() {
-  const { api, tenant, auth } = useAppServices()
+  const { api, tenant } = useAppServices()
   return (
     <BackupWorkspace
-      key={`${api.baseUrl}:${api.tenantId}:${tenant.canManage}:${tenant.active?.role}:${auth.isPlatformAdmin}`}
+      key={`${api.baseUrl}:${api.tenantId}:${tenant.canManage}:${tenant.active?.role}`}
     />
   )
 }
 
 function BackupWorkspace() {
-  const { api, tenant, auth, notifications, navigation } = useAppServices()
+  const { api, tenant, notifications, navigation } = useAppServices()
   const origin = useApiScope(api)
   const client = backupApi(api.baseUrl, origin.credential, api.tenantId)
   const scope = [api.baseUrl, api.tenantId]
@@ -93,7 +93,7 @@ function BackupWorkspace() {
     if (dirtyEditor.current) setPendingEditor({ next })
     else changeEditor(next)
   }
-  const canRestore = auth.isPlatformAdmin || ['Owner', 'Admin'].includes(tenant.active?.role ?? '')
+  const canRestore = ['Owner', 'Admin'].includes(tenant.active?.role ?? '')
   const refresh = async () => {
     await Promise.all([
       destinations.refreshAfterWrite(),

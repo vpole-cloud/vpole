@@ -10,6 +10,7 @@ using MongoDB.Driver;
 using Pole.Encryption;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
+using Pole.Features.Tenants.Application.Endpoints.Members;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Features.Tenants.Domain;
 using Pole.Features.Users.Contracts;
@@ -352,21 +353,13 @@ public sealed class TenantInvitationHttpTests(
         Assert.False(await Fixture.DbContext.Users.Find(item => item.Id == "spoofed-subject").AnyAsync());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MemberWritesBindOptionalRolesAndPreserveEveryPlatformRoleClaim(bool platformAdmin)
+    [Fact]
+    public async Task MemberWritesIgnoreSpoofedIdentityAndRoleFields()
     {
         var member = TenantFactory.CreateMember(Data.TenantId, "target", "target@example.test", TenantRole.Member);
         await Fixture.DbContext.Tenants.UpdateOneAsync(
             item => item.Id == Data.TenantId,
             Builders<Tenant>.Update.Push(item => item.Members, member));
-        if (platformAdmin)
-        {
-            Client.DefaultRequestHeaders.Remove(TestAuthenticationHandler.UserHeader);
-            Client.DefaultRequestHeaders.Add(TestAuthenticationHandler.UserHeader, "outside-admin");
-            Client.DefaultRequestHeaders.Add("X-Test-Roles", new[] { "other-role", Pole.ASP.Helpers.Roles.Admin });
-        }
 
         var path = $"/api/v1/tenants/{Data.TenantId}/members/{member.Id}";
         using var update = await Client.PutAsJsonAsync(
@@ -508,6 +501,69 @@ public sealed class TenantInvitationHttpTests(
             Interlocked.Exchange(ref BeforeRead, null)?.Invoke();
             return DateTimeOffset.UtcNow;
         }
+    }
+
+    [Fact]
+    public async Task PlatformAdministratorWithoutMembershipCannotReadOrManageMembers()
+    {
+        var target = TenantFactory.CreateMember(Data.TenantId, "target", "target@example.test", TenantRole.Member);
+        await Fixture.DbContext.Tenants.UpdateOneAsync(
+            item => item.Id == Data.TenantId,
+            Builders<Tenant>.Update.Push(item => item.Members, target));
+        Client.DefaultRequestHeaders.Remove(TestAuthenticationHandler.UserHeader);
+        Client.DefaultRequestHeaders.Add(TestAuthenticationHandler.UserHeader, "outside-admin");
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+        var path = $"/api/v1/tenants/{Data.TenantId}/members";
+
+        using var list = await Client.GetAsync(path);
+        using var update = await Client.PutAsJsonAsync(
+            $"{path}/{target.Id}",
+            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+        using var delete = await Client.DeleteAsync($"{path}/{target.Id}");
+
+        foreach (var response in new[] { list, update, delete })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Contains("tenant.authorization.membership-required", body);
+            Assert.DoesNotContain("target@example.test", body);
+        }
+
+        var tenant = await Fixture.DbContext.Tenants.Find(item => item.Id == Data.TenantId).SingleAsync();
+        Assert.Equal(TenantRole.Member, tenant.Members.Single(item => item.Id == target.Id).Role);
+    }
+
+    [Theory]
+    [InlineData(TenantRole.Viewer, false, false)]
+    [InlineData(TenantRole.Admin, true, false)]
+    [InlineData(TenantRole.Owner, true, true)]
+    public async Task PlatformAdministratorMemberHasExactlyTheirTenantRole(
+        TenantRole role,
+        bool manageMembers,
+        bool manageOwners)
+    {
+        var administrator = TenantFactory.CreateMember(Data.TenantId, "member-admin", "admin@example.test", role);
+        var target = TenantFactory.CreateMember(Data.TenantId, "target", "target@example.test", TenantRole.Member);
+        var owner = TenantFactory.CreateMember(Data.TenantId, "second-owner", "owner@example.test", TenantRole.Owner);
+        await Fixture.DbContext.Tenants.UpdateOneAsync(
+            item => item.Id == Data.TenantId,
+            Builders<Tenant>.Update.PushEach(item => item.Members, [administrator, target, owner]));
+        Client.DefaultRequestHeaders.Remove(TestAuthenticationHandler.UserHeader);
+        Client.DefaultRequestHeaders.Add(TestAuthenticationHandler.UserHeader, administrator.UserId);
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+        var path = $"/api/v1/tenants/{Data.TenantId}/members";
+
+        using var list = await Client.GetAsync(path);
+        using var member = await Client.PutAsJsonAsync(
+            $"{path}/{target.Id}",
+            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+        using var demoteOwner = await Client.PutAsJsonAsync(
+            $"{path}/{owner.Id}",
+            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Equal(manageMembers ? HttpStatusCode.OK : HttpStatusCode.Forbidden, member.StatusCode);
+        Assert.Equal(manageOwners ? HttpStatusCode.OK : HttpStatusCode.Forbidden, demoteOwner.StatusCode);
     }
 
     private async Task<string> CreateInvitation()

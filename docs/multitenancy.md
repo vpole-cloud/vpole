@@ -160,8 +160,9 @@ Every operation has one tenant identity with a defined source:
 
 - Ordinary resource requests bind `TenantId` from the header. Middleware resolves membership and
   Mediator checks the request against that verified context before enforcing its permission.
-- Platform quota-policy requests bind `TenantId` from the route. `IPlatformTenantOperation`
-  requires an authenticated platform administrator; no tenant header or membership is needed.
+- Platform quota-policy and Owner recovery requests bind `TenantId` from the route.
+  `IPlatformTenantOperation` requires an authenticated platform administrator; no tenant header or
+  membership is needed, and none is granted.
 - Member-management requests bind `TenantId` from the route. `ITenantMemberOperation` checks the
   `pole/tenants` member and Owner permissions in `TenantMemberAuthorizationBehavior`; last-owner
   invariants remain in the member mutation.
@@ -281,6 +282,8 @@ Tenant and user control-plane endpoints:
 - `POST /api/v1/tenant-invitations/accept`: accepts a verified recipient’s invitation without an active tenant.
 - `PUT /api/v1/tenants/{tenantId}/members/{memberId}`: changes a member role.
 - `DELETE /api/v1/tenants/{tenantId}/members/{memberId}`: removes a member.
+- `POST /api/v1/platform/tenants/{tenantId}/owner-recovery`: restores an Owner; requires platform admin
+  policy. See [Owner recovery](#owner-recovery).
 - `POST /api/v1/users`: creates a Keycloak user, Pole user, and personal default tenant.
 
 Tenant member endpoints are protected by mediator authorization:
@@ -288,7 +291,45 @@ Tenant member endpoints are protected by mediator authorization:
 - Listing members requires tenant membership with `Viewer` or higher.
 - Inviting, updating, and deleting members requires `Admin` or higher; invitations always require live tenant authority.
 - Granting `Owner`, changing an existing `Owner`, or removing an existing `Owner` requires `Owner`.
-- Until #134, platform admins retain member-management authority without membership, but still cannot remove or demote the last tenant owner. #134 replaces this with an explicit, audited Owner-recovery platform operation. Invitation issuance, resend and acceptance recheck live tenant Owner/Admin authority for the current grant.
+- A platform administrator follows the same rules: without a membership every member and invitation
+  request returns 403, and with one they have exactly that role's authority. No request removes or
+  demotes the last Owner. Invitation issuance, resend and acceptance recheck live tenant Owner/Admin
+  authority for the current grant.
+
+### Owner recovery
+
+A tenant whose Owners are all unreachable is recovered by a platform administrator with
+`POST /api/v1/platform/tenants/{tenantId}/owner-recovery` and the body `{ "email", "reason" }`. The
+reason is mandatory: one line of at most 500 characters after trimming. The operation never removes
+or demotes anyone and gives the administrator no membership. Recovery is for someone else: an email
+equal to the caller's own email claim or to the stored email of the caller's membership in the
+tenant, compared normalized, returns 422 `tenants.owner-recovery.self-target` and writes nothing. An
+administrator who needs access is invited by an Owner like anyone else.
+
+- A current member with the (normalized) email is promoted to Owner, even when an invitation for
+  the email is also pending; that invitation is left unchanged. A member who already is an Owner is
+  left unchanged; only the platform log records the request, with its reason and no role change.
+- Anyone else receives an Owner invitation in the email's invitation slot. The invitation records
+  the administrator as its issuer and carries the authority of the recovery operation instead of a
+  member's live role. Only its acceptance grants membership; tenant Owners can revoke it like any
+  other invitation. A recipient who already is a member, for example under an older email address,
+  becomes an Owner on acceptance, with a membership change hint and the role change in the
+  acceptance audit record. A member's invitation accepted by an existing member only marks the
+  invitation accepted: the member keeps their role and no role change is recorded.
+- An invitation still pending and unexpired for the email is replaced, whoever issued it: the slot is
+  rotated like a resend, with a new secret, so its earlier link stops working, the Owner role, the
+  administrator as issuer, a new seven-day expiry and the next revision. The response then has
+  `replacedInvitation: true`. An expired, revoked or accepted invitation leaves the slot free, as
+  for a member's invitation, so a new invitation is issued in it and nothing counts as replaced.
+
+The change, its delivery request and change hints, and two `pole/tenant.owner-recovered` audit
+records, one in the platform log and one in the tenant log with `Administrators` visibility, commit
+in one transaction. Both name the tenant and the promoted member or the invitation and store the
+previous role (none for a new invitation) and the reason; a replacement adds an `invitation` change
+from `Pending` to `Replaced`. Invitation secrets never appear in audit or outbox payloads. An
+unknown tenant returns 404 and invalid input 400; neither changes or records anything. A pending
+invitation that changes concurrently returns 409 `tenants.invitation.revision-conflict`. The
+console offers the operation in the Owner recovery view to platform administrators.
 
 Frontend tenant behavior:
 

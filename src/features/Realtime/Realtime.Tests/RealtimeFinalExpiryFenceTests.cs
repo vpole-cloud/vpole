@@ -606,7 +606,6 @@ public sealed class RealtimeFinalExpiryFenceTests
                         ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                         : new TenantMemberMissing(request.TenantId, request.UserId);
                 },
-                (tenant, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(tenant, "name")),
                 registry);
             var clients = new RecordingClients(value.Client);
             value.Hub = new RealtimeHub(value.Subscriptions, value.Tickets, access, [value.Owner], value.Clock)
