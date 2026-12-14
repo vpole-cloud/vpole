@@ -345,6 +345,10 @@ public sealed class WebServicePlacementQuotaTests(
         };
         using var firstScope = Services.CreateScope();
         using var secondScope = Services.CreateScope();
+        // The handlers run without the Mediator pipeline, which would establish the caller's active tenant.
+        foreach (var scope in new[] { firstScope, secondScope })
+            scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current =
+                new TenantContext(Data.TenantId, "Test", TenantRole.Member);
         var first = ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(
             firstScope.ServiceProvider,
             synchronizedLoad);
