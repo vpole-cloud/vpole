@@ -129,7 +129,8 @@ establishes tenant context, and every subsequent operation is tenant-fenced.
 Handlers must not inject `IWebServiceDbContext`, `IMongoDatabase`, or Mongo collections. They
 receive semantic capabilities such as `LoadWebServiceById`, `PersistUpdatedWebService`,
 `BeginWebServiceDeletion`, and `CompleteWebServiceDeployment`. Cross-feature callers receive only
-the capability they require; for example SourceBuild configuration uses `WebServiceExists`.
+the capability they require; for example SourceBuild configuration uses the
+SourceBuild-owned `SourceBuildWebServiceExists`.
 
 Create/update operations join caller-owned quota/deployment transactions through an active Mongo
 session. An unconditional aggregate mutation and its outbox event are one persistence operation.

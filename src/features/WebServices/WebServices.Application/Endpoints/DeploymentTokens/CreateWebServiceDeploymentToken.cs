@@ -10,7 +10,6 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Tokens;
-using Pole.Features.WebServices.Contracts;
 using Pole.Features.WebServices.Domain;
 using Pole.Database;
 using Pole.Features.WebServices.Application.Queries;
