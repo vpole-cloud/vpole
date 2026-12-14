@@ -79,8 +79,10 @@ function OwnerRecovery() {
         Restore an Owner to a tenant that has none reachable. A current member with this email
         address becomes an Owner; anyone else receives an Owner invitation and becomes an Owner only
         after accepting it; an invitation still pending for the address is replaced and its earlier
-        link stops working. Nobody is demoted or removed, you do not join the tenant, and the
-        request is recorded with its reason in the platform and tenant activity.
+        link stops working. Nobody is demoted or removed, and you do not join the tenant. Recovery
+        is for someone else: your own email address is rejected, and an Owner invites you like
+        anyone else. A change is recorded with its reason in the platform and tenant activity; a
+        request for someone who already is an Owner only in the platform activity.
       </p>
       {result && <Notice tone="success">{resultMessage(result)}</Notice>}
       {Boolean(error) && <Notice tone="error">{errorMessage(error)}</Notice>}
@@ -147,6 +149,9 @@ function resultMessage(result: TenantOwnerRecovery) {
 function errorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'The owner could not be recovered.'
   if (error.status === 404) return 'Tenant not found. Check the tenant ID.'
+  // The only unprocessable request targets the caller (tenants.owner-recovery.self-target).
+  if (error.status === 422)
+    return 'You cannot recover yourself as Owner. Enter the email address of someone else; to get access yourself, ask an Owner to invite you.'
   // The pending invitation for the email changed while it was being replaced.
   if (error.status === 409)
     return 'The invitation for this email address changed meanwhile. Try again.'

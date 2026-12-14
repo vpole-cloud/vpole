@@ -188,6 +188,30 @@ it('explains a concurrent invitation change and keeps the draft', async () => {
   expect(container.querySelector<HTMLInputElement>('input')!.value).toBe(' tenant-7 ')
 })
 
+it('explains that administrators cannot recover themselves and keeps the draft', async () => {
+  requests.fetch.mockImplementation((url, init) =>
+    String(url) === route
+      ? Promise.resolve(
+          new Response(
+            JSON.stringify({
+              title: 'Owner recovery cannot target yourself',
+              code: 'tenants.owner-recovery.self-target',
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        )
+      : requests.unhandled(url, init),
+  )
+  await render()
+  await fillForm()
+  await submit()
+
+  expect(container.querySelector('[role="alert"]')!.textContent).toContain(
+    'You cannot recover yourself as Owner.',
+  )
+  expect(container.querySelector<HTMLInputElement>('input')!.value).toBe(' tenant-7 ')
+})
+
 it('does not submit without a reason', async () => {
   await render()
   await fill('Tenant ID', 'tenant-7')

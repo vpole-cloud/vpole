@@ -106,6 +106,20 @@ test('a concurrent invitation change and an unknown tenant are explained and kee
   await expect(page.getByLabel('Email address')).toHaveValue('owner@example.com')
 })
 
+test('recovering yourself is explained and keeps the draft', async ({ page, api, signIn }) => {
+  await signIn(administrator)
+  api.problem('POST', recovery, 422, { detail: 'Owner recovery restores someone else.' })
+
+  await page.goto(view)
+  await fill(page)
+  await page.getByRole('button', { name: 'Recover owner' }).click()
+
+  await expect(page.getByRole('alert')).toContainText(
+    'You cannot recover yourself as Owner. Enter the email address of someone else',
+  )
+  await expect(page.getByLabel('Email address')).toHaveValue('owner@example.com')
+})
+
 test('users without the platform role do not see owner recovery', async ({ page, signIn }) => {
   await signIn(ada)
 
