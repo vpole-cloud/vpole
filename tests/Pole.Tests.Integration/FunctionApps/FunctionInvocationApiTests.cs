@@ -43,8 +43,10 @@ public sealed class FunctionInvocationApiTests(
         await DbContext.FunctionInvocations.InsertOneAsync(failed);
         const string otherTenant = "507f1f77bcf86cd799439012";
 
-        var hiddenHistory = await Mediator.Send(new GetFunctionInvocationsRequest(appId, 50, otherTenant));
-        var hiddenRetry = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, otherTenant, Data.User));
+        var otherCaller = OtherCaller();
+        var hiddenHistory = await otherCaller.Send(new GetFunctionInvocationsRequest(appId, 50, otherTenant));
+        var hiddenRetry = await otherCaller.Send(
+            new RetryFunctionInvocationRequest(appId, failed.Id, otherTenant, Data.User));
         Assert.IsType<FunctionAppNotFound>(
             hiddenHistory.HandlerOutcome() switch
             {

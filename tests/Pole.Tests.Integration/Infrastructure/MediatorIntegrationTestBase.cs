@@ -11,6 +11,7 @@ namespace Pole.Tests.Integration.Infrastructure;
 public abstract class MediatorIntegrationTestBase : IAsyncLifetime
 {
     private readonly bool _isolatedDatabase;
+    private readonly List<IServiceScope> _callerScopes = [];
     private IServiceScope? _scope;
     private ServiceProvider? _serviceProvider;
 
@@ -42,6 +43,17 @@ public abstract class MediatorIntegrationTestBase : IAsyncLifetime
     protected IMediator Mediator => _scope!.ServiceProvider.GetRequiredService<IMediator>();
     protected IServiceProvider Services => _scope!.ServiceProvider;
 
+    /// <summary>
+    ///     A Mediator in a new service scope: a separate caller whose active tenant is resolved from its first
+    ///     request. Use it for a request that targets another tenant than the test's own scope.
+    /// </summary>
+    protected IMediator OtherCaller()
+    {
+        var scope = _serviceProvider!.CreateScope();
+        _callerScopes.Add(scope);
+        return scope.ServiceProvider.GetRequiredService<IMediator>();
+    }
+
     public virtual async Task InitializeAsync()
     {
         using (Timings.Measure("database.prepare"))
@@ -67,6 +79,8 @@ public abstract class MediatorIntegrationTestBase : IAsyncLifetime
         {
             using (Timings.Measure("mediator.scope.dispose"))
             {
+                foreach (var callerScope in _callerScopes)
+                    callerScope.Dispose();
                 _scope?.Dispose();
             }
         }

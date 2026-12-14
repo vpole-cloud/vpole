@@ -104,7 +104,7 @@ public sealed class IsolationScopeIntegrationTests(
 
         var crossGroup
             = await Mediator.Send(new GetIsolationScopeRequest(secondGroup.Id, scope.Id, firstGroup.TenantId));
-        var crossTenant = await Mediator.Send(
+        var crossTenant = await OtherCaller().Send(
             new GetIsolationScopeRequest(firstGroup.Id, scope.Id, "507f1f77bcf86cd799439012"));
 
         Assert.True(crossGroup.AssertHandlerOutcome() is ResourceGroupNotFound or IsolationScopeNotFound);
