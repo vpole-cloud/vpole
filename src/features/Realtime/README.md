@@ -14,8 +14,8 @@ available siblings keep their coverage.
 `Realtime.Application` owns the cookie session, hub, topic authorization and delivery.
 `POST /api/v1/realtime/session` uses the existing Bearer scheme; the hub and session
 deletion use the dedicated cookie scheme. Handshakes do not consume the active tenant
-header. Subscriptions and delivery separately verify current tenant membership, with
-the existing platform-admin bypass requiring an existing tenant.
+header. Subscriptions and delivery separately verify current tenant membership for every
+caller; the platform administrator role grants only platform topics.
 
 User topics are independent of tenant membership: their tenant is absent and their resource ID
 must exactly match the authenticated subject, including for platform administrators. `tenant-access`

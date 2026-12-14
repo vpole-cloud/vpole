@@ -26,7 +26,6 @@ public sealed class RealtimeHubTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
-            (id, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(id, "name")),
             registry);
         var tickets = new MemoryTickets();
         await tickets.StoreAsync(

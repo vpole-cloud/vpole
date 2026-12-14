@@ -9,9 +9,12 @@ using Pole.Features.Tenants.Contracts;
 
 namespace Pole.Features.Realtime.Application;
 
+/// <summary>
+///     Authorizes topic subscriptions. Tenant topics require current membership for every caller; the platform
+///     administrator role grants only platform topics.
+/// </summary>
 public sealed class RealtimeAccess(
     LoadTenantMember loadMember,
-    LoadTenantIdentity loadTenant,
     RealtimeTopicRegistry registry
 )
 {
@@ -31,13 +34,10 @@ public sealed class RealtimeAccess(
             return false;
         if (topic.Scope == RealtimeScope.User)
             return request.TenantId is null && request.ResourceId == principal.FindFirstValue(Claims.UserId);
-        var admin = principal.HasClaim(Claims.Roles, Roles.Admin);
         if (topic.Scope == RealtimeScope.Platform)
-            return admin && request.TenantId is null;
+            return principal.HasClaim(Claims.Roles, Roles.Admin) && request.TenantId is null;
         if (!ObjectId.TryParse(request.TenantId, out _))
             return false;
-        if (admin)
-            return await loadTenant(request.TenantId!, cancellationToken) is TenantIdentitySnapshot;
         return await loadMember(
             new LoadTenantMemberRequest(request.TenantId!, principal.FindFirstValue(Claims.UserId)!),
             cancellationToken: cancellationToken) is TenantMemberSnapshot;

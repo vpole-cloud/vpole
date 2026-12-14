@@ -280,7 +280,6 @@ public sealed class RealtimeMetricsTests
         (
             request, _,
             _) => throw new InvalidOperationException("Metrics cannot authorize a tenant."),
-        (_, _) => throw new InvalidOperationException("Metrics cannot load a tenant."),
         registry);
 
     private static AuthenticationTicket Ticket(Clock clock) => new(

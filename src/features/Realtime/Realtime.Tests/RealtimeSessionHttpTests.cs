@@ -124,8 +124,6 @@ public sealed class RealtimeSessionHttpTests
         builder.Services.AddScoped<LoadTenantMember>(_ => (
             request, _,
             _) => Task.FromResult<LoadTenantMemberOutcome>(new TenantMemberMissing(request.TenantId, request.UserId)));
-        builder.Services.AddScoped<LoadTenantIdentity>(_ => (tenant, _) =>
-            Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentityNotFound(tenant)));
         builder.Services.AddScoped<IMediator, Mediator.Mediator>();
         builder.Services
             .AddScoped<IMediatorOutcomeHandler<CreateRealtimeSessionRequest, CreateRealtimeSessionOutcome>,

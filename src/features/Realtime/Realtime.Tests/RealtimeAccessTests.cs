@@ -25,7 +25,6 @@ public sealed class RealtimeAccessTests
             (
                 request, _,
                 _) => throw new InvalidOperationException("User discovery must not require tenant membership."),
-            (_, _) => throw new InvalidOperationException("User discovery must not load a tenant."),
             registry);
         var principal = IdentityFixture.User(admin: admin);
         Assert.True(
@@ -59,7 +58,6 @@ public sealed class RealtimeAccessTests
                 request.TenantId == Alpha && request.UserId == "viewer"
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            (tenant, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentitySnapshot(tenant, "name")),
             registry);
         Assert.True(
             await access.AllowsAsync(
@@ -84,7 +82,7 @@ public sealed class RealtimeAccessTests
     }
 
     [Fact]
-    public async Task PlatformAdminStillNeedsAnExistingTenantAndPlatformScopeIsExplicit()
+    public async Task PlatformScopeIsAdminOnlyAndTenantTopicsRequireMembershipEvenForPlatformAdmins()
     {
         var registry = new RealtimeTopicRegistry(
             [
@@ -96,32 +94,21 @@ public sealed class RealtimeAccessTests
             (
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
-                new TenantMemberMissing(request.TenantId, request.UserId)),
-            (tenant, _) => Task.FromResult<LoadTenantIdentityOutcome>(
-                tenant == Alpha ? new TenantIdentitySnapshot(tenant, "name") : new TenantIdentityNotFound(tenant)),
+                request.TenantId == Alpha && request.UserId == "admin-member"
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry);
-        Assert.True(
-            await access.AllowsAsync(
-                IdentityFixture.User(admin: true),
-                new RealtimeSubscriptionRequest("catalog"),
-                default));
+        var outsider = IdentityFixture.User("admin-outsider", admin: true);
+        var member = IdentityFixture.User("admin-member", admin: true);
+
+        Assert.True(await access.AllowsAsync(outsider, new RealtimeSubscriptionRequest("catalog"), default));
         Assert.False(
             await access.AllowsAsync(IdentityFixture.User(), new RealtimeSubscriptionRequest("catalog"), default));
+        Assert.False(await access.AllowsAsync(outsider, new RealtimeSubscriptionRequest("catalog", Alpha), default));
         Assert.False(
-            await access.AllowsAsync(
-                IdentityFixture.User(admin: true),
-                new RealtimeSubscriptionRequest("catalog", Alpha),
-                default));
-        Assert.True(
-            await access.AllowsAsync(
-                IdentityFixture.User(admin: true),
-                new RealtimeSubscriptionRequest("resources", Alpha),
-                default));
-        Assert.False(
-            await access.AllowsAsync(
-                IdentityFixture.User(admin: true),
-                new RealtimeSubscriptionRequest("resources", Beta),
-                default));
+            await access.AllowsAsync(outsider, new RealtimeSubscriptionRequest("resources", Alpha), default));
+        Assert.True(await access.AllowsAsync(member, new RealtimeSubscriptionRequest("resources", Alpha), default));
+        Assert.False(await access.AllowsAsync(member, new RealtimeSubscriptionRequest("resources", Beta), default));
     }
 
     [Fact]
@@ -156,7 +143,6 @@ public sealed class RealtimeAccessTests
                 request.TenantId == Alpha
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            (tenant, _) => Task.FromResult<LoadTenantIdentityOutcome>(new TenantIdentityNotFound(tenant)),
             registry);
         Assert.True(
             await access.AllowsAsync(
