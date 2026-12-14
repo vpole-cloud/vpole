@@ -96,7 +96,6 @@ public sealed class TestApiApplication : IAsyncDisposable
         typeof(PrivateAccessFeature).Assembly,
         typeof(PostgresFeatureRegistration).Assembly,
         typeof(WebServiceEndpoints).Assembly,
-        typeof(PostgresClusterEndpoints).Assembly,
         typeof(RedisServiceEndpoints).Assembly,
         typeof(SeaweedFSFeatureRegistration).Assembly,
         typeof(ComputeProfileApplicationRegistration).Assembly,
@@ -375,7 +374,6 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapDeploymentTargetAvailabilityEndpoints()
             .MapDeploymentTargetEncryptionEndpoints()
             .MapWebServiceEndpoints()
-            .MapPostgresClusterEndpoints()
             .MapRedisServiceEndpoints()
             .MapSeaweedFSEndpoints()
             .MapResourceDeploymentEndpoints()
