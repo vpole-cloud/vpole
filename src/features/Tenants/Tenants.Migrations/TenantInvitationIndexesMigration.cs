@@ -34,7 +34,7 @@ public sealed class TenantInvitationIndexesMigration : IMigration
         // Receipts are keyed by token hash through MongoDB's unique _id index and never expire.
     }
 
-    internal static async Task ApplySchemaAsync(
+    private static async Task ApplySchemaAsync(
         IMongoDatabase database,
         string collectionName,
         BsonDocument schema,
@@ -67,8 +67,7 @@ public sealed class TenantInvitationIndexesMigration : IMigration
             cancellationToken: ct);
     }
 
-    /// <summary>The frozen invitation schema of this migration; later migrations extend a copy.</summary>
-    internal static BsonDocument InvitationSchema() => Object(
+    private static BsonDocument InvitationSchema() => Object(
         ("_id", Hash()),
         ("TenantId", Text()),
         ("Email", Text()),

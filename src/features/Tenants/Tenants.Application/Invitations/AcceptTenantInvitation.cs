@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Mongo;
@@ -98,6 +99,7 @@ internal sealed class MongoAcceptTenantInvitation(
 
                 var member = tenant.Members.FirstOrDefault(item => item.UserId == request.Subject);
                 var addsMember = member is null;
+                TenantRole? replacedRole = null;
                 if (member is null)
                 {
                     member = TenantFactory.CreateMember(
@@ -111,6 +113,28 @@ internal sealed class MongoAcceptTenantInvitation(
                         TenantFilters.ById(tenant.Id),
                         TenantUpdates.AddMember(member),
                         cancellationToken: ct);
+                    await storeOutboxWrites(
+                        context.Session,
+                        [TenantAccessEventExtensions.MembershipChanged(tenant.Id, request.Subject)],
+                        ct);
+                }
+                else if (invitation.IssuerKind == TenantInvitationIssuerKind.PlatformRecovery &&
+                         member.Role != TenantRole.Owner)
+                {
+                    // An Owner recovery restores the recipient as Owner even when they are already a member,
+                    // for example under an older email address. A member's invitation never changes a role.
+                    var promoted = await tenants.FindOneAndUpdateAsync(
+                        context.Session,
+                        TenantFilters.ByIdWithMember(tenant.Id, member.Id),
+                        Builders<Tenant>.Update.Combine(
+                            TenantUpdates.SetMemberRole(TenantRole.Owner),
+                            Builders<Tenant>.Update.Inc(item => item.ReferenceFence, 1)),
+                        new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
+                        ct);
+                    replacedRole = member.Role;
+                    member = promoted?.Members.FirstOrDefault(item => item.Id == member.Id) ??
+                        throw new InvalidOperationException(
+                            "The member loaded in this transaction is missing from its tenant.");
                     await storeOutboxWrites(
                         context.Session,
                         [TenantAccessEventExtensions.MembershipChanged(tenant.Id, request.Subject)],
@@ -146,6 +170,7 @@ internal sealed class MongoAcceptTenantInvitation(
                         invitation,
                         member,
                         addsMember,
+                        replacedRole,
                         new AuditUserActor(request.Subject, email)),
                     context.Session,
                     ct);

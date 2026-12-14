@@ -44,7 +44,8 @@ tokens. Reopen the original invitation email after finishing the separate Keyclo
 
 Acceptance requires the invited verified email and OIDC subject, live invitation state, and the
 issuer's current authority for its current role. Issuer removal or downgrade therefore invalidates
-unacceptable grants. Identity collisions with existing Pole accounts return a safe `409` with
+unacceptable grants. An existing member who accepts keeps their role, except that an Owner-recovery
+invitation makes them Owner in the same transaction. Identity collisions with existing Pole accounts return a safe `409` with
 `tenants.invitation.identity-conflict`; a wrong or unverified recipient receives `403`.
 A tenant-document write fences concurrent authority changes. Membership,
 first Pole user, default selection, immutable acceptance receipt and membership outbox write

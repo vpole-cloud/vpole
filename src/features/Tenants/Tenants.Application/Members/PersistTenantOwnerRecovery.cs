@@ -54,7 +54,18 @@ internal sealed class MongoPersistTenantOwnerRecovery(
             var email = InvitationIdentity.NormalizeEmail(request.Email);
             var member = tenant.Members.FirstOrDefault(item => InvitationIdentity.NormalizeEmail(item.Email) == email);
             if (member is { Role: TenantRole.Owner })
-                return context.Abort(TenantOwnerRecoveryDto.AlreadyOwner(tenant.Id, email, member));
+            {
+                // Nothing changes, but the request and its reason stay traceable in the platform log.
+                await appendPlatformAuditRecord(
+                    TenantAudit.PlatformOwnerConfirmedRecord(
+                        tenant,
+                        TenantAccessAudit.Subject(member),
+                        request.Reason,
+                        request.AuditActor),
+                    context.Session,
+                    ct);
+                return context.Commit(TenantOwnerRecoveryDto.AlreadyOwner(tenant.Id, email, member));
+            }
 
             if (member is not null)
             {
@@ -64,9 +75,10 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                     TenantUpdates.SetMemberRole(TenantRole.Owner),
                     new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
                     ct);
-                var promoted = updatedTenant?.Members.FirstOrDefault(item => item.Id == member.Id);
-                if (promoted is null)
-                    return context.Abort(new TenantNotFound(request.TenantId));
+                // The transaction read this member, so a write conflict, not a missing match, is the only race.
+                var promoted = updatedTenant?.Members.FirstOrDefault(item => item.Id == member.Id) ??
+                    throw new InvalidOperationException(
+                        "The member loaded in this transaction is missing from its tenant.");
 
                 await storeOutboxWrites(
                     context.Session,

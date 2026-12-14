@@ -84,8 +84,17 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
         var unchanged = (await repeated.Content.ReadFromJsonAsync<TenantOwnerRecoveryDto>())!;
         Assert.Equal(TenantOwnerRecoveryResult.AlreadyOwner, unchanged.Result);
-        Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, member.Id));
+        // Only the platform log records the repeated request, with its reason and no role change.
+        var platformRecords = await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, member.Id);
+        Assert.Equal(2, platformRecords.Count);
+        Assert.Equal(
+            [("pole/tenant", Data.TenantId), ("pole/tenant-member", member.Id)],
+            platformRecords[1].Subjects.Select(subject => (subject.Type, subject.Id)));
+        Assert.Equal(
+            [new AuditChangeRecord("reason", new AuditChangeValuesRecord(null, Reason))],
+            platformRecords[1].Changes);
         Assert.Single(await TenantRecordsAsync(member.Id));
+        Assert.Equal(TenantRole.Owner, (await LoadTenantAsync()).Members.Single(item => item.Id == member.Id).Role);
     }
 
     [Fact]
@@ -269,6 +278,52 @@ public sealed class TenantOwnerRecoveryTests(
     }
 
     [Fact]
+    public async Task A_member_under_an_older_email_becomes_owner_by_accepting_a_recovery_invitation()
+    {
+        var member = await AddMemberAsync("stale-" + TestScope.UniqueSuffix + "@example.test", TenantRole.Member);
+        var current = "current-" + TestScope.UniqueSuffix + "@example.test";
+        ActAsPlatformAdministrator();
+        using var recovered = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(current, Reason));
+        var recovery = (await recovered.Content.ReadFromJsonAsync<TenantOwnerRecoveryDto>())!;
+        Assert.Equal(TenantOwnerRecoveryResult.Invited, recovery.Result);
+        var invitation = await Invitations.Find(item => item.Id == recovery.InvitationId).SingleAsync();
+
+        using var accepted = await AcceptAsync(member.UserId, current, invitation);
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var tenant = await LoadTenantAsync();
+        Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.Id == member.Id).Role);
+        Assert.Single(tenant.Members, item => item.UserId == member.UserId);
+        Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.UserId == Data.UserId).Role);
+        Assert.Equal(
+            TenantInvitationStatus.Accepted,
+            (await Invitations.Find(item => item.Id == invitation.Id).SingleAsync()).Status);
+        var membershipHints = await Fixture.DbContext.OutboxMessages
+            .Find(message => message.EventType == "pole.tenants/v1/membership-changed" &&
+                message.TenantId == Data.TenantId)
+            .ToListAsync();
+        Assert.Contains(membershipHints, message => message.PayloadJson.Contains(member.UserId));
+        var acceptance = Assert.Single(await AcceptanceRecordsAsync(invitation.Id));
+        Assert.Equal(
+            [new AuditChangeRecord("role", new AuditChangeValuesRecord("Member", "Owner"))],
+            acceptance.Changes);
+    }
+
+    [Fact]
+    public async Task A_member_invitation_accepted_by_an_existing_member_keeps_their_role()
+    {
+        var member = await AddMemberAsync("older-" + TestScope.UniqueSuffix + "@example.test", TenantRole.Member);
+        var current = "newer-" + TestScope.UniqueSuffix + "@example.test";
+        var invitation = await InviteAsOwnerAsync(current, TenantRole.Admin);
+
+        using var accepted = await AcceptAsync(member.UserId, current, invitation);
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(TenantRole.Member, (await LoadTenantAsync()).Members.Single(item => item.Id == member.Id).Role);
+        Assert.Empty(Assert.Single(await AcceptanceRecordsAsync(invitation.Id)).Changes);
+    }
+
+    [Fact]
     public async Task A_tenant_owner_can_revoke_a_recovery_invitation()
     {
         ActAsPlatformAdministrator();
@@ -403,6 +458,20 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         return await Invitations.Find(item => item.TenantId == Data.TenantId && item.Email == email).SingleAsync();
     }
+
+    private async Task<HttpResponseMessage> AcceptAsync(string userId, string email, TenantInvitation invitation)
+    {
+        var token = await DeliveryTokenAsync(invitation);
+        ActAs(userId, email);
+        Client.DefaultRequestHeaders.Remove("X-Test-Email-Verified");
+        Client.DefaultRequestHeaders.Add("X-Test-Email-Verified", "true");
+        return await Client.PostAsJsonAsync("/api/v1/tenant-invitations/accept", new InvitationTokenBody(token));
+    }
+
+    private async Task<List<TenantAuditRecord>> AcceptanceRecordsAsync(string invitationId) =>
+        (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, invitationId))
+        .Where(record => record.ActionId == "pole/tenant-invitation.accepted")
+        .ToList();
 
     private Task<Tenant> LoadTenantAsync() =>
         Fixture.DbContext.Tenants.Find(item => item.Id == Data.TenantId).SingleAsync();

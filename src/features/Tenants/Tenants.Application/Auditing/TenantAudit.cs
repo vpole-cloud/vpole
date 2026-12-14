@@ -77,6 +77,20 @@ internal static class TenantAudit
         [new(Namespace, tenant.Id, tenant.Name, null), recovery.Subject],
         OwnerRecoveredChanges(recovery, reason));
 
+    /// <summary>
+    ///     A recovery for a member who already is an Owner: only the platform log records it, with the reason and
+    ///     no role change, so every recovery request remains traceable.
+    /// </summary>
+    public static AppendPlatformAuditRecordRequest PlatformOwnerConfirmedRecord(
+        Tenant tenant,
+        AuditSubject owner,
+        string reason,
+        AuditActor actor) => new(
+        OwnerRecovered,
+        actor,
+        [new(Namespace, tenant.Id, tenant.Name, null), owner],
+        [AuditChange.WithValues(ReasonField, null, reason)]);
+
     private static AuditChange[] OwnerRecoveredChanges(OwnerRecovery recovery, string reason) => recovery
         .ReplacedInvitation
         ?

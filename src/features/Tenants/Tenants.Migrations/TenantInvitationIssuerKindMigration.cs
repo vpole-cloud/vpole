@@ -30,18 +30,26 @@ public sealed class TenantInvitationIssuerKindMigration : IMigration
                 Builders<BsonDocument>.Update.Set(Field, 0),
                 new UpdateOptions { BypassDocumentValidation = true },
                 cancellationToken);
-        await TenantInvitationIndexesMigration.ApplySchemaAsync(
-            context,
-            CollectionName,
-            InvitationSchema(),
-            cancellationToken);
-    }
 
-    internal static BsonDocument InvitationSchema()
-    {
-        var schema = TenantInvitationIndexesMigration.InvitationSchema();
-        schema["required"].AsBsonArray.Add(Field);
-        schema["properties"].AsBsonDocument.Add(Field, new BsonDocument("enum", new BsonArray { 0, 1 }));
-        return schema;
+        // Extend the live validator, so this migration does not depend on how earlier ones build their schema.
+        using var descriptions = await context.ListCollectionsAsync(
+            new ListCollectionsOptions { Filter = new BsonDocument("name", CollectionName) },
+            cancellationToken);
+        var description = await descriptions.FirstAsync(cancellationToken);
+        var validator = description["options"]["validator"].AsBsonDocument.DeepClone().AsBsonDocument;
+        var schema = validator["$jsonSchema"].AsBsonDocument;
+        var required = schema["required"].AsBsonArray;
+        if (!required.Contains(Field))
+            required.Add(Field);
+        schema["properties"][Field] = new BsonDocument("enum", new BsonArray { 0, 1 });
+        await context.RunCommandAsync<BsonDocument>(
+            new BsonDocument
+            {
+                ["collMod"] = CollectionName,
+                ["validator"] = validator,
+                ["validationLevel"] = "strict",
+                ["validationAction"] = "error",
+            },
+            cancellationToken: cancellationToken);
     }
 }

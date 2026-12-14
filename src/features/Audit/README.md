@@ -321,8 +321,9 @@ What is recorded:
 - `pole/tenant.owner-recovered`, in both logs, when a platform administrator restores an Owner: it
   names the tenant and the promoted member or the Owner invitation, with the previous role (none
   for a new invitation) and the stated `reason`; replacing a pending invitation adds an
-  `invitation` change from `Pending` to `Replaced`. A member who already is an Owner records
-  nothing.
+  `invitation` change from `Pending` to `Replaced`. A recovery for a member who already is an
+  Owner is recorded in the platform log only, with the reason and no role change. An existing
+  member who accepts a recovery invitation has the role change in `pole/tenant-invitation.accepted`.
 - `pole/tenant-quota.updated`, in both logs, with the old and new value of each changed limit
   (`unlimited` when absent). Identical limits record nothing. A stored limit that is no longer in
   the quota catalog is recorded by name only.

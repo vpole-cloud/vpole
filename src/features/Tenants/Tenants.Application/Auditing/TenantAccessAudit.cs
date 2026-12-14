@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Domain;
 
 namespace Pole.Features.Tenants.Application.Auditing;
@@ -91,18 +92,24 @@ internal static class TenantAccessAudit
         TenantInvitation invitation,
         AuditActor actor) => new(invitation.TenantId, InvitationRevoked, actor, [Subject(invitation)], []);
 
-    /// <summary>The accepting user is the actor; the new member is named after the invitation.</summary>
-    /// <summary>A member who already belonged to the tenant keeps their role, so no role change is stored.</summary>
+    /// <summary>
+    ///     The accepting user is the actor; the member is named after the invitation. A new member records their
+    ///     role; an existing member records the role an Owner-recovery invitation replaced, and no change when
+    ///     they keep their role.
+    /// </summary>
     public static AppendTenantAuditRecordRequest InvitationAcceptedRecord(
         TenantInvitation invitation,
         TenantMember member,
         bool addsMember,
+        TenantRole? replacedRole,
         AuditActor actor) => new(
         invitation.TenantId,
         InvitationAccepted,
         actor,
         [Subject(invitation), Subject(member)],
-        addsMember ? [AuditChange.WithValues(RoleField, null, member.Role.ToString())] : []);
+        addsMember || replacedRole is not null
+            ? [AuditChange.WithValues(RoleField, replacedRole?.ToString(), member.Role.ToString())]
+            : []);
 
     public static AuditSubject Subject(TenantMember member) => new(MemberNamespace, member.Id, member.Email, null);
 

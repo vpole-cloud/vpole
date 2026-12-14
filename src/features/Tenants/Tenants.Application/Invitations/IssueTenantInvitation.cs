@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Diagnostics.CodeAnalysis;
 using MongoDB.Driver;
 using Pole.Encryption;
 using Pole.Features.Core.Multitenancy;
@@ -78,7 +79,7 @@ internal sealed class IssueTenantInvitation(
         CancellationToken ct)
     {
         var existing = await FindSlotAsync(session, tenant, normalizedEmail, ct);
-        if (existing is not null && IsLive(existing))
+        if (IsLive(existing))
         {
             return await rotate.InvokeAsync(session, existing, role, issuer, ct) switch
             {
@@ -103,7 +104,7 @@ internal sealed class IssueTenantInvitation(
         .Find(session, InvitationFilters.ById(InvitationIdentity.Slot(tenant.Id, normalizedEmail)))
         .SingleOrDefaultAsync(ct);
 
-    private bool IsLive(TenantInvitation? invitation) => invitation is { Status: TenantInvitationStatus.Pending } &&
+    private bool IsLive([NotNullWhen(true)] TenantInvitation? invitation) => invitation is { Status: TenantInvitationStatus.Pending } &&
         invitation.ExpiresAtUtc > timeProvider.GetUtcNow().UtcDateTime;
 
     private async Task<CreatedTenantInvitation> CreateAsync(

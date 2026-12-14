@@ -305,11 +305,14 @@ or demotes anyone and gives the administrator no membership:
 
 - A current member with the (normalized) email is promoted to Owner, even when an invitation for
   the email is also pending; that invitation is left unchanged. A member who already is an Owner is
-  left unchanged and nothing is recorded.
+  left unchanged; only the platform log records the request, with its reason and no role change.
 - Anyone else receives an Owner invitation in the email's invitation slot. The invitation records
   the administrator as its issuer and carries the authority of the recovery operation instead of a
   member's live role. Only its acceptance grants membership; tenant Owners can revoke it like any
-  other invitation.
+  other invitation. A recipient who already is a member, for example under an older email address,
+  becomes an Owner on acceptance, with a membership change hint and the role change in the
+  acceptance audit record. A member's invitation accepted by an existing member only marks the
+  invitation accepted: the member keeps their role and no role change is recorded.
 - An invitation still pending and unexpired for the email is replaced, whoever issued it: the slot is
   rotated like a resend, with a new secret, so its earlier link stops working, the Owner role, the
   administrator as issuer, a new seven-day expiry and the next revision. The response then has
