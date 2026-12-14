@@ -91,6 +91,24 @@ test('a member sees the roster read-only and no invitations', async ({ page, api
   expect(api.requestsTo('GET', invitations)).toEqual([])
 })
 
+test('a platform administrator has only the controls of their tenant role', async ({
+  page,
+  api,
+  signIn,
+}) => {
+  await signIn({ ...ada, roles: ['pole-platform-admin'] })
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  api.json('GET', members, [adaOwner, grace])
+
+  await page.goto(view)
+
+  await expect(page.getByTestId(`tenant-member-${grace.id}`)).toBeVisible()
+  await expect(page.getByRole('main').getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('button', { name: 'Remove' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Invite member' })).toHaveCount(0)
+  expect(api.requestsTo('GET', invitations)).toEqual([])
+})
+
 test('an invitation is sent with the trimmed address and listed', async ({ page, api }) => {
   memberOf(api, alpha)
   directory(api)

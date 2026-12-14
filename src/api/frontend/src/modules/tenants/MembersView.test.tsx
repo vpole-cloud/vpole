@@ -166,20 +166,18 @@ it('never shows another tenants late invitation response', async () => {
   expect(container.textContent).not.toContain('alpha-private@example.test')
 })
 
-it('preserves platform-admin member controls without allowing Viewer invitations', async () => {
+it('gives a platform administrator only the member controls of their tenant role', async () => {
   current = {
     ...current,
     auth: { ...current.auth, isPlatformAdmin: true },
     tenant: { active: { ...current.tenant.active!, role: 'Viewer' }, canManage: false },
   }
   await render()
-  expect(container.textContent).toContain('Last owner')
-  expect(container.querySelector('button.button--danger')).not.toBeNull()
+  expect(container.textContent).toContain('owner@example.test')
+  expect(container.querySelector('button.button--danger')).toBeNull()
+  expect(container.querySelector('select')).toBeNull()
   expect(container.textContent).not.toContain('Invite member')
   expect(container.querySelector('input')).toBeNull()
-  current = { ...current, auth: { ...current.auth, isPlatformAdmin: false } }
-  await render()
-  expect(container.querySelector('button.button--danger')).toBeNull()
 })
 
 it('rejects a rotated invitation at preflight even when its slot, role and status repeat', async () => {

@@ -3,7 +3,13 @@
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
 import type { TenantRole } from '../../api/types'
-import type { InvitationAccepted, InvitationPreview, TenantInvitation, TenantMember } from './types'
+import type {
+  InvitationAccepted,
+  InvitationPreview,
+  TenantInvitation,
+  TenantMember,
+  TenantOwnerRecovery,
+} from './types'
 
 const tenantRoute = (baseUrl: string, tenantId: string) =>
   `${baseUrl}/api/v1/tenants/${encodeURIComponent(tenantId)}`
@@ -112,3 +118,21 @@ export const acceptTenantInvitation = (
   token?: string,
   signal?: AbortSignal,
 ) => invitationAction<InvitationAccepted>(baseUrl, 'accept', secret, token, signal)
+/** Platform administrators restore an Owner without a tenant header or membership. */
+export const recoverTenantOwner = (
+  baseUrl: string,
+  tenantId: string,
+  email: string,
+  reason: string,
+  token?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<TenantOwnerRecovery>(
+    `${baseUrl}/api/v1/platform/tenants/${encodeURIComponent(tenantId)}/owner-recovery`,
+    {
+      method: 'POST',
+      headers: buildHeaders(token),
+      body: JSON.stringify({ email, reason }),
+      signal,
+    },
+  )

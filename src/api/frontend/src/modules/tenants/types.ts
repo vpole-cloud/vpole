@@ -31,3 +31,12 @@ export interface InvitationAccepted {
   tenantId: string
   defaultTenantId: string
 }
+/** What a platform Owner recovery did; an invitation grants membership only once accepted. */
+export interface TenantOwnerRecovery {
+  tenantId: string
+  email: string
+  result: 'Promoted' | 'AlreadyOwner' | 'Invited'
+  memberId: string | null
+  invitationId: string | null
+  invitationExpiresAtUtc: string | null
+}

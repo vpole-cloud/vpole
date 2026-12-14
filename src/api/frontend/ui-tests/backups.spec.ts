@@ -109,6 +109,40 @@ test('a viewer cannot change backups', async ({ page, api }) => {
     await expect(page.getByRole('button', { name: action })).toHaveCount(0)
 })
 
+test('a platform administrator who is a viewer cannot restore or forget archives', async ({
+  page,
+  api,
+  signIn,
+}) => {
+  await signIn({ ...ada, roles: ['pole-platform-admin'] })
+  memberOf(api, { ...beta, isDefault: true })
+  inventory(api)
+  api.json('GET', `${root}/archives`, [
+    {
+      id: 'archive-retired',
+      resourceType: 'pole/postgres',
+      resourceId: 'pg-orders',
+      resourceName: 'orders',
+      destinationId: s3.id,
+      serverName: 'orders-1',
+      active: false,
+      createdAt: at,
+      supportsPointInTimeRecovery: true,
+      storageGiB: 10,
+    },
+  ])
+  api.json('GET', `${root}/archives/archive-retired/backups`, [
+    { backupId: 'backup-1', completedAt: at },
+  ])
+
+  await page.goto(view)
+  await page.getByLabel('Source archive').selectOption('archive-retired')
+
+  await expect(page.getByRole('button', { name: 'Refresh backup list' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Forget retired archive' })).toHaveCount(0)
+  await expect(page.getByLabel('New cluster name')).toHaveCount(0)
+})
+
 test('one failed list is reported while the others remain usable', async ({ page, api }) => {
   memberOf(api, alpha)
   inventory(api)
