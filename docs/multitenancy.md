@@ -237,7 +237,9 @@ Root documents that always belong to exactly one resource group implement `IReso
 FunctionApp, PostgresCluster, Secret, SecretProjection, BackupDestination, ResourceDeployment,
 ResourceRegistration, IsolationScope and RuntimeCell. F# records implement it explicitly with a mapped
 property named `ResourceGroupId`; the driver cannot map the interface to a differently named member.
-A document's group never changes after creation.
+WebService and PostgresCluster persistence guards enforce that a document's group never changes after
+creation. The guards for the other group-owned documents arrive with their read scope in #137; until
+then, their stores must not move a document between groups.
 
 `TenantReadScope` is the set of groups whose resources a caller may see in one tenant. It has two
 explicit cases: `AllResourceGroups` and `SelectedResourceGroups`. An empty selection matches nothing;
