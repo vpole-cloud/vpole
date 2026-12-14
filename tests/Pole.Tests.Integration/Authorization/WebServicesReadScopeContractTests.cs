@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application;
@@ -65,7 +66,6 @@ public sealed class WebServicesReadScopeContractTests(
                 "POST",
                 $"{Route}/{resourceId}/rollback",
                 body: new { targetRevision = 1, expectedRevision = StaleRevision }),
-            Write("image tag", "PATCH", $"{Route}/{resourceId}/image-tag", body: new { tag = "1.2", source = "test" }),
             Write(
                 "add deployment",
                 "POST",
@@ -98,6 +98,37 @@ public sealed class WebServicesReadScopeContractTests(
                 WebServicesPermissions.DeploymentTokensManage,
                 TenantRole.Admin),
         ];
+    }
+
+    /// <summary>
+    ///     The image tag is a credential operation, which the pipeline does not authorize; its signed-in path applies
+    ///     the same resource-group check and keeps its own 403.
+    /// </summary>
+    [Fact]
+    public async Task The_signed_in_image_tag_update_follows_the_read_scope_and_the_group_role()
+    {
+        GroupAccess.Grant(
+            Data.TenantId,
+            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
+        var visible = IdsIn(VisibleA.Id)[0];
+        var hidden = IdsIn(Hidden.Id)[0];
+        var body = new { tag = "1.2", source = "test" };
+
+        var before = await StoredStateAsync(Data.TenantId, hidden);
+        Assert.Contains(
+            ResourceNotFoundCode,
+            await AssertNotFoundAsync(HttpMethod.Patch, $"{Route}/{hidden}/image-tag", body));
+        Assert.Equal(before, await StoredStateAsync(Data.TenantId, hidden));
+
+        before = await StoredStateAsync(Data.TenantId, visible);
+        using (var denied = await SendAsync(HttpMethod.Patch, $"{Route}/{visible}/image-tag", body))
+        {
+            var content = await denied.Content.ReadAsStringAsync();
+            Assert.True(denied.StatusCode == HttpStatusCode.Forbidden, $"{denied.StatusCode} {content}");
+            Assert.Contains("web-services.image-tag.forbidden", content);
+        }
+
+        Assert.Equal(before, await StoredStateAsync(Data.TenantId, visible));
     }
 
     // A stale expected revision is a conflict once the caller is authorized; it changes nothing.

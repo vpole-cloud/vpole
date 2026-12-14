@@ -56,7 +56,10 @@ public sealed record AddWebServiceDeploymentHostnameRequest(
     [FromBody] AddWebServiceDeploymentHostnameBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantOperation;
+) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed record AddWebServiceDeploymentHostnameBody(
     string TenantDomainZoneId,
@@ -67,8 +70,7 @@ public sealed record AddWebServiceDeploymentHostnameBody(
 public union AddWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
 
 public sealed class AddWebServiceDeploymentHostnameHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebService,
     LoadExactResourceDeployment loadExactResourceDeployment,
     CreateCustomHostnameBinding createCustomHostnameBinding,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeploymentInTransaction,
@@ -85,17 +87,9 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
         AddWebServiceDeploymentHostnameRequest request,
         CancellationToken cancellationToken = default)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Write,
-            cancellationToken);
-        if (access is WebServiceNotFound notFound)
-            return Error(new WebServiceDeploymentMutationStateError(notFound));
-        if (access is ResourceGroupPermissionRequired denied)
-            return Error(new WebServiceDeploymentMutationStateError(denied));
-
-        var webService = (WebService)access.Value;
+        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
         if (webService.Exposure.Mode is WebServiceExposureMode.Private ||
             webService.Lifecycle is not (ActiveWebServiceLifecycle or AwaitingFirstArtifactWebServiceLifecycle))
             return Error(new WebServiceHostnameAttachmentUnavailable(webService.Id));

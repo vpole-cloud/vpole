@@ -98,6 +98,9 @@ public interface IResourceGroupAccessResolver
 
     /// <summary>The caller's role in one group, or null when the membership does not cover it.</summary>
     TenantRole? RoleIn(TenantContext context, string resourceGroupId);
+
+    /// <summary>The distinct roles the caller holds across its readable groups; empty when it covers none.</summary>
+    IReadOnlyCollection<TenantRole> RolesInReadableGroups(TenantContext context);
 }
 
 public sealed class TenantWideResourceGroupAccessResolver : IResourceGroupAccessResolver
@@ -105,12 +108,6 @@ public sealed class TenantWideResourceGroupAccessResolver : IResourceGroupAccess
     public ResourceGroupSelection ReadableGroups(TenantContext context) => AllResourceGroups.Instance;
 
     public TenantRole? RoleIn(TenantContext context, string resourceGroupId) => context.Role;
-}
 
-/// <summary>
-///     A handler's typed outcome when the caller's role in the resource's group does not grant the action.
-///     It maps to the same 403 problem as a missing tenant permission.
-/// </summary>
-public sealed record ResourceGroupPermissionRequired(
-    string Permission
-);
+    public IReadOnlyCollection<TenantRole> RolesInReadableGroups(TenantContext context) => [context.Role];
+}

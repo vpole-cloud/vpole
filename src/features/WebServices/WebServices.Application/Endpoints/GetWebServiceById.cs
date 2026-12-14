@@ -13,6 +13,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints;
 
@@ -44,8 +45,7 @@ public static class GetWebServiceById
 public union GetWebServiceByIdOutcome(WebServiceDto, WebServiceNotFound);
 
 public sealed class GetWebServiceByIdHandler(
-    LoadVisibleWebServiceById loadWebServiceById,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebServiceById,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetWebServiceByIdRequest, GetWebServiceByIdOutcome>
@@ -54,7 +54,7 @@ public sealed class GetWebServiceByIdHandler(
         GetWebServiceByIdRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(permissions.ReadScope, request.Id, cancellationToken);
+        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
 
         if (webService is null)
             return new WebServiceNotFound(request.Id);
@@ -81,4 +81,7 @@ public sealed class GetWebServiceByIdHandler(
 public record GetWebServiceByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}

@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
-using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Mongo;
 using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Releases;
 
-/// <summary>A user-facing history read: a WebService outside <paramref name="Scope" /> has no history.</summary>
 public sealed record WebServiceReleaseHistoryQuery(
-    TenantReadScope Scope,
+    string TenantId,
     string WebServiceId,
     int PageNumber,
     int PageSize
@@ -38,12 +36,12 @@ internal sealed class MongoLoadWebServiceReleaseHistory(
         WebServiceReleaseHistoryQuery query,
         CancellationToken cancellationToken = default)
     {
-        var webService = await webServices.Find(WebServiceFilters.VisibleById(query.Scope, query.WebServiceId))
+        var webService = await webServices.Find(WebServiceFilters.ById(query.TenantId, query.WebServiceId))
             .FirstOrDefaultAsync(cancellationToken);
         if (webService is null)
             return null;
 
-        var filter = WebServiceReleaseFilters.ByWebService(webService.TenantId, webService.Id);
+        var filter = WebServiceReleaseFilters.ByWebService(query.TenantId, query.WebServiceId);
         var count = await releases.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var items = await releases.Find(filter)
             .SortByDescending(item => item.ResourceRevision)

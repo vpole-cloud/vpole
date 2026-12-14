@@ -53,7 +53,10 @@ public sealed record RollbackWebServiceRequest(
     [FromBody] RollbackWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed record RollbackWebServiceRequestBody(
     long TargetRevision,
@@ -78,8 +81,7 @@ public union RollbackWebServiceOutcome(
     RollbackWebServiceError);
 
 public sealed class RollbackWebServiceHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebServiceById,
     LoadSucceededWebServiceRelease loadSucceededWebServiceRelease,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
@@ -94,17 +96,9 @@ public sealed class RollbackWebServiceHandler(
         RollbackWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Write,
-            cancellationToken);
-        if (access is WebServiceNotFound notFound)
-            return Error(new RollbackWebServiceStateError(notFound));
-        if (access is ResourceGroupPermissionRequired denied)
-            return Error(new RollbackWebServiceStateError(denied));
-
-        var webService = (WebService)access.Value;
+        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return Error(new RollbackWebServiceStateError(new WebServiceNotFound(request.Id)));
         if (request.Body.ExpectedRevision != webService.ActiveRevision)
             return Error(new RollbackWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle || webService.Spec.Image is not ImageInfo)

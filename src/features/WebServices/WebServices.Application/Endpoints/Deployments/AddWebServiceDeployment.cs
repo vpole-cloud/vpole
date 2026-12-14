@@ -60,7 +60,10 @@ public sealed record AddWebServiceDeploymentRequest(
     [FromBody] WebServiceDeploymentTargetRequest Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantOperation;
+) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed record WebServiceDeploymentNotFound(
     string WebServiceId
@@ -77,7 +80,6 @@ public sealed record WebServiceDeploymentTargetAlreadyExists(
 
 public union AddWebServiceDeploymentStateError(
     WebServiceDeploymentNotFound,
-    ResourceGroupPermissionRequired,
     WebServiceDeploymentUpdateUnavailable,
     WebServiceDeploymentTargetAlreadyExists);
 
@@ -98,8 +100,7 @@ public union AddWebServiceDeploymentError(
 public union AddWebServiceDeploymentOutcome(PlacementSummaryDto, AddWebServiceDeploymentError);
 
 public sealed class AddWebServiceDeploymentHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebServiceById,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     AdmitDeploymentTargetForNewWorkload admitDeploymentTarget,
     AdmitDeploymentTargetPublicIngressForNewWorkload admitPublicIngress,
@@ -136,17 +137,9 @@ public sealed class AddWebServiceDeploymentHandler(
         AddWebServiceDeploymentRequest request,
         CancellationToken cancellationToken)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Write,
-            cancellationToken);
-        if (access is WebServiceNotFound)
+        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
             return new AddWebServiceDeploymentStateError(new WebServiceDeploymentNotFound(request.Id));
-        if (access is ResourceGroupPermissionRequired denied)
-            return new AddWebServiceDeploymentStateError(denied);
-
-        var webService = (WebService)access.Value;
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
             return new AddWebServiceDeploymentStateError(new WebServiceDeploymentUpdateUnavailable(request.Id));
 

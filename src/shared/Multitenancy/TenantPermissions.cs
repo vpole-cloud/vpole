@@ -8,7 +8,10 @@ using System.Text.RegularExpressions;
 
 namespace Pole.Features.Core.Multitenancy;
 
-/// <summary>Where a permission can be granted. Every grant is currently tenant-wide.</summary>
+/// <summary>
+///     Where a permission can be granted. Operations that require a resource-group permission declare their
+///     target (see <see cref="ResourceGroupDeclarations" />); every role is still assigned tenant-wide until #141.
+/// </summary>
 public enum TenantPermissionScope
 {
     Tenant,
@@ -155,6 +158,12 @@ public interface ITenantPermissionEvaluator
     ///     permission that is not declared with <see cref="TenantPermissionScope.ResourceGroup" />.
     /// </summary>
     bool Has(string permissionId, string resourceGroupId);
+
+    /// <summary>
+    ///     Whether the caller holds a resource-group permission in at least one readable group, as a group-scoped
+    ///     list requires. Until #141 this equals the tenant role's grant.
+    /// </summary>
+    bool HasInAnyResourceGroup(string permissionId);
 }
 
 public sealed class TenantPermissionEvaluator(
@@ -176,4 +185,9 @@ public sealed class TenantPermissionEvaluator(
         tenantContextAccessor.Current is { } context &&
         resourceGroups.RoleIn(context, resourceGroupId) is { } role &&
         catalog.Grants(role, permissionId);
+
+    public bool HasInAnyResourceGroup(string permissionId) =>
+        catalog.ScopeOf(permissionId) == TenantPermissionScope.ResourceGroup &&
+        tenantContextAccessor.Current is { } context &&
+        resourceGroups.RolesInReadableGroups(context).Any(role => catalog.Grants(role, permissionId));
 }

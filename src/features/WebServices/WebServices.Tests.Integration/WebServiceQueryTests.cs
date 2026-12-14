@@ -8,7 +8,6 @@ using Pole.Features.ResourceGroups.Testing;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Queries;
-using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Domain;
 using Pole.Mediator;
 using Pole.Testing;
@@ -85,20 +84,18 @@ public sealed class WebServiceQueryTests(
         await fixture.WebServices.InsertManyAsync([visible, hidden, foreign]);
         using var services = WebServicesTestHost.Create(fixture, _platform);
         using var scope = services.CreateScope();
-        var load = scope.ServiceProvider.GetRequiredService<LoadVisibleWebServiceById>();
+        var locator = scope.ServiceProvider.GetRequiredService<IResourceGroupLocator<WebService>>();
         var loadPage = scope.ServiceProvider.GetRequiredService<LoadWebServicePage>();
-        var loadHistory = scope.ServiceProvider.GetRequiredService<LoadWebServiceReleaseHistory>();
         var selected = TenantReadScope.SelectedGroups(tenant, [_platform.GroupId]);
         var all = TenantReadScope.AllGroups(tenant);
         var none = TenantReadScope.SelectedGroups(tenant, []);
 
-        Assert.Equal(visible.Id, (await load(selected, visible.Id))?.Id);
-        Assert.Null(await load(selected, hidden.Id));
-        Assert.Null(await load(selected, foreign.Id));
-        Assert.Equal(hidden.Id, (await load(all, hidden.Id))?.Id);
-        Assert.Null(await load(all, foreign.Id));
-        Assert.Null(await load(none, visible.Id));
-        Assert.Null(await loadHistory(new WebServiceReleaseHistoryQuery(selected, hidden.Id, 1, 10)));
+        Assert.Equal(_platform.GroupId, await locator.LocateAsync(selected, visible.Id, default));
+        Assert.Null(await locator.LocateAsync(selected, hidden.Id, default));
+        Assert.Null(await locator.LocateAsync(selected, foreign.Id, default));
+        Assert.Equal(otherGroup, await locator.LocateAsync(all, hidden.Id, default));
+        Assert.Null(await locator.LocateAsync(all, foreign.Id, default));
+        Assert.Null(await locator.LocateAsync(none, visible.Id, default));
 
         var page = await loadPage(new WebServiceListQuery(selected, "api", 1, 10));
         Assert.Equal(visible.Id, Assert.Single(page.Items).Id);

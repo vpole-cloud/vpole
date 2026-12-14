@@ -14,12 +14,40 @@ public sealed class OperationAccessArchitectureTests
 {
     private static readonly TenantPermissionCatalog Catalog = new(ProductionFeatures.PermissionSets);
 
+    /// <summary>The pending list as #136 left it. Entries may only be removed, never added.</summary>
+    private static readonly string[] PendingWhenIntroduced =
+    [
+        "Pole.Features.Audit.Application",
+        "Pole.Features.Backups.Application",
+        "Pole.Features.Functions.Application",
+        "Pole.Features.Postgres.Application",
+        "Pole.Features.PrivateAccess.Application",
+        "Pole.Features.RedisServices.Application",
+        "Pole.Features.ResourceConnections.Application",
+        "Pole.Features.ResourceDeployments.Application",
+        "Pole.Features.ResourceGroups.Application",
+        "Pole.Features.SeaweedFS.Application",
+        "Pole.Features.Secrets.Application",
+        "Pole.Features.SourceBuilds.Application",
+    ];
+
+    /// <summary>Each production locator implementation, standing in for its registration.</summary>
+    private static readonly ResourceGroupLocators Locators = new(ProductionFeatures.ApplicationAssemblies
+        .SelectMany(assembly => assembly.GetTypes())
+        .Where(type => type is { IsAbstract: false, IsInterface: false })
+        .SelectMany(type => type.GetInterfaces())
+        .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>))
+        .Select(type => new ResourceGroupLocatorRegistration(
+            type.GetGenericArguments()[0],
+            new ResourceNotFoundProblem("unused", "unused", "unused"),
+            (_, _, _, _) => Task.FromResult<string?>(null))));
+
     [Fact]
     public void Every_production_request_declares_its_access()
     {
         Assert.NotEmpty(ProductionFeatures.MediatorRequests);
         var errors = ProductionFeatures.MediatorRequests
-            .Select(type => OperationAccess.Validate(type, Catalog))
+            .Select(type => OperationAccess.Validate(type, Catalog, Locators))
             .OfType<string>()
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -54,6 +82,47 @@ public sealed class OperationAccessArchitectureTests
             .Select(type => type.FullName)
             .ToArray();
         Assert.Empty(outside);
+    }
+
+    [Fact]
+    public void The_pending_resource_group_list_only_shrinks_and_every_entry_is_still_needed()
+    {
+        Assert.Empty(OperationAccess.ResourceGroupTargetsPending.Except(PendingWhenIntroduced));
+        var needed = ProductionFeatures.MediatorRequests
+            .Where(type => TenantPermissionDeclarations.Of(type) is { } permission &&
+                Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup &&
+                ResourceGroupDeclarations.Of(type).Count == 0)
+            .Select(type => type.Assembly.GetName().Name!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(
+            OperationAccess.ResourceGroupTargetsPending.Order(StringComparer.Ordinal),
+            needed.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Every_resource_group_scoped_web_services_request_declares_its_target()
+    {
+        Assert.DoesNotContain("Pole.Features.WebServices.Application", OperationAccess.ResourceGroupTargetsPending);
+        var requests = ProductionFeatures.MediatorRequests
+            .Where(type => type.Assembly.GetName().Name == "Pole.Features.WebServices.Application" &&
+                TenantPermissionDeclarations.Of(type) is { } permission &&
+                Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup)
+            .ToArray();
+        Assert.NotEmpty(requests);
+
+        foreach (var request in requests)
+        {
+            var declaration = Assert.Single(ResourceGroupDeclarations.Of(request));
+            var expected = request.Name switch
+            {
+                "GetWebServicesRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ReadScopedList),
+                "CreateWebServiceRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup),
+                _ => new ResourceGroupDeclaration(
+                    ResourceGroupDeclarationKind.Resource,
+                    typeof(Pole.Features.WebServices.Domain.WebService)),
+            };
+            Assert.True(expected == declaration, $"{request.Name} declares {declaration}, expected {expected}.");
+        }
     }
 
     [Fact]

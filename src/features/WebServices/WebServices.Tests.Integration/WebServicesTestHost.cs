@@ -33,7 +33,7 @@ internal static class WebServicesTestHost
         services.AddScoped<IMediator, Mediator.Mediator>();
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(TenantAuthorizationBehavior<,>));
-        services.AddTenantPermissions(WebServicesPermissions.Set);
+        services.AddWebServicesAuthorization();
         services.AddScoped<IValidator<CreateWebServiceRequest>, CreateWebServiceRequestValidator>();
         services
             .AddScoped<IMediatorOutcomeHandler<CreateWebServiceRequest, CreateWebServiceOutcome>,

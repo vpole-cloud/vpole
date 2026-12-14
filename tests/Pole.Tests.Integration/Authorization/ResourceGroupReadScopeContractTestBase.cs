@@ -30,8 +30,8 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     private const int PerGroup = 3;
     private const int PageSize = 2;
 
-    private ResourceGroup visibleA = null!;
-    private ResourceGroup hidden = null!;
+    protected ResourceGroup VisibleA { get; private set; } = null!;
+    protected ResourceGroup Hidden { get; private set; } = null!;
     private ResourceGroup visibleC = null!;
     private Dictionary<string, string> groupOf = null!;
 
@@ -75,26 +75,26 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        visibleA = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("visible-a"));
-        hidden = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("hidden-b"));
+        VisibleA = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("visible-a"));
+        Hidden = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("hidden-b"));
         visibleC = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("visible-c"));
         groupOf = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // Similar names in every group and in another tenant, so only the scope can tell them apart.
-        foreach (var group in new[] { visibleA, hidden, visibleC })
+        foreach (var group in new[] { VisibleA, Hidden, visibleC })
             for (var index = 0; index < PerGroup; index++)
                 groupOf[await SeedResourceAsync(Data.TenantId, group.Id, $"svc-{index}-{group.Name}")] = group.Id;
 
         var otherTenant = ObjectId.GenerateNewId().ToString();
         for (var index = 0; index < PerGroup; index++)
-            await SeedResourceAsync(otherTenant, visibleA.Id, $"svc-{index}-{visibleA.Name}");
+            await SeedResourceAsync(otherTenant, VisibleA.Id, $"svc-{index}-{VisibleA.Name}");
     }
 
     [Fact]
     public async Task Items_and_totals_agree_on_every_page_for_mixed_visible_and_hidden_groups()
     {
-        GroupAccess.Select(Data.TenantId, visibleA.Id, visibleC.Id);
-        var expected = IdsIn(visibleA.Id, visibleC.Id);
+        GroupAccess.Select(Data.TenantId, VisibleA.Id, visibleC.Id);
+        var expected = IdsIn(VisibleA.Id, visibleC.Id);
 
         var seen = await ReadAllPagesAsync(null, expected.Count);
 
@@ -109,14 +109,19 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         Assert.Equal(groupOf.Keys.Order(), seen.Order());
     }
 
+    /// <summary>Without a readable group the caller holds the list permission nowhere, so the list is forbidden.</summary>
     [Fact]
     public async Task An_empty_selection_lists_and_finds_nothing()
     {
         GroupAccess.Select(Data.TenantId);
 
-        var page = await ReadPageAsync(1, null);
-        Assert.Empty(page.Ids);
-        Assert.Equal(0, page.TotalCount);
+        using (var list = await Client.GetAsync($"{CollectionRoute}?pageNumber=1&pageSize={PageSize}"))
+        {
+            var body = await list.Content.ReadAsStringAsync();
+            Assert.True(list.StatusCode == HttpStatusCode.Forbidden, $"{list.StatusCode} {body}");
+            Assert.Contains(PermissionRequired, body);
+            Assert.DoesNotContain("\"items\"", body);
+        }
 
         foreach (var id in groupOf.Keys)
         foreach (var route in ReadRoutes(id))
@@ -126,12 +131,12 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     [Fact]
     public async Task A_group_filter_narrows_the_scope_and_never_reaches_a_hidden_group()
     {
-        GroupAccess.Select(Data.TenantId, visibleA.Id, visibleC.Id);
+        GroupAccess.Select(Data.TenantId, VisibleA.Id, visibleC.Id);
 
         var narrowed = await ReadAllPagesAsync(visibleC.Id, PerGroup);
         Assert.Equal(IdsIn(visibleC.Id).Order(), narrowed.Order());
 
-        var hiddenPage = await ReadPageAsync(1, hidden.Id);
+        var hiddenPage = await ReadPageAsync(1, Hidden.Id);
         Assert.Empty(hiddenPage.Ids);
         Assert.Equal(0, hiddenPage.TotalCount);
     }
@@ -139,9 +144,9 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     [Fact]
     public async Task Hidden_resources_are_not_found_for_every_read_and_write()
     {
-        GroupAccess.Select(Data.TenantId, visibleA.Id);
+        GroupAccess.Select(Data.TenantId, VisibleA.Id);
 
-        foreach (var id in IdsIn(hidden.Id, visibleC.Id))
+        foreach (var id in IdsIn(Hidden.Id, visibleC.Id))
         {
             var before = await StoredStateAsync(Data.TenantId, id);
             foreach (var route in ReadRoutes(id))
@@ -160,9 +165,9 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         // The tenant role (Owner) passes the operation check; the Viewer role in the stored group decides.
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
 
-        foreach (var id in IdsIn(visibleA.Id))
+        foreach (var id in IdsIn(VisibleA.Id))
         {
             foreach (var route in ReadRoutes(id))
             {
@@ -187,11 +192,11 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
         var before = await CountResourcesAsync(Data.TenantId);
 
-        await AssertForbiddenAsync(Create(visibleA.Id));
-        await AssertForbiddenAsync(Create(hidden.Id));
+        await AssertForbiddenAsync(Create(VisibleA.Id));
+        await AssertForbiddenAsync(Create(Hidden.Id));
 
         Assert.Equal(before, await CountResourcesAsync(Data.TenantId));
     }
@@ -199,18 +204,18 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     [Fact]
     public async Task Access_changes_apply_to_the_next_request()
     {
-        var id = IdsIn(visibleA.Id)[0];
+        var id = IdsIn(VisibleA.Id)[0];
         var probe = ProbeWrite(id);
         var read = ReadRoutes(id).First();
 
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
         await AssertForbiddenAsync(probe);
 
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member });
+            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member });
         await AssertAuthorizedAsync(probe);
 
         GroupAccess.Select(Data.TenantId, visibleC.Id);
@@ -226,7 +231,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         await AssertAuthorizedAsync(probe);
     }
 
-    private IReadOnlyList<string> IdsIn(params string[] groups) =>
+    protected IReadOnlyList<string> IdsIn(params string[] groups) =>
         groupOf.Where(pair => groups.Contains(pair.Value)).Select(pair => pair.Key).ToArray();
 
     private async Task<IReadOnlyList<string>> ReadAllPagesAsync(string? resourceGroupId, int expectedTotal)
@@ -262,7 +267,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         return (ids, document.RootElement.GetProperty("totalCount").GetInt64());
     }
 
-    private async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body = null)
+    protected async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body = null)
     {
         using var response = await SendAsync(method, route, body);
         var content = await response.Content.ReadAsStringAsync();
@@ -289,7 +294,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
             $"{action}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
     }
 
-    private Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, object? body)
+    protected Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, object? body)
     {
         var request = new HttpRequestMessage(method, route);
         if (body is not null)

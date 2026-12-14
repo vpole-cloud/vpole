@@ -16,6 +16,7 @@ using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
 
@@ -86,11 +87,13 @@ public sealed record GetWebServiceDeploymentHostnamesRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed class GetWebServiceDeploymentHostnamesHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebService,
     LoadExactResourceDeployment loadExactResourceDeployment,
     LoadHostnameBindingsForDeployment loadHostnameBindingsForDeployment,
     IGitOpsMutations git
@@ -100,7 +103,7 @@ public sealed class GetWebServiceDeploymentHostnamesHandler(
         GetWebServiceDeploymentHostnamesRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (await loadWebService(permissions.ReadScope, request.Id, cancellationToken) is null)
+        if (await loadWebService(request.TenantId, request.Id, cancellationToken) is null)
             return new GetWebServiceDeploymentHostnamesError(new WebServiceNotFound(request.Id));
 
         var deployment = await loadExactResourceDeployment(

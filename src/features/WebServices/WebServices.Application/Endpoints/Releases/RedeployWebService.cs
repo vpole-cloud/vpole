@@ -51,7 +51,10 @@ public sealed record RedeployWebServiceRequest(
     [FromTenantHeader] string TenantId,
     CurrentUser User,
     [FromQuery] long? ExpectedRevision = null
-) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed record RedeployWebServiceResponse(
     string Id,
@@ -63,8 +66,7 @@ public sealed record RedeployWebServiceResponse(
 public union RedeployWebServiceOutcome(RedeployWebServiceResponse, RedeployWebServiceError);
 
 public sealed class RedeployWebServiceHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebServiceById,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
@@ -78,17 +80,9 @@ public sealed class RedeployWebServiceHandler(
         RedeployWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Write,
-            cancellationToken);
-        if (access is WebServiceNotFound notFound)
-            return Error(new WebServiceLifecycleMutationStateError(notFound));
-        if (access is ResourceGroupPermissionRequired denied)
-            return Error(new WebServiceLifecycleMutationStateError(denied));
-
-        var webService = (WebService)access.Value;
+        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return Error(new WebServiceLifecycleMutationStateError(new WebServiceNotFound(request.Id)));
         if (request.ExpectedRevision != webService.ActiveRevision)
             return Error(new RedeployWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)

@@ -3,6 +3,7 @@
 
 using System.Net;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Mediator;
 
@@ -20,6 +21,7 @@ public static class TenantAuthorizationHttpProblemMappings
             "The operation tenant must match the active tenant.")),
         HttpProblemMapping.For<TenantPlatformAdminRequired>(MapPlatformAdminRequired),
         HttpProblemMapping.For<TenantPermissionRequired>(MapTenantPermissionRequired),
+        HttpProblemMapping.For<TenantResourceNotFound>(MapTenantResourceNotFound),
         HttpProblemMapping.For<OperationAccessUndeclared>(_ => new HttpProblem(
             (int)HttpStatusCode.InternalServerError,
             PoleProblemTypeId.FromCode("authorization.operation-undeclared"),
@@ -28,8 +30,21 @@ public static class TenantAuthorizationHttpProblemMappings
             "The operation does not declare how it is authorized.")),
     ]);
 
-    private static HttpProblem MapTenantPermissionRequired(TenantPermissionRequired required) =>
-        TenantPermissionProblems.PermissionRequired(required.Permission);
+    private static HttpProblem MapTenantPermissionRequired(TenantPermissionRequired required) => Problem(
+        "Tenant permission required",
+        "tenant.authorization.permission-required",
+        "Your role in the active tenant does not allow this action.",
+        new Dictionary<string, object>
+        {
+            ["permission"] = required.Permission,
+        });
+
+    private static HttpProblem MapTenantResourceNotFound(TenantResourceNotFound notFound) => new(
+        (int)HttpStatusCode.NotFound,
+        PoleProblemTypeId.FromCode(notFound.Problem.Code),
+        notFound.Problem.Title,
+        notFound.Problem.Code,
+        extensions: new Dictionary<string, object> { [notFound.Problem.ResourceIdName] = notFound.ResourceId });
 
     private static HttpProblem MapPlatformAdminRequired(TenantPlatformAdminRequired _) => Problem(
         "Platform administrator role required",

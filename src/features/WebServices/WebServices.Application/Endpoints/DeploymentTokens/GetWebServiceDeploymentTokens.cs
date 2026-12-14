@@ -13,6 +13,7 @@ using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Tokens;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 
@@ -20,13 +21,15 @@ namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 public sealed record GetWebServiceDeploymentTokensRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public union GetWebServiceDeploymentTokensOutcome(IReadOnlyList<WebServiceDeploymentTokenDto>, WebServiceNotFound);
 
 public sealed class GetWebServiceDeploymentTokensHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebService,
     LoadWebServiceDeploymentTokens loadTokens
 ) : IMediatorOutcomeHandler<GetWebServiceDeploymentTokensRequest, GetWebServiceDeploymentTokensOutcome>
 {
@@ -34,7 +37,7 @@ public sealed class GetWebServiceDeploymentTokensHandler(
         GetWebServiceDeploymentTokensRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (await loadWebService(permissions.ReadScope, request.Id, cancellationToken) is null)
+        if (await loadWebService(request.TenantId, request.Id, cancellationToken) is null)
             return new WebServiceNotFound(request.Id);
 
         var tokens = await loadTokens(request.TenantId, request.Id, cancellationToken);

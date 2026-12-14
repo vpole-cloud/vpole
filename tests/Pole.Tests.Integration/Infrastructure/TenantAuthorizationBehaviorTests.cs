@@ -151,10 +151,9 @@ public sealed class TenantAuthorizationBehaviorTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([AdminClaim])),
         };
-        var accessor = new TenantContextAccessor();
-        var behavior = new TenantAuthorizationBehavior<PlatformRequest, string>(
-            accessor,
-            new TenantPermissionEvaluator(accessor, Catalog, new TenantWideResourceGroupAccessResolver()),
+        var behavior = TenantAuthorizationPipeline.Create<PlatformRequest>(
+            Catalog,
+            new TenantContextAccessor(),
             new HttpContextAccessor { HttpContext = context });
 
         var result = await behavior.Handle(new PlatformRequest("tenant-1"), MustNotRun, CancellationToken.None);
@@ -201,10 +200,7 @@ public sealed class TenantAuthorizationBehaviorTests
             },
         };
 
-        return new TenantAuthorizationBehavior<TRequest, string>(
-            tenantContextAccessor,
-            new TenantPermissionEvaluator(tenantContextAccessor, Catalog, new TenantWideResourceGroupAccessResolver()),
-            httpContextAccessor);
+        return TenantAuthorizationPipeline.Create<TRequest>(Catalog, tenantContextAccessor, httpContextAccessor);
     }
 
     private static IMediatorRejection AssertRejected(MediatorResult<string> result) => result switch

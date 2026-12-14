@@ -54,13 +54,15 @@ public sealed record DeleteWebServiceDeploymentHostnameRequest(
     [FromRoute] string BindingId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public union DeleteWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
 
 public sealed class DeleteWebServiceDeploymentHostnameHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebService,
     LoadExactResourceDeployment loadExactResourceDeployment,
     DeleteCustomHostnameBinding deleteCustomHostnameBinding,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeploymentInTransaction,
@@ -77,17 +79,9 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
         DeleteWebServiceDeploymentHostnameRequest request,
         CancellationToken cancellationToken = default)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Write,
-            cancellationToken);
-        if (access is WebServiceNotFound notFound)
-            return Error(new WebServiceDeploymentMutationStateError(notFound));
-        if (access is ResourceGroupPermissionRequired denied)
-            return Error(new WebServiceDeploymentMutationStateError(denied));
-
-        var webService = (WebService)access.Value;
+        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
 
         if (webService.Lifecycle is not (ActiveWebServiceLifecycle or AwaitingFirstArtifactWebServiceLifecycle))
             return Error(new WebServiceHostnameAttachmentUnavailable(webService.Id));

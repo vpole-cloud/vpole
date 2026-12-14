@@ -5,7 +5,6 @@ using System.Net;
 using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Contracts.HttpMapping;
-using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Contracts.HttpMapping;
 using Pole.Features.Domains.Contracts;
@@ -29,9 +28,6 @@ namespace Pole.Features.WebServices.Application.Common;
 public static class WebServiceHttpMappings
 {
     public static HttpProblem MapError(WebServiceNotFound error) => MapWebServiceNotFound(error);
-
-    public static HttpProblem MapError(ResourceGroupPermissionRequired error) =>
-        TenantPermissionProblems.MapError(error);
 
     public static HttpProblem MapError(WebServiceDeploymentTokenNotFound error) =>
         MapWebServiceDeploymentTokenNotFound(error);
@@ -74,7 +70,6 @@ public static class WebServiceHttpMappings
 
     public static HttpProblem MapError(CreateWebServiceError error) => error switch
     {
-        ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
         WebServiceNameAlreadyExists => Problem(
             HttpStatusCode.Conflict,
             "web-services.name-already-exists",
@@ -249,7 +244,6 @@ public static class WebServiceHttpMappings
                 "web-services.not-found",
                 "Web service not found",
                 ("webServiceId", notFound.WebServiceId)),
-            ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
             WebServiceUpdateUnavailable unavailable => Problem(
                 HttpStatusCode.Conflict,
                 "web-services.update-unavailable",
@@ -281,7 +275,6 @@ public static class WebServiceHttpMappings
             "web-services.not-found",
             "Web service not found",
             ("webServiceId", notFound.WebServiceId)),
-        ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
         WebServiceUpdateUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.update-unavailable",
@@ -319,7 +312,6 @@ public static class WebServiceHttpMappings
                 "web-services.not-found",
                 "Web service not found",
                 ("webServiceId", notFound.WebServiceId)),
-            ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
             WebServiceResourceDeploymentNotFound notFound => Problem(
                 HttpStatusCode.NotFound,
                 "web-services.deployments.not-found",
@@ -335,7 +327,6 @@ public static class WebServiceHttpMappings
             "web-services.not-found",
             "Web service not found",
             ("webServiceId", notFound.WebServiceId)),
-        ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
         WebServiceResourceDeploymentNotFound notFound => Problem(
             HttpStatusCode.NotFound,
             "web-services.deployments.not-found",
@@ -362,7 +353,6 @@ public static class WebServiceHttpMappings
             "web-services.not-found",
             "Web service not found",
             ("webServiceId", notFound.WebServiceId)),
-        ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
         WebServiceHasNoActiveDeployments empty => Problem(
             HttpStatusCode.Conflict,
             "web-services.no-active-deployments",
@@ -412,7 +402,6 @@ public static class WebServiceHttpMappings
             "web-services.not-found",
             "Web service not found",
             ("webServiceId", notFound.WebServiceId)),
-        ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
         WebServiceUpdateUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.update-unavailable",
@@ -433,7 +422,6 @@ public static class WebServiceHttpMappings
             "web-services.not-found",
             "Web service not found",
             ("webServiceId", notFound.WebServiceId)),
-        ResourceGroupPermissionRequired denied => TenantPermissionProblems.MapError(denied),
         WebServiceDeploymentUpdateUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.deployments.update-unavailable",

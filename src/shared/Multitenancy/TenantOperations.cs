@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Frozen;
+
 namespace Pole.Features.Core.Multitenancy;
 
 public static class TenantHeaders
@@ -92,8 +94,40 @@ public static class OperationAccess
         }
     }
 
-    /// <summary>Null when the operation is valid; otherwise why its access declaration is invalid.</summary>
-    public static string? Validate(Type operationType, TenantPermissionCatalog? catalog)
+    /// <summary>
+    ///     Feature assemblies whose resource-group-scoped operations do not declare a target yet. Their operations
+    ///     keep the tenant-level permission check. Entries are removed as #137 (remaining group-owned resources),
+    ///     #138 (search) and #139 (connections, builds, backups, domains and tenant-wide views) migrate them; the
+    ///     list only shrinks.
+    /// </summary>
+    public static IReadOnlySet<string> ResourceGroupTargetsPending { get; } = new[]
+    {
+        "Pole.Features.Audit.Application",
+        "Pole.Features.Backups.Application",
+        "Pole.Features.Functions.Application",
+        "Pole.Features.Postgres.Application",
+        "Pole.Features.PrivateAccess.Application",
+        "Pole.Features.RedisServices.Application",
+        "Pole.Features.ResourceConnections.Application",
+        "Pole.Features.ResourceDeployments.Application",
+        "Pole.Features.ResourceGroups.Application",
+        "Pole.Features.SeaweedFS.Application",
+        "Pole.Features.Secrets.Application",
+        "Pole.Features.SourceBuilds.Application",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>Whether an operation may require a resource-group permission without declaring its target.</summary>
+    public static bool IsResourceGroupTargetPending(Type operationType) =>
+        operationType.Assembly.GetName().Name is { } name && ResourceGroupTargetsPending.Contains(name);
+
+    /// <summary>
+    ///     Null when the operation is valid; otherwise why its access declaration is invalid. Without a catalog the
+    ///     permission checks are skipped; without locators, the check that a declared resource has one.
+    /// </summary>
+    public static string? Validate(
+        Type operationType,
+        TenantPermissionCatalog? catalog,
+        ResourceGroupLocators? locators = null)
     {
         var kinds = Of(operationType);
         if (kinds.Count != 1)
@@ -111,6 +145,37 @@ public static class OperationAccess
         if (permission is not null && catalog is not null && !catalog.Contains(permission))
             return $"Operation '{operationType.FullName}' requires undeclared permission '{permission}'.";
 
-        return null;
+        return ValidateResourceGroupTarget(operationType, permission, catalog, locators);
+    }
+
+    private static string? ValidateResourceGroupTarget(
+        Type operationType,
+        string? permission,
+        TenantPermissionCatalog? catalog,
+        ResourceGroupLocators? locators)
+    {
+        var declarations = ResourceGroupDeclarations.Of(operationType);
+        if (declarations.Count > 1)
+            return $"Operation '{operationType.FullName}' declares several resource-group targets.";
+
+        if (permission is null || catalog is null)
+            return null;
+
+        var groupScoped = catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup;
+        if (declarations.Count == 1 && !groupScoped)
+            return $"Operation '{operationType.FullName}' declares a resource-group target, but permission " +
+                $"'{permission}' is tenant-scoped.";
+
+        if (declarations.Count == 0)
+            return groupScoped && !IsResourceGroupTargetPending(operationType)
+                ? $"Operation '{operationType.FullName}' requires resource-group permission '{permission}' but " +
+                $"declares no resource-group target."
+                : null;
+
+        return declarations[0] is { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource } &&
+            locators is not null && !locators.Contains(resource)
+                ? $"Operation '{operationType.FullName}' targets resource '{resource.FullName}', which has no " +
+                $"registered resource-group locator."
+                : null;
     }
 }

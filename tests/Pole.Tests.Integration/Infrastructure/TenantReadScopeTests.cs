@@ -133,6 +133,28 @@ public sealed class TenantReadScopeTests
     }
 
     [Fact]
+    public void A_list_permission_needs_one_readable_group_whose_role_grants_it()
+    {
+        var resolver = new TestResourceGroupAccess();
+        var owner = Evaluator(TenantRole.Owner, resolver);
+        var production = Evaluator(TenantRole.Viewer, new TenantWideResourceGroupAccessResolver());
+
+        Assert.True(production.HasInAnyResourceGroup(Read));
+        Assert.False(production.HasInAnyResourceGroup(Write));
+        Assert.False(production.HasInAnyResourceGroup(Manage));
+
+        resolver.Select(Tenant);
+        Assert.False(owner.HasInAnyResourceGroup(Read));
+
+        resolver.Grant(
+            Tenant,
+            new Dictionary<string, TenantRole> { ["a"] = TenantRole.Viewer, ["b"] = TenantRole.Member });
+        Assert.True(owner.HasInAnyResourceGroup(Write));
+        Assert.False(owner.HasInAnyResourceGroup(Manage));
+        Assert.False(owner.HasInAnyResourceGroup("pole/things.unknown"));
+    }
+
+    [Fact]
     public void Without_an_active_tenant_there_is_no_scope_and_no_group_permission()
     {
         var evaluator = new TenantPermissionEvaluator(
@@ -142,6 +164,7 @@ public sealed class TenantReadScopeTests
 
         Assert.Throws<InvalidOperationException>(() => evaluator.ReadScope);
         Assert.False(evaluator.Has(Read, "a"));
+        Assert.False(evaluator.HasInAnyResourceGroup(Read));
     }
 
     private static TenantPermissionEvaluator Evaluator(TenantRole role, IResourceGroupAccessResolver resolver) => new(

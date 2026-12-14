@@ -52,8 +52,7 @@ public static class DeleteWebService
 public union DeleteWebServiceOutcome(DeleteWebServiceResponse, DeleteWebServiceError);
 
 public sealed class DeleteWebServiceHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebServiceById,
     ApplyWebServiceDeletion deletion,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     LoadResourceDeploymentSet loadResourceDeploymentSet
@@ -63,17 +62,9 @@ public sealed class DeleteWebServiceHandler(
         DeleteWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Delete,
-            cancellationToken);
-        if (access is WebServiceNotFound notFound)
-            return Error(new DeleteWebServiceStateError(notFound));
-        if (access is ResourceGroupPermissionRequired denied)
-            return Error(new DeleteWebServiceStateError(denied));
-
-        var webService = (WebService)access.Value;
+        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return Error(new DeleteWebServiceStateError(new WebServiceNotFound(request.Id)));
         if (webService.Lifecycle is DeletingWebServiceLifecycle)
         {
             var deletingPlacements = await loadResourceDeploymentSet(
@@ -163,7 +154,10 @@ public sealed record DeleteWebServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed record DeleteWebServiceResponse(
     string Id,

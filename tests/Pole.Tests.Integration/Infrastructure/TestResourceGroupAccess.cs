@@ -31,6 +31,11 @@ public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
                 ? role ?? context.Role
                 : null;
 
+    public IReadOnlyCollection<TenantRole> RolesInReadableGroups(TenantContext context) =>
+        selections.TryGetValue(context.TenantId, out var groups)
+            ? groups.Values.Select(role => role ?? context.Role).Distinct().ToArray()
+            : [context.Role];
+
     /// <summary>Covers exactly these groups with the tenant role.</summary>
     public void Select(string tenantId, params string[] resourceGroupIds) => selections[tenantId] =
         resourceGroupIds.ToImmutableDictionary(id => id, _ => (TenantRole?)null, StringComparer.Ordinal);

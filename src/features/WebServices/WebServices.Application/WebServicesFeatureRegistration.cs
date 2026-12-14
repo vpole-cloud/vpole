@@ -23,16 +23,23 @@ using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Features.WebServices.Application.Hostnames;
 using Pole.Features.WebServices.Application.Kubernetes;
 using Pole.Features.WebServices.Application.Lifecycle;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Search;
+using Pole.Features.WebServices.Domain;
 using Pole.Workloads;
 
 namespace Pole.Features.WebServices.Application;
 
 public static class WebServicesFeatureRegistration
 {
+    /// <summary>The feature's permissions and how the Mediator finds the group of a targeted web service.</summary>
+    public static IServiceCollection AddWebServicesAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(WebServicesPermissions.Set)
+        .AddResourceGroupLocator<WebService, WebServiceGroupLocator>(WebServiceGroupLocator.NotFound);
+
     public static IServiceCollection AddWebServicesFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(WebServicesPermissions.Set);
+        services.AddWebServicesAuthorization();
         services.AddSingleton(
             new SecretDeclarationConsumer(
                 "WebService",

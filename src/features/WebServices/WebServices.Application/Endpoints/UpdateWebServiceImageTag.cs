@@ -78,7 +78,6 @@ public union UpdateWebServiceImageTagOutcome(UpdateWebServiceImageTagResponse, U
 
 public sealed class UpdateWebServiceImageTagHandler(
     LoadWebServiceById loadWebServiceById,
-    LoadVisibleWebServiceById loadVisibleWebService,
     LoadWebServiceDeploymentTokenByHash loadDeploymentTokenByHash,
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
@@ -86,7 +85,7 @@ public sealed class UpdateWebServiceImageTagHandler(
     RunMongoOutcomeTransaction<UpdateWebServiceImageTagOutcome> runMongoTransaction,
     AppendTenantAuditRecord appendAuditRecord,
     ITenantContextAccessor tenantContextAccessor,
-    ITenantPermissionEvaluator permissions,
+    ResourceGroupAuthorizer resourceGroups,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
     TimeProvider timeProvider
@@ -101,13 +100,12 @@ public sealed class UpdateWebServiceImageTagHandler(
             return Error(new WebServiceImageTagStateError(authorizationError));
 
         var authorization = (ImageTagUpdateAuthorization)authorizationResult.Value;
-        var loaded = await LoadAsync(request, authorization, cancellationToken);
-        if (loaded is WebServiceNotFound notFound)
-            return Error(new WebServiceImageTagStateError(notFound));
-        if (loaded is ResourceGroupPermissionRequired denied)
-            return Error(new WebServiceImageTagStateError(denied));
+        var webService = authorization.OutsideReadScope
+            ? null
+            : await loadWebServiceById(authorization.TenantId, request.Id, cancellationToken);
 
-        var webService = (WebService)loaded.Value;
+        if (webService is null)
+            return Error(new WebServiceImageTagStateError(new WebServiceNotFound(request.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
             return Error(new WebServiceImageTagStateError(new WebServiceUpdateUnavailable(webService.Id)));
 
@@ -220,24 +218,6 @@ public sealed class UpdateWebServiceImageTagHandler(
             cancellationToken);
     }
 
-    // A deployment token is bound to one service and authorizes itself; a signed-in user acts through
-    // their read scope and needs the write permission in the service's group.
-    private async Task<WebServiceAccessOutcome> LoadAsync(
-        UpdateWebServiceImageTagRequest request,
-        ImageTagUpdateAuthorization authorization,
-        CancellationToken cancellationToken)
-    {
-        if (authorization.DeploymentTokenId is null)
-            return await loadVisibleWebService.AuthorizeAsync(
-                permissions,
-                request.Id,
-                WebServicesPermissions.Write,
-                cancellationToken);
-
-        var webService = await loadWebServiceById(authorization.TenantId, request.Id, cancellationToken);
-        return webService is null ? new WebServiceNotFound(request.Id) : webService;
-    }
-
     private async Task<ImageTagAuthorizationOutcome> AuthorizeAsync(
         UpdateWebServiceImageTagRequest request,
         CancellationToken cancellationToken)
@@ -250,7 +230,13 @@ public sealed class UpdateWebServiceImageTagHandler(
         if (tenantContext is null)
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagUnauthorized());
 
-        if (!permissions.Has(WebServicesPermissions.Write))
+        // The pipeline does not authorize a credential operation, so a signed-in caller gets the same
+        // resource-group check here: a service outside the read scope is not found.
+        var access = await resourceGroups.AuthorizeResourceAsync<WebService>(
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is ResourceGroupPermissionRequired)
             return new WebServiceImageTagAuthorizationError(new WebServiceImageTagForbidden());
 
         // A tenant context without a user identity cannot be attributed in the audit log.
@@ -267,7 +253,8 @@ public sealed class UpdateWebServiceImageTagHandler(
             user.Email,
             DeploymentTokenId: null,
             DeploymentTokenName: null,
-            WebServiceAudit.User(user));
+            WebServiceAudit.User(user),
+            OutsideReadScope: access is ResourceGroupResourceNotFound);
     }
 
     private async Task<ImageTagAuthorizationOutcome> AuthorizeDeploymentTokenAsync(
@@ -320,7 +307,8 @@ public sealed class UpdateWebServiceImageTagHandler(
         string? ActorEmail,
         string? DeploymentTokenId,
         string? DeploymentTokenName,
-        AuditActor Actor
+        AuditActor Actor,
+        bool OutsideReadScope = false
     );
 
     private union ImageTagAuthorizationOutcome(ImageTagUpdateAuthorization, WebServiceImageTagAuthorizationError);

@@ -54,7 +54,10 @@ public sealed record UpdateWebServiceDeploymentRequest(
     [FromBody] UpdateWebServiceDeploymentBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed record UpdateWebServiceDeploymentBody(
     int FixedReplicas,
@@ -64,8 +67,7 @@ public sealed record UpdateWebServiceDeploymentBody(
 public union UpdateWebServiceDeploymentOutcome(PlacementSummaryDto, UpdateWebServiceDeploymentError);
 
 public sealed class UpdateWebServiceDeploymentHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebService,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     ResolveComputeProfiles resolveComputeProfiles,
     RequestExactResourceDeploymentApply requestExactResourceDeploymentApply,
@@ -81,17 +83,9 @@ public sealed class UpdateWebServiceDeploymentHandler(
         UpdateWebServiceDeploymentRequest request,
         CancellationToken cancellationToken = default)
     {
-        var access = await loadWebService.AuthorizeAsync(
-            permissions,
-            request.Id,
-            WebServicesPermissions.Write,
-            cancellationToken);
-        if (access is WebServiceNotFound notFound)
-            return Error(new WebServiceDeploymentMutationStateError(notFound));
-        if (access is ResourceGroupPermissionRequired denied)
-            return Error(new WebServiceDeploymentMutationStateError(denied));
-
-        var webService = (WebService)access.Value;
+        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
+        if (webService is null)
+            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
 
         var deployments = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(

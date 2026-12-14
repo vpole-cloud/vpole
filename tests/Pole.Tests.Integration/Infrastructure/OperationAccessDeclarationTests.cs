@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
+using Pole.Multitenancy.Primitives;
 using Pole.Tests.FSharpFixtures;
 using Xunit;
 
@@ -19,10 +20,14 @@ namespace Pole.Tests.Integration.Infrastructure;
 public sealed class OperationAccessDeclarationTests
 {
     private const string ReadPermission = "test/fixtures.read";
+    private const string GroupPermission = "test/fixtures.group.write";
 
     private static readonly TenantPermissionSet Fixtures = new(
         "test/fixtures",
-        [new TenantPermission(ReadPermission, TenantPermissionScope.ResourceGroup, TenantRole.Viewer)]);
+        [
+            new TenantPermission(ReadPermission, TenantPermissionScope.Tenant, TenantRole.Viewer),
+            new TenantPermission(GroupPermission, TenantPermissionScope.ResourceGroup, TenantRole.Member),
+        ]);
 
     [Fact]
     public async Task ValidCSharpAndFSharpDeclarationsBuild()
@@ -103,6 +108,56 @@ public sealed class OperationAccessDeclarationTests
     }
 
     [Fact]
+    public async Task DeclaredResourceGroupTargetsBuild()
+    {
+        await using var app = await StartAsync(api =>
+        {
+            api.MapGet("/resource/{Id}", ([AsParameters] GroupResourceRequest request) => request.TenantId);
+            api.MapPost("/group", ([AsParameters] GroupTargetRequest request) => request.TenantId);
+            api.MapGet("/list", ([AsParameters] GroupListRequest request) => request.TenantId);
+        });
+
+        Assert.Equal(3, Endpoints(app).Length);
+    }
+
+    [Fact]
+    public async Task AResourceGroupPermissionWithoutATargetPreventsStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
+            api.MapGet("/cs", ([AsParameters] UntargetedGroupRequest request) => request.TenantId)));
+
+        Assert.Contains(nameof(UntargetedGroupRequest), error.Message);
+        Assert.Contains("declares no resource-group target", error.Message);
+    }
+
+    [Fact]
+    public async Task ATargetOnATenantScopedPermissionPreventsStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
+            api.MapGet("/cs", ([AsParameters] TenantScopedTargetRequest request) => request.TenantId)));
+
+        Assert.Contains($"permission '{ReadPermission}' is tenant-scoped", error.Message);
+    }
+
+    [Fact]
+    public async Task ATargetedResourceWithoutALocatorPreventsStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
+            api.MapGet("/cs/{Id}", ([AsParameters] UnlocatedResourceRequest request) => request.TenantId)));
+
+        Assert.Contains("has no registered resource-group locator", error.Message);
+    }
+
+    [Fact]
+    public async Task SeveralResourceGroupTargetsPreventStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
+            api.MapPost("/cs/{Id}", ([AsParameters] SeveralTargetsRequest request) => request.TenantId)));
+
+        Assert.Contains("declares several resource-group targets", error.Message);
+    }
+
+    [Fact]
     public async Task AnInvalidCatalogPreventsStartup()
     {
         var duplicate = new TenantPermissionSet(
@@ -124,6 +179,7 @@ public sealed class OperationAccessDeclarationTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddTenantPermissions(Fixtures);
+        builder.Services.AddResourceGroupLocator<Fixture, FixtureLocator>(new("fixtures.not-found", "Not found", "id"));
         foreach (var set in extra)
             builder.Services.AddTenantPermissions(set);
         var app = builder.Build();
@@ -156,6 +212,68 @@ public sealed class OperationAccessDeclarationTests
         : IMediatorRequest<string>, ICredentialOperation;
 
     private sealed record UnclassifiedRequest([FromQuery] string? Name) : IMediatorRequest<string>;
+
+    private sealed record Fixture(
+        string TenantId,
+        string ResourceGroupId
+    ) : IResourceGroupOwned;
+
+    private sealed record Unlocated(
+        string TenantId,
+        string ResourceGroupId
+    ) : IResourceGroupOwned;
+
+    private sealed class FixtureLocator : IResourceGroupLocator<Fixture>
+    {
+        public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
+            Task.FromResult<string?>(null);
+    }
+
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record GroupResourceRequest(
+        [FromRoute] string Id,
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantResourceOperation<Fixture>
+    {
+        string ITenantResourceOperation<Fixture>.ResourceId => Id;
+    }
+
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record GroupTargetRequest(
+        [FromQuery] string ResourceGroupId,
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantResourceGroupTarget;
+
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record GroupListRequest([FromTenantHeader] string TenantId)
+        : IMediatorRequest<string>, ITenantReadScopedOperation;
+
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record UntargetedGroupRequest([FromTenantHeader] string TenantId)
+        : IMediatorRequest<string>, ITenantOperation;
+
+    [RequiresTenantPermission(ReadPermission)]
+    private sealed record TenantScopedTargetRequest([FromTenantHeader] string TenantId)
+        : IMediatorRequest<string>, ITenantReadScopedOperation;
+
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record UnlocatedResourceRequest(
+        [FromRoute] string Id,
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantResourceOperation<Unlocated>
+    {
+        string ITenantResourceOperation<Unlocated>.ResourceId => Id;
+    }
+
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record SeveralTargetsRequest(
+        [FromRoute] string Id,
+        [FromQuery] string ResourceGroupId,
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantResourceOperation<Fixture>, ITenantResourceGroupTarget
+    {
+        string ITenantResourceOperation<Fixture>.ResourceId => Id;
+    }
 
     [RequiresTenantPermission(ReadPermission)]
     private sealed record AmbiguousRequest([FromTenantHeader] string TenantId)

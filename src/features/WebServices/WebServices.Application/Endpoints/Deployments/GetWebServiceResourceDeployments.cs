@@ -12,6 +12,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.Deployments;
 
@@ -44,11 +45,13 @@ public union GetWebServiceResourceDeploymentsOutcome(IReadOnlyList<PlacementSumm
 public sealed record GetWebServiceResourceDeploymentsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantResourceOperation<WebService>
+{
+    string ITenantResourceOperation<WebService>.ResourceId => Id;
+}
 
 public sealed class GetWebServiceResourceDeploymentsHandler(
-    LoadVisibleWebServiceById loadWebService,
-    ITenantPermissionEvaluator permissions,
+    LoadWebServiceById loadWebServiceById,
     LoadResourceDeploymentSet loadResourceDeploymentSet
 ) : IMediatorOutcomeHandler<GetWebServiceResourceDeploymentsRequest, GetWebServiceResourceDeploymentsOutcome>
 {
@@ -56,7 +59,7 @@ public sealed class GetWebServiceResourceDeploymentsHandler(
         GetWebServiceResourceDeploymentsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(permissions.ReadScope, request.Id, cancellationToken);
+        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
         if (webService is null)
             return new WebServiceNotFound(request.Id);
 

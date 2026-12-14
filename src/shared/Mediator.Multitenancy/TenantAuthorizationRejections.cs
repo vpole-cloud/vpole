@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Core.Multitenancy;
+
 namespace Pole.Mediator;
 
 /// <summary>
@@ -23,3 +25,12 @@ public sealed record TenantContextRequired : IMediatorRejection;
 
 /// <summary>The operation cannot use a tenant different from its resolved active selection.</summary>
 public sealed record TenantContextMismatch : IMediatorRejection;
+
+/// <summary>
+///     The operation's target resource does not exist in the active tenant or is outside the caller's read scope.
+///     It maps to the owning feature's own not-found problem.
+/// </summary>
+public sealed record TenantResourceNotFound(
+    string ResourceId,
+    ResourceNotFoundProblem Problem
+) : IMediatorRejection;

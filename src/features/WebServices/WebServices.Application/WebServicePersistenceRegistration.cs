@@ -33,7 +33,6 @@ public static class WebServicePersistenceRegistration
             .GetCollection<WebServiceDeploymentToken>("WebServiceDeploymentTokens"));
         services.AddScoped<IResourceConnectionDestinationCapability, MongoLoadWebServiceConnectionEndpoints>();
         services.AddCapability<MongoLoadWebServiceById, LoadWebServiceById>(x => x.InvokeAsync);
-        services.AddCapability<MongoLoadVisibleWebServiceById, LoadVisibleWebServiceById>(x => x.InvokeAsync);
         services.AddCapability<MongoWebServiceExists, SourceBuildWebServiceExists>(x => x.InvokeAsync);
         services.AddCapability<MongoAdmitSourceBuildWebService, AdmitSourceBuildWebService>(x => x.InvokeAsync);
         services.AddCapability<MongoAdmitSourceBuildWebService, LoadSourceBuildTarget>(x => x.ReadAsync);
