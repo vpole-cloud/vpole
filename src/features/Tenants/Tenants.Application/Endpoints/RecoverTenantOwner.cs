@@ -19,7 +19,8 @@ namespace Pole.Features.Tenants.Application.Endpoints;
 
 /// <summary>
 ///     Restores an Owner to a tenant that has none reachable. The platform administrator gains no tenant access:
-///     a current member with the email is promoted, anyone else receives an Owner invitation.
+///     a current member with the email is promoted, anyone else receives an Owner invitation, which replaces
+///     one still pending for the email.
 /// </summary>
 public static class RecoverTenantOwnerEndpoint
 {
@@ -36,7 +37,7 @@ public static class RecoverTenantOwnerEndpoint
                     {
                         TenantOwnerRecoveryDto recovery => Results.Ok(recovery),
                         TenantNotFound error => MapTenantNotFound(error),
-                        InvitationAlreadyPending error => InvitationHttpProblems.Pending(error),
+                        InvitationRevisionConflict error => InvitationHttpProblems.RevisionConflict(error),
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })
@@ -65,35 +66,41 @@ public sealed record RecoverTenantOwnerBody(
 
 public enum TenantOwnerRecoveryResult { Promoted, AlreadyOwner, Invited }
 
-/// <summary>What the recovery did: the promoted or unchanged member, or the pending Owner invitation.</summary>
+/// <summary>
+///     What the recovery did: the promoted or unchanged member, or the pending Owner invitation.
+///     <see cref="ReplacedInvitation" /> tells that an invitation still pending for the email was replaced, so
+///     its earlier link no longer works.
+/// </summary>
 public sealed record TenantOwnerRecoveryDto(
     string TenantId,
     string Email,
     TenantOwnerRecoveryResult Result,
     string? MemberId,
     string? InvitationId,
-    DateTime? InvitationExpiresAtUtc
+    DateTime? InvitationExpiresAtUtc,
+    bool ReplacedInvitation
 )
 {
     public static TenantOwnerRecoveryDto Promoted(string tenantId, string email, TenantMember member) =>
-        new(tenantId, email, TenantOwnerRecoveryResult.Promoted, member.Id, null, null);
+        new(tenantId, email, TenantOwnerRecoveryResult.Promoted, member.Id, null, null, false);
 
     public static TenantOwnerRecoveryDto AlreadyOwner(string tenantId, string email, TenantMember member) =>
-        new(tenantId, email, TenantOwnerRecoveryResult.AlreadyOwner, member.Id, null, null);
+        new(tenantId, email, TenantOwnerRecoveryResult.AlreadyOwner, member.Id, null, null, false);
 
-    public static TenantOwnerRecoveryDto Invited(TenantInvitation invitation) => new(
+    public static TenantOwnerRecoveryDto Invited(TenantInvitation invitation, bool replacedInvitation) => new(
         invitation.TenantId,
         invitation.Email,
         TenantOwnerRecoveryResult.Invited,
         null,
         invitation.Id,
-        invitation.ExpiresAtUtc);
+        invitation.ExpiresAtUtc,
+        replacedInvitation);
 }
 
 public union RecoverTenantOwnerOutcome(
     TenantOwnerRecoveryDto,
     TenantNotFound,
-    InvitationAlreadyPending,
+    InvitationRevisionConflict,
     InvitationEncryptionUnavailable);
 
 public sealed class RecoverTenantOwnerValidator : AbstractValidator<RecoverTenantOwnerRequest>

@@ -16,9 +16,11 @@ A platform administrator restores an Owner to a tenant with none reachable throu
 `POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason. A
 current member with that email is promoted to Owner; anyone else receives an Owner invitation whose
 issuer kind is `PlatformRecovery`, so its delivery and acceptance rely on that audited operation
-instead of a member's live role. A member who resends or updates it becomes its issuer. Recovery
-never removes or demotes anyone, and both the platform and the tenant audit log record it with the
-reason. See [Owner recovery](../../../docs/multitenancy.md#owner-recovery).
+instead of a member's live role. An unexpired pending invitation for the email is replaced through
+the same slot rotation as a resend, so its earlier link stops working; an expired, revoked or
+accepted one leaves the slot free for a new invitation. A member who resends or updates a recovery
+invitation becomes its issuer. Recovery never removes or demotes anyone, and both the platform and
+the tenant audit log record it with the reason and any replacement. See [Owner recovery](../../../docs/multitenancy.md#owner-recovery).
 
 `POST /api/v1/tenants/{tenantId}/invitations` creates a seven-day invitation. Each tenant and
 normalized email has one durable slot, with at most one active invitation. A duplicate active

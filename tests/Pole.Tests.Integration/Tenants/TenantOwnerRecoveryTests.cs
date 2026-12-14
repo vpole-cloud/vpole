@@ -19,8 +19,9 @@ using Xunit;
 namespace Pole.Tests.Integration.Tenants;
 
 /// <summary>
-///     The platform Owner recovery operation: it promotes a current member or invites a new Owner, never removes
-///     or demotes anyone, gives the administrator no membership and is recorded in both audit logs.
+///     The platform Owner recovery operation: it promotes a current member or invites a new Owner, replacing a
+///     pending invitation for the email, never removes or demotes anyone, gives the administrator no membership
+///     and is recorded in both audit logs.
 /// </summary>
 [Collection(IntegrationTestCollection.Tenant4)]
 public sealed class TenantOwnerRecoveryTests(
@@ -99,6 +100,7 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var recovery = (await response.Content.ReadFromJsonAsync<TenantOwnerRecoveryDto>())!;
         Assert.Equal(TenantOwnerRecoveryResult.Invited, recovery.Result);
+        Assert.False(recovery.ReplacedInvitation);
         Assert.Null(recovery.MemberId);
         var invitation = await Invitations.Find(item => item.Id == recovery.InvitationId).SingleAsync();
         Assert.Equal(
@@ -127,11 +129,6 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(platform.Changes, tenantRecord.Changes);
         Assert.DoesNotContain(await DeliveryTokenAsync(invitation), tenantRecord.ToBsonDocument().ToJson());
 
-        using var pending = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(email, Reason));
-        Assert.Equal(HttpStatusCode.Conflict, pending.StatusCode);
-        Assert.Contains("tenants.invitation.already-pending", await pending.Content.ReadAsStringAsync());
-        Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, invitation.Id));
-
         var recipient = "recipient-" + TestScope.UniqueSuffix;
         ActAs(recipient, email);
         Client.DefaultRequestHeaders.Add("X-Test-Email-Verified", "true");
@@ -144,6 +141,131 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.UserId == recipient).Role);
         Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.UserId == Data.UserId).Role);
         Assert.DoesNotContain(tenant.Members, item => item.UserId == AdministratorId);
+    }
+
+    [Fact]
+    public async Task A_pending_member_invitation_is_replaced_so_only_the_new_owner_link_works()
+    {
+        var email = "pending-" + TestScope.UniqueSuffix + "@example.test";
+        var previous = await InviteAsOwnerAsync(email, TenantRole.Member);
+        var previousToken = await DeliveryTokenAsync(previous);
+        ActAsPlatformAdministrator();
+
+        using var response = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(email, Reason));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var recovery = (await response.Content.ReadFromJsonAsync<TenantOwnerRecoveryDto>())!;
+        Assert.Equal(
+            (TenantOwnerRecoveryResult.Invited, true, previous.Id),
+            (recovery.Result, recovery.ReplacedInvitation, recovery.InvitationId));
+        var current = await Invitations.Find(item => item.Id == previous.Id).SingleAsync();
+        Assert.Equal(
+            (TenantRole.Owner, AdministratorId, TenantInvitationIssuerKind.PlatformRecovery,
+                TenantInvitationStatus.Pending, previous.Revision + 1),
+            (current.Role, current.IssuerId, current.IssuerKind, current.Status, current.Revision));
+        Assert.NotEqual(previous.TokenHash, current.TokenHash);
+        Assert.True(current.ExpiresAtUtc >= previous.ExpiresAtUtc);
+        Assert.Equal(current.ExpiresAtUtc, recovery.InvitationExpiresAtUtc!.Value, TimeSpan.FromMilliseconds(1));
+        var currentToken = await DeliveryTokenAsync(current);
+        var deliveries = await Fixture.DbContext.OutboxMessages
+            .Find(message => message.EventType == "pole.tenants/v1/invitation-delivery-requested" &&
+                message.TenantId == Data.TenantId)
+            .ToListAsync();
+        Assert.Equal(2, deliveries.Count);
+        Assert.All(
+            deliveries,
+            message =>
+            {
+                Assert.DoesNotContain(previousToken, message.PayloadJson);
+                Assert.DoesNotContain(currentToken, message.PayloadJson);
+            });
+
+        var platform = Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, current.Id));
+        var tenantRecord = Assert.Single(await TenantRecordsAsync(current.Id));
+        Assert.Equal(
+            [
+                new AuditChangeRecord("role", new AuditChangeValuesRecord("Member", "Owner")),
+                new AuditChangeRecord("reason", new AuditChangeValuesRecord(null, Reason)),
+                new AuditChangeRecord("invitation", new AuditChangeValuesRecord("Pending", "Replaced")),
+            ],
+            platform.Changes);
+        Assert.Equal(platform.Changes, tenantRecord.Changes);
+        foreach (var record in new[] { platform.ToBsonDocument().ToJson(), tenantRecord.ToBsonDocument().ToJson() })
+        {
+            Assert.DoesNotContain(previousToken, record);
+            Assert.DoesNotContain(currentToken, record);
+        }
+
+        var recipient = "recipient-" + TestScope.UniqueSuffix;
+        ActAs(recipient, email);
+        Client.DefaultRequestHeaders.Add("X-Test-Email-Verified", "true");
+        using var stale = await Client.PostAsJsonAsync(
+            "/api/v1/tenant-invitations/accept",
+            new InvitationTokenBody(previousToken));
+        Assert.NotEqual(HttpStatusCode.OK, stale.StatusCode);
+        Assert.DoesNotContain((await LoadTenantAsync()).Members, item => item.UserId == recipient);
+
+        using var accepted = await Client.PostAsJsonAsync(
+            "/api/v1/tenant-invitations/accept",
+            new InvitationTokenBody(currentToken));
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(TenantRole.Owner, (await LoadTenantAsync()).Members.Single(item => item.UserId == recipient).Role);
+    }
+
+    [Theory]
+    [InlineData(TenantInvitationStatus.Pending)]
+    [InlineData(TenantInvitationStatus.Revoked)]
+    public async Task An_expired_or_revoked_invitation_is_not_replaced_but_reissued(TenantInvitationStatus status)
+    {
+        var email = "stale-" + TestScope.UniqueSuffix + "@example.test";
+        var previous = await InviteAsOwnerAsync(email, TenantRole.Viewer);
+        // A pending invitation past its expiry is as unusable as a revoked one.
+        await Invitations.UpdateOneAsync(
+            item => item.Id == previous.Id,
+            status == TenantInvitationStatus.Pending
+                ? Builders<TenantInvitation>.Update.Set(item => item.ExpiresAtUtc, DateTime.UtcNow.AddMinutes(-1))
+                : Builders<TenantInvitation>.Update.Set(item => item.Status, status));
+        ActAsPlatformAdministrator();
+
+        using var response = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(email, Reason));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var recovery = (await response.Content.ReadFromJsonAsync<TenantOwnerRecoveryDto>())!;
+        Assert.Equal((TenantOwnerRecoveryResult.Invited, false), (recovery.Result, recovery.ReplacedInvitation));
+        var current = await Invitations.Find(item => item.Id == previous.Id).SingleAsync();
+        Assert.Equal(
+            (TenantRole.Owner, TenantInvitationStatus.Pending, previous.Revision + 1),
+            (current.Role, current.Status, current.Revision));
+        Assert.True(current.ExpiresAtUtc > DateTime.UtcNow);
+        var platform = Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, current.Id));
+        Assert.Equal(
+            [
+                new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Owner")),
+                new AuditChangeRecord("reason", new AuditChangeValuesRecord(null, Reason)),
+            ],
+            platform.Changes);
+    }
+
+    [Fact]
+    public async Task Promoting_a_matching_member_takes_precedence_over_a_pending_invitation()
+    {
+        var email = "both-" + TestScope.UniqueSuffix + "@example.test";
+        var invitation = await InviteAsOwnerAsync(email, TenantRole.Viewer);
+        var member = await AddMemberAsync(email, TenantRole.Viewer);
+        ActAsPlatformAdministrator();
+
+        using var response = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(email, Reason));
+
+        var recovery = (await response.Content.ReadFromJsonAsync<TenantOwnerRecoveryDto>())!;
+        Assert.Equal(
+            (TenantOwnerRecoveryResult.Promoted, member.Id, false),
+            (recovery.Result, recovery.MemberId, recovery.ReplacedInvitation));
+        Assert.Equal(TenantRole.Owner, (await LoadTenantAsync()).Members.Single(item => item.Id == member.Id).Role);
+        var unchanged = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
+        Assert.Equal(
+            (invitation.Revision, invitation.TokenHash, TenantRole.Viewer),
+            (unchanged.Revision, unchanged.TokenHash, unchanged.Role));
     }
 
     [Fact]
@@ -270,6 +392,16 @@ public sealed class TenantOwnerRecoveryTests(
             item => item.Id == Data.TenantId,
             Builders<Tenant>.Update.Push(item => item.Members, member));
         return member;
+    }
+
+    private async Task<TenantInvitation> InviteAsOwnerAsync(string email, TenantRole role)
+    {
+        ActAs(Data.UserId, Data.UserEmail);
+        using var created = await Client.PostAsJsonAsync(
+            $"/api/v1/tenants/{Data.TenantId}/invitations",
+            new CreateTenantInvitationBody(email, role));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        return await Invitations.Find(item => item.TenantId == Data.TenantId && item.Email == email).SingleAsync();
     }
 
     private Task<Tenant> LoadTenantAsync() =>

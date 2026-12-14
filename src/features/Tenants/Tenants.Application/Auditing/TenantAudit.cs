@@ -20,6 +20,7 @@ internal static class TenantAudit
 
     private const string NameField = "name";
     private const string ReasonField = "reason";
+    private const string InvitationField = "invitation";
 
     /// <summary>The consumer that creates a user's personal tenant after the user is created.</summary>
     public static readonly AuditActor PersonalTenantProvisioning = new AuditSystemActor("pole/personal-tenants");
@@ -28,7 +29,7 @@ internal static class TenantAudit
         Namespace,
         [
             new PlatformAuditAction(Created, [NameField, TenantAccessAudit.RoleField]),
-            new PlatformAuditAction(OwnerRecovered, [TenantAccessAudit.RoleField, ReasonField]),
+            new PlatformAuditAction(OwnerRecovered, [TenantAccessAudit.RoleField, ReasonField, InvitationField]),
         ]);
 
     public static TenantAuditActions TenantActions { get; } = new(
@@ -38,7 +39,7 @@ internal static class TenantAudit
             new TenantAuditAction(
                 OwnerRecovered,
                 AuditVisibility.Administrators,
-                [TenantAccessAudit.RoleField, ReasonField]),
+                [TenantAccessAudit.RoleField, ReasonField, InvitationField]),
         ]);
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
@@ -51,36 +52,51 @@ internal static class TenantAudit
 
     /// <summary>
     ///     A platform administrator's Owner recovery: the tenant first, then the promoted member or the Owner
-    ///     invitation, with the previous role (none for an invitation) and the stated reason.
+    ///     invitation, with the previous role and the stated reason. A new invitation has no previous role; a
+    ///     replaced pending invitation has its own, and an <c>invitation</c> change from <c>Pending</c> to
+    ///     <c>Replaced</c>.
     /// </summary>
     public static AppendPlatformAuditRecordRequest PlatformOwnerRecoveredRecord(
         Tenant tenant,
-        AuditSubject recovered,
-        TenantRole? previousRole,
+        OwnerRecovery recovery,
         string reason,
         AuditActor actor) => new(
         OwnerRecovered,
         actor,
-        [new(Namespace, tenant.Id, tenant.Name, null), recovered],
-        OwnerRecoveredChanges(previousRole, reason));
+        [new(Namespace, tenant.Id, tenant.Name, null), recovery.Subject],
+        OwnerRecoveredChanges(recovery, reason));
 
     public static AppendTenantAuditRecordRequest TenantOwnerRecoveredRecord(
         Tenant tenant,
-        AuditSubject recovered,
-        TenantRole? previousRole,
+        OwnerRecovery recovery,
         string reason,
         AuditActor actor) => new(
         tenant.Id,
         OwnerRecovered,
         actor,
-        [new(Namespace, tenant.Id, tenant.Name, null), recovered],
-        OwnerRecoveredChanges(previousRole, reason));
+        [new(Namespace, tenant.Id, tenant.Name, null), recovery.Subject],
+        OwnerRecoveredChanges(recovery, reason));
 
-    private static AuditChange[] OwnerRecoveredChanges(TenantRole? previousRole, string reason) =>
-    [
-        AuditChange.WithValues(TenantAccessAudit.RoleField, previousRole?.ToString(), nameof(TenantRole.Owner)),
-        AuditChange.WithValues(ReasonField, null, reason),
-    ];
+    private static AuditChange[] OwnerRecoveredChanges(OwnerRecovery recovery, string reason) => recovery
+        .ReplacedInvitation
+        ?
+        [
+            AuditChange.WithValues(TenantAccessAudit.RoleField, recovery.PreviousRole?.ToString(), nameof(TenantRole.Owner)),
+            AuditChange.WithValues(ReasonField, null, reason),
+            AuditChange.WithValues(InvitationField, nameof(TenantInvitationStatus.Pending), "Replaced"),
+        ]
+        :
+        [
+            AuditChange.WithValues(TenantAccessAudit.RoleField, recovery.PreviousRole?.ToString(), nameof(TenantRole.Owner)),
+            AuditChange.WithValues(ReasonField, null, reason),
+        ];
+
+    /// <summary>The recovered member or invitation, its previous role and whether a pending invitation was replaced.</summary>
+    public sealed record OwnerRecovery(
+        AuditSubject Subject,
+        TenantRole? PreviousRole,
+        bool ReplacedInvitation
+    );
 
     /// <summary>The tenant and its owner; other members are not named, so the subject limit always holds.</summary>
     private static AuditSubject[] Subjects(Tenant tenant) => Owner(tenant) is { } owner

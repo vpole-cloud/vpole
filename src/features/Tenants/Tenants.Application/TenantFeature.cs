@@ -36,6 +36,7 @@ public static class TenantFeature
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<TenantInvitationAcceptance>("TenantInvitationAcceptances"));
         services.TryAddScoped<IssueTenantInvitation>();
+        services.TryAddScoped<RotateTenantInvitation>();
         services.TryAddScoped<MongoPersistTenantInvitation>();
         services.TryAddScoped<PersistTenantInvitation>(provider => provider
             .GetRequiredService<MongoPersistTenantInvitation>()

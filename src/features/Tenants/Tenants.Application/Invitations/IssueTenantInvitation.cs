@@ -20,18 +20,33 @@ public sealed record InvitationIssuer(
 
 public union IssuedTenantInvitation(TenantInvitation, InvitationAlreadyPending, InvitationEncryptionUnavailable);
 
+/// <summary>The live pending invitation that a reissue superseded, and its next revision.</summary>
+public sealed record ReplacedTenantInvitation(
+    TenantInvitation Previous,
+    TenantInvitation Current
+);
+
+public union ReissuedTenantInvitation(
+    TenantInvitation,
+    ReplacedTenantInvitation,
+    InvitationRevisionConflict,
+    InvitationEncryptionUnavailable);
+
 /// <summary>
 ///     Writes a new pending invitation into the recipient's tenant slot, with its delivery request, inside the
-///     caller's transaction. The caller has already authorized the issuer and records the audit entry.
+///     caller's transaction. The caller has already authorized the issuer and records the audit entry. A slot
+///     whose invitation expired, was revoked or was accepted is free and receives a new invitation.
 /// </summary>
 internal sealed class IssueTenantInvitation(
     IMongoCollection<Tenant> tenants,
     IMongoCollection<TenantInvitation> invitations,
     IEnvelopeEncryptionService encryption,
+    RotateTenantInvitation rotate,
     StoreOutboxWrites storeOutboxWrites,
     TimeProvider timeProvider
 )
 {
+    /// <summary>Issues an invitation unless one is still pending for the recipient.</summary>
     public async Task<IssuedTenantInvitation> InvokeAsync(
         IClientSessionHandle session,
         Tenant tenant,
@@ -40,12 +55,68 @@ internal sealed class IssueTenantInvitation(
         InvitationIssuer issuer,
         CancellationToken ct)
     {
-        var id = InvitationIdentity.Slot(tenant.Id, normalizedEmail);
-        var existing = await invitations.Find(session, InvitationFilters.ById(id)).SingleOrDefaultAsync(ct);
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        if (existing is { Status: TenantInvitationStatus.Pending } && existing.ExpiresAtUtc > now)
+        var existing = await FindSlotAsync(session, tenant, normalizedEmail, ct);
+        if (IsLive(existing))
             return new InvitationAlreadyPending();
+        return await CreateAsync(session, tenant, normalizedEmail, role, issuer, existing, ct) switch
+        {
+            TenantInvitation invitation => invitation,
+            InvitationEncryptionUnavailable unavailable => unavailable,
+        };
+    }
 
+    /// <summary>
+    ///     Issues an invitation, rotating one that is still pending for the recipient: its earlier links stop
+    ///     working and it takes the given role, issuer and a full lifetime.
+    /// </summary>
+    public async Task<ReissuedTenantInvitation> ReissueAsync(
+        IClientSessionHandle session,
+        Tenant tenant,
+        string normalizedEmail,
+        TenantRole role,
+        InvitationIssuer issuer,
+        CancellationToken ct)
+    {
+        var existing = await FindSlotAsync(session, tenant, normalizedEmail, ct);
+        if (existing is not null && IsLive(existing))
+        {
+            return await rotate.InvokeAsync(session, existing, role, issuer, ct) switch
+            {
+                TenantInvitation current => new ReplacedTenantInvitation(existing, current),
+                InvitationRevisionConflict conflict => conflict,
+                InvitationEncryptionUnavailable unavailable => unavailable,
+            };
+        }
+
+        return await CreateAsync(session, tenant, normalizedEmail, role, issuer, existing, ct) switch
+        {
+            TenantInvitation invitation => invitation,
+            InvitationEncryptionUnavailable unavailable => unavailable,
+        };
+    }
+
+    private async Task<TenantInvitation?> FindSlotAsync(
+        IClientSessionHandle session,
+        Tenant tenant,
+        string normalizedEmail,
+        CancellationToken ct) => await invitations
+        .Find(session, InvitationFilters.ById(InvitationIdentity.Slot(tenant.Id, normalizedEmail)))
+        .SingleOrDefaultAsync(ct);
+
+    private bool IsLive(TenantInvitation? invitation) => invitation is { Status: TenantInvitationStatus.Pending } &&
+        invitation.ExpiresAtUtc > timeProvider.GetUtcNow().UtcDateTime;
+
+    private async Task<CreatedTenantInvitation> CreateAsync(
+        IClientSessionHandle session,
+        Tenant tenant,
+        string normalizedEmail,
+        TenantRole role,
+        InvitationIssuer issuer,
+        TenantInvitation? existing,
+        CancellationToken ct)
+    {
+        var id = InvitationIdentity.Slot(tenant.Id, normalizedEmail);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         var revision = (existing?.Revision ?? 0) + 1;
         var token = InvitationIdentity.CreateToken();
         var protectedToken = await encryption.EncryptStringAsync(
@@ -88,3 +159,5 @@ internal sealed class IssueTenantInvitation(
         return invitation;
     }
 }
+
+internal union CreatedTenantInvitation(TenantInvitation, InvitationEncryptionUnavailable);

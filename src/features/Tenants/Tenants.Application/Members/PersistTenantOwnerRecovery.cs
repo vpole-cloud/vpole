@@ -28,7 +28,8 @@ public delegate Task<RecoverTenantOwnerOutcome> PersistTenantOwnerRecovery(
 
 /// <summary>
 ///     Promotes the current member with the email to Owner, or issues an Owner invitation that grants
-///     membership only when accepted. It never demotes or removes anyone. The change, its outbox writes and
+///     membership only when accepted, replacing one still pending for the email. It never demotes or removes
+///     anyone. The change, its outbox writes and
 ///     both audit records commit in one transaction.
 /// </summary>
 internal sealed class MongoPersistTenantOwnerRecovery(
@@ -71,11 +72,17 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                     context.Session,
                     [TenantAccessEventExtensions.MembershipChanged(tenant.Id, promoted.UserId)],
                     ct);
-                await AppendAuditAsync(request, tenant, TenantAccessAudit.Subject(promoted), member.Role, context.Session, ct);
+                await AppendAuditAsync(
+                    request,
+                    tenant,
+                    new TenantAudit.OwnerRecovery(TenantAccessAudit.Subject(promoted), member.Role, false),
+                    context.Session,
+                    ct);
                 return context.Commit(TenantOwnerRecoveryDto.Promoted(tenant.Id, email, promoted));
             }
 
-            var issued = await issueInvitation.InvokeAsync(
+            // A pending invitation for the email is replaced: its link stops working.
+            var issued = await issueInvitation.ReissueAsync(
                 context.Session,
                 tenant,
                 email,
@@ -84,22 +91,26 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 ct);
             return issued switch
             {
-                TenantInvitation invitation => await CommitInvitationAsync(invitation),
-                InvitationAlreadyPending pending => context.Abort(pending),
+                TenantInvitation invitation => await CommitInvitationAsync(invitation, null),
+                ReplacedTenantInvitation replaced => await CommitInvitationAsync(replaced.Current, replaced.Previous),
+                InvitationRevisionConflict conflict => context.Abort(conflict),
                 InvitationEncryptionUnavailable unavailable => context.Abort(unavailable),
             };
 
             async Task<MongoTransactionDecision<RecoverTenantOwnerOutcome>> CommitInvitationAsync(
-                TenantInvitation invitation)
+                TenantInvitation invitation,
+                TenantInvitation? previous)
             {
                 await AppendAuditAsync(
                     request,
                     tenant,
-                    TenantAccessAudit.Subject(invitation),
-                    null,
+                    new TenantAudit.OwnerRecovery(
+                        TenantAccessAudit.Subject(invitation),
+                        previous?.Role,
+                        previous is not null),
                     context.Session,
                     ct);
-                return context.Commit(TenantOwnerRecoveryDto.Invited(invitation));
+                return context.Commit(TenantOwnerRecoveryDto.Invited(invitation, previous is not null));
             }
         },
         cancellationToken);
@@ -107,16 +118,14 @@ internal sealed class MongoPersistTenantOwnerRecovery(
     private async Task AppendAuditAsync(
         RecoverTenantOwner request,
         Tenant tenant,
-        AuditSubject recovered,
-        TenantRole? previousRole,
+        TenantAudit.OwnerRecovery recovery,
         IClientSessionHandle session,
         CancellationToken ct)
     {
         await appendPlatformAuditRecord(
             TenantAudit.PlatformOwnerRecoveredRecord(
                 tenant,
-                recovered,
-                previousRole,
+                recovery,
                 request.Reason,
                 request.AuditActor),
             session,
@@ -124,8 +133,7 @@ internal sealed class MongoPersistTenantOwnerRecovery(
         await appendTenantAuditRecord(
             TenantAudit.TenantOwnerRecoveredRecord(
                 tenant,
-                recovered,
-                previousRole,
+                recovery,
                 request.Reason,
                 request.AuditActor),
             session,
