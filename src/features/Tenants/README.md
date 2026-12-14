@@ -9,9 +9,16 @@ Tenant Owners and Admins invite by email. Admins can grant Viewer, Member or Adm
 can grant or manage Owner invitations. These rules are the `pole/tenants.members.read` (Viewer),
 `pole/tenants.members.manage` (Admin) and `pole/tenants.owners.manage` (Owner) permissions; live
 membership fences in invitation and member transactions re-check them with `TenantsPermissions.Set`.
-Invitation authority requires current tenant membership, including for a platform administrator.
-Member management still accepts a platform administrator without membership until issue #134
-replaces that path with an explicit, audited Owner-recovery operation.
+Invitation and member-management authority requires current tenant membership, including for a
+platform administrator; the platform role adds nothing to a tenant role.
+
+A platform administrator restores an Owner to a tenant with none reachable through
+`POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason. A
+current member with that email is promoted to Owner; anyone else receives an Owner invitation whose
+issuer kind is `PlatformRecovery`, so its delivery and acceptance rely on that audited operation
+instead of a member's live role. A member who resends or updates it becomes its issuer. Recovery
+never removes or demotes anyone, and both the platform and the tenant audit log record it with the
+reason. See [Owner recovery](../../../docs/multitenancy.md#owner-recovery).
 
 `POST /api/v1/tenants/{tenantId}/invitations` creates a seven-day invitation. Each tenant and
 normalized email has one durable slot, with at most one active invitation. A duplicate active
