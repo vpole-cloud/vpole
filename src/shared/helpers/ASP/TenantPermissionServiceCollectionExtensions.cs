@@ -27,6 +27,7 @@ public static class TenantPermissionServiceCollectionExtensions
         {
             services.TryAddSingleton(provider =>
                 new TenantPermissionCatalog(provider.GetServices<TenantPermissionSet>()));
+            services.TryAddSingleton<IResourceGroupAccessResolver, TenantWideResourceGroupAccessResolver>();
             services.TryAddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
             if (services.All(descriptor => descriptor.ImplementationType != typeof(TenantPermissionStartupValidation)))
                 services.AddHostedService<TenantPermissionStartupValidation>();

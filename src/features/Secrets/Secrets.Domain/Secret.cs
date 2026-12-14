@@ -141,7 +141,7 @@ public sealed record Secret(
     long ReferenceFence,
     bool DeclaredKeys,
     ImmutableArray<string> SuppliedKeys
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public const int MaximumBindings = 256;
     public const long MetadataOnlyVersion = 0;

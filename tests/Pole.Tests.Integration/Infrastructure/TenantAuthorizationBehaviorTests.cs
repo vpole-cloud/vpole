@@ -154,7 +154,7 @@ public sealed class TenantAuthorizationBehaviorTests
         var accessor = new TenantContextAccessor();
         var behavior = new TenantAuthorizationBehavior<PlatformRequest, string>(
             accessor,
-            new TenantPermissionEvaluator(accessor, Catalog),
+            new TenantPermissionEvaluator(accessor, Catalog, new TenantWideResourceGroupAccessResolver()),
             new HttpContextAccessor { HttpContext = context });
 
         var result = await behavior.Handle(new PlatformRequest("tenant-1"), MustNotRun, CancellationToken.None);
@@ -203,7 +203,7 @@ public sealed class TenantAuthorizationBehaviorTests
 
         return new TenantAuthorizationBehavior<TRequest, string>(
             tenantContextAccessor,
-            new TenantPermissionEvaluator(tenantContextAccessor, Catalog),
+            new TenantPermissionEvaluator(tenantContextAccessor, Catalog, new TenantWideResourceGroupAccessResolver()),
             httpContextAccessor);
     }
 

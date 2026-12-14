@@ -136,15 +136,38 @@ public sealed partial class TenantPermissionCatalog
 /// <summary>Answers permission questions for the caller's resolved active tenant.</summary>
 public interface ITenantPermissionEvaluator
 {
+    /// <summary>
+    ///     The resource groups the caller may read in the active tenant. Requires a resolved active tenant,
+    ///     which the Mediator guarantees for every tenant operation.
+    /// </summary>
+    TenantReadScope ReadScope { get; }
+
     /// <summary>False without a resolved active tenant or for an undeclared permission.</summary>
     bool Has(string permissionId);
+
+    /// <summary>
+    ///     Whether the caller holds the permission in one resource group: for an action on a stored resource,
+    ///     its persisted group; for a creation, the requested group. False outside the caller's groups.
+    /// </summary>
+    bool Has(string permissionId, string resourceGroupId);
 }
 
 public sealed class TenantPermissionEvaluator(
     ITenantContextAccessor tenantContextAccessor,
-    TenantPermissionCatalog catalog
+    TenantPermissionCatalog catalog,
+    IResourceGroupAccessResolver resourceGroups
 ) : ITenantPermissionEvaluator
 {
+    public TenantReadScope ReadScope => tenantContextAccessor.Current is { } context
+        ? TenantReadScope.Of(context.TenantId, resourceGroups.ReadableGroups(context))
+        : throw new InvalidOperationException("A read scope requires a resolved active tenant.");
+
     public bool Has(string permissionId) =>
         tenantContextAccessor.Current is { } context && catalog.Grants(context.Role, permissionId);
+
+    public bool Has(string permissionId, string resourceGroupId) =>
+        !string.IsNullOrWhiteSpace(resourceGroupId) &&
+        tenantContextAccessor.Current is { } context &&
+        resourceGroups.RoleIn(context, resourceGroupId) is { } role &&
+        catalog.Grants(role, permissionId);
 }

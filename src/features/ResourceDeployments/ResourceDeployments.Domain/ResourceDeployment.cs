@@ -39,7 +39,7 @@ public sealed record ResourceDeployment(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     long ReferenceFence
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public ResourceDeployment RequestReconciliation(
         ResolvedResourcePlacement resolvedPlacement,

@@ -28,14 +28,8 @@ public static class TenantAuthorizationHttpProblemMappings
             "The operation does not declare how it is authorized.")),
     ]);
 
-    private static HttpProblem MapTenantPermissionRequired(TenantPermissionRequired required) => Problem(
-        "Tenant permission required",
-        "tenant.authorization.permission-required",
-        "Your role in the active tenant does not allow this action.",
-        new Dictionary<string, object>
-        {
-            ["permission"] = required.Permission,
-        });
+    private static HttpProblem MapTenantPermissionRequired(TenantPermissionRequired required) =>
+        TenantPermissionProblems.PermissionRequired(required.Permission);
 
     private static HttpProblem MapPlatformAdminRequired(TenantPlatformAdminRequired _) => Problem(
         "Platform administrator role required",

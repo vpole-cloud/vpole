@@ -22,7 +22,7 @@ public sealed record Redis(
     long Revision,
     long PlanningFence,
     RedisLifecycle Lifecycle
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public Redis UpdateDesiredState(RedisSpec spec, ImmutableHashSet<string> tags)
     {

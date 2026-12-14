@@ -48,6 +48,9 @@ type PostgresCluster =
     interface ITenantOwned with
         member this.TenantId = this.TenantId
 
+    interface IResourceGroupOwned with
+        member this.ResourceGroupId = this.ResourceGroupId
+
     static member Create
         (
             tenantId: string,

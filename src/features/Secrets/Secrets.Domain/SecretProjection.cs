@@ -59,7 +59,7 @@ public sealed record SecretProjection(
     DateTime? LastAttemptAtUtc,
     SecretProjectionLease Lease,
     long StorageRevision
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public SecretProjection Claim(string claimId, DateTime now) => this with
     {
