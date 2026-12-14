@@ -11,6 +11,7 @@ public sealed class TenantReadScopeTests
     private const string Tenant = "tenant";
     private const string Read = "pole/things.read";
     private const string Write = "pole/things.write";
+    private const string Manage = "pole/things.manage";
 
     private static readonly TenantPermissionCatalog Catalog = new(
     [
@@ -19,6 +20,7 @@ public sealed class TenantReadScopeTests
             [
                 new TenantPermission(Read, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
                 new TenantPermission(Write, TenantPermissionScope.ResourceGroup, TenantRole.Member),
+                new TenantPermission(Manage, TenantPermissionScope.Tenant, TenantRole.Viewer),
             ]),
     ]);
 
@@ -114,6 +116,20 @@ public sealed class TenantReadScopeTests
         Assert.True(evaluator.Has(Write, "b"));
         Assert.False(evaluator.Has(Read, "c"));
         Assert.True(evaluator.Has(Write));
+    }
+
+    [Fact]
+    public void A_tenant_scoped_permission_is_never_granted_per_group()
+    {
+        var resolver = new TestResourceGroupAccess();
+        resolver.Grant(Tenant, new Dictionary<string, TenantRole> { ["a"] = TenantRole.Owner });
+        var owner = Evaluator(TenantRole.Owner, resolver);
+        var tenantWide = Evaluator(TenantRole.Owner, new TenantWideResourceGroupAccessResolver());
+
+        Assert.True(owner.Has(Manage));
+        Assert.False(owner.Has(Manage, "a"));
+        Assert.False(tenantWide.Has(Manage, "any-group"));
+        Assert.True(owner.Has(Write, "a"));
     }
 
     [Fact]

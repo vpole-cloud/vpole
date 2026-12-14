@@ -119,6 +119,10 @@ public sealed partial class TenantPermissionCatalog
 
     public bool Contains(string permissionId) => permissions.ContainsKey(permissionId);
 
+    /// <summary>The declared scope of a permission, or null for an undeclared permission.</summary>
+    public TenantPermissionScope? ScopeOf(string permissionId) =>
+        permissions.TryGetValue(permissionId, out var permission) ? permission.Scope : null;
+
     /// <summary>Unknown permissions are granted to no role.</summary>
     public bool Grants(TenantRole role, string permissionId) =>
         roles.TryGetValue(role, out var granted) && granted.Contains(permissionId);
@@ -147,7 +151,8 @@ public interface ITenantPermissionEvaluator
 
     /// <summary>
     ///     Whether the caller holds the permission in one resource group: for an action on a stored resource,
-    ///     its persisted group; for a creation, the requested group. False outside the caller's groups.
+    ///     its persisted group; for a creation, the requested group. False outside the caller's groups and for a
+    ///     permission that is not declared with <see cref="TenantPermissionScope.ResourceGroup" />.
     /// </summary>
     bool Has(string permissionId, string resourceGroupId);
 }
@@ -167,6 +172,7 @@ public sealed class TenantPermissionEvaluator(
 
     public bool Has(string permissionId, string resourceGroupId) =>
         !string.IsNullOrWhiteSpace(resourceGroupId) &&
+        catalog.ScopeOf(permissionId) == TenantPermissionScope.ResourceGroup &&
         tenantContextAccessor.Current is { } context &&
         resourceGroups.RoleIn(context, resourceGroupId) is { } role &&
         catalog.Grants(role, permissionId);
