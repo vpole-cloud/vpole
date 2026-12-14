@@ -301,7 +301,10 @@ Tenant member endpoints are protected by mediator authorization:
 A tenant whose Owners are all unreachable is recovered by a platform administrator with
 `POST /api/v1/platform/tenants/{tenantId}/owner-recovery` and the body `{ "email", "reason" }`. The
 reason is mandatory: one line of at most 500 characters after trimming. The operation never removes
-or demotes anyone and gives the administrator no membership:
+or demotes anyone and gives the administrator no membership. Recovery is for someone else: an email
+equal to the caller's own email claim or to the stored email of the caller's membership in the
+tenant, compared normalized, returns 422 `tenants.owner-recovery.self-target` and writes nothing. An
+administrator who needs access is invited by an Owner like anyone else.
 
 - A current member with the (normalized) email is promoted to Owner, even when an invitation for
   the email is also pending; that invitation is left unchanged. A member who already is an Owner is

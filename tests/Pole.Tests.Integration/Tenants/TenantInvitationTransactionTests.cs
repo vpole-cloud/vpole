@@ -250,7 +250,7 @@ public sealed class TenantInvitationTransactionTests(
     {
         var tenant = await CreateTenant();
         var recovered = await Services.GetRequiredService<PersistTenantOwnerRecovery>()(
-            new RecoverTenantOwner(tenant.Id, "New@Example.test", "Ticket 1", "platform-admin", TestAuditActors.User));
+            new RecoverTenantOwner(tenant.Id, "New@Example.test", "Ticket 1", "platform-admin", null, TestAuditActors.User));
         var recovery = Assert.IsType<TenantOwnerRecoveryDto>(recovered.Value);
         var invitation = await Invitations.Find(item => item.Id == recovery.InvitationId).SingleAsync();
         Assert.Equal(

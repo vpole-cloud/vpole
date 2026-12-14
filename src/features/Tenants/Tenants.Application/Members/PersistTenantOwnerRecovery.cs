@@ -19,6 +19,7 @@ public sealed record RecoverTenantOwner(
     string Email,
     string Reason,
     string AdministratorId,
+    string? AdministratorEmail,
     AuditActor AuditActor
 );
 
@@ -52,6 +53,10 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 return context.Abort(new TenantNotFound(request.TenantId));
 
             var email = InvitationIdentity.NormalizeEmail(request.Email);
+            // Recovery is for someone else: an administrator who needs access is invited by an Owner.
+            if (TargetsAdministrator(request, tenant, email))
+                return context.Abort(new OwnerRecoverySelfTarget(tenant.Id));
+
             var member = tenant.Members.FirstOrDefault(item => InvitationIdentity.NormalizeEmail(item.Email) == email);
             if (member is { Role: TenantRole.Owner })
             {
@@ -126,6 +131,11 @@ internal sealed class MongoPersistTenantOwnerRecovery(
             }
         },
         cancellationToken);
+
+    private static bool TargetsAdministrator(RecoverTenantOwner request, Tenant tenant, string email) =>
+        (request.AdministratorEmail is { } own && InvitationIdentity.NormalizeEmail(own) == email) ||
+        tenant.Members.Any(member =>
+            member.UserId == request.AdministratorId && InvitationIdentity.NormalizeEmail(member.Email) == email);
 
     private async Task AppendAuditAsync(
         RecoverTenantOwner request,

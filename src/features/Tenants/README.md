@@ -13,10 +13,12 @@ Invitation and member-management authority requires current tenant membership, i
 platform administrator; the platform role adds nothing to a tenant role.
 
 A platform administrator restores an Owner to a tenant with none reachable through
-`POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason. A
-current member with that email is promoted to Owner; anyone else receives an Owner invitation whose
-issuer kind is `PlatformRecovery`, so its delivery and acceptance rely on that audited operation
-instead of a member's live role. An unexpired pending invitation for the email is replaced through
+`POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason.
+Recovery is for someone else: the caller's own email, from the token claim or their stored member
+email, returns 422 `tenants.owner-recovery.self-target` without any write, and an administrator who
+needs access is invited by an Owner. A current member with the email is promoted to Owner; anyone
+else receives an Owner invitation whose issuer kind is `PlatformRecovery`, so its delivery and
+acceptance rely on that audited operation instead of a member's live role. An unexpired pending invitation for the email is replaced through
 the same slot rotation as a resend, so its earlier link stops working; an expired, revoked or
 accepted one leaves the slot free for a new invitation. A member who resends or updates a recovery
 invitation becomes its issuer. Recovery never removes or demotes anyone, and both the platform and

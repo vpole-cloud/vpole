@@ -32,6 +32,7 @@ public sealed class TenantOwnerRecoveryTests(
     private const string Reason = "Support ticket 4711: the only Owner left the company";
 
     private string AdministratorId => "platform-admin-" + TestScope.UniqueSuffix;
+    private string AdministratorEmail => "platform-admin-" + TestScope.UniqueSuffix + "@example.test";
     private string Path => $"/api/v1/platform/tenants/{Data.TenantId}/owner-recovery";
 
     [Fact]
@@ -62,7 +63,7 @@ public sealed class TenantOwnerRecoveryTests(
 
         var platform = Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, member.Id));
         var tenantRecord = Assert.Single(await TenantRecordsAsync(member.Id));
-        var actor = new UserAuditActorRecord(AdministratorId, Data.UserEmail);
+        var actor = new UserAuditActorRecord(AdministratorId, AdministratorEmail);
         Assert.Equal(actor, platform.Actor);
         Assert.Equal(actor, tenantRecord.Actor);
         Assert.Equal(AuditRecordVisibility.Administrators, tenantRecord.Visibility);
@@ -323,6 +324,43 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Empty(Assert.Single(await AcceptanceRecordsAsync(invitation.Id)).Changes);
     }
 
+    [Theory]
+    [InlineData("{0}")]
+    [InlineData("  {0}  ")]
+    [InlineData("{1}")]
+    public async Task The_administrators_own_email_is_rejected_and_records_nothing(string format)
+    {
+        ActAsPlatformAdministrator();
+        var email = string.Format(format, AdministratorEmail, AdministratorEmail.ToUpperInvariant());
+        var outbox = await TenantOutboxCountAsync();
+
+        using var response = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(email, Reason));
+
+        await AssertSelfTargetRejectedAsync(response, outbox);
+    }
+
+    [Fact]
+    public async Task The_administrators_stored_member_email_is_rejected_and_records_nothing()
+    {
+        // The administrator is a Viewer of the tenant under an older address than their current token's.
+        var stored = "admin-old-" + TestScope.UniqueSuffix + "@example.test";
+        var membership = TenantFactory.CreateMember(Data.TenantId, AdministratorId, stored, TenantRole.Viewer);
+        await Fixture.DbContext.Tenants.UpdateOneAsync(
+            item => item.Id == Data.TenantId,
+            Builders<Tenant>.Update.Push(item => item.Members, membership));
+        ActAsPlatformAdministrator();
+        var outbox = await TenantOutboxCountAsync();
+
+        using var response = await Client.PostAsJsonAsync(
+            Path,
+            new RecoverTenantOwnerBody(" " + stored.ToUpperInvariant(), Reason));
+
+        await AssertSelfTargetRejectedAsync(response, outbox);
+        Assert.Equal(
+            TenantRole.Viewer,
+            (await LoadTenantAsync()).Members.Single(item => item.UserId == AdministratorId).Role);
+    }
+
     [Fact]
     public async Task A_tenant_owner_can_revoke_a_recovery_invitation()
     {
@@ -422,12 +460,27 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(HttpStatusCode.Forbidden, invitations.StatusCode);
     }
 
+    private Task<long> TenantOutboxCountAsync() =>
+        Fixture.DbContext.OutboxMessages.CountDocumentsAsync(message => message.TenantId == Data.TenantId);
+
+    private async Task AssertSelfTargetRejectedAsync(HttpResponseMessage response, long outboxBefore)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("tenants.owner-recovery.self-target", await response.Content.ReadAsStringAsync());
+        Assert.Empty(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, Data.TenantId));
+        Assert.Empty(
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, Data.TenantId))
+            .Where(record => record.ActionId == OwnerRecovered));
+        Assert.Equal(0, await Invitations.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        Assert.Equal(outboxBefore, await TenantOutboxCountAsync());
+    }
+
     private IMongoCollection<TenantInvitation> Invitations =>
         Fixture.Database.GetCollection<TenantInvitation>("TenantInvitations");
 
     private void ActAsPlatformAdministrator()
     {
-        ActAs(AdministratorId, Data.UserEmail);
+        ActAs(AdministratorId, AdministratorEmail);
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
     }
 

@@ -37,6 +37,7 @@ public static class RecoverTenantOwnerEndpoint
                     {
                         TenantOwnerRecoveryDto recovery => Results.Ok(recovery),
                         TenantNotFound error => MapTenantNotFound(error),
+                        OwnerRecoverySelfTarget error => MapSelfTarget(error),
                         InvitationRevisionConflict error => InvitationHttpProblems.RevisionConflict(error),
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
@@ -47,10 +48,20 @@ public static class RecoverTenantOwnerEndpoint
             .Produces<TenantOwnerRecoveryDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }
+
+    /// <summary>A well-formed request that the caller's own identity makes inadmissible, like other domain rejections.</summary>
+    private static HttpProblem MapSelfTarget(OwnerRecoverySelfTarget target) => new(
+        StatusCodes.Status422UnprocessableEntity,
+        PoleProblemTypeId.FromCode(OwnerRecoverySelfTarget.Code),
+        "Owner recovery cannot target yourself",
+        OwnerRecoverySelfTarget.Code,
+        "Owner recovery restores someone else. An administrator who needs access is invited by an Owner.",
+        new Dictionary<string, object> { ["tenantId"] = target.TenantId });
 }
 
 public sealed record RecoverTenantOwnerRequest(
@@ -97,9 +108,18 @@ public sealed record TenantOwnerRecoveryDto(
         replacedInvitation);
 }
 
+/// <summary>The email is the calling administrator's own, from their token or their membership in the tenant.</summary>
+public sealed record OwnerRecoverySelfTarget(
+    string TenantId
+)
+{
+    public const string Code = "tenants.owner-recovery.self-target";
+}
+
 public union RecoverTenantOwnerOutcome(
     TenantOwnerRecoveryDto,
     TenantNotFound,
+    OwnerRecoverySelfTarget,
     InvitationRevisionConflict,
     InvitationEncryptionUnavailable);
 
@@ -133,6 +153,7 @@ public sealed class RecoverTenantOwnerHandler(
             request.Body.Email,
             request.Body.Reason.Trim(),
             request.User.UserId,
+            request.User.Email,
             TenantAudit.User(request.User)),
         cancellationToken);
 }
