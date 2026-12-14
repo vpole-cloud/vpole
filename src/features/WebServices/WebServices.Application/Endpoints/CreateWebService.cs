@@ -67,6 +67,7 @@ public union CreateWebServicePlacementError(
     CreateWebServiceTargetUnavailable);
 
 public union CreateWebServiceError(
+    ResourceGroupPermissionRequired,
     WebServiceNameAlreadyExists,
     ResourceGroupOwnershipError,
     CreateWebServicePlacementError,
@@ -92,6 +93,7 @@ public sealed class CreateWebServiceHandler(
     PersistCreatedWebService persistCreatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
     AppendTenantAuditRecord appendAuditRecord,
+    ITenantPermissionEvaluator permissions,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<CreateWebServiceRequest, CreateWebServiceOutcome>
 {
@@ -99,6 +101,10 @@ public sealed class CreateWebServiceHandler(
         CreateWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
+        // Creation is an action in the requested group; nothing is read or written before this check.
+        if (!permissions.Has(WebServicesPermissions.Write, request.Body.ResourceGroupId))
+            return Error(new CreateWebServiceError(new ResourceGroupPermissionRequired(WebServicesPermissions.Write)));
+
         var ownership = await getResourceGroupOwnership(
             request.TenantId,
             request.Body.ResourceGroupId,

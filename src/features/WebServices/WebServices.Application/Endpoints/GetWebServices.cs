@@ -47,7 +47,8 @@ public static class GetWebServices
 public sealed class GetWebServicesHandler(
     LoadWebServicePage loadWebServicePage,
     LoadResourceDeploymentSets loadResourceDeploymentSets,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetWebServicesRequest, GetWebServicesOutcome>
 {
     public async Task<GetWebServicesOutcome> HandleAsync(
@@ -56,9 +57,8 @@ public sealed class GetWebServicesHandler(
     {
         var page = await loadWebServicePage(
             new WebServiceListQuery(
-                request.TenantId,
+                permissions.ReadScope.Narrow(request.ResourceGroupId),
                 request.Search,
-                request.ResourceGroupId,
                 request.PageNumber,
                 request.PageSize),
             cancellationToken);

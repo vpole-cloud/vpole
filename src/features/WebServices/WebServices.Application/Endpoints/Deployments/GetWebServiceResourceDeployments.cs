@@ -47,7 +47,8 @@ public sealed record GetWebServiceResourceDeploymentsRequest(
 ) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantOperation;
 
 public sealed class GetWebServiceResourceDeploymentsHandler(
-    LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet
 ) : IMediatorOutcomeHandler<GetWebServiceResourceDeploymentsRequest, GetWebServiceResourceDeploymentsOutcome>
 {
@@ -55,7 +56,7 @@ public sealed class GetWebServiceResourceDeploymentsHandler(
         GetWebServiceResourceDeploymentsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
+        var webService = await loadWebService(permissions.ReadScope, request.Id, cancellationToken);
         if (webService is null)
             return new WebServiceNotFound(request.Id);
 

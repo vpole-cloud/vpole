@@ -78,6 +78,7 @@ public union UpdateWebServiceImageTagOutcome(UpdateWebServiceImageTagResponse, U
 
 public sealed class UpdateWebServiceImageTagHandler(
     LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadVisibleWebService,
     LoadWebServiceDeploymentTokenByHash loadDeploymentTokenByHash,
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
@@ -100,10 +101,13 @@ public sealed class UpdateWebServiceImageTagHandler(
             return Error(new WebServiceImageTagStateError(authorizationError));
 
         var authorization = (ImageTagUpdateAuthorization)authorizationResult.Value;
-        var webService = await loadWebServiceById(authorization.TenantId, request.Id, cancellationToken);
+        var loaded = await LoadAsync(request, authorization, cancellationToken);
+        if (loaded is WebServiceNotFound notFound)
+            return Error(new WebServiceImageTagStateError(notFound));
+        if (loaded is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceImageTagStateError(denied));
 
-        if (webService is null)
-            return Error(new WebServiceImageTagStateError(new WebServiceNotFound(request.Id)));
+        var webService = (WebService)loaded.Value;
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
             return Error(new WebServiceImageTagStateError(new WebServiceUpdateUnavailable(webService.Id)));
 
@@ -214,6 +218,24 @@ public sealed class UpdateWebServiceImageTagHandler(
                             updatedDeployments)));
             },
             cancellationToken);
+    }
+
+    // A deployment token is bound to one service and authorizes itself; a signed-in user acts through
+    // their read scope and needs the write permission in the service's group.
+    private async Task<WebServiceAccessOutcome> LoadAsync(
+        UpdateWebServiceImageTagRequest request,
+        ImageTagUpdateAuthorization authorization,
+        CancellationToken cancellationToken)
+    {
+        if (authorization.DeploymentTokenId is null)
+            return await loadVisibleWebService.AuthorizeAsync(
+                permissions,
+                request.Id,
+                WebServicesPermissions.Write,
+                cancellationToken);
+
+        var webService = await loadWebServiceById(authorization.TenantId, request.Id, cancellationToken);
+        return webService is null ? new WebServiceNotFound(request.Id) : webService;
     }
 
     private async Task<ImageTagAuthorizationOutcome> AuthorizeAsync(

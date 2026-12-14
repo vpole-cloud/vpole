@@ -64,7 +64,8 @@ public sealed record RetryWebServiceDeploymentBody(
 public union RetryWebServiceDeploymentOutcome(PlacementSummaryDto, RetryWebServiceDeploymentError);
 
 public sealed class RetryWebServiceDeploymentHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadExactResourceDeployment loadExactResourceDeployment,
     RetryExactResourceDeployment retryExactResourceDeployment,
     AdvanceResourceDeploymentRevision advanceResourceDeploymentRevision,
@@ -79,9 +80,17 @@ public sealed class RetryWebServiceDeploymentHandler(
         RetryWebServiceDeploymentRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new WebServiceDeploymentMutationStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceDeploymentMutationStateError(denied));
+
+        var webService = (WebService)access.Value;
 
         var deployment = await loadExactResourceDeployment(
             new LoadExactResourceDeploymentRequest(

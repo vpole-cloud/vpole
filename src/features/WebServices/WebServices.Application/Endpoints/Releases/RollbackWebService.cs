@@ -78,7 +78,8 @@ public union RollbackWebServiceOutcome(
     RollbackWebServiceError);
 
 public sealed class RollbackWebServiceHandler(
-    LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadSucceededWebServiceRelease loadSucceededWebServiceRelease,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
@@ -93,9 +94,17 @@ public sealed class RollbackWebServiceHandler(
         RollbackWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new RollbackWebServiceStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new RollbackWebServiceStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new RollbackWebServiceStateError(denied));
+
+        var webService = (WebService)access.Value;
         if (request.Body.ExpectedRevision != webService.ActiveRevision)
             return Error(new RollbackWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle || webService.Spec.Image is not ImageInfo)

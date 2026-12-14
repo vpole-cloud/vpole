@@ -55,7 +55,8 @@ public sealed record GetWebServiceReleasesRequest : IMediatorRequest<GetWebServi
 }
 
 public sealed class GetWebServiceReleasesHandler(
-    LoadWebServiceReleaseHistory loadWebServiceReleaseHistory
+    LoadWebServiceReleaseHistory loadWebServiceReleaseHistory,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetWebServiceReleasesRequest, GetWebServiceReleasesOutcome>
 {
     public async Task<GetWebServiceReleasesOutcome> HandleAsync(
@@ -64,7 +65,7 @@ public sealed class GetWebServiceReleasesHandler(
     {
         var history = await loadWebServiceReleaseHistory(
             new WebServiceReleaseHistoryQuery(
-                request.TenantId,
+                permissions.ReadScope,
                 request.Id,
                 request.EffectivePageNumber,
                 request.EffectivePageSize),

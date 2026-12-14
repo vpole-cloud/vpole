@@ -77,6 +77,7 @@ public sealed record WebServiceDeploymentTargetAlreadyExists(
 
 public union AddWebServiceDeploymentStateError(
     WebServiceDeploymentNotFound,
+    ResourceGroupPermissionRequired,
     WebServiceDeploymentUpdateUnavailable,
     WebServiceDeploymentTargetAlreadyExists);
 
@@ -97,7 +98,8 @@ public union AddWebServiceDeploymentError(
 public union AddWebServiceDeploymentOutcome(PlacementSummaryDto, AddWebServiceDeploymentError);
 
 public sealed class AddWebServiceDeploymentHandler(
-    LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     AdmitDeploymentTargetForNewWorkload admitDeploymentTarget,
     AdmitDeploymentTargetPublicIngressForNewWorkload admitPublicIngress,
@@ -134,9 +136,17 @@ public sealed class AddWebServiceDeploymentHandler(
         AddWebServiceDeploymentRequest request,
         CancellationToken cancellationToken)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound)
             return new AddWebServiceDeploymentStateError(new WebServiceDeploymentNotFound(request.Id));
+        if (access is ResourceGroupPermissionRequired denied)
+            return new AddWebServiceDeploymentStateError(denied);
+
+        var webService = (WebService)access.Value;
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
             return new AddWebServiceDeploymentStateError(new WebServiceDeploymentUpdateUnavailable(request.Id));
 

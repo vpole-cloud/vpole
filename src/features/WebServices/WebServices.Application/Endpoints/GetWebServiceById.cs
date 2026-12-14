@@ -44,7 +44,8 @@ public static class GetWebServiceById
 public union GetWebServiceByIdOutcome(WebServiceDto, WebServiceNotFound);
 
 public sealed class GetWebServiceByIdHandler(
-    LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadWebServiceById,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetWebServiceByIdRequest, GetWebServiceByIdOutcome>
@@ -53,7 +54,7 @@ public sealed class GetWebServiceByIdHandler(
         GetWebServiceByIdRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
+        var webService = await loadWebServiceById(permissions.ReadScope, request.Id, cancellationToken);
 
         if (webService is null)
             return new WebServiceNotFound(request.Id);

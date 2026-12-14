@@ -58,7 +58,8 @@ public sealed record DeleteWebServiceDeploymentRequest(
 public union DeleteWebServiceDeploymentOutcome(PlacementSummaryDto, DeleteWebServiceDeploymentError);
 
 public sealed class DeleteWebServiceDeploymentHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestExactResourceDeploymentDeletion requestExactResourceDeploymentDeletion,
     AdvanceResourceDeploymentRevision advanceResourceDeploymentRevision,
@@ -73,9 +74,17 @@ public sealed class DeleteWebServiceDeploymentHandler(
         DeleteWebServiceDeploymentRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new DeleteWebServiceDeploymentStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new DeleteWebServiceDeploymentStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new DeleteWebServiceDeploymentStateError(denied));
+
+        var webService = (WebService)access.Value;
 
         var deployments = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(

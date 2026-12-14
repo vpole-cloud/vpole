@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Tokens;
-using Pole.Features.WebServices.Contracts;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
@@ -25,7 +25,8 @@ public sealed record GetWebServiceDeploymentTokensRequest(
 public union GetWebServiceDeploymentTokensOutcome(IReadOnlyList<WebServiceDeploymentTokenDto>, WebServiceNotFound);
 
 public sealed class GetWebServiceDeploymentTokensHandler(
-    WebServiceExists webServiceExists,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadWebServiceDeploymentTokens loadTokens
 ) : IMediatorOutcomeHandler<GetWebServiceDeploymentTokensRequest, GetWebServiceDeploymentTokensOutcome>
 {
@@ -33,8 +34,7 @@ public sealed class GetWebServiceDeploymentTokensHandler(
         GetWebServiceDeploymentTokensRequest request,
         CancellationToken cancellationToken = default)
     {
-        var exists = await webServiceExists(request.TenantId, request.Id, cancellationToken);
-        if (!exists)
+        if (await loadWebService(permissions.ReadScope, request.Id, cancellationToken) is null)
             return new WebServiceNotFound(request.Id);
 
         var tokens = await loadTokens(request.TenantId, request.Id, cancellationToken);

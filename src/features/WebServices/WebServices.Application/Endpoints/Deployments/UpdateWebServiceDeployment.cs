@@ -64,7 +64,8 @@ public sealed record UpdateWebServiceDeploymentBody(
 public union UpdateWebServiceDeploymentOutcome(PlacementSummaryDto, UpdateWebServiceDeploymentError);
 
 public sealed class UpdateWebServiceDeploymentHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     ResolveComputeProfiles resolveComputeProfiles,
     RequestExactResourceDeploymentApply requestExactResourceDeploymentApply,
@@ -80,9 +81,17 @@ public sealed class UpdateWebServiceDeploymentHandler(
         UpdateWebServiceDeploymentRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new WebServiceDeploymentMutationStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceDeploymentMutationStateError(denied));
+
+        var webService = (WebService)access.Value;
 
         var deployments = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(

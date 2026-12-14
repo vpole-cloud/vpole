@@ -27,14 +27,18 @@ public sealed record CreateWebServiceDeploymentTokenRequest(
     CurrentUser User
 ) : IMediatorRequest<CreateWebServiceDeploymentTokenOutcome>, ITenantOperation;
 
-public union CreateWebServiceDeploymentTokenOutcome(CreateWebServiceDeploymentTokenResponse, WebServiceNotFound);
+public union CreateWebServiceDeploymentTokenOutcome(
+    CreateWebServiceDeploymentTokenResponse,
+    WebServiceNotFound,
+    ResourceGroupPermissionRequired);
 
 public sealed record CreateWebServiceDeploymentTokenRequestBody(
     string Name
 );
 
 public sealed class CreateWebServiceDeploymentTokenHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     PersistIssuedWebServiceDeploymentToken persistIssuedToken,
     AppendTenantAuditRecord appendAuditRecord,
     RunMongoOutcomeTransaction<CreateWebServiceDeploymentTokenOutcome> runTransaction
@@ -44,9 +48,17 @@ public sealed class CreateWebServiceDeploymentTokenHandler(
         CreateWebServiceDeploymentTokenRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return new WebServiceNotFound(request.Id);
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.DeploymentTokensManage,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return notFound;
+        if (access is ResourceGroupPermissionRequired denied)
+            return denied;
+
+        var webService = (WebService)access.Value;
 
         var issuedToken = WebServiceDeploymentTokenFactory.Issue(
             request.TenantId,
@@ -106,6 +118,7 @@ public static class CreateWebServiceDeploymentTokenEndpoint
                             $"/api/v1/web-services/{request.Id}/deployment-tokens/{response.Token.Id}",
                             response),
                         WebServiceNotFound error => MapError(error),
+                        ResourceGroupPermissionRequired error => MapError(error),
                     });
                 })
             .WithName("CreateWebServiceDeploymentToken")

@@ -12,6 +12,7 @@ using Pole.Features.WebServices.Application.Tokens;
 using Pole.Database;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
+using Pole.Features.WebServices.Domain;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
@@ -28,14 +29,16 @@ public sealed record RevokeWebServiceDeploymentTokenRequest(
 public union RevokeWebServiceDeploymentTokenOutcome(
     RevokeWebServiceDeploymentTokenResponse,
     WebServiceDeploymentTokenNotFound,
-    WebServiceNotFound);
+    WebServiceNotFound,
+    ResourceGroupPermissionRequired);
 
 public sealed record RevokeWebServiceDeploymentTokenResponse(
     string Id
 );
 
 public sealed class RevokeWebServiceDeploymentTokenHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     Tokens.RevokeWebServiceDeploymentTokenOutcome revokeToken,
     AppendTenantAuditRecord appendAuditRecord,
     RunMongoOutcomeTransaction<RevokeWebServiceDeploymentTokenOutcome> runTransaction,
@@ -46,9 +49,17 @@ public sealed class RevokeWebServiceDeploymentTokenHandler(
         RevokeWebServiceDeploymentTokenRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return new WebServiceNotFound(request.Id);
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.DeploymentTokensManage,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return notFound;
+        if (access is ResourceGroupPermissionRequired denied)
+            return denied;
+
+        var webService = (WebService)access.Value;
 
         var response = new RevokeWebServiceDeploymentTokenResponse(request.TokenId);
         return await runTransaction(
@@ -109,6 +120,7 @@ public static class RevokeWebServiceDeploymentTokenEndpoint
                         RevokeWebServiceDeploymentTokenResponse => Results.NoContent(),
                         WebServiceDeploymentTokenNotFound error => MapError(error),
                         WebServiceNotFound error => MapError(error),
+                        ResourceGroupPermissionRequired error => MapError(error),
                     });
                 })
             .WithName("RevokeWebServiceDeploymentToken")

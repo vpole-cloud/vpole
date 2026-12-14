@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Quotas.Contracts;
@@ -53,11 +54,13 @@ public sealed record WebServiceImageTagForbidden;
 
 public union WebServiceLifecycleMutationStateError(
     WebServiceNotFound,
+    ResourceGroupPermissionRequired,
     WebServiceUpdateUnavailable,
     WebServiceHasNoActiveDeployments);
 
 public union RollbackWebServiceStateError(
     WebServiceNotFound,
+    ResourceGroupPermissionRequired,
     WebServiceUpdateUnavailable,
     WebServiceReleaseNotFound,
     WebServiceRollbackRevisionNotEligible,
@@ -65,16 +68,21 @@ public union RollbackWebServiceStateError(
 
 public union WebServiceDeploymentMutationStateError(
     WebServiceNotFound,
+    ResourceGroupPermissionRequired,
     WebServiceUpdateUnavailable,
     WebServiceResourceDeploymentNotFound);
 
 public union DeleteWebServiceDeploymentStateError(
     WebServiceNotFound,
+    ResourceGroupPermissionRequired,
     WebServiceResourceDeploymentNotFound,
     WebServiceDeploymentAlreadyDeleting,
     WebServiceLastDeploymentCannotBeRemoved);
 
-public union DeleteWebServiceStateError(WebServiceNotFound, WebServiceHasNoActiveDeployments);
+public union DeleteWebServiceStateError(
+    WebServiceNotFound,
+    ResourceGroupPermissionRequired,
+    WebServiceHasNoActiveDeployments);
 
 public sealed record WebServiceHostnameAttachmentRemovalRequired(
     string WebServiceId,
@@ -93,6 +101,7 @@ public union WebServiceImageTagAuthorizationError(WebServiceImageTagUnauthorized
 
 public union WebServiceImageTagStateError(
     WebServiceNotFound,
+    ResourceGroupPermissionRequired,
     WebServiceUpdateUnavailable,
     WebServiceHasNoActiveDeployments,
     WebServiceImageTagAuthorizationError);

@@ -59,7 +59,8 @@ public sealed record DeleteWebServiceDeploymentHostnameRequest(
 public union DeleteWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
 
 public sealed class DeleteWebServiceDeploymentHostnameHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadExactResourceDeployment loadExactResourceDeployment,
     DeleteCustomHostnameBinding deleteCustomHostnameBinding,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeploymentInTransaction,
@@ -76,9 +77,17 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
         DeleteWebServiceDeploymentHostnameRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new WebServiceDeploymentMutationStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceDeploymentMutationStateError(denied));
+
+        var webService = (WebService)access.Value;
 
         if (webService.Lifecycle is not (ActiveWebServiceLifecycle or AwaitingFirstArtifactWebServiceLifecycle))
             return Error(new WebServiceHostnameAttachmentUnavailable(webService.Id));

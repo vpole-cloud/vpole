@@ -67,7 +67,8 @@ public sealed record AddWebServiceDeploymentHostnameBody(
 public union AddWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
 
 public sealed class AddWebServiceDeploymentHostnameHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadExactResourceDeployment loadExactResourceDeployment,
     CreateCustomHostnameBinding createCustomHostnameBinding,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeploymentInTransaction,
@@ -84,9 +85,17 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
         AddWebServiceDeploymentHostnameRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new WebServiceDeploymentMutationStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceDeploymentMutationStateError(denied));
+
+        var webService = (WebService)access.Value;
         if (webService.Exposure.Mode is WebServiceExposureMode.Private ||
             webService.Lifecycle is not (ActiveWebServiceLifecycle or AwaitingFirstArtifactWebServiceLifecycle))
             return Error(new WebServiceHostnameAttachmentUnavailable(webService.Id));

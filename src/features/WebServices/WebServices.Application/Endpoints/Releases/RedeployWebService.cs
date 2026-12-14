@@ -63,7 +63,8 @@ public sealed record RedeployWebServiceResponse(
 public union RedeployWebServiceOutcome(RedeployWebServiceResponse, RedeployWebServiceError);
 
 public sealed class RedeployWebServiceHandler(
-    LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
     PersistUpdatedWebServiceOutcome persistUpdatedWebService,
@@ -77,9 +78,17 @@ public sealed class RedeployWebServiceHandler(
         RedeployWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceLifecycleMutationStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new WebServiceLifecycleMutationStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceLifecycleMutationStateError(denied));
+
+        var webService = (WebService)access.Value;
         if (request.ExpectedRevision != webService.ActiveRevision)
             return Error(new RedeployWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)

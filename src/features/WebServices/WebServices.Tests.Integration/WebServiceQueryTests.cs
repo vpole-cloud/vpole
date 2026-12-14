@@ -3,9 +3,12 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Testing;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Application.Queries;
+using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Domain;
 using Pole.Mediator;
 using Pole.Testing;
@@ -71,10 +74,50 @@ public sealed class WebServiceQueryTests(
         Assert.Equal(zed.Id, Assert.Single(second.Items).Id);
     }
 
-    private WebService Seed(string name, string tenantId) => WebServiceFactory.Create(
+    [Fact]
+    public async Task Scoped_reads_combine_tenant_and_group_for_similar_documents()
+    {
+        var tenant = TestPlatformDefaults.TenantId;
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var visible = Seed("api", tenant);
+        var hidden = Seed("api", tenant, otherGroup);
+        var foreign = Seed("api", ObjectId.GenerateNewId().ToString());
+        await fixture.WebServices.InsertManyAsync([visible, hidden, foreign]);
+        using var services = WebServicesTestHost.Create(fixture, _platform);
+        using var scope = services.CreateScope();
+        var load = scope.ServiceProvider.GetRequiredService<LoadVisibleWebServiceById>();
+        var loadPage = scope.ServiceProvider.GetRequiredService<LoadWebServicePage>();
+        var loadHistory = scope.ServiceProvider.GetRequiredService<LoadWebServiceReleaseHistory>();
+        var selected = TenantReadScope.SelectedGroups(tenant, [_platform.GroupId]);
+        var all = TenantReadScope.AllGroups(tenant);
+        var none = TenantReadScope.SelectedGroups(tenant, []);
+
+        Assert.Equal(visible.Id, (await load(selected, visible.Id))?.Id);
+        Assert.Null(await load(selected, hidden.Id));
+        Assert.Null(await load(selected, foreign.Id));
+        Assert.Equal(hidden.Id, (await load(all, hidden.Id))?.Id);
+        Assert.Null(await load(all, foreign.Id));
+        Assert.Null(await load(none, visible.Id));
+        Assert.Null(await loadHistory(new WebServiceReleaseHistoryQuery(selected, hidden.Id, 1, 10)));
+
+        var page = await loadPage(new WebServiceListQuery(selected, "api", 1, 10));
+        Assert.Equal(visible.Id, Assert.Single(page.Items).Id);
+        Assert.Equal(1, page.TotalCount);
+        var everything = await loadPage(new WebServiceListQuery(all, null, 1, 10));
+        Assert.Equal(new[] { hidden.Id, visible.Id }.Order(), everything.Items.Select(item => item.Id).Order());
+        Assert.Equal(2, everything.TotalCount);
+        var nothing = await loadPage(new WebServiceListQuery(none, null, 1, 10));
+        Assert.Empty(nothing.Items);
+        Assert.Equal(0, nothing.TotalCount);
+        var narrowedAway = await loadPage(new WebServiceListQuery(selected.Narrow(otherGroup), null, 1, 10));
+        Assert.Empty(narrowedAway.Items);
+        Assert.Equal(0, narrowedAway.TotalCount);
+    }
+
+    private WebService Seed(string name, string tenantId, string? groupId = null) => WebServiceFactory.Create(
         name,
         tenantId,
-        _platform.GroupId,
+        groupId ?? _platform.GroupId,
         _platform.IsolationScopeId,
         WebServiceTestData.Spec().ToDomain(),
         WebServiceExposure.Create(),

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Domain;
 
@@ -30,9 +31,7 @@ internal static class WebServiceFilters
 
     public static FilterDefinition<WebService> ForList(WebServiceListQuery query)
     {
-        var filter = VisibleToTenant(query.TenantId);
-        if (!string.IsNullOrWhiteSpace(query.ResourceGroupId))
-            filter &= Builders<WebService>.Filter.Eq(item => item.ResourceGroupId, query.ResourceGroupId);
+        var filter = Builders<WebService>.Filter.ForReadScope(query.Scope);
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -50,6 +49,11 @@ internal static class WebServiceFilters
     public static FilterDefinition<WebService> ById(string tenantId, string webServiceId) =>
         Builders<WebService>.Filter.And(
             VisibleToTenant(tenantId),
+            Builders<WebService>.Filter.Eq(item => item.Id, webServiceId));
+
+    public static FilterDefinition<WebService> VisibleById(TenantReadScope scope, string webServiceId) =>
+        Builders<WebService>.Filter.And(
+            Builders<WebService>.Filter.ForReadScope(scope),
             Builders<WebService>.Filter.Eq(item => item.Id, webServiceId));
 
     public static FilterDefinition<WebService> ByIds(string tenantId, IReadOnlyCollection<string> webServiceIds) =>

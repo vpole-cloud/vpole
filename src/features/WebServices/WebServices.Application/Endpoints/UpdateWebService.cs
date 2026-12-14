@@ -79,7 +79,8 @@ public sealed record UpdateWebServiceResponse(
 public union UpdateWebServiceOutcome(UpdateWebServiceResponse, UpdateWebServiceError);
 
 public sealed class UpdateWebServiceHandler(
-    LoadWebServiceById loadWebServiceById,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     AdmitDeploymentTargetPublicIngressForNewWorkload admitPublicIngress,
     GetOrCreateGeneratedDomainZones getOrCreateGeneratedDomainZones,
@@ -98,9 +99,17 @@ public sealed class UpdateWebServiceHandler(
         UpdateWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceLifecycleMutationStateError(new WebServiceNotFound(request.Id)));
+        var access = await loadWebService.AuthorizeAsync(
+            permissions,
+            request.Id,
+            WebServicesPermissions.Write,
+            cancellationToken);
+        if (access is WebServiceNotFound notFound)
+            return Error(new WebServiceLifecycleMutationStateError(notFound));
+        if (access is ResourceGroupPermissionRequired denied)
+            return Error(new WebServiceLifecycleMutationStateError(denied));
+
+        var webService = (WebService)access.Value;
         if (request.Body.ExpectedRevision is not null && request.Body.ExpectedRevision != webService.ActiveRevision)
             return Error(new UpdateWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)

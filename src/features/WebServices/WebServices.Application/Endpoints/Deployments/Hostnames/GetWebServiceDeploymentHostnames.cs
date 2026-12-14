@@ -89,7 +89,8 @@ public sealed record GetWebServiceDeploymentHostnamesRequest(
 ) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantOperation;
 
 public sealed class GetWebServiceDeploymentHostnamesHandler(
-    LoadWebServiceById loadWebService,
+    LoadVisibleWebServiceById loadWebService,
+    ITenantPermissionEvaluator permissions,
     LoadExactResourceDeployment loadExactResourceDeployment,
     LoadHostnameBindingsForDeployment loadHostnameBindingsForDeployment,
     IGitOpsMutations git
@@ -99,7 +100,7 @@ public sealed class GetWebServiceDeploymentHostnamesHandler(
         GetWebServiceDeploymentHostnamesRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (await loadWebService(request.TenantId, request.Id, cancellationToken) is null)
+        if (await loadWebService(permissions.ReadScope, request.Id, cancellationToken) is null)
             return new GetWebServiceDeploymentHostnamesError(new WebServiceNotFound(request.Id));
 
         var deployment = await loadExactResourceDeployment(
