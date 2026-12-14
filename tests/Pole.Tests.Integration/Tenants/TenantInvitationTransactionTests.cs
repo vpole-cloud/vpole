@@ -12,6 +12,7 @@ using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Tenants.Application;
+using Pole.Features.Tenants.Application.Endpoints;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Domain;
@@ -242,6 +243,47 @@ public sealed class TenantInvitationTransactionTests(
         Assert.IsType<InvitationUnavailable>(
             (await Services.GetRequiredService<PersistAcceptedTenantInvitation>()(
                 new AcceptTenantInvitation(oldToken, "recipient", "new@example.test", null, null))).Value);
+    }
+
+    [Fact]
+    public async Task RecoveryInvitationIsDeliveredAndAcceptedWithoutAMemberIssuerUntilAMemberRotatesIt()
+    {
+        var tenant = await CreateTenant();
+        var recovered = await Services.GetRequiredService<PersistTenantOwnerRecovery>()(
+            new RecoverTenantOwner(tenant.Id, "New@Example.test", "Ticket 1", "platform-admin", TestAuditActors.User));
+        var recovery = Assert.IsType<TenantOwnerRecoveryDto>(recovered.Value);
+        var invitation = await Invitations.Find(item => item.Id == recovery.InvitationId).SingleAsync();
+        Assert.Equal(
+            ("platform-admin", TenantInvitationIssuerKind.PlatformRecovery, TenantRole.Owner),
+            (invitation.IssuerId, invitation.IssuerKind, invitation.Role));
+
+        await Services.GetRequiredService<DeliverTenantInvitation>()
+            .InvokeAsync(
+                new TenantInvitationDeliveryRequested(invitation.Id, invitation.Revision, EventCore.Create(tenant.Id)),
+                CancellationToken.None);
+        Assert.Equal("new@example.test", Assert.Single(_delivered).Recipient);
+
+        var rotated = await Services.GetRequiredService<ManageInvitation>()
+            .ResendAsync(
+                new ManageInvitationRequest(
+                    tenant.Id,
+                    invitation.Id,
+                    invitation.Revision,
+                    new InvitationActor("issuer"),
+                    TestAuditActors.User),
+                CancellationToken.None);
+        Assert.IsType<InvitationDto>(rotated.Value);
+        var current = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
+        Assert.Equal(("issuer", TenantInvitationIssuerKind.Member), (current.IssuerId, current.IssuerKind));
+        var token = await DeliveryToken(current);
+
+        var accepted = await Services.GetRequiredService<PersistAcceptedTenantInvitation>()(
+            new AcceptTenantInvitation(token, "recipient", "new@example.test", null, null));
+
+        Assert.IsType<InvitationAcceptedDto>(accepted.Value);
+        var stored = await DbContext.Tenants.Find(item => item.Id == tenant.Id).SingleAsync();
+        Assert.Equal(TenantRole.Owner, stored.Members.Single(item => item.UserId == "recipient").Role);
+        Assert.DoesNotContain(stored.Members, item => item.UserId == "platform-admin");
     }
 
     [Fact]
@@ -585,20 +627,25 @@ public sealed class TenantInvitationTransactionTests(
             new CreateTenantInvitation(tenant.Id, email, TenantRole.Viewer, new InvitationActor("issuer"), TestAuditActors.User));
         var invitation = Assert.IsType<InvitationDto>(outcome.Value);
         var stored = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
-        var decrypted = await Services.GetRequiredService<IEnvelopeEncryptionService>()
-            .DecryptStringAsync(
-                stored.DeliveryToken,
-                EnvelopeEncryptionContext.ForTenant(
-                    stored.TenantId,
-                    "TenantInvitation",
-                    stored.Id,
-                    "delivery-token",
-                    stored.Revision));
-        var token = Assert.IsType<string>(decrypted.Value);
+        var token = await DeliveryToken(stored);
         var delivery = await DbContext.OutboxMessages
             .Find(item => item.EventType == "pole.tenants/v1/invitation-delivery-requested")
             .ToListAsync();
         Assert.All(delivery, item => Assert.DoesNotContain(token, item.PayloadJson));
         return token;
+    }
+
+    private async Task<string> DeliveryToken(TenantInvitation invitation)
+    {
+        var decrypted = await Services.GetRequiredService<IEnvelopeEncryptionService>()
+            .DecryptStringAsync(
+                invitation.DeliveryToken,
+                EnvelopeEncryptionContext.ForTenant(
+                    invitation.TenantId,
+                    "TenantInvitation",
+                    invitation.Id,
+                    "delivery-token",
+                    invitation.Revision));
+        return Assert.IsType<string>(decrypted.Value);
     }
 }
