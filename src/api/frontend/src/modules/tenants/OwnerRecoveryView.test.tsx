@@ -95,6 +95,7 @@ it('sends the trimmed recovery without a tenant header and reports a promotion',
           memberId: 'member-1',
           invitationId: null,
           invitationExpiresAtUtc: null,
+          replacedInvitation: false,
         })
       : requests.unhandled(url, init),
   )
@@ -125,6 +126,7 @@ it('reports an Owner invitation for a non-member', async () => {
           memberId: null,
           invitationId: 'invitation-1',
           invitationExpiresAtUtc: '2030-01-01T00:00:00Z',
+          replacedInvitation: false,
         })
       : requests.unhandled(url, init),
   )
@@ -136,16 +138,40 @@ it('reports an Owner invitation for a non-member', async () => {
     'An Owner invitation for tenant tenant-7 was sent to owner@example.test',
   )
   expect(container.textContent).toContain('The recipient becomes an Owner after accepting it.')
+  expect(container.textContent).not.toContain('was replaced')
 })
 
-it('explains a pending invitation conflict and keeps the draft', async () => {
+it('tells that a pending invitation was replaced', async () => {
+  requests.fetch.mockImplementation((url, init) =>
+    String(url) === route
+      ? jsonResponse({
+          tenantId: 'tenant-7',
+          email: 'owner@example.test',
+          result: 'Invited',
+          memberId: null,
+          invitationId: 'invitation-1',
+          invitationExpiresAtUtc: '2030-01-01T00:00:00Z',
+          replacedInvitation: true,
+        })
+      : requests.unhandled(url, init),
+  )
+  await render()
+  await fillForm()
+  await submit()
+
+  expect(container.textContent).toContain(
+    'The pending invitation was replaced; its earlier link no longer works.',
+  )
+})
+
+it('explains a concurrent invitation change and keeps the draft', async () => {
   requests.fetch.mockImplementation((url, init) =>
     String(url) === route
       ? Promise.resolve(
           new Response(
             JSON.stringify({
-              title: 'Invitation pending',
-              code: 'tenants.invitation.already-pending',
+              title: 'This invitation changed. Refresh and review it before continuing.',
+              code: 'tenants.invitation.revision-conflict',
             }),
             { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
           ),
@@ -157,7 +183,7 @@ it('explains a pending invitation conflict and keeps the draft', async () => {
   await submit()
 
   expect(container.querySelector('[role="alert"]')!.textContent).toContain(
-    'An invitation for this email address is still pending in this tenant.',
+    'The invitation for this email address changed meanwhile. Try again.',
   )
   expect(container.querySelector<HTMLInputElement>('input')!.value).toBe(' tenant-7 ')
 })

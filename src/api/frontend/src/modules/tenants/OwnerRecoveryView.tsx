@@ -15,7 +15,7 @@ const maximumReasonLength = 500
 
 /**
  * Restores an Owner to a tenant with none reachable. The administrator gains no tenant access: a member with the
- * email becomes an Owner, anyone else receives an Owner invitation.
+ * email becomes an Owner, anyone else receives an Owner invitation that replaces one still pending.
  */
 export function OwnerRecoveryView() {
   const { api, auth } = useAppServices()
@@ -78,7 +78,8 @@ function OwnerRecovery() {
       <p className="field__hint">
         Restore an Owner to a tenant that has none reachable. A current member with this email
         address becomes an Owner; anyone else receives an Owner invitation and becomes an Owner only
-        after accepting it. Nobody is demoted or removed, you do not join the tenant, and the
+        after accepting it; an invitation still pending for the address is replaced and its earlier
+        link stops working. Nobody is demoted or removed, you do not join the tenant, and the
         request is recorded with its reason in the platform and tenant activity.
       </p>
       {result && <Notice tone="success">{resultMessage(result)}</Notice>}
@@ -131,7 +132,11 @@ function resultMessage(result: TenantOwnerRecovery) {
     case 'AlreadyOwner':
       return `${result.email} is already an Owner of tenant ${result.tenantId}. Nothing changed.`
     case 'Invited':
-      return `An Owner invitation for tenant ${result.tenantId} was sent to ${result.email}${
+      return `${
+        result.replacedInvitation
+          ? 'The pending invitation was replaced; its earlier link no longer works. '
+          : ''
+      }An Owner invitation for tenant ${result.tenantId} was sent to ${result.email}${
         result.invitationExpiresAtUtc
           ? `. It expires ${new Date(result.invitationExpiresAtUtc).toLocaleString()}`
           : ''
@@ -142,9 +147,9 @@ function resultMessage(result: TenantOwnerRecovery) {
 function errorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'The owner could not be recovered.'
   if (error.status === 404) return 'Tenant not found. Check the tenant ID.'
-  // The only conflict is a pending invitation for the same email (tenants.invitation.already-pending).
+  // The pending invitation for the email changed while it was being replaced.
   if (error.status === 409)
-    return 'An invitation for this email address is still pending in this tenant. It must be accepted, revoked or expire first.'
+    return 'The invitation for this email address changed meanwhile. Try again.'
   if (error.status === 403) return deniedMessage
   const fields = ['tenantId', 'email', 'reason']
     .map((field) => validationMessage(error, field))

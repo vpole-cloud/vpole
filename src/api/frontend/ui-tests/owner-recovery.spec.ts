@@ -34,6 +34,7 @@ test('a platform administrator promotes a member without a tenant header', async
     memberId: 'member-1',
     invitationId: null,
     invitationExpiresAtUtc: null,
+    replacedInvitation: false,
   })
 
   await page.goto(view)
@@ -52,30 +53,38 @@ test('a platform administrator promotes a member without a tenant header', async
   await expect(page.getByLabel('Tenant ID')).toHaveValue('')
 })
 
-test('a non-member is invited as Owner', async ({ page, api, signIn }) => {
-  await signIn(administrator)
-  api.json('POST', recovery, {
-    tenantId,
-    email: 'new.owner@example.com',
-    result: 'Invited',
-    memberId: null,
-    invitationId: 'invitation-1',
-    invitationExpiresAtUtc: '2099-01-01T00:00:00Z',
+for (const replacedInvitation of [false, true])
+  test(`a non-member is invited as Owner${replacedInvitation ? ', replacing a pending invitation' : ''}`, async ({
+    page,
+    api,
+    signIn,
+  }) => {
+    await signIn(administrator)
+    api.json('POST', recovery, {
+      tenantId,
+      email: 'new.owner@example.com',
+      result: 'Invited',
+      memberId: null,
+      invitationId: 'invitation-1',
+      invitationExpiresAtUtc: '2099-01-01T00:00:00Z',
+      replacedInvitation,
+    })
+
+    await page.goto(view)
+    await fill(page, 'new.owner@example.com')
+    await page.getByRole('button', { name: 'Recover owner' }).click()
+
+    const status = page.getByRole('status')
+    await expect(status).toContainText(
+      `An Owner invitation for tenant ${tenantId} was sent to new.owner@example.com`,
+    )
+    await expect(status).toContainText('The recipient becomes an Owner after accepting it.')
+    const replaced = 'The pending invitation was replaced; its earlier link no longer works.'
+    if (replacedInvitation) await expect(status).toContainText(replaced)
+    else await expect(status).not.toContainText(replaced)
   })
 
-  await page.goto(view)
-  await fill(page, 'new.owner@example.com')
-  await page.getByRole('button', { name: 'Recover owner' }).click()
-
-  await expect(page.getByRole('status')).toContainText(
-    `An Owner invitation for tenant ${tenantId} was sent to new.owner@example.com`,
-  )
-  await expect(page.getByRole('status')).toContainText(
-    'The recipient becomes an Owner after accepting it.',
-  )
-})
-
-test('a pending invitation and an unknown tenant are explained and keep the draft', async ({
+test('a concurrent invitation change and an unknown tenant are explained and keep the draft', async ({
   page,
   api,
   signIn,
@@ -83,13 +92,13 @@ test('a pending invitation and an unknown tenant are explained and keep the draf
   await signIn(administrator)
   // The latest registration answers first. The declared problem details carry no extension members.
   api.problem('POST', recovery, 404, { detail: 'Tenant not found' }, 1)
-  api.problem('POST', recovery, 409, { detail: 'An active invitation already exists.' }, 1)
+  api.problem('POST', recovery, 409, { detail: 'This invitation changed.' }, 1)
 
   await page.goto(view)
   await fill(page)
   await page.getByRole('button', { name: 'Recover owner' }).click()
   await expect(page.getByRole('alert')).toContainText(
-    'An invitation for this email address is still pending in this tenant.',
+    'The invitation for this email address changed meanwhile. Try again.',
   )
   await page.getByRole('button', { name: 'Recover owner' }).click()
 

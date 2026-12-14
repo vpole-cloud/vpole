@@ -303,20 +303,27 @@ A tenant whose Owners are all unreachable is recovered by a platform administrat
 reason is mandatory: one line of at most 500 characters after trimming. The operation never removes
 or demotes anyone and gives the administrator no membership:
 
-- A current member with the (normalized) email is promoted to Owner. A member who already is an
-  Owner is left unchanged and nothing is recorded.
-- Anyone else receives an Owner invitation through the ordinary invitation lifecycle. The invitation
-  records the administrator as its issuer and carries the authority of the recovery operation
-  instead of a member's live role. Only its acceptance grants membership; tenant Owners can revoke
-  it like any other invitation. A pending invitation for the same email returns 409
-  `tenants.invitation.already-pending`, as for a member's invitation; it must be accepted,
-  revoked or expire first.
+- A current member with the (normalized) email is promoted to Owner, even when an invitation for
+  the email is also pending; that invitation is left unchanged. A member who already is an Owner is
+  left unchanged and nothing is recorded.
+- Anyone else receives an Owner invitation in the email's invitation slot. The invitation records
+  the administrator as its issuer and carries the authority of the recovery operation instead of a
+  member's live role. Only its acceptance grants membership; tenant Owners can revoke it like any
+  other invitation.
+- An invitation still pending and unexpired for the email is replaced, whoever issued it: the slot is
+  rotated like a resend, with a new secret, so its earlier link stops working, the Owner role, the
+  administrator as issuer, a new seven-day expiry and the next revision. The response then has
+  `replacedInvitation: true`. An expired, revoked or accepted invitation leaves the slot free, as
+  for a member's invitation, so a new invitation is issued in it and nothing counts as replaced.
 
-The change, its outbox hints and two `pole/tenant.owner-recovered` audit records, one in the
-platform log and one in the tenant log with `Administrators` visibility, commit in one transaction.
-Both name the tenant and the promoted member or the invitation, and store the previous role and the
-reason. An unknown tenant returns 404 and invalid input 400; neither changes or records anything.
-The console offers the operation in the Owner recovery view to platform administrators.
+The change, its delivery request and change hints, and two `pole/tenant.owner-recovered` audit
+records, one in the platform log and one in the tenant log with `Administrators` visibility, commit
+in one transaction. Both name the tenant and the promoted member or the invitation and store the
+previous role (none for a new invitation) and the reason; a replacement adds an `invitation` change
+from `Pending` to `Replaced`. Invitation secrets never appear in audit or outbox payloads. An
+unknown tenant returns 404 and invalid input 400; neither changes or records anything. A pending
+invitation that changes concurrently returns 409 `tenants.invitation.revision-conflict`. The
+console offers the operation in the Owner recovery view to platform administrators.
 
 Frontend tenant behavior:
 

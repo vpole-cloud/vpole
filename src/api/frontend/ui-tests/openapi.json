@@ -18844,7 +18844,8 @@
           "result",
           "memberId",
           "invitationId",
-          "invitationExpiresAtUtc"
+          "invitationExpiresAtUtc",
+          "replacedInvitation"
         ],
         "type": "object",
         "properties": {
@@ -18866,6 +18867,9 @@
           "invitationExpiresAtUtc": {
             "type": ["null", "string"],
             "format": "date-time"
+          },
+          "replacedInvitation": {
+            "type": "boolean"
           }
         }
       },

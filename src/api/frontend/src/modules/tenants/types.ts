@@ -39,4 +39,6 @@ export interface TenantOwnerRecovery {
   memberId: string | null
   invitationId: string | null
   invitationExpiresAtUtc: string | null
+  /** An invitation still pending for the email was replaced; its earlier link no longer works. */
+  replacedInvitation: boolean
 }
