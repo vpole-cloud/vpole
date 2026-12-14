@@ -20,6 +20,7 @@ import type { AppServices } from './contracts'
 import { SearchPalette } from './SearchPalette'
 import { createAppRegistry } from './moduleRegistry'
 import { useResourceSearch } from '../modules/platform/useResourceSearch'
+import { canFor } from '../test/permissionCatalog'
 
 vi.mock('../realtime/connection', () => ({ createRealtimeConnection: vi.fn() }))
 vi.mock('../realtime/sessionApi', () => ({
@@ -147,7 +148,7 @@ function Frame({ query }: { query?: { text: string; pageNumber: number } }) {
     api: { baseUrl: '/api', token: 'test-credential', tenantId: 'alpha' },
     tenant: {
       active: { id: 'alpha', name: 'Alpha', role: 'Member', isDefault: true },
-      canManage: true,
+      can: canFor('Owner'),
     },
     navigation: {
       viewId: 'widgets',

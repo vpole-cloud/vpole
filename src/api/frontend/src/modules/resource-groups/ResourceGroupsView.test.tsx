@@ -6,7 +6,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { useAppServices } from '../../shell/AppContext'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { resourceGroupsModule } from '../platform/PlatformModules'
@@ -194,7 +195,7 @@ beforeEach(() => {
       })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -212,7 +213,7 @@ function render(
 ) {
   const tenant = { id: active, name: active, role, isDefault: true }
   root.render(
-    <AppShell
+    <TestAppShell
       registry={registry}
       initialViewId="resource-groups"
       api={{ baseUrl: 'http://localhost', token }}

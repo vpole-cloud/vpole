@@ -26,8 +26,9 @@ export type BackupConfirmation =
     }
 
 export interface BackupConfirmationContext {
-  canManage: boolean
+  canDelete: boolean
   canRestore: boolean
+  canForget: boolean
   archiveId: string
   destinations: BackupDestination[] | null
   policies: BackupPolicy[] | null
@@ -56,7 +57,7 @@ export function canConfirmBackup(
   switch (selection.kind) {
     case 'disconnect':
       return (
-        context.canManage &&
+        context.canDelete &&
         Boolean(
           context.destinations?.some(
             (item) =>
@@ -68,7 +69,7 @@ export function canConfirmBackup(
       )
     case 'deletePolicy':
       return (
-        context.canManage &&
+        context.canDelete &&
         Boolean(
           context.policies?.some(
             (item) =>
@@ -84,7 +85,7 @@ export function canConfirmBackup(
     case 'restoreTime': {
       const current = context.archives?.find((item) => item.id === selection.archive.id)
       if (
-        !context.canRestore ||
+        !(selection.kind === 'forgetArchive' ? context.canForget : context.canRestore) ||
         !current ||
         current.id !== context.archiveId ||
         JSON.stringify(archiveIdentity(current)) !==

@@ -6,6 +6,7 @@ import { sections } from './model'
 import { GitOpsCatalog } from './GitOpsCatalog'
 import { NewSource } from './NewSource'
 import { GitOpsResourceView } from './GitOpsResourceView'
+import { gitOpsPermissions } from './permissions'
 export function GitOpsView() {
   return (
     <ResourceWorkspace
@@ -17,6 +18,7 @@ export function GitOpsView() {
       Catalog={GitOpsCatalog}
       Create={NewSource}
       Resource={GitOpsResourceView}
+      createPermission={gitOpsPermissions.manage}
     />
   )
 }

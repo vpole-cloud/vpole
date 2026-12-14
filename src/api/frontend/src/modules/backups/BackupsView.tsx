@@ -10,6 +10,7 @@ import { useApiScope } from '../../data/useApiScope'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
+import { backupPermissions } from './permissions'
 import { Button, DataTable, Field, Notice, ConfirmationDialog } from '../../ui/components'
 import { backupApi, fetchBackupCredentialChoices, fetchBackupClusterChoices } from './api'
 import {
@@ -31,15 +32,27 @@ type BackupEditor = { kind: 'destination' } | { kind: 'policy'; policyId: string
 
 export function BackupsView() {
   const { api, tenant } = useAppServices()
+  const permissions = {
+    write: tenant.can(backupPermissions.write),
+    delete: tenant.can(backupPermissions.delete),
+    restore: tenant.can(backupPermissions.restore),
+    forget: tenant.can(backupPermissions.archivesForget),
+  }
+  // A permission change starts a new workspace, so no editor or confirmation outlives it.
   return (
     <BackupWorkspace
-      key={`${api.baseUrl}:${api.tenantId}:${tenant.canManage}:${tenant.active?.role}`}
+      key={`${api.baseUrl}:${api.tenantId}:${JSON.stringify(permissions)}`}
+      can={permissions}
     />
   )
 }
 
-function BackupWorkspace() {
-  const { api, tenant, notifications, navigation } = useAppServices()
+function BackupWorkspace({
+  can,
+}: {
+  can: { write: boolean; delete: boolean; restore: boolean; forget: boolean }
+}) {
+  const { api, notifications, navigation } = useAppServices()
   const origin = useApiScope(api)
   const client = backupApi(api.baseUrl, origin.credential, api.tenantId)
   const scope = [api.baseUrl, api.tenantId]
@@ -93,7 +106,6 @@ function BackupWorkspace() {
     if (dirtyEditor.current) setPendingEditor({ next })
     else changeEditor(next)
   }
-  const canRestore = ['Owner', 'Admin'].includes(tenant.active?.role ?? '')
   const refresh = async () => {
     await Promise.all([
       destinations.refreshAfterWrite(),
@@ -140,8 +152,9 @@ function BackupWorkspace() {
     confirmation &&
     origin.isCurrent() &&
     canConfirmBackup(confirmation, {
-      canManage: tenant.canManage,
-      canRestore,
+      canDelete: can.delete,
+      canRestore: can.restore,
+      canForget: can.forget,
       archiveId,
       destinations: hasHealthyCurrentQueryData(destinations) ? destinations.resource : null,
       policies: hasHealthyCurrentQueryData(policies) ? policies.resource : null,
@@ -193,7 +206,7 @@ function BackupWorkspace() {
         ))}
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
       <h2>Destinations</h2>
-      {tenant.canManage && (
+      {can.write && (
         <Button
           onClick={() => {
             requestEditor(editor?.kind === 'destination' ? null : { kind: 'destination' })
@@ -230,7 +243,7 @@ function BackupWorkspace() {
             id: 'actions',
             label: 'Actions',
             render: (item) =>
-              tenant.canManage && (
+              can.delete && (
                 <div className="row-actions">
                   <Button
                     disabled={
@@ -253,7 +266,7 @@ function BackupWorkspace() {
         ]}
       />
       <h2>Policies</h2>
-      {tenant.canManage && (
+      {can.write && (
         <Button
           onClick={() => {
             requestEditor(
@@ -322,72 +335,82 @@ function BackupWorkspace() {
             id: 'actions',
             label: 'Actions',
             render: (item) =>
-              tenant.canManage && (
+              (can.write || can.delete) && (
                 <div className="row-actions">
-                  <Button
-                    disabled={
-                      mutation.busy ||
-                      !hasHealthyCurrentQueryData(policies) ||
-                      Boolean(item.deleting) ||
-                      Boolean(item.gitOps)
-                    }
-                    onClick={() => {
-                      if (editor?.kind !== 'policy' || editor.policyId !== item.id)
-                        requestEditor({ kind: 'policy', policyId: item.id })
-                    }}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    disabled={
-                      mutation.busy ||
-                      !hasHealthyCurrentQueryData(policies) ||
-                      Boolean(item.deleting)
-                    }
-                    onClick={() => {
-                      const id = manualKeys.current.get(item.id) ?? crypto.randomUUID()
-                      manualKeys.current.set(item.id, id)
-                      run(
-                        (signal) => client.run(item.id, id, signal),
-                        () => {
-                          manualKeys.current.delete(item.id)
-                        },
-                      )
-                    }}
-                  >
-                    Back up now
-                  </Button>
-                  <Button
-                    disabled={
-                      mutation.busy ||
-                      !hasHealthyCurrentQueryData(policies) ||
-                      Boolean(item.deleting) ||
-                      Boolean(item.gitOps)
-                    }
-                    onClick={() =>
-                      run((signal) =>
-                        client.savePolicy({ ...item, suspended: !item.suspended }, signal, item),
-                      )
-                    }
-                  >
-                    {item.suspended ? 'Resume scheduled backups' : 'Pause scheduled backups'}
-                  </Button>
-                  <Button
-                    disabled={
-                      mutation.busy ||
-                      !hasHealthyCurrentQueryData(policies) ||
-                      Boolean(item.deleting) ||
-                      Boolean(item.gitOps)
-                    }
-                    onClick={() =>
-                      setConfirmation({
-                        kind: 'deletePolicy',
-                        policy: item,
-                      })
-                    }
-                  >
-                    Delete
-                  </Button>
+                  {can.write && (
+                    <>
+                      <Button
+                        disabled={
+                          mutation.busy ||
+                          !hasHealthyCurrentQueryData(policies) ||
+                          Boolean(item.deleting) ||
+                          Boolean(item.gitOps)
+                        }
+                        onClick={() => {
+                          if (editor?.kind !== 'policy' || editor.policyId !== item.id)
+                            requestEditor({ kind: 'policy', policyId: item.id })
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        disabled={
+                          mutation.busy ||
+                          !hasHealthyCurrentQueryData(policies) ||
+                          Boolean(item.deleting)
+                        }
+                        onClick={() => {
+                          const id = manualKeys.current.get(item.id) ?? crypto.randomUUID()
+                          manualKeys.current.set(item.id, id)
+                          run(
+                            (signal) => client.run(item.id, id, signal),
+                            () => {
+                              manualKeys.current.delete(item.id)
+                            },
+                          )
+                        }}
+                      >
+                        Back up now
+                      </Button>
+                      <Button
+                        disabled={
+                          mutation.busy ||
+                          !hasHealthyCurrentQueryData(policies) ||
+                          Boolean(item.deleting) ||
+                          Boolean(item.gitOps)
+                        }
+                        onClick={() =>
+                          run((signal) =>
+                            client.savePolicy(
+                              { ...item, suspended: !item.suspended },
+                              signal,
+                              item,
+                            ),
+                          )
+                        }
+                      >
+                        {item.suspended ? 'Resume scheduled backups' : 'Pause scheduled backups'}
+                      </Button>
+                    </>
+                  )}
+                  {can.delete && (
+                    <Button
+                      disabled={
+                        mutation.busy ||
+                        !hasHealthyCurrentQueryData(policies) ||
+                        Boolean(item.deleting) ||
+                        Boolean(item.gitOps)
+                      }
+                      onClick={() =>
+                        setConfirmation({
+                          kind: 'deletePolicy',
+                          policy: item,
+                        })
+                      }
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </div>
               ),
           },
@@ -417,7 +440,7 @@ function BackupWorkspace() {
       </Field>
       {archive && (
         <>
-          {canRestore && !archive.active && (
+          {can.forget && !archive.active && (
             <Button
               disabled={mutation.busy}
               onClick={() =>
@@ -436,7 +459,7 @@ function BackupWorkspace() {
           {catalog.status === 'success' && catalog.resource?.length === 0 && (
             <p>No completed backups in this archive.</p>
           )}
-          {canRestore && (
+          {can.restore && (
             <Field label="New cluster name">
               <input
                 className="field__control"
@@ -446,7 +469,7 @@ function BackupWorkspace() {
               />
             </Field>
           )}
-          {canRestore && (
+          {can.restore && (
             <Field label="Storage per instance (GiB, optional)">
               <input
                 className="field__control"
@@ -474,7 +497,7 @@ function BackupWorkspace() {
                 id: 'restore',
                 label: 'Actions',
                 render: (item) =>
-                  canRestore && (
+                  can.restore && (
                     <Button
                       disabled={
                         mutation.busy ||
@@ -490,7 +513,7 @@ function BackupWorkspace() {
               },
             ]}
           />
-          {canRestore && archive.supportsPointInTimeRecovery && (
+          {can.restore && archive.supportsPointInTimeRecovery && (
             <form
               onSubmit={(event) => {
                 event.preventDefault()

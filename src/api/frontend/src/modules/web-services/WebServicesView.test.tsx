@@ -8,7 +8,8 @@ import { createTestApp } from '../../test/TestApp'
 import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webServicesModule } from './WebServicesModule'
 import { WebServicesView } from './WebServicesView'
@@ -169,7 +170,7 @@ beforeEach(() => {
       })
     return requests.unhandled(url, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => {
@@ -188,7 +189,7 @@ function render(
 ) {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   root.render(
-    <AppShell
+    <TestAppShell
       registry={registry}
       initialViewId="web-services"
       api={{ baseUrl: 'http://localhost', token }}

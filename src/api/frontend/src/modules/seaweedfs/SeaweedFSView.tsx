@@ -13,6 +13,7 @@ import { InventorySearch, Pagination } from '../../ui/InventoryControls'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewSeaweedFSView } from './SeaweedFSForm'
 import { SeaweedFSResourceView } from './SeaweedFSResourceView'
+import { seaweedFSPermissions } from './permissions'
 const seaweedFSSections = ['overview', 'activity'] as const
 export type SeaweedFSSection = (typeof seaweedFSSections)[number]
 
@@ -27,6 +28,7 @@ export function SeaweedFSView() {
       Catalog={SeaweedFSCatalog}
       Create={NewSeaweedFSView}
       Resource={SeaweedFSResourceView}
+      createPermission={seaweedFSPermissions.write}
     />
   )
 }
@@ -92,7 +94,7 @@ function SeaweedFSCatalog({
           >
             Refresh SeaweedFS instances
           </Button>
-          {tenant.canManage && (
+          {tenant.can(seaweedFSPermissions.write) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               New SeaweedFS instance
             </Button>

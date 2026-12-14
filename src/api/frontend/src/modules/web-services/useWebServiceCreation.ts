@@ -24,11 +24,13 @@ import {
   type CreationPhase,
   type SourceBuildCreation,
 } from './creationWorkflow'
+import { webServicePermissions } from './permissions'
 
 export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 'git') => void) {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
-  const mutation = useScopedMutation(`${scope.identity}:${tenant.canManage}`)
+  // The create view mounts only with the write permission; a change fences the workflow.
+  const mutation = useScopedMutation(`${scope.identity}:${tenant.can(webServicePermissions.write)}`)
   const [state, dispatch] = useReducer(creationReducer, { kind: 'editing' })
   const busy = mutation.busy
   const error =

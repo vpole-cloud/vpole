@@ -29,7 +29,7 @@ type ListedRecord = PlatformAuditRecord & Partial<Pick<AuditRecord, 'visibility'
 /**
  * Newest-first tenant or platform audit records with Newer/Older paging. Every key starts with
  * 'audit-records', so a console change can refetch the open timelines. Callers key this component by
- * tenant and role.
+ * tenant and the reader's record visibility.
  */
 export function AuditRecordList({
   label,

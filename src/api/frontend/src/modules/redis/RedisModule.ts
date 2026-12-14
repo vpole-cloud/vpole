@@ -3,6 +3,7 @@
 
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
+import { redisPermissions } from './permissions'
 const RedisView = lazy(() =>
   import('./RedisView').then((module) => ({ default: module.RedisView })),
 )
@@ -17,7 +18,7 @@ export const redisModule: AppModule = {
       label: 'Create Redis service',
       viewId: 'redis',
       surface: 'palette',
-      available: ({ tenant }) => tenant.canManage,
+      available: ({ tenant }) => tenant.can(redisPermissions.write),
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: 'pole/redis', resourceId: 'create' }),
     },

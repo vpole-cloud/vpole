@@ -5,7 +5,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { strictFetch, jsonResponse } from '../../test/http'
 import { gitOpsModule } from './GitOpsModule'
@@ -50,7 +51,7 @@ beforeEach(() => {
   root = createRoot(container)
   source = structuredClone(gitOpsSourceFixture)
   requests.reset()
-  vi.stubGlobal('fetch', requests.fetch)
+  vi.stubGlobal('fetch', withTenantAccess(requests.fetch))
   requests.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input))
     const path = url.pathname.replace(/\/$/, '')
@@ -89,7 +90,7 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner') {
   const tenant = { id: 'tenant', name: 'Tenant', role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="gitops"
         api={{ baseUrl: 'https://api.test', token: 'token' }}

@@ -10,13 +10,18 @@ import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { PostgresCluster } from '../../types'
 import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
 
-// Mounted only in the active credential section with write access. Values never leave memory.
+// Mounted only in the active credential section. Revealing needs `pole/postgres.credentials.read`
+// and rotating `pole/postgres.credentials.rotate`. Values never leave memory.
 export function PostgresCredentials({
   cluster,
+  canReveal,
+  canRotate,
   onDirtyChange,
   onChanged,
 }: {
   cluster: PostgresCluster
+  canReveal: boolean
+  canRotate: boolean
   onDirtyChange: (dirty: boolean) => void
   onChanged: () => Promise<void>
 }) {
@@ -68,102 +73,108 @@ export function PostgresCredentials({
           Connection details become available after the current deployment generation is applied.
         </Notice>
       )}
-      <div className="row-actions">
-        <Button
-          disabled={!applied || reveal.busy || rotate.busy}
-          onClick={() => {
-            setCopyError('')
-            void reveal
-              .run(
-                (signal) =>
-                  fetchPostgresConnectionString(
-                    api.baseUrl,
-                    cluster.id,
-                    origin.credential(),
-                    api.tenantId,
-                    signal,
-                  ),
-                async (value) => {
-                  if (!origin.isCurrent()) return
-                  setConnection(value.connectionString)
-                  // The read is recorded before the response, so the activity timeline can show it now.
-                  await origin.invalidate([['audit-records']])
-                },
-              )
-              .catch(() => {})
-          }}
-        >
-          {reveal.busy ? 'Loading…' : 'Reveal connection string'}
-        </Button>
-        {connection && (
-          <>
+      {canReveal && (
+        <>
+          <div className="row-actions">
             <Button
+              disabled={!applied || reveal.busy || rotate.busy}
               onClick={() => {
-                if (!navigator.clipboard) {
-                  setCopyError('Clipboard access is unavailable.')
-                  return
-                }
-                void navigator.clipboard
-                  .writeText(connection)
-                  .then(() => {
-                    if (origin.isCurrent()) notifications.publish('Connection string copied.')
-                  })
-                  .catch(() => {
-                    if (origin.isCurrent()) setCopyError('Unable to copy connection string.')
-                  })
+                setCopyError('')
+                void reveal
+                  .run(
+                    (signal) =>
+                      fetchPostgresConnectionString(
+                        api.baseUrl,
+                        cluster.id,
+                        origin.credential(),
+                        api.tenantId,
+                        signal,
+                      ),
+                    async (value) => {
+                      if (!origin.isCurrent()) return
+                      setConnection(value.connectionString)
+                      // The read is recorded before the response, so the activity timeline can show it now.
+                      await origin.invalidate([['audit-records']])
+                    },
+                  )
+                  .catch(() => {})
               }}
             >
-              Copy connection string
+              {reveal.busy ? 'Loading…' : 'Reveal connection string'}
             </Button>
-            <Button onClick={() => setConnection('')}>Hide connection string</Button>
-          </>
-        )}
-      </div>
-      {connection && (
-        <Field label="Connection string">
-          <textarea
-            className="field__control"
-            readOnly
-            autoComplete="off"
-            value={connection}
-            spellCheck={false}
-          />
-        </Field>
-      )}
-      {copyError && <Notice tone="error">{copyError}</Notice>}
-      {reveal.error instanceof Error && <Notice tone="error">{reveal.error.message}</Notice>}
-      <form
-        className="database-form"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (password && !rotate.busy && !reveal.busy) setConfirming(true)
-        }}
-      >
-        <h3>Rotate password</h3>
-        <p className="field__hint">
-          CloudNativePG applies the new managed Secret. Applications using the previous password
-          need updated configuration.
-        </p>
-        <Field label="New database password">
-          <input
-            className="field__control"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            disabled={rotate.busy}
-          />
-          {validationMessage(rotate.error, 'Password') && (
-            <span className="field-error">{validationMessage(rotate.error, 'Password')}</span>
+            {connection && (
+              <>
+                <Button
+                  onClick={() => {
+                    if (!navigator.clipboard) {
+                      setCopyError('Clipboard access is unavailable.')
+                      return
+                    }
+                    void navigator.clipboard
+                      .writeText(connection)
+                      .then(() => {
+                        if (origin.isCurrent()) notifications.publish('Connection string copied.')
+                      })
+                      .catch(() => {
+                        if (origin.isCurrent()) setCopyError('Unable to copy connection string.')
+                      })
+                  }}
+                >
+                  Copy connection string
+                </Button>
+                <Button onClick={() => setConnection('')}>Hide connection string</Button>
+              </>
+            )}
+          </div>
+          {connection && (
+            <Field label="Connection string">
+              <textarea
+                className="field__control"
+                readOnly
+                autoComplete="off"
+                value={connection}
+                spellCheck={false}
+              />
+            </Field>
           )}
-        </Field>
-        <Button type="submit" disabled={!password || rotate.busy || reveal.busy}>
-          Rotate password
-        </Button>
-        {rotate.error instanceof Error && <Notice tone="error">{rotate.error.message}</Notice>}
-      </form>
-      {confirming && (
+          {copyError && <Notice tone="error">{copyError}</Notice>}
+        </>
+      )}
+      {reveal.error instanceof Error && <Notice tone="error">{reveal.error.message}</Notice>}
+      {canRotate && (
+        <form
+          className="database-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (password && !rotate.busy && !reveal.busy) setConfirming(true)
+          }}
+        >
+          <h3>Rotate password</h3>
+          <p className="field__hint">
+            CloudNativePG applies the new managed Secret. Applications using the previous password
+            need updated configuration.
+          </p>
+          <Field label="New database password">
+            <input
+              className="field__control"
+              type="password"
+              autoComplete="new-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={rotate.busy}
+            />
+            {validationMessage(rotate.error, 'Password') && (
+              <span className="field-error">{validationMessage(rotate.error, 'Password')}</span>
+            )}
+          </Field>
+          <Button type="submit" disabled={!password || rotate.busy || reveal.busy}>
+            Rotate password
+          </Button>
+          {rotate.error instanceof Error && <Notice tone="error">{rotate.error.message}</Notice>}
+        </form>
+      )}
+      {confirming && canRotate && (
         <ConfirmationDialog
           title={`Rotate password for ${cluster.name}?`}
           confirmLabel="Rotate password"

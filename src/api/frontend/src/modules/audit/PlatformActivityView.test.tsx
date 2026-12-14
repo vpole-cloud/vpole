@@ -6,7 +6,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { jsonResponse, strictFetch } from '../../test/http'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { PlatformActivityView } from './PlatformActivityView'
 
@@ -64,7 +65,7 @@ beforeEach(() => {
       nextCursor: null,
     })
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 
 afterEach(async () => {
@@ -78,7 +79,7 @@ async function render(isPlatformAdmin: boolean) {
   const tenant = { id: 'active', name: 'active', role: 'Owner' as const, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="platform-activity"
         api={{ baseUrl: 'http://localhost', token: 'token', tenantId: 'active' }}

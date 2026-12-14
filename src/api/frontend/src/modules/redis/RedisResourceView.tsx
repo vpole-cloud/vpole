@@ -47,6 +47,8 @@ import {
   reapplyRedisChanges,
   redisConfiguration,
 } from './configurationModel'
+import { resourceDeploymentPermissions } from '../operations/permissions'
+import { redisPermissions } from './permissions'
 
 export function RedisResourceView({
   id,
@@ -63,7 +65,6 @@ export function RedisResourceView({
 }) {
   const { api, tenant, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
-  const scopeKey = `${origin.identity}:${id}:${tenant.canManage}`
   const scope = [api.baseUrl, api.tenantId]
   const realtime = resourceInterests('redis', api.tenantId, id)
   const details = useScopedQuery<RedisService>({
@@ -76,6 +77,14 @@ export function RedisResourceView({
   })
   const redis = details.resource
   const placement = redis?.placement
+  const inGroup = { resourceGroupId: redis?.resourceGroupId }
+  const can = {
+    write: tenant.can(redisPermissions.write, inGroup),
+    delete: tenant.can(redisPermissions.delete, inGroup),
+    retry: tenant.can(resourceDeploymentPermissions.write, inGroup),
+  }
+  // A permission change fences pending writes.
+  const scopeKey = `${origin.identity}:${id}:${JSON.stringify(can)}`
   const interest = {
     active,
     realtime: groupInterests(api.tenantId, redis?.resourceGroupId),
@@ -198,7 +207,9 @@ export function RedisResourceView({
       </EmptyState>
     )
   const canWrite =
-    canEditDesiredConfiguration(tenant.canManage, redis.gitOps) && redis.lifecycle === 'Active'
+    canEditDesiredConfiguration(can.write, redis.gitOps) && redis.lifecycle === 'Active'
+  const canDelete =
+    canEditDesiredConfiguration(can.delete, redis.gitOps) && redis.lifecycle === 'Active'
   const panelId = `redis-${id}`
   return (
     <div>
@@ -212,7 +223,7 @@ export function RedisResourceView({
           <Button disabled={details.status === 'loading'} onClick={() => void details.refresh()}>
             Refresh Redis
           </Button>
-          {canWrite && (
+          {canDelete && (
             <Button variant="danger" onClick={() => setDeleting(true)}>
               Delete Redis
             </Button>
@@ -316,7 +327,7 @@ export function RedisResourceView({
         {active && section === 'overview' && (
           <ResourceEndpoints resourceType={redisType} resourceId={id} />
         )}
-        {tenant.canManage && placement?.status === 'Failed' && (
+        {can.retry && placement?.status === 'Failed' && (
           <Button
             disabled={mutation.busy}
             onClick={() => {
@@ -346,16 +357,19 @@ export function RedisResourceView({
           <ResourceOperations
             filter={{ resourceType: redisType, resourceId: id }}
             onAccepted={afterWrite}
-            onRetry={(operation, signal) =>
-              retryResourceDeployment(
-                api.baseUrl,
-                operation.deployment.id,
-                operation.deployment.placement.deploymentRevision!,
-                operation.deployment.placement.desiredOperation!,
-                origin.credential(),
-                api.tenantId,
-                signal,
-              )
+            onRetry={
+              can.retry
+                ? (operation, signal) =>
+                    retryResourceDeployment(
+                      api.baseUrl,
+                      operation.deployment.id,
+                      operation.deployment.placement.deploymentRevision!,
+                      operation.deployment.placement.desiredOperation!,
+                      origin.credential(),
+                      api.tenantId,
+                      signal,
+                    )
+                : undefined
             }
           />
         )}
@@ -375,11 +389,15 @@ export function RedisResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="activity" activeId={section}>
         {active && section === 'activity' && (
-          <ResourceActivity resourceType={redisType} resourceId={id} />
+          <ResourceActivity
+            resourceType={redisType}
+            resourceId={id}
+            resourceGroupId={inGroup.resourceGroupId}
+          />
         )}
       </TabPanel>
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
-      {deleting && canWrite && (
+      {deleting && canDelete && (
         <ConfirmationDialog
           title={`Delete ${redis.name}?`}
           confirmLabel="Delete Redis"

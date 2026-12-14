@@ -49,18 +49,18 @@ function deferred<T>() {
 function Probe({
   token = 'token',
   tenant = 'alpha',
-  canManage = true,
+  canManageProviders = true,
 }: {
   token?: string
   tenant?: string
-  canManage?: boolean
+  canManageProviders?: boolean
 }) {
   const value = useGitIntegrationsManager({
     apiBaseUrl: '/api',
     token,
     tenantId: tenant,
     enabled: true,
-    canManage,
+    canManageProviders,
   })
   useLayoutEffect(() => {
     state = value
@@ -195,7 +195,7 @@ it('fences role loss and preserves explicit provider page numbers', async () => 
   )
   await act(async () => state.selectRepository('two'))
   await act(async () => state.analyze())
-  await act(async () => app.root.render(<Probe canManage={false} />))
+  await act(async () => app.root.render(<Probe canManageProviders={false} />))
   expect(state.selection.analysis).toBeNull()
   await act(async () => state.link())
   expect(api.linkProviderRepository).not.toHaveBeenCalled()

@@ -4,6 +4,7 @@
 import { useWorkspaceController } from '../shell/useWorkspaceController'
 import type { ComponentType } from 'react'
 import { useAppServices } from '../shell/AppContext'
+import type { Permission } from '../shell/permissions'
 import { catalogId, createId } from '../shell/workspaceState'
 import { Button, ConfirmationDialog, EmptyState } from './components'
 import { Tabs, TabPanel } from './Tabs'
@@ -26,6 +27,7 @@ export function ResourceWorkspace<S extends string>({
   Catalog,
   Create,
   Resource,
+  createPermission,
 }: {
   id: string
   label: string
@@ -41,6 +43,8 @@ export function ResourceWorkspace<S extends string>({
     onSection: (section: S) => void
     actions: WorkspaceActions<S>
   }>
+  /** The permission the create tab needs; without it the tab explains that access is read-only. */
+  createPermission: Permission
 }) {
   const { tenant } = useAppServices()
   const {
@@ -125,10 +129,10 @@ export function ResourceWorkspace<S extends string>({
       </TabPanel>
       {creating && (
         <TabPanel id={workspaceId} tabId={createId} activeId={activeId}>
-          {tenant.canManage ? (
+          {tenant.can(createPermission) ? (
             <Create actions={actions} active={activeId === createId} />
           ) : (
-            <EmptyState title="Tenant viewer access is read-only." />
+            <EmptyState title="Your tenant access cannot create this resource." />
           )}
         </TabPanel>
       )}

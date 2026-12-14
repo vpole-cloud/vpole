@@ -17,6 +17,7 @@ import { RealtimeProvider } from '../../realtime/RealtimeProvider'
 import { createRealtimeConnection } from '../../realtime/connection'
 import { createRealtimeSession } from '../../realtime/sessionApi'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
+import { canFor } from '../../test/permissionCatalog'
 
 vi.mock('../../realtime/connection', () => ({ createRealtimeConnection: vi.fn() }))
 vi.mock('../../realtime/sessionApi', () => ({
@@ -258,6 +259,7 @@ async function render(
       value={
         {
           api: { baseUrl: 'http://localhost', token: 'bearer', tenantId: tenant },
+          tenant: { can: canFor(canWrite ? 'Owner' : 'Viewer') },
           navigation: { openResource: vi.fn(), resourceHref: () => '/owned-resource' },
         } as unknown as AppServices
       }
@@ -266,7 +268,13 @@ async function render(
       <WebServiceDependencies
         key={tenant}
         service={value}
-        canWrite={canWrite}
+        can={{
+          configure: canWrite,
+          connect: canWrite,
+          disconnect: canWrite,
+          bindSecrets: canWrite,
+          bindManagedSecrets: canWrite,
+        }}
         active={active}
         onDirtyChange={dirty}
         onChanged={changed}

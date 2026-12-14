@@ -8,7 +8,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useWebService } from './useWebService'
 import { useAppServices } from '../../shell/AppContext'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import type { WebService, WebServiceRelease } from '../../types'
 import { WebServiceReleases } from './WebServiceReleases'
@@ -199,7 +200,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/service')) return json(service)
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -212,7 +213,7 @@ async function render(tenantId = 'active', role: 'Owner' | 'Viewer' = 'Owner') {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="releases"
         api={{ baseUrl: 'http://localhost', token: 'token' }}
@@ -343,7 +344,7 @@ it('allows Viewer history while hiding recovery actions and ineligible current o
   expect(buttons().some((button) => button.textContent === 'Rollback to revision 13')).toBe(false)
   expect(buttons().some((button) => button.textContent === 'Rollback to revision 12')).toBe(false)
   await render('active', 'Viewer')
-  expect(text()).toContain('Viewer role')
+  expect(text()).toContain('Recovery requires write access')
   expect(
     buttons().some(
       (button) =>

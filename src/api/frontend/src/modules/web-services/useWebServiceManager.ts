@@ -28,6 +28,7 @@ import type {
   WebServiceInput,
 } from '../../types'
 import { useWebServiceInventory } from './useWebServiceInventory'
+import { webServicePermissions } from './permissions'
 
 interface UseWebServicesManagerOptions {
   apiBaseUrl: string
@@ -60,7 +61,11 @@ export function useWebServicesManager({
   const { tenant } = useAppServices()
   const scope = useApiScope({ baseUrl: apiBaseUrl, token, tenantId })
   const { credential, isCurrent } = scope
-  const mutation = useScopedMutation(`${scope.identity}:web-service-write:${tenant.canManage}`)
+  const inGroup = { resourceGroupId }
+  const canWrite = tenant.can(webServicePermissions.write, inGroup)
+  const canDelete = tenant.can(webServicePermissions.delete, inGroup)
+  // A permission change fences pending writes.
+  const mutation = useScopedMutation(`${scope.identity}:web-service-write:${canWrite}:${canDelete}`)
   const { items, page, isCurrentPage, status, error, refresh, removeItem } = useWebServiceInventory(
     { apiBaseUrl, token, tenantId, enabled, pageNumber, pageSize, search },
   )
@@ -69,7 +74,7 @@ export function useWebServicesManager({
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const eligibility = useWebServiceEligibility(
     { baseUrl: apiBaseUrl, token, tenantId },
-    active && tenant.canManage,
+    active && canWrite,
     resourceGroupId,
   )
   const [hostnameBindingsByDeployment, setHostnameBindingsByDeployment] = useState<
@@ -104,8 +109,8 @@ export function useWebServicesManager({
     [apiBaseUrl, tenantId, credential, scope, isCurrent],
   )
 
-  const submit = async <T>(action: () => Promise<T>, fallback: string) => {
-    if (!tenant.canManage) throw new Error('Tenant viewer access is read-only.')
+  const submit = async <T>(action: () => Promise<T>, fallback: string, permitted = canWrite) => {
+    if (!permitted) throw new Error('Tenant viewer access is read-only.')
     try {
       const accepted = await mutation.run(
         async () => {
@@ -232,6 +237,7 @@ export function useWebServicesManager({
       await submit(
         () => deleteWebService(apiBaseUrl, id, credential(), tenantId),
         'Unable to delete the web service.',
+        canDelete,
       )
       if (!isCurrent()) throw new DOMException('Aborted', 'AbortError')
       removeItem(id)

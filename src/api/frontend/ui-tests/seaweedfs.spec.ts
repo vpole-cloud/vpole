@@ -226,7 +226,7 @@ test('an owner reveals the administrator credentials for the active tenant', asy
   await expect(page.getByText('admin-secret')).toHaveCount(0)
 })
 
-test('a member reveals bucket credentials but not the administrator credentials', async ({
+test('credential reveal follows the credentials permission, which a member lacks', async ({
   page,
   api,
 }) => {
@@ -237,10 +237,15 @@ test('a member reveals bucket credentials but not the administrator credentials'
   })
 
   await page.goto(workspace(media))
+  await expect(page.getByRole('button', { name: 'Delete bucket' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show bucket credentials' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show administrator credentials' })).toHaveCount(0)
+
+  memberOf(api, { ...alpha, role: 'Admin' })
+  await page.reload()
   await page.getByRole('button', { name: 'Show bucket credentials' }).click()
 
   await expect(page.getByText('bucket-secret')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Show administrator credentials' })).toHaveCount(0)
   expect(api.requestsTo('GET', path(media, '/credentials'))).toEqual([])
 })
 

@@ -14,7 +14,7 @@ interface WebServiceDeploymentsPanelProps {
   webService: WebService
   availableTargets: AvailableDeploymentTarget[]
   computeProfilesByTarget: Record<string, AvailableComputeProfile[]>
-  canManage: boolean
+  canWrite: boolean
   onDirtyChange?: (dirty: boolean) => void
   onLoadComputeProfiles: (targetId: string) => Promise<AvailableComputeProfile[]>
   onAddDeployment: (id: string, input: WebServiceDeploymentInput) => Promise<unknown>
@@ -43,7 +43,7 @@ export function WebServiceDeploymentsPanel({
   webService,
   availableTargets,
   computeProfilesByTarget,
-  canManage,
+  canWrite,
   onDirtyChange,
   onLoadComputeProfiles,
   onAddDeployment,
@@ -146,7 +146,7 @@ export function WebServiceDeploymentsPanel({
                   <span className="field__label">Fixed replicas</span>
                   <input
                     className="field__control"
-                    disabled={!canManage}
+                    disabled={!canWrite}
                     type="number"
                     min="1"
                     max="1000"
@@ -167,7 +167,7 @@ export function WebServiceDeploymentsPanel({
                   <span className="field__label">Compute profile</span>
                   <select
                     className="field__control"
-                    disabled={!canManage}
+                    disabled={!canWrite}
                     defaultValue={deployment.compute.profile.computeProfileId}
                     onChange={(event) =>
                       run(
@@ -195,7 +195,7 @@ export function WebServiceDeploymentsPanel({
               <div className="row-actions">
                 <button
                   className="button"
-                  disabled={!canManage}
+                  disabled={!canWrite}
                   type="button"
                   onClick={() =>
                     run(
@@ -212,7 +212,7 @@ export function WebServiceDeploymentsPanel({
                 </button>
                 <button
                   className="button button--danger"
-                  disabled={!canManage || webService.deployments.length <= 1}
+                  disabled={!canWrite || webService.deployments.length <= 1}
                   type="button"
                   onClick={() => {
                     if (
@@ -231,7 +231,7 @@ export function WebServiceDeploymentsPanel({
         })}
       </div>
 
-      {canManage && unusedTargets.length > 0 && (
+      {canWrite && unusedTargets.length > 0 && (
         <div className="form-grid">
           <select
             className="field__control"

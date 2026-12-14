@@ -10,7 +10,8 @@ import { scopedQueryKey, useQuerySession, type QuerySession } from '../../data/q
 import { RealtimeProvider } from '../../realtime/RealtimeProvider'
 import { createRealtimeConnection } from '../../realtime/connection'
 import { createRealtimeSession } from '../../realtime/sessionApi'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
@@ -108,7 +109,7 @@ beforeEach(() => {
     if (url.pathname === '/api/api/v1/secrets/secret/projections') return jsonResponse([])
     return http.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', http.fetch)
+  vi.stubGlobal('fetch', withTenantAccess(http.fetch))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -124,7 +125,7 @@ async function render() {
     root.render(
       <SessionQueries identity="/api:true:user">
         <RealtimeProvider baseUrl="/api" token="test-credential" enabled userId="user">
-          <AppShell
+          <TestAppShell
             registry={registry}
             initialViewId="secrets"
             api={{ baseUrl: '/api', token: 'test-credential' }}

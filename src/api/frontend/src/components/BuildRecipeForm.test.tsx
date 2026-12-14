@@ -55,7 +55,7 @@ it('preserves a dirty recipe across refresh and field failure, then records the 
     mountedRoot.render(
       <BuildRecipeForm
         configuration={value}
-        canManage
+        canWrite
         busy={false}
         onSave={onSave}
         onDirtyChange={onDirtyChange}
@@ -138,11 +138,11 @@ it('preserves a draft but refuses form submission after tenant access becomes re
   const mountedRoot = createRoot(container)
   const onSave = vi.fn()
   const onDirtyChange = vi.fn()
-  const render = (canManage: boolean) =>
+  const render = (canWrite: boolean) =>
     mountedRoot.render(
       <BuildRecipeForm
         configuration={configuration}
-        canManage={canManage}
+        canWrite={canWrite}
         busy={false}
         onSave={onSave}
         onDirtyChange={onDirtyChange}

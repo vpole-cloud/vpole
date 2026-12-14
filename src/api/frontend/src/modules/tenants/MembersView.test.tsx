@@ -10,6 +10,7 @@ import type { AppServices } from '../../shell/contracts'
 import { createTestApp } from '../../test/TestApp'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
 import { MembersView } from './MembersView'
+import { canFor } from '../../test/permissionCatalog'
 
 const requests = strictFetch()
 let root: Root
@@ -32,7 +33,7 @@ beforeEach(() => {
     api: { baseUrl: 'api', token: 'bearer', tenantId: 'alpha' },
     tenant: {
       active: { id: 'alpha', name: 'Alpha', role: 'Owner', isDefault: true },
-      canManage: true,
+      can: canFor('Owner'),
     },
     navigation: {
       viewId: 'members',
@@ -92,7 +93,7 @@ it('protects the last owner and allows only owners to offer the Owner role', asy
   )
   current = {
     ...current,
-    tenant: { active: { ...current.tenant.active!, role: 'Admin' }, canManage: true },
+    tenant: { active: { ...current.tenant.active!, role: 'Admin' }, can: canFor('Admin') },
   }
   await render()
   expect([...container.querySelectorAll('option')].some((option) => option.value === 'Owner')).toBe(
@@ -113,7 +114,7 @@ it('does not request private invitations for viewers and clears a former manager
   requests.fetch.mockClear()
   current = {
     ...current,
-    tenant: { active: { ...current.tenant.active!, role: 'Viewer' }, canManage: false },
+    tenant: { active: { ...current.tenant.active!, role: 'Viewer' }, can: canFor('Viewer') },
   }
   await render()
   expect(container.querySelector('input')).toBeNull()
@@ -123,7 +124,7 @@ it('does not request private invitations for viewers and clears a former manager
   )
   current = {
     ...current,
-    tenant: { active: { ...current.tenant.active!, role: 'Owner' }, canManage: true },
+    tenant: { active: { ...current.tenant.active!, role: 'Owner' }, can: canFor('Owner') },
   }
   await render()
   expect(container.querySelector('input')?.value).toBe('')
@@ -140,7 +141,7 @@ it('never shows another tenants late invitation response', async () => {
     api: { ...current.api, tenantId: 'beta' },
     tenant: {
       active: { id: 'beta', name: 'Beta', role: 'Owner', isDefault: false },
-      canManage: true,
+      can: canFor('Owner'),
     },
   }
   await render()
@@ -170,7 +171,7 @@ it('gives a platform administrator only the member controls of their tenant role
   current = {
     ...current,
     auth: { ...current.auth, isPlatformAdmin: true },
-    tenant: { active: { ...current.tenant.active!, role: 'Viewer' }, canManage: false },
+    tenant: { active: { ...current.tenant.active!, role: 'Viewer' }, can: canFor('Viewer') },
   }
   await render()
   expect(container.textContent).toContain('owner@example.test')

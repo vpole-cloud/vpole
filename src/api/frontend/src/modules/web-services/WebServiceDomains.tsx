@@ -34,6 +34,8 @@ import {
 } from '../../ui/components'
 import { domainZoneHref } from '../domains/navigation'
 import { domainInterests } from '../domains/realtime'
+import { webServicePermissions } from './permissions'
+import { domainPermissions } from '../domains/permissions'
 
 export function WebServiceDomains({
   service,
@@ -47,6 +49,9 @@ export function WebServiceDomains({
   onChanged: () => Promise<void>
 }) {
   const { api, tenant, navigation } = useAppServices()
+  const canWrite = tenant.can(webServicePermissions.write, {
+    resourceGroupId: service.resourceGroupId,
+  })
   const { identity, credential } = useApiScope(api)
   const scope = `${identity}:${service.id}`
   const zones = useWebServiceQuery(
@@ -121,7 +126,7 @@ export function WebServiceDomains({
             before attaching a hostname.
           </Notice>
         )}
-        {!tenant.canManage && <Notice>Tenant viewer access is read-only.</Notice>}
+        {!canWrite && <Notice>Tenant viewer access is read-only.</Notice>}
         {[zones.error, targets.error].filter(Boolean).map((error, index) => (
           <Notice key={index} tone="error">
             {error}
@@ -137,7 +142,7 @@ export function WebServiceDomains({
           >
             Refresh zones and targets
           </Button>
-          {canEditDesiredConfiguration(tenant.canManage, service.gitOps) && (
+          {canEditDesiredConfiguration(tenant.can(domainPermissions.write), service.gitOps) && (
             <a className="button" href={domainZoneHref('create', api.tenantId)}>
               Reserve a zone
             </a>
@@ -154,7 +159,7 @@ export function WebServiceDomains({
           service={service}
           deployment={deployment}
           active={active}
-          canManage={canEditDesiredConfiguration(tenant.canManage, service.gitOps)}
+          canWrite={canEditDesiredConfiguration(canWrite, service.gitOps)}
           zones={zones.resource ?? []}
           zonesAvailable={zonesAvailable}
           target={targets.resource?.find((target) => target.id === deployment.deploymentTargetId)}
@@ -170,7 +175,7 @@ function DeploymentDomains({
   service,
   deployment,
   active,
-  canManage,
+  canWrite,
   zones,
   zonesAvailable,
   target,
@@ -180,7 +185,7 @@ function DeploymentDomains({
   service: WebService
   deployment: WebServiceDeployment
   active: boolean
-  canManage: boolean
+  canWrite: boolean
   zones: TenantDomainZone[]
   zonesAvailable: boolean
   target?: AvailableDeploymentTarget
@@ -211,7 +216,7 @@ function DeploymentDomains({
       ),
     { active, realtime: domainInterests(api.tenantId) },
   )
-  const mutation = useWebServiceMutation(scope, canManage)
+  const mutation = useWebServiceMutation(scope, canWrite)
   const [zoneId, setZoneId] = useState('')
   const [relativeName, setRelativeName] = useState('')
   const [technicalName, setTechnicalName] = useState('')
@@ -264,7 +269,7 @@ function DeploymentDomains({
   const draftMatches =
     existingHostname?.technicalName === technicalName.trim() ? existingHostname : undefined
   const canAttach =
-    canManage &&
+    canWrite &&
     publicReady &&
     zonesAvailable &&
     bindingsAvailable &&
@@ -398,7 +403,7 @@ function DeploymentDomains({
             </div>
             <div className="row-actions">
               {binding.kind === 'custom' &&
-                canEditDesiredConfiguration(canManage, binding.gitOps) && (
+                canEditDesiredConfiguration(canWrite, binding.gitOps) && (
                   <>
                     <Button
                       disabled={mutation.busy || !publicReady}
@@ -435,7 +440,7 @@ function DeploymentDomains({
       >
         Refresh hostnames
       </Button>
-      {canManage && publicReady && (
+      {canWrite && publicReady && (
         <form
           className="database-form"
           onSubmit={(event) => {

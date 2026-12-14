@@ -12,6 +12,7 @@ import { createAppRegistry } from './moduleRegistry'
 import type { AppServices } from './contracts'
 import { searchResources } from '../api'
 import type { PaginatedResponse, SearchHit } from '../types'
+import { tenantPermission } from './permissions'
 vi.mock('../api', () => ({ searchResources: vi.fn() }))
 const search = vi.mocked(searchResources)
 const openResource = vi.fn()
@@ -19,6 +20,7 @@ const runCommand = vi.fn()
 let root: Root
 let container: HTMLDivElement
 const close = vi.fn()
+const widgetWrite = tenantPermission('test/widgets.write')
 const registry = createAppRegistry([
   {
     id: 'test',
@@ -29,7 +31,7 @@ const registry = createAppRegistry([
         id: 'widget.create',
         label: 'Create widget',
         viewId: 'widgets',
-        available: ({ tenant }) => tenant.canManage,
+        available: ({ tenant }) => tenant.can(widgetWrite),
         run: runCommand,
       },
     ],
@@ -47,7 +49,7 @@ const page = (
   totalCount = items.length,
   pageNumber = 1,
 ): PaginatedResponse<SearchHit> => ({ items, totalCount, pageNumber, pageSize: 20 })
-function services(id = 'alpha', canManage = true, token = 'token'): AppServices {
+function services(id = 'alpha', canWrite = true, token = 'token'): AppServices {
   return {
     auth: {
       initialized: true,
@@ -59,8 +61,9 @@ function services(id = 'alpha', canManage = true, token = 'token'): AppServices 
     },
     api: { baseUrl: '/api', token, tenantId: id },
     tenant: {
-      active: { id, name: id, role: canManage ? 'Owner' : 'Viewer', isDefault: true },
-      canManage,
+      active: { id, name: id, role: 'Owner', isDefault: true },
+      // The role no longer authorizes; only the reader's effective permissions do.
+      can: (permission) => canWrite && permission === widgetWrite,
     },
     navigation: {
       viewId: 'widgets',
@@ -76,9 +79,9 @@ function services(id = 'alpha', canManage = true, token = 'token'): AppServices 
     resourceTypes: registry.resourceTypes,
   }
 }
-function render(id = 'alpha', canManage = true, token = 'token') {
+function render(id = 'alpha', canWrite = true, token = 'token') {
   root.render(
-    <AppContext.Provider value={services(id, canManage, token)}>
+    <AppContext.Provider value={services(id, canWrite, token)}>
       <SearchPalette key={id} registry={registry} onClose={close} />
     </AppContext.Provider>,
   )

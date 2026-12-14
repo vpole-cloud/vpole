@@ -7,20 +7,26 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { domainInterests } from './realtime'
+import { domainPermissions } from './permissions'
 
 export function useDomainScope() {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
   const scopeIsCurrent = scope.isCurrent
-  const permission = useRef(tenant.canManage)
+  // Writes are fenced to the permissions they started with; a change makes their continuation stale.
+  const permissions = JSON.stringify([
+    tenant.can(domainPermissions.write),
+    tenant.can(domainPermissions.delete),
+  ])
+  const permission = useRef(permissions)
   useLayoutEffect(() => {
-    permission.current = tenant.canManage
-  }, [tenant.canManage])
+    permission.current = permissions
+  }, [permissions])
   const isCurrent = useCallback(
-    () => scopeIsCurrent() && permission.current === tenant.canManage,
-    [scopeIsCurrent, tenant.canManage],
+    () => scopeIsCurrent() && permission.current === permissions,
+    [scopeIsCurrent, permissions],
   )
-  return { ...scope, isCurrent, api, writeIdentity: `${scope.identity}:${tenant.canManage}` }
+  return { ...scope, isCurrent, api, writeIdentity: `${scope.identity}:${permissions}` }
 }
 export function useDomainQuery<T>(
   key: readonly unknown[],

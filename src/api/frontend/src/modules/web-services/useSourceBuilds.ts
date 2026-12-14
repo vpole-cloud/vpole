@@ -26,7 +26,8 @@ interface Options {
   tenantId?: string
   webServiceId?: string | null
   enabled: boolean
-  canManage?: boolean
+  /** `pole/source-builds.write`: configure and start builds. */
+  canWrite: boolean
 }
 const terminal = new Set(['succeeded', 'failed'])
 
@@ -36,7 +37,7 @@ export function useSourceBuildsManager({
   tenantId,
   webServiceId,
   enabled,
-  canManage = true,
+  canWrite,
 }: Options) {
   const [visited, setVisited] = useState(enabled)
   if (enabled && !visited) setVisited(true)
@@ -68,7 +69,7 @@ export function useSourceBuildsManager({
     load: (signal) =>
       fetchSourceBuildJobs(apiBaseUrl, webServiceId!, scope.credential(), tenantId, signal),
   })
-  const mutation = useScopedMutation(`${scope.identity}:${webServiceId}:source-builds:${canManage}`)
+  const mutation = useScopedMutation(`${scope.identity}:${webServiceId}:source-builds:${canWrite}`)
   const [actionStatus, setActionStatus] = useState<LoadStatus>('idle')
   const visibleJobs = jobs.resource?.items ?? []
   const hasActiveBuild = visibleJobs.some((job) => !terminal.has(job.state.status))
@@ -85,7 +86,7 @@ export function useSourceBuildsManager({
     run: () => Promise<T>,
     accepted: (value: T, guard: () => void) => Promise<void>,
   ) => {
-    if (!canManage) throw new Error('Tenant viewer access is read-only.')
+    if (!canWrite) throw new Error('Your tenant access cannot change source builds.')
     let guard = () => {}
     const value = await mutation.run(
       async (signal) => {

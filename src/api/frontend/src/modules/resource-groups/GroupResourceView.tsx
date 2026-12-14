@@ -19,6 +19,7 @@ import { GroupResources } from './GroupResources'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { groupInterests } from '../../realtime/resourceInterests'
 import type { GroupSection } from './workspaceState'
+import { resourceGroupPermissions } from './permissions'
 
 const resourceGroupType = 'pole/resource-group'
 
@@ -60,7 +61,8 @@ export function GroupResourceView({
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
-    enabled: tenant.canManage,
+    canWrite: tenant.can(resourceGroupPermissions.write, { resourceGroupId: id }),
+    canDelete: false,
     loadInventory: false,
   })
   const [dirty, setDirty] = useState(false)
@@ -153,7 +155,10 @@ export function GroupResourceView({
       <GitOwnershipNotice status={group.gitOps} />
       <TabPanel id={panelId} tabId="configuration" activeId={section}>
         {visitedConfiguration &&
-          (canEditDesiredConfiguration(tenant.canManage, group.gitOps) ? (
+          (canEditDesiredConfiguration(
+            tenant.can(resourceGroupPermissions.write, { resourceGroupId: id }),
+            group.gitOps,
+          ) ? (
             <ResourceGroupForm
               key={formVersion}
               mode="edit"
@@ -189,7 +194,7 @@ export function GroupResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="activity" activeId={section}>
         {active && section === 'activity' && (
-          <ResourceActivity resourceType={resourceGroupType} resourceId={id} />
+          <ResourceActivity resourceType={resourceGroupType} resourceId={id} resourceGroupId={id} />
         )}
       </TabPanel>
       {discarding && (
@@ -222,7 +227,8 @@ export function NewGroupView({
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
-    enabled: tenant.canManage,
+    canWrite: tenant.can(resourceGroupPermissions.write),
+    canDelete: false,
     loadInventory: false,
   })
   const [dirty, setDirty] = useState(false)

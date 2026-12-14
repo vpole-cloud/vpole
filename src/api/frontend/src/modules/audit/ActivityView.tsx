@@ -8,7 +8,7 @@ import { Button, EmptyState, Field } from '../../ui/components'
 import { auditApi } from './api'
 import { AuditRecordList } from './AuditRecordList'
 import type { AuditActorKind, TenantAuditFilter } from './types'
-import { canReadTenantActivity } from './access'
+import { auditPermissions } from './permissions'
 
 const actorKinds: readonly AuditActorKind[] = ['User', 'Credential', 'Automation', 'System']
 
@@ -16,8 +16,7 @@ const actorKinds: readonly AuditActorKind[] = ['User', 'Credential', 'Automation
 export function ActivityView() {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
-  const role = tenant.active?.role
-  if (!canReadTenantActivity(role))
+  if (!tenant.can(auditPermissions.tenantRead))
     return (
       <section className="panel">
         <h1>Activity</h1>
@@ -26,11 +25,17 @@ export function ActivityView() {
         </EmptyState>
       </section>
     )
-  // Filters and pages belong to one reader, tenant and role.
-  return <TenantActivity key={`${scope.identity}:${role}`} role={role} />
+  // Filters and pages belong to one reader, tenant and record visibility.
+  const administratorRecords = tenant.can(auditPermissions.administratorRecordsRead)
+  return (
+    <TenantActivity
+      key={`${scope.identity}:${administratorRecords}`}
+      administratorRecords={administratorRecords}
+    />
+  )
 }
 
-function TenantActivity({ role }: { role: string | undefined }) {
+function TenantActivity({ administratorRecords }: { administratorRecords: boolean }) {
   const { api, resourceTypes } = useAppServices()
   const scope = useApiScope(api)
   const [filter, setFilter] = useState<TenantAuditFilter>({})
@@ -42,7 +47,7 @@ function TenantActivity({ role }: { role: string | undefined }) {
       <AuditRecordList
         key={JSON.stringify(filter)}
         label="Tenant activity"
-        queryKey={['tenant', role, filter]}
+        queryKey={['tenant', administratorRecords, filter]}
         load={(after, signal) => client.tenant(filter, after, signal)}
         deniedMessage="Tenant activity is available to tenant Admins and Owners."
         emptyMessage="No accepted changes match these filters."

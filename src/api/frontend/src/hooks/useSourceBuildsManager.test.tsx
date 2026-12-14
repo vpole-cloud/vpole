@@ -48,6 +48,7 @@ function ProbeContent({
     tenantId: tenant,
     webServiceId: 'service',
     enabled,
+    canWrite: true,
   })
   useLayoutEffect(() => {
     state = value

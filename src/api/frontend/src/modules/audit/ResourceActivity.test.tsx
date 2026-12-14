@@ -6,7 +6,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { ResourceActivity } from './ResourceActivity'
 import { useApiScope } from '../../data/useApiScope'
@@ -74,7 +75,7 @@ beforeEach(() => {
       return Promise.resolve(new Response('raw-secret-canary', { status: page }))
     return page ? jsonResponse(page) : requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 
 afterEach(async () => {
@@ -88,7 +89,7 @@ async function render(tenantId = 'active', role: 'Owner' | 'Viewer' = 'Viewer') 
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="activity-test"
         api={{ baseUrl: 'http://localhost', token: 'token' }}

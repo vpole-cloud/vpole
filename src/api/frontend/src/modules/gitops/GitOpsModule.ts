@@ -4,6 +4,7 @@
 import { lazy } from 'react'
 import type { AppModule } from '../../shell/contracts'
 import { gitOpsSourceResourceType } from '../../data/gitOps'
+import { gitOpsPermissions } from './permissions'
 const GitOpsView = lazy(() =>
   import('./GitOpsView').then((module) => ({ default: module.GitOpsView })),
 )
@@ -17,7 +18,7 @@ export const gitOpsModule: AppModule = {
       label: 'Create GitOps source',
       viewId: 'gitops',
       surface: 'palette',
-      available: ({ tenant }) => tenant.canManage,
+      available: ({ tenant }) => tenant.can(gitOpsPermissions.manage),
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: gitOpsSourceResourceType, resourceId: 'create' }),
     },

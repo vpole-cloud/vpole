@@ -11,6 +11,7 @@ import { useGitIntegrationsManager } from './useGitIntegrationsManager'
 import { useStorageSettingsManager } from './useStorageSettingsManager'
 import { readIntegrationNavigation } from './integrationsState'
 import { useAppServices } from '../../shell/AppContext'
+import { gitProviderPermissions } from './permissions'
 
 function useTenantApiOptions() {
   const { api, tenant } = useAppServices()
@@ -66,7 +67,7 @@ export function IntegrationsView() {
   )
   const manager = useGitIntegrationsManager({
     ...useTenantApiOptions(),
-    canManage: tenant.canManage,
+    canManageProviders: tenant.can(gitProviderPermissions.manage),
     preferredConnectionId: notice?.status === 'connected' ? notice.connectionId : undefined,
   })
   useEffect(() => {
@@ -80,7 +81,7 @@ export function IntegrationsView() {
       manager={manager}
       notice={notice}
       onDismissNotice={() => setNotice(null)}
-      canManage={tenant.canManage}
+      canManageProviders={tenant.can(gitProviderPermissions.manage)}
     />
   )
 }

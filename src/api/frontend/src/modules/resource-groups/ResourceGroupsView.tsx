@@ -14,6 +14,7 @@ import { TabPanel, Tabs } from '../../ui/Tabs'
 import type { ResourceGroup } from '../../types'
 import { GroupResourceView, NewGroupView } from './GroupResourceView'
 import { groupSections, type GroupWorkspace } from './workspaceState'
+import { resourceGroupPermissions } from './permissions'
 
 const workspaceId = 'resource-groups-workspace'
 export function ResourceGroupsView() {
@@ -55,6 +56,9 @@ export function ResourceGroupsView() {
     },
   })
   const origin = useProviderInvalidation(api)
+  // Creating a group, like any permission without a resource group, needs it in every group.
+  const canWrite = tenant.can(resourceGroupPermissions.write)
+  const canDelete = tenant.can(resourceGroupPermissions.delete)
   const inventory = useResourceGroupInventory(
     api,
     route.pageNumber,
@@ -67,7 +71,8 @@ export function ResourceGroupsView() {
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
-    enabled: tenant.canManage,
+    canWrite,
+    canDelete,
     loadInventory: false,
   })
   const onLoaded = useCallback((group: ResourceGroup) => loaded(group.id, group.name), [loaded])
@@ -156,7 +161,8 @@ export function ResourceGroupsView() {
           onPage={(pageNumber) => setInventory({ pageNumber })}
           onPageSize={(pageSize) => setInventory({ pageSize, pageNumber: 1 })}
           onSearch={(search) => setInventory({ search, pageNumber: 1 })}
-          canManage={tenant.canManage}
+          canWrite={canWrite}
+          canDelete={canDelete}
           deletingId={manager.deletingId}
           deleteError={manager.submitError}
           onRefresh={() => {
@@ -185,7 +191,7 @@ export function ResourceGroupsView() {
       </TabPanel>
       {creating && (
         <TabPanel id={workspaceId} tabId={createId} activeId={activeId}>
-          {tenant.canManage ? (
+          {canWrite ? (
             <NewGroupView
               onDirtyChange={onDirtyChange}
               onCreated={(group, shouldOpen) => {

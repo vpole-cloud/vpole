@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 import { useAppServices } from './AppContext'
 import { createAppRegistry } from './moduleRegistry'
+import { groupPermission } from './permissions'
+import { accessFor } from '../test/permissionCatalog'
 import { ConfirmationDialog, Field } from '../ui/components'
 import type { AppModule, AppServices } from './contracts'
 import type { Tenant } from '../types'
@@ -432,6 +434,66 @@ describe('app module composition', () => {
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(container.textContent).toContain('/api / alpha / dark')
     expect(localStorage.getItem('pole.console.theme')).toBe('dark')
+  })
+
+  it('authorizes actions from the tenant access read and never from the role name', async () => {
+    const write = groupPermission('pole/redis.write')
+    function Permissions() {
+      const { tenant: current } = useAppServices()
+      return <p>{current.can(write) ? 'writer' : 'reader'}</p>
+    }
+    const registry = createAppRegistry([
+      {
+        id: 'extra',
+        views: [{ id: 'extra', label: 'Extra', component: Permissions, access: 'tenant' }],
+        commands: [
+          {
+            id: 'extra.write',
+            label: 'Write extra',
+            viewId: 'extra',
+            available: ({ tenant: current }) => current.can(write),
+            run: vi.fn(),
+          },
+        ],
+      },
+    ])
+    let answer = accessFor('alpha', 'Viewer')
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+      async () => Response.json(answer),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const render = (role: Tenant['role']) =>
+      act(async () => {
+        root.render(
+          <AppShell
+            registry={registry}
+            auth={auth}
+            api={{ baseUrl: '/api', token: 'test-token' }}
+            tenants={{
+              ...tenants('alpha'),
+              items: [{ ...tenant('alpha'), role }],
+              activeTenant: { ...tenant('alpha'), role },
+            }}
+            initialViewId="extra"
+          />,
+        )
+      })
+    try {
+      // Discovery reports Owner, but the API answers Viewer permissions: the answer wins.
+      await render('Owner')
+      expect(container.textContent).toContain('reader')
+      expect(container.textContent).not.toContain('Write extra')
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(String(url)).toBe('/api/api/v1/tenants/alpha/access')
+      expect(new Headers(init?.headers).has('X-Pole-Tenant-ID')).toBe(false)
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-token')
+      answer = accessFor('alpha', 'Member')
+      await render('Member')
+      expect(container.textContent).toContain('writer')
+      expect(container.textContent).toContain('Write extra')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it.each(['module', 'view', 'resource type', 'command'])(

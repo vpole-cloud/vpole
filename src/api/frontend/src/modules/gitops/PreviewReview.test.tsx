@@ -12,6 +12,7 @@ import { PreviewReview } from './PreviewReview'
 import { largePreviewPage, previewFixture } from './previewFixtures'
 import { gitOpsSourceFixture } from './testFixtures'
 import type { GitOpsPreview, GitOpsSource } from './types'
+import { canFor } from '../../test/permissionCatalog'
 const requests = strictFetch()
 let app: ReturnType<typeof createTestApp>
 let source: GitOpsSource
@@ -96,7 +97,7 @@ beforeEach(() => {
     },
     tenant: {
       active: { id: 'tenant', name: 'Tenant', role: 'Owner', isDefault: true },
-      canManage: true,
+      can: canFor('Owner'),
     },
     api: { baseUrl: 'https://api.test', tenantId: 'tenant', token: 'token' },
     navigation: {
@@ -241,7 +242,7 @@ it('fences a held confirmation on tenant change', async () => {
   services = {
     ...services,
     api: { ...services.api, tenantId: 'other' },
-    tenant: { active: { ...services.tenant.active!, id: 'other' }, canManage: true },
+    tenant: { active: { ...services.tenant.active!, id: 'other' }, can: canFor('Owner') },
   }
   await render()
   await act(async () => held.resolve(new Response('{"runId":"old-tenant-run"}', { status: 202 })))
@@ -252,7 +253,7 @@ it('closes confirmation on role loss and renders viewer metadata without writes'
   await render()
   await click('Review confirmation')
   await acknowledge()
-  services = { ...services, tenant: { ...services.tenant, canManage: false } }
+  services = { ...services, tenant: { ...services.tenant, can: canFor('Member') } }
   await render()
   expect(app.container.querySelector('dialog[open]')).toBeNull()
   expect(button('Review confirmation').disabled).toBe(true)

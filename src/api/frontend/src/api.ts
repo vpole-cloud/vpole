@@ -84,7 +84,7 @@ export {
   rotatePostgresPassword,
 } from './modules/postgres/api'
 export { ApiError, validationMessage } from './api/transport'
-export { fetchTenants, normalizeTenantRole } from './api/tenants'
+export { fetchTenantAccess, fetchTenants, normalizeTenantRole } from './api/tenants'
 export {
   updateWebServiceDependencies,
   fetchWebServices,

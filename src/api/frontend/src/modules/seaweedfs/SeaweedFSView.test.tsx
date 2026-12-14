@@ -6,7 +6,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { seaweedFSModule } from './SeaweedFSModule'
 import { SeaweedFSView } from './SeaweedFSView'
@@ -132,7 +133,7 @@ beforeEach(() => {
       })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', requests.fetch)
+  vi.stubGlobal('fetch', withTenantAccess(requests.fetch))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -144,7 +145,7 @@ async function render(role: 'Owner' | 'Admin' | 'Member') {
   const tenant = { id: 'alpha', name: 'Alpha', role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="seaweedfs"
         api={{ baseUrl: 'http://localhost', token: 'test-token' }}
@@ -172,7 +173,7 @@ const button = (label: string) =>
   [...container.querySelectorAll('button')].find(
     (element) => element.textContent === label && !element.closest('[hidden]'),
   )
-it('hides revealed credentials on blur and reserves administrator reveal for admins', async () => {
+it('hides revealed credentials on blur and reserves every credential reveal for admins', async () => {
   await render('Owner')
   await act(async () => button('Show administrator credentials')!.click())
   expect(container.textContent).toContain('only-test-value')
@@ -184,7 +185,8 @@ it('hides revealed credentials on blur and reserves administrator reveal for adm
   expect(button('Show administrator credentials')).toBeDefined()
   await render('Member')
   expect(button('Show administrator credentials')).toBeUndefined()
-  expect(button('Show bucket credentials')).toBeDefined()
+  // Bucket credentials need pole/seaweedfs.credentials.read too, which Member does not hold.
+  expect(button('Show bucket credentials')).toBeUndefined()
 })
 it('discards an outstanding administrator reveal when authorization changes', async () => {
   await render('Owner')
@@ -280,6 +282,8 @@ it('offers restore only before the stored deletion deadline', async () => {
     lifecycle: 'Deleting',
     deletionDeadlineUtc: new Date(Date.now() - 1).toISOString(),
   }
-  await render('Admin')
+  await act(async () => root.unmount())
+  root = createRoot(container)
+  await render('Owner')
   expect(button('Restore instance')).toBeUndefined()
 })

@@ -51,15 +51,20 @@ export function useResourceGroupsManager({
   apiBaseUrl,
   token,
   tenantId,
-  enabled,
+  canWrite,
+  canDelete,
   loadInventory = true,
 }: {
   apiBaseUrl: string
   token?: string
   tenantId?: string
-  enabled: boolean
+  /** `pole/resource-groups.write`, for create and update. */
+  canWrite: boolean
+  /** `pole/resource-groups.delete`. */
+  canDelete: boolean
   loadInventory?: boolean
 }) {
+  const enabled = canWrite || canDelete
   const api = { baseUrl: apiBaseUrl, token, tenantId }
   const origin = useProviderInvalidation(api)
   const choices = useResourceGroupChoices({
@@ -68,14 +73,15 @@ export function useResourceGroupsManager({
     tenantId,
     enabled: enabled && loadInventory,
   })
-  const mutation = useScopedMutation(`${origin.identity}:${enabled}`)
+  // A permission change fences pending writes.
+  const mutation = useScopedMutation(`${origin.identity}:${canWrite}:${canDelete}`)
   const [completed, setCompleted] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const prefixes = [['resource-groups'], ['overview'], ['search'], ['operations']] as const
   const create = (input: ResourceGroupInput) =>
     mutation.run(
       async (signal) => {
-        if (!enabled) throw new DOMException('Aborted', 'AbortError')
+        if (!canWrite) throw new DOMException('Aborted', 'AbortError')
         const created = await createResourceGroup(
           apiBaseUrl,
           input,
@@ -94,7 +100,7 @@ export function useResourceGroupsManager({
   const update = (id: string, input: ResourceGroupInput) =>
     mutation.run(
       async (signal) => {
-        if (!enabled) throw new DOMException('Aborted', 'AbortError')
+        if (!canWrite) throw new DOMException('Aborted', 'AbortError')
         const updated = await updateResourceGroup(
           apiBaseUrl,
           id,
@@ -116,7 +122,7 @@ export function useResourceGroupsManager({
     try {
       return await mutation.run(
         async (signal) => {
-          if (!enabled) throw new DOMException('Aborted', 'AbortError')
+          if (!canDelete) throw new DOMException('Aborted', 'AbortError')
           await deleteResourceGroup(apiBaseUrl, id, origin.credential(), tenantId, signal)
           if (signal.aborted || !origin.isCurrent()) throw new DOMException('Aborted', 'AbortError')
           await origin.invalidate(prefixes)

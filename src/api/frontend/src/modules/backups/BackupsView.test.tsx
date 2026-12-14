@@ -9,6 +9,7 @@ import type { AppServices } from '../../shell/contracts'
 import { createTestApp } from '../../test/TestApp'
 import { deferred, strictFetch } from '../../test/http'
 import { BackupsView } from './BackupsView'
+import { canFor } from '../../test/permissionCatalog'
 
 const requests = strictFetch()
 let app: ReturnType<typeof createTestApp>
@@ -23,7 +24,7 @@ let rejectNextRestore = false
 let failArchiveRefresh = false
 let failRefreshAfterRestore = false
 let pagedHistory = false
-const services = (tenantId: string, role: 'Owner' | 'Member' = 'Owner'): AppServices => ({
+const services = (tenantId: string, role: 'Owner' | 'Admin' | 'Member' = 'Owner'): AppServices => ({
   api: { baseUrl: 'https://api.test', tenantId, token: 'current' },
   auth: {
     initialized: true,
@@ -35,7 +36,7 @@ const services = (tenantId: string, role: 'Owner' | 'Member' = 'Owner'): AppServ
   },
   tenant: {
     active: { id: tenantId, name: tenantId, role, isDefault: false },
-    canManage: true,
+    can: canFor(role),
   },
   navigation: {
     viewId: 'backups',
@@ -194,7 +195,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
-async function render(tenantId = 'alpha', role: 'Owner' | 'Member' = 'Owner') {
+async function render(tenantId = 'alpha', role: 'Owner' | 'Admin' | 'Member' = 'Owner') {
   await act(async () =>
     app.root.render(
       <AppContext.Provider value={services(tenantId, role)}>
@@ -258,6 +259,22 @@ it('clears selected archive and restore fields on a tenant switch', async () => 
   expect(app.container.querySelector('input[type="datetime-local"]')).toBeNull()
 })
 
+it('offers restore and archive forgetting to an Admin and not to a Member', async () => {
+  retired = true
+  await render('alpha', 'Member')
+  await selectArchive()
+  const labels = () => [...app.container.querySelectorAll('button')].map((item) => item.textContent)
+  expect(app.container.textContent).toContain('older')
+  expect(app.container.textContent).not.toContain('Restore to chosen time')
+  expect(labels()).not.toContain('Restore')
+  expect(labels()).not.toContain('Forget retired archive')
+  expect(labels()).toContain('Edit')
+  await render('alpha', 'Admin')
+  await selectArchive()
+  expect(app.container.textContent).toContain('Restore to chosen time')
+  expect(labels()).toContain('Forget retired archive')
+})
+
 it('shows a catalog access failure and disables restoring a previously loaded copy', async () => {
   await render()
   await selectArchive()
@@ -274,7 +291,7 @@ it('shows a catalog access failure and disables restoring a previously loaded co
   ).toBe(true)
 })
 
-it('clears an admin confirmation when the same tenant role drops to Member', async () => {
+it('clears an admin confirmation when the same tenant loses the forget permission', async () => {
   retired = true
   await render()
   await selectArchive()

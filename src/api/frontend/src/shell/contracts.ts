@@ -3,6 +3,7 @@
 
 import type { ComponentType } from 'react'
 import type { Tenant } from '../types'
+import type { Permission, PermissionContext } from './permissions'
 
 export type Theme = 'light' | 'dark'
 export interface ResourceIdentity {
@@ -22,7 +23,15 @@ export interface AppServices {
     login: () => void
     logout: () => void
   }
-  tenant: { active: Tenant | null; canManage: boolean }
+  tenant: {
+    active: Tenant | null
+    /**
+     * Whether the signed-in user's effective access in the active tenant grants a permission,
+     * optionally within a resource group. False while access is loading, missing, failed or
+     * stale. It only shapes the console; the API authorizes every request.
+     */
+    can: (permission: Permission, context?: PermissionContext) => boolean
+  }
   api: { baseUrl: string; token?: string; tenantId?: string }
   navigation: {
     viewId: string

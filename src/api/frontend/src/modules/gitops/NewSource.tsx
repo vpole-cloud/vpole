@@ -11,6 +11,7 @@ import { useGitOpsMutation } from './useGitOpsQuery'
 import { RepositoryPicker } from './RepositoryPicker'
 import { sourceLabel, emptyLocation, type GitOpsSection } from './model'
 import type { PrunePolicy, SourceInput } from './types'
+import { gitOpsPermissions } from './permissions'
 export function NewSource({
   active,
   actions,
@@ -19,6 +20,7 @@ export function NewSource({
   actions: WorkspaceActions<GitOpsSection>
 }) {
   const { tenant } = useAppServices()
+  const canManageSources = tenant.can(gitOpsPermissions.manage)
   const [location, setLocation] = useState(emptyLocation)
   const [interval, setInterval] = useState(300)
   const [prune, setPrune] = useState<PrunePolicy>('Retain')
@@ -31,8 +33,8 @@ export function NewSource({
     prune !== 'Retain' ||
     submitted,
   )
-  const mutation = useGitOpsMutation('create', active && tenant.canManage)
-  const formScope = `${mutation.origin.identity}:${tenant.canManage}`
+  const mutation = useGitOpsMutation('create', active && canManageSources)
+  const formScope = `${mutation.origin.identity}:${canManageSources}`
   const [previousScope, setPreviousScope] = useState(formScope)
   if (previousScope !== formScope) {
     setPreviousScope(formScope)
@@ -124,7 +126,7 @@ export function NewSource({
           variant="primary"
           type="submit"
           disabled={
-            !tenant.canManage ||
+            !canManageSources ||
             mutation.busy ||
             !location.connectionId ||
             !location.externalRepositoryId ||

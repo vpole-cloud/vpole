@@ -6,6 +6,7 @@ import { useQuerySession } from '../data/querySession'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TopBandPlaceholder } from '../components/TopBandPlaceholder'
 import type { useTenants } from '../hooks/useTenants'
+import { useTenantAccess } from '../hooks/useTenantAccess'
 import { AppContext } from './AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
 import type { AppRegistry, AppServices, AppView, ResourceIdentity, Theme } from './contracts'
@@ -71,10 +72,16 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     if (activeTenant && requestedTenantId && tenants.activeTenantId !== activeTenant.id)
       tenants.selectTenant(activeTenant.id)
   }, [activeTenant, requestedTenantId, tenants])
-  const tenantContext = {
-    active: activeTenant,
-    canManage: ['Owner', 'Admin', 'Member'].includes(activeTenant?.role ?? ''),
-  }
+  const access = useTenantAccess(
+    api.baseUrl,
+    api.token,
+    auth.authenticated,
+    auth.userId,
+    activeTenant?.id ?? '',
+    activeTenant?.role ?? null,
+  )
+  // Permissions come only from the API's effective access; a role name never authorizes an action.
+  const tenantContext = { active: activeTenant, can: access.can }
   const scopeKey = `${auth.authenticated ? auth.userId : 'guest'}:${activeTenant?.id ?? 'no-tenant'}`
   useLayoutEffect(() => {
     return () => {

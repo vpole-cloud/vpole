@@ -57,7 +57,20 @@ are persisted by the shell. Theme preference is stored in `pole.console.theme`; 
 retains `pole.activeTenantId`.
 
 The header has one tenant selector with the membership role and default-tenant indicator, plus theme and login/logout actions.
-The Members view manages invitations and membership with tenant Owner/Admin authority; a platform administrator has only the controls of their own tenant role. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “No tenant access”; tenant workspace views stay hidden while account and platform administration remain available.
+
+Actions are authorized only by the effective permissions of `GET /api/v1/tenants/{tenantId}/access`,
+read by `hooks/useTenantAccess.ts` and exposed to modules as `tenant.can(permission, { resourceGroupId })`.
+Each module declares the backend IDs it checks in its own `permissions.ts` with `tenantPermission` or
+`groupPermission` and a literal ID; `ConsolePermissionCatalogTests` requires each ID to exist in the
+backend catalog with that scope, and `src/test/permissionCatalog.ts` to equal the catalog. Never
+derive authorization from a role name: roles are shown, edited and used for the last-Owner rule only.
+`can` returns false while access is loading, failed, or for another user, tenant or discovered
+role; detail views pass their resource group. Command `available:` predicates use the same check.
+The access query lives with tenant discovery, so `tenant-access` hints refresh it, and a read begun
+before an access change is never accepted.
+
+The Members view manages invitations and membership with the `pole/tenants.members.manage` and
+`pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “No tenant access”; tenant workspace views stay hidden while account and platform administration remain available.
 See [tenant invitations](../../features/Tenants/README.md) for the explicit onboarding and acceptance flow.
 The shell does not repeat the selected tenant or account name in a separate session card.
 
@@ -145,7 +158,8 @@ unless the user selects a replacement. Readiness comes from the current deployme
 PostgreSQL workspace persistence saves only identities and sections under
 `pole.postgres.workspace.v1.<user-id>.<tenant-id>`. Initial passwords clear when creation
 becomes inactive. Revealed connection strings and rotation passwords clear on section/resource,
-tenant/role changes or browser blur. Credential reads use `no-store`, require write access and
+tenant/permission changes or browser blur. Credential reads use `no-store`, require the
+credentials permission and
 wait for the current deployment generation to be applied. Values never enter URLs or storage.
 The screenshot suite captures credential sections before any value is entered or revealed.
 

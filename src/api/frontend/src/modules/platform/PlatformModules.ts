@@ -4,6 +4,7 @@
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { ResourceTree } from '../resource-groups/ResourceTree'
+import { resourceGroupPermissions } from '../resource-groups/permissions'
 const OverviewView = lazy(() =>
   import('./PlatformViews').then((module) => ({ default: module.OverviewView })),
 )
@@ -46,7 +47,7 @@ export const resourceGroupsModule: AppModule = {
       label: 'Create resource group',
       viewId: 'resource-groups',
       surface: 'palette',
-      available: ({ tenant }) => tenant.canManage,
+      available: ({ tenant }) => tenant.can(resourceGroupPermissions.write),
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: 'pole/resource-group', resourceId: 'create' }),
     },

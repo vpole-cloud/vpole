@@ -6,10 +6,11 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { jsonResponse, strictFetch } from '../../test/http'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { ActivityView } from './ActivityView'
-import { canReadTenantActivity } from './access'
+import { auditPermissions } from './permissions'
 
 const registry = createAppRegistry([
   {
@@ -25,7 +26,7 @@ const registry = createAppRegistry([
         label: 'Activity',
         component: ActivityView,
         access: 'tenant',
-        available: ({ tenant }) => canReadTenantActivity(tenant.active?.role),
+        available: ({ tenant }) => tenant.can(auditPermissions.tenantRead),
       },
     ],
   },
@@ -73,7 +74,7 @@ beforeEach(() => {
       nextCursor: null,
     })
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 
 afterEach(async () => {
@@ -87,7 +88,7 @@ async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
   const tenant = { id: 'active', name: 'active', role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="activity"
         api={{ baseUrl: 'http://localhost', token: 'token' }}

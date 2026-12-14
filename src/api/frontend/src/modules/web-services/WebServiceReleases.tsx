@@ -15,6 +15,7 @@ import { useAppServices } from '../../shell/AppContext'
 import type { WebService, WebServiceRelease, WebServiceSpec } from '../../types'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from '../../ui/components'
 import type { RealtimeSubscription } from '../../realtime/types'
+import { webServicePermissions } from './permissions'
 
 const image = (spec: WebServiceSpec) => imageDescription(spec)
 function externalBuildUrl(value: string | null | undefined) {
@@ -55,6 +56,9 @@ function ReleaseHistory({
   onChanged: () => Promise<WebService | null>
 }) {
   const { api, tenant, navigation, notifications } = useAppServices()
+  const canWrite = tenant.can(webServicePermissions.write, {
+    resourceGroupId: service.resourceGroupId,
+  })
   const apiScope = useApiScope(api)
   const { credential, isCurrent } = apiScope
   const [page, setPage] = useState(1)
@@ -74,7 +78,7 @@ function ReleaseHistory({
   )
   const mutation = useWebServiceMutation(
     scope,
-    canEditDesiredConfiguration(tenant.canManage, service.gitOps),
+    canEditDesiredConfiguration(canWrite, service.gitOps),
   )
   const value = history.resource
   const pending = value?.releases.items.some((release) => release.outcome === 'Pending') ?? false
@@ -96,7 +100,7 @@ function ReleaseHistory({
     (placement) => placement.desiredOperation !== 'Delete',
   )
   const writable =
-    canEditDesiredConfiguration(tenant.canManage, service.gitOps) &&
+    canEditDesiredConfiguration(canWrite, service.gitOps) &&
     current &&
     !mutation.busy &&
     service.spec.image !== null &&
@@ -163,7 +167,7 @@ function ReleaseHistory({
           <Button disabled={history.status === 'loading'} onClick={() => void refresh()}>
             Refresh releases
           </Button>
-          {canEditDesiredConfiguration(tenant.canManage, service.gitOps) && (
+          {canEditDesiredConfiguration(canWrite, service.gitOps) && (
             <Button disabled={!writable} onClick={() => choose(null)}>
               Redeploy current revision
             </Button>
@@ -187,8 +191,8 @@ function ReleaseHistory({
           recovery.
         </Notice>
       )}
-      {!tenant.canManage && (
-        <Notice>Your Viewer role can inspect releases. Recovery requires a tenant writer.</Notice>
+      {!canWrite && (
+        <Notice>Your access can inspect releases. Recovery requires write access.</Notice>
       )}
       {!value && (
         <EmptyState
@@ -239,7 +243,7 @@ function ReleaseHistory({
                 >
                   {release.outcome}
                 </StatusBadge>
-                {canEditDesiredConfiguration(tenant.canManage, service.gitOps) &&
+                {canEditDesiredConfiguration(canWrite, service.gitOps) &&
                   eligible &&
                   !hasBuildImageAuthority(service.spec) && (
                     <Button disabled={!writable} onClick={() => choose(release)}>
@@ -369,7 +373,7 @@ function ReleaseHistory({
           </Button>
         </div>
       )}
-      {selected && canEditDesiredConfiguration(tenant.canManage, service.gitOps) && (
+      {selected && canEditDesiredConfiguration(canWrite, service.gitOps) && (
         <ConfirmationDialog
           title={
             selected.target

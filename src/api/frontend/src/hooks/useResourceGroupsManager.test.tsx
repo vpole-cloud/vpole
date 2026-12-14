@@ -34,7 +34,13 @@ const emptyPage = { items: [], totalCount: 0, pageNumber: 1, pageSize: 6 }
 let root: Root
 let state: ReturnType<typeof useResourceGroupsManager>
 function Probe({ tenantId = 'tenant', enabled = true }: { tenantId?: string; enabled?: boolean }) {
-  const value = useResourceGroupsManager({ apiBaseUrl: '/api', token: 'token', tenantId, enabled })
+  const value = useResourceGroupsManager({
+    apiBaseUrl: '/api',
+    token: 'token',
+    tenantId,
+    canWrite: enabled,
+    canDelete: enabled,
+  })
   useLayoutEffect(() => {
     state = value
   })
