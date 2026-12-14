@@ -23,7 +23,6 @@
         <ProjectReference Include="../../Secrets/Secrets.Contracts/Secrets.Contracts.csproj"/>
         <ProjectReference Include="..\..\..\shared\Models\Models.csproj"/>
         <ProjectReference Include="..\WebServices.Domain\WebServices.Domain.csproj"/>
-        <ProjectReference Include="..\WebServices.Contracts\WebServices.Contracts.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts\DeploymentTargets.Contracts.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts.HttpMapping\DeploymentTargets.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="..\..\ContainerRegistries\ContainerRegistries.Contracts\ContainerRegistries.Contracts.csproj"/>
