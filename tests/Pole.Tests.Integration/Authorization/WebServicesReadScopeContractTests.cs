@@ -37,6 +37,21 @@ public sealed class WebServicesReadScopeContractTests(
         $"{Route}/{resourceId}/deployment-tokens",
     ];
 
+    protected override IEnumerable<string> NestedReadRoutes(string resourceId) =>
+        [$"{Route}/{resourceId}/deployments/{GuardedAction.NewId()}/hostnames"];
+
+    protected override string ResourceNotFoundCode => "web-services.not-found";
+
+    protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
+    {
+        var service = await Fixture.Database.WebServices()
+            .Find(item => item.TenantId == tenantId && item.Id == resourceId)
+            .SingleAsync();
+        var tokens = await Fixture.Database.WebServiceDeploymentTokens()
+            .CountDocumentsAsync(token => token.TenantId == tenantId && token.WebServiceId == resourceId);
+        return $"revision={service.Revision};active={service.ActiveRevision};tokens={tokens}";
+    }
+
     protected override IEnumerable<GuardedAction> Writes(string resourceId)
     {
         var deployment = $"{Route}/{resourceId}/deployments/{GuardedAction.NewId()}";

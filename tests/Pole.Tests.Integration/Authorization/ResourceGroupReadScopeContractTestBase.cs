@@ -18,8 +18,9 @@ namespace Pole.Tests.Integration.Authorization;
 /// <summary>
 ///     The API contract of a group-owned resource under the resource-group read scope. A feature subclass names
 ///     its collection route, seeds its documents and lists its by-ID reads and writes; the inherited facts prove
-///     list pages and totals, empty and narrowed selections, 404 for hidden resources, 403 for an action the
-///     group role lacks, creation checks and access changes between requests.
+///     list pages and totals, empty and narrowed selections, 404 for hidden resources and their nested reads, 403
+///     for an action the group role lacks, unchanged state after rejected writes, creation checks and access
+///     changes between requests.
 /// </summary>
 public abstract class ResourceGroupReadScopeContractTestBase(
     MongoReplicaSetFixture fixture
@@ -47,6 +48,18 @@ public abstract class ResourceGroupReadScopeContractTestBase(
 
     /// <summary>Every by-ID read of the resource, answered 200 when it is visible.</summary>
     protected abstract IEnumerable<string> ReadRoutes(string resourceId);
+
+    /// <summary>
+    ///     By-ID reads of nested children that a visible resource answers with a child-level 404 (for example an
+    ///     unknown deployment). A hidden resource must fail earlier, with <see cref="ResourceNotFoundCode" />.
+    /// </summary>
+    protected virtual IEnumerable<string> NestedReadRoutes(string resourceId) => [];
+
+    /// <summary>The problem code of the resource's own 404, such as <c>web-services.not-found</c>.</summary>
+    protected abstract string ResourceNotFoundCode { get; }
+
+    /// <summary>A comparable snapshot of the stored resource and its owned state, to prove a rejected write changed nothing.</summary>
+    protected abstract Task<string> StoredStateAsync(string tenantId, string resourceId);
 
     /// <summary>Every by-ID write, with a body that passes request validation.</summary>
     protected abstract IEnumerable<GuardedAction> Writes(string resourceId);
@@ -130,10 +143,14 @@ public abstract class ResourceGroupReadScopeContractTestBase(
 
         foreach (var id in IdsIn(hidden.Id, visibleC.Id))
         {
+            var before = await StoredStateAsync(Data.TenantId, id);
             foreach (var route in ReadRoutes(id))
                 await AssertNotFoundAsync(HttpMethod.Get, route);
+            foreach (var route in NestedReadRoutes(id))
+                Assert.Contains(ResourceNotFoundCode, await AssertNotFoundAsync(HttpMethod.Get, route));
             foreach (var write in Writes(id))
                 await AssertNotFoundAsync(new HttpMethod(write.Method), write.Route, write.Body);
+            Assert.Equal(before, await StoredStateAsync(Data.TenantId, id));
         }
     }
 
@@ -155,8 +172,13 @@ public abstract class ResourceGroupReadScopeContractTestBase(
                     $"{route}: {await response.Content.ReadAsStringAsync()}");
             }
 
+            foreach (var route in NestedReadRoutes(id))
+                Assert.DoesNotContain(ResourceNotFoundCode, await AssertNotFoundAsync(HttpMethod.Get, route));
+
+            var before = await StoredStateAsync(Data.TenantId, id);
             foreach (var write in Writes(id).Where(write => write.MinimumRole > TenantRole.Viewer))
                 await AssertForbiddenAsync(write);
+            Assert.Equal(before, await StoredStateAsync(Data.TenantId, id));
         }
     }
 
@@ -240,12 +262,14 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         return (ids, document.RootElement.GetProperty("totalCount").GetInt64());
     }
 
-    private async Task AssertNotFoundAsync(HttpMethod method, string route, object? body = null)
+    private async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body = null)
     {
         using var response = await SendAsync(method, route, body);
+        var content = await response.Content.ReadAsStringAsync();
         Assert.True(
             response.StatusCode == HttpStatusCode.NotFound,
-            $"{method} {route}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            $"{method} {route}: {response.StatusCode} {content}");
+        return content;
     }
 
     private async Task AssertForbiddenAsync(GuardedAction action)
