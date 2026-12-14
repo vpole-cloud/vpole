@@ -341,6 +341,39 @@ test.describe('web service operation, release and dependency states fit desktop 
   const section = (name: string) =>
     `${catalog}&resource=${service.id}&tenant=${alpha.id}&section=${name}`
 
+  const observationPath = `/api/v1/resource-deployments/${placement.deploymentId}/observation`
+  const notReady = {
+    deploymentId: placement.deploymentId,
+    deploymentRevision: placement.deploymentRevision,
+    desiredGeneration: placement.desiredGeneration,
+    checkedAtUtc: '2026-11-01T09:00:00Z',
+    observationVersion: 2,
+    observation: {
+      kind: 'Observed',
+      ready: false,
+      rolloutCurrent: true,
+      desiredReplicas: 2,
+      currentReplicas: 2,
+      updatedReplicas: 2,
+      readyReplicas: 0,
+      availableReplicas: 0,
+      podsTruncated: false,
+      pods: [0, 1].map((index) => ({
+        name: `payments-gateway-7d9f8c6b5-${'x'.repeat(20)}${index}`,
+        phase: 'Running',
+        ready: false,
+        currentGeneration: true,
+        restartCount: 12,
+        reasons: ['CrashLoopBackOff', 'ReadinessProbeFailedWithAVeryLongReasonCode'],
+      })),
+      events: [
+        { reason: 'Unhealthy', count: 48, lastSeenAtUtc: '2026-11-01T09:00:00Z' },
+        { reason: 'BackOffRestartingFailedContainer', count: 12, lastSeenAtUtc: null },
+      ],
+      eventsUnavailableReason: null,
+    },
+  }
+
   const states: Record<
     string,
     {
@@ -353,38 +386,7 @@ test.describe('web service operation, release and dependency states fit desktop 
     'workload not ready': {
       section: 'operations',
       ready: 'Not ready',
-      arrange: (api) =>
-        api.json('GET', `/api/v1/resource-deployments/${placement.deploymentId}/observation`, {
-          deploymentId: placement.deploymentId,
-          deploymentRevision: placement.deploymentRevision,
-          desiredGeneration: placement.desiredGeneration,
-          checkedAtUtc: '2026-11-01T09:00:00Z',
-          observationVersion: 2,
-          observation: {
-            kind: 'Observed',
-            ready: false,
-            rolloutCurrent: true,
-            desiredReplicas: 2,
-            currentReplicas: 2,
-            updatedReplicas: 2,
-            readyReplicas: 0,
-            availableReplicas: 0,
-            podsTruncated: false,
-            pods: [0, 1].map((index) => ({
-              name: `payments-gateway-7d9f8c6b5-${'x'.repeat(20)}${index}`,
-              phase: 'Running',
-              ready: false,
-              currentGeneration: true,
-              restartCount: 12,
-              reasons: ['CrashLoopBackOff', 'ReadinessProbeFailedWithAVeryLongReasonCode'],
-            })),
-            events: [
-              { reason: 'Unhealthy', count: 48, lastSeenAtUtc: '2026-11-01T09:00:00Z' },
-              { reason: 'BackOffRestartingFailedContainer', count: 12, lastSeenAtUtc: null },
-            ],
-            eventsUnavailableReason: null,
-          },
-        }),
+      arrange: (api) => api.json('GET', observationPath, notReady),
       act: (page) => page.getByText('Pods and warnings').first().click(),
     },
     'stale operations': {
@@ -502,4 +504,28 @@ test.describe('web service operation, release and dependency states fit desktop 
           await expectSelectedSectionVisible(page)
         }
       })
+
+  test('pods and warnings open with the mouse and toggle with Enter and Space', async ({
+    page,
+    api,
+  }) => {
+    memberOf(api, alpha)
+    serviceWorkspace(api, group, [service])
+    // A fresh observation: the shared fixture's fixed checkedAtUtc reads as stale.
+    api.json('GET', observationPath, { ...notReady, checkedAtUtc: new Date().toISOString() })
+
+    await page.goto(section('operations'))
+    const target = page.getByTestId(`health-target-${placement.deploymentId}`).first()
+    await expect(target.getByTestId('readiness-status')).toHaveText('Not ready')
+    const warnings = target.locator('details')
+    const toggle = target.getByText('Pods and warnings')
+
+    await toggle.click()
+    await expect(warnings).toHaveAttribute('open', '')
+    await toggle.press('Enter')
+    await expect(warnings).toHaveJSProperty('open', false)
+    await toggle.press('Space')
+    await expect(warnings).toHaveAttribute('open', '')
+    await expect(warnings.getByText('Unhealthy', { exact: false }).first()).toBeVisible()
+  })
 })

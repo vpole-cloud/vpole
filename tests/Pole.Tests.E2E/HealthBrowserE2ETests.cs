@@ -99,10 +99,8 @@ public sealed class HealthBrowserE2ETests(
             var warnings = healthTarget.Locator("details");
             var warningsToggle = healthTarget.GetByText("Pods and warnings");
             await warningsToggle.ClickAsync();
-            await Assertions.Expect(warnings).ToHaveAttributeAsync("open", "");
-            await warningsToggle.PressAsync("Enter");
-            await Assertions.Expect(warnings).ToHaveJSPropertyAsync("open", false);
-            await warningsToggle.PressAsync("Space");
+            // Keyboard toggling is covered against a quiet fake API in ui-tests/web-services.spec.ts:
+            // here a live observation refresh can replace the summary between key down and key up.
             await Assertions.Expect(warnings).ToHaveAttributeAsync("open", "");
             await Assertions
                 .Expect(warnings.GetByText("Unhealthy", new LocatorGetByTextOptions { Exact = false }).First)

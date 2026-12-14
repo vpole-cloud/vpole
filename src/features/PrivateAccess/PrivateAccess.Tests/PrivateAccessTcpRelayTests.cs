@@ -179,6 +179,106 @@ public sealed class PrivateAccessTcpRelayTests
         }
     }
 
+    [Theory]
+    [InlineData(PrivateAccessFrameKind.HalfClose)]
+    [InlineData(PrivateAccessFrameKind.Data)]
+    public async Task FrameDeliveredDuringTeardown_EndsTheSessionWithItsCancellation(PrivateAccessFrameKind kind)
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var backend = new TcpListener(IPAddress.Loopback, 0);
+        backend.Start();
+        using var broker = new TeardownFrameBroker(kind);
+        var worker = new PrivateAccessTcpRelay(TimeProvider.System).RunAsync(
+            broker,
+            "127.0.0.1",
+            ((IPEndPoint)backend.LocalEndpoint).Port,
+            cancellation.Token);
+        using var accepted = await backend.AcceptTcpClientAsync(timeout.Token);
+        await broker.PumpReceiving.WaitAsync(timeout.Token);
+
+        await cancellation.CancelAsync();
+
+        var stopped = await Record.ExceptionAsync(() => worker.WaitAsync(timeout.Token));
+        Assert.IsAssignableFrom<OperationCanceledException>(stopped);
+        Assert.False(timeout.IsCancellationRequested);
+    }
+
+    /// <summary>
+    ///     Admits the session, then hands the broker pump one frame that the transport delivered
+    ///     as teardown began: the receive ignores cancellation and completes only on Abort.
+    /// </summary>
+    private sealed class TeardownFrameBroker(
+        PrivateAccessFrameKind heldKind
+    ) : WebSocket
+    {
+        private readonly TaskCompletionSource<byte[]> challenge =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource pumpReceiving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int receives;
+
+        public Task PumpReceiving => pumpReceiving.Task;
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override WebSocketState State => aborted.Task.IsCompleted ? WebSocketState.Aborted : WebSocketState.Open;
+        public override string? SubProtocol => null;
+
+        public override void Abort() => aborted.TrySetResult();
+
+        public override Task CloseAsync(
+            WebSocketCloseStatus closeStatus,
+            string? statusDescription,
+            CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override Task CloseOutputAsync(
+            WebSocketCloseStatus closeStatus,
+            string? statusDescription,
+            CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override void Dispose() => Abort();
+
+        public override Task SendAsync(
+            ArraySegment<byte> buffer,
+            WebSocketMessageType messageType,
+            bool endOfMessage,
+            CancellationToken cancellationToken)
+        {
+            if (aborted.Task.IsCompleted)
+                throw new WebSocketException(WebSocketError.InvalidState);
+            if (buffer[0] == (byte)PrivateAccessFrameKind.LeaseChallenge)
+                challenge.TrySetResult(buffer.ToArray());
+            return Task.CompletedTask;
+        }
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(
+            ArraySegment<byte> buffer,
+            CancellationToken cancellationToken)
+        {
+            switch (Interlocked.Increment(ref receives))
+            {
+                case 1:
+                    var sent = await challenge.Task.WaitAsync(cancellationToken);
+                    sent.AsSpan().CopyTo(buffer.AsSpan());
+                    buffer[0] = (byte)PrivateAccessFrameKind.LeaseAccepted;
+                    return new WebSocketReceiveResult(sent.Length, WebSocketMessageType.Binary, true);
+                case 2:
+                    pumpReceiving.TrySetResult();
+                    await aborted.Task;
+                    buffer[0] = (byte)heldKind;
+                    if (heldKind == PrivateAccessFrameKind.Data)
+                    {
+                        buffer[1] = 42;
+                        return new WebSocketReceiveResult(2, WebSocketMessageType.Binary, true);
+                    }
+
+                    return new WebSocketReceiveResult(1, WebSocketMessageType.Binary, true);
+                default:
+                    throw new WebSocketException(WebSocketError.InvalidState);
+            }
+        }
+    }
+
     private sealed class WebSocketPair(
         TcpClient workerClient,
         TcpClient brokerClient,

@@ -57,10 +57,12 @@ public sealed class PrivateAccessTcpRelay(
         finally
         {
             await lifetime.CancelAsync();
-            backend.Dispose();
             broker.Abort();
+            // A pump may still be handling a frame it received before cancellation;
+            // drain both before the backend client they write to is disposed.
             await ObserveAsync(fromBackend);
             await ObserveAsync(fromBroker);
+            backend.Dispose();
             await ObserveAsync(renewal);
             await ObserveAsync(watchdog);
         }
