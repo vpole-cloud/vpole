@@ -40,7 +40,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/postgres/",
                 new
                 {
-                    name = "before-recovery", groupId = group, version = 17, instances = 1, storage = 1, password,
+                    name = "before-recovery", resourceGroupId = group, version = 17, instances = 1, storage = 1, password,
                     storageProfileId = profiles.ProfileId, placement = new { deploymentTargetId = profiles.TargetId },
                 },
                 ct);

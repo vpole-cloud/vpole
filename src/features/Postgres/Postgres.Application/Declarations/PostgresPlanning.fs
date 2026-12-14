@@ -149,7 +149,7 @@ type PostgresPlanningReader
 
     let readScope (input: PostgresPlanningInput) =
         task {
-            let! groupId = accepted input "ResourceGroup" input.Spec.ResourceGroup
+            let! resourceGroupId = accepted input "ResourceGroup" input.Spec.ResourceGroup
 
             let! scopeId =
                 if isNull input.Spec.Placement.IsolationScope then
@@ -157,14 +157,14 @@ type PostgresPlanningReader
                 else
                     accepted input "IsolationScope" input.Spec.Placement.IsolationScope
 
-            if isNull groupId then
+            if isNull resourceGroupId then
                 return PostgresPlanning.rejected PostgresDeclarationError.ResourceGroupUnavailable
             elif not (isNull input.Spec.Placement.IsolationScope) && isNull scopeId then
                 return PostgresPlanning.rejected PostgresDeclarationError.IsolationScopeUnavailable
             else
                 let! loaded =
                     loadScope.Invoke(
-                        IsolationScopePlanningRequest(input.TenantId, groupId, scopeId),
+                        IsolationScopePlanningRequest(input.TenantId, resourceGroupId, scopeId),
                         input.Session,
                         input.CancellationToken
                     )
@@ -313,7 +313,7 @@ type PostgresPlanningReader
             | Some _, None -> return PostgresPlanning.rejected PostgresDeclarationError.PlacementUnavailable
             | Some resource, Some placed when
                 placed.Items.Count <> 1
-                || placed.Items[0].ResourceGroupId <> resource.GroupId
+                || placed.Items[0].ResourceGroupId <> resource.ResourceGroupId
                 || placed.Items[0].State = ResourceDeploymentPlanningState.Deleting
                 || isNull placed.Items[0].Storage
                 ->
@@ -348,7 +348,7 @@ type PostgresPlanningReader
                         || bootstrap.SourceKey <> input.Spec.BootstrapPassword.Key
 
                 let changed =
-                    current.GroupId <> data.Catalog.Scope.ResourceGroupId
+                    current.ResourceGroupId <> data.Catalog.Scope.ResourceGroupId
                     || placement.IsolationScopeId <> data.Catalog.Scope.IsolationScopeId
                     || placement.DeploymentTargetId <> data.Catalog.Target.Target.Id
                     || current.Spec.Version <> input.Spec.Version
@@ -392,7 +392,7 @@ type PostgresPlanningReader
                 loadCredentials.Invoke(
                     ConsumerSecretPlanningRequest(
                         current.TenantId,
-                        current.GroupId,
+                        current.ResourceGroupId,
                         data.Catalog.Scope.IsolationScopeId,
                         PostgresResourceDeployment.ResourceType,
                         current.Id,
@@ -424,7 +424,7 @@ type PostgresPlanningReader
                         ReadManagedSecretAdoptionRequest(
                             current.TenantId,
                             PostgresManagedSecret.owner current.Id,
-                            current.GroupId,
+                            current.ResourceGroupId,
                             data.Catalog.Scope.IsolationScopeId,
                             ManagedSecretIdentityExpectation(PostgresManagedSecret.usernameKey, PostgresManagedSecret.administrator)
                         ),
@@ -447,7 +447,7 @@ type PostgresPlanningReader
                         { Cluster = current
                           Placement =
                             BootstrapSecretPlacement(
-                                current.GroupId,
+                                current.ResourceGroupId,
                                 data.Catalog.Scope.IsolationScopeId,
                                 placements.Items[0].DeploymentId
                             )

@@ -14,13 +14,13 @@ open Pole.Features.Postgres.Events
 open Pole.Features.ResourceDeployments.Events
 
 type NotifyPostgresChangedConsumer(publish: PublishRealtimeChange) =
-    let notify (core: EventCore) resourceId groupId (revision: int64) (generation: Nullable<int64>) ct =
+    let notify (core: EventCore) resourceId resourceGroupId (revision: int64) (generation: Nullable<int64>) ct =
         publish.Invoke(
-            RealtimeChange("postgres", core.TenantId, resourceId, groupId, Nullable revision, generation),
+            RealtimeChange("postgres", core.TenantId, resourceId, resourceGroupId, Nullable revision, generation),
             ct
         )
 
-    let deployment core resourceType resourceId groupId revision (generation: int64) ct =
+    let deployment core resourceType resourceId resourceGroupId revision (generation: int64) ct =
         if
             not (isNull resourceType)
             && resourceType <> PostgresResourceDeployment.ResourceType.Value
@@ -28,16 +28,16 @@ type NotifyPostgresChangedConsumer(publish: PublishRealtimeChange) =
             Task.CompletedTask
         else
             // Historical requests have no provider identity; invalidate authorized reads broadly.
-            notify core (if isNull resourceType then null else resourceId) groupId revision (Nullable generation) ct
+            notify core (if isNull resourceType then null else resourceId) resourceGroupId revision (Nullable generation) ct
 
     member _.HandleAsync(message: PostgresClusterCreatedEvent, ct: CancellationToken) =
-        notify message.EventCore message.ClusterId message.GroupId message.ResourceRevision (Nullable()) ct
+        notify message.EventCore message.ClusterId message.ResourceGroupId message.ResourceRevision (Nullable()) ct
 
     member _.HandleAsync(message: PostgresClusterUpdatedEvent, ct: CancellationToken) =
-        notify message.EventCore message.ClusterId message.GroupId message.ResourceRevision (Nullable()) ct
+        notify message.EventCore message.ClusterId message.ResourceGroupId message.ResourceRevision (Nullable()) ct
 
     member _.HandleAsync(message: PostgresClusterDeletedEvent, ct: CancellationToken) =
-        notify message.EventCore message.ClusterId message.GroupId message.ResourceRevision (Nullable()) ct
+        notify message.EventCore message.ClusterId message.ResourceGroupId message.ResourceRevision (Nullable()) ct
 
     member _.HandleAsync(message: ResourceDeploymentReconciliationRequestedEvent, ct: CancellationToken) =
         deployment

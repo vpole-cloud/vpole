@@ -86,7 +86,7 @@ type PostgresDeclarationExecution
                     registrar.RegisterAsync(
                         RegisterResourceRequest(
                             resource.TenantId,
-                            resource.GroupId,
+                            resource.ResourceGroupId,
                             ResourceRegistrationDescriptor(
                                 PostgresResourceDeployment.ResourceType,
                                 resource.Id,
@@ -159,7 +159,7 @@ type PostgresDeclarationExecution
                         { Cluster = current
                           Placement =
                             BootstrapSecretPlacement(
-                                current.GroupId,
+                                current.ResourceGroupId,
                                 input.Dependencies.Catalog.Scope.IsolationScopeId,
                                 placement.DeploymentId
                             )

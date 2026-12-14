@@ -27,7 +27,7 @@ const registry = createAppRegistry([
 const initial: PostgresCluster = {
   id: 'database',
   name: 'orders',
-  groupId: 'group',
+  resourceGroupId: 'group',
   revision: 1,
   lifecycle: 'Active',
   spec: {

@@ -23,7 +23,7 @@ module PostgresPersistenceGuards =
             nullArg "cluster"
 
         identity cluster.TenantId cluster.Id
-        ensureObjectId "cluster.GroupId" cluster.GroupId
+        ensureObjectId "cluster.ResourceGroupId" cluster.ResourceGroupId
         ensureObjectId "cluster.Spec.StorageProfileId" cluster.Spec.StorageProfileId
 
         if String.IsNullOrWhiteSpace cluster.Name then
@@ -77,7 +77,7 @@ module PostgresPersistenceGuards =
             invalidOp "A PostgreSQL cluster replacement must preserve tenant, resource identity, and immutable name."
 
         if
-            current.GroupId <> replacement.GroupId
+            current.ResourceGroupId <> replacement.ResourceGroupId
             || bootstrapIdentity current.Spec.Bootstrap <> bootstrapIdentity replacement.Spec.Bootstrap
             || current.Spec.Version <> replacement.Spec.Version
             || current.Spec.StorageProfileId <> replacement.Spec.StorageProfileId

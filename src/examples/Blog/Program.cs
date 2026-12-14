@@ -169,7 +169,7 @@ namespace Blog
                 new
                 {
                     Name = name,
-                    GroupId = resourceGroupId,
+                    ResourceGroupId = resourceGroupId,
                     Version = 17,
                     Instances = 1,
                     Storage = 10,
@@ -257,7 +257,7 @@ namespace Blog
         private sealed record PostgresClusterResponse(
             string Id,
             string Name,
-            string GroupId
+            string ResourceGroupId
         );
 
         private sealed record PaginatedResponse<T>(

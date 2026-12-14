@@ -94,7 +94,7 @@ public sealed class PostgresFeatureHostTests(
         var invalidBody = await invalid.Content.ReadAsStringAsync();
         Assert.True(invalidBody.StartsWith("{"), invalidBody);
         using var problem = JsonDocument.Parse(invalidBody);
-        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.GroupId", out _));
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.ResourceGroupId", out _));
         var store = new PostgresTestStore(fixture.Client, fixture.Database);
         await store.StorageProfiles.InsertOneAsync(PostgresTestData.SeedStorageProfile());
         await fixture.Database

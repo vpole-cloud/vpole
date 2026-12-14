@@ -41,7 +41,7 @@ public sealed class PostgresObservationTests
         var deploymentId = ObjectId.GenerateNewId().ToString();
         var identity = new WorkloadIdentityLabels(
             cluster.TenantId,
-            cluster.GroupId,
+            cluster.ResourceGroupId,
             "scope",
             "cell",
             targetId,
@@ -120,7 +120,7 @@ public sealed class PostgresObservationTests
             cluster.TenantId,
             PostgresResourceDeployment.ResourceType,
             cluster.Id,
-            cluster.GroupId,
+            cluster.ResourceGroupId,
             "scope",
             "cell",
             1,

@@ -37,14 +37,14 @@ public sealed class ManagedRegistrationLifecycleTests(
             .Find(item => item.TenantId == Data.TenantId && item.Management is ProviderManagedSecret)
             .SingleAsync();
         var registrations = await DbContext.ResourceRegistrations
-            .Find(item => item.ResourceGroupId == postgres.GroupId)
+            .Find(item => item.ResourceGroupId == postgres.ResourceGroupId)
             .ToListAsync();
         var credentialRegistration = registrations.Single(item => item.ResourceId == credential.Id);
         var ownerRegistration = registrations.Single(item => item.ResourceId == postgres.Id);
         var (owner, preview) = await PreviewManagedGroupRemovalAsync();
         Assert.DoesNotContain(preview.Operations, item => item.Resource.ResourceId == credential.Id);
         var mapped = preview.DependencySets
-            .Single(item => item.Owner == "ResourceGroups" && item.Target.ResourceId == postgres.GroupId)
+            .Single(item => item.Owner == "ResourceGroups" && item.Target.ResourceId == postgres.ResourceGroupId)
             .Dependencies
             .Where(item => item.Dependent.ResourceId == postgres.Id)
             .ToArray();
@@ -88,7 +88,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                 claim,
                 [],
                 now.AddSeconds(1)));
-        var before = await DbContext.ResourceGroups.Find(item => item.Id == postgres.GroupId).SingleAsync();
+        var before = await DbContext.ResourceGroups.Find(item => item.Id == postgres.ResourceGroupId).SingleAsync();
         if (scenario == "rollback")
         {
             using var failing = TestServiceProviderFactory.Create(
@@ -102,7 +102,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                 .Invoke(postgres.TenantId, postgres.Id, default));
             Assert.Equal(
                 before.RegistrationFence,
-                (await DbContext.ResourceGroups.Find(item => item.Id == postgres.GroupId).SingleAsync())
+                (await DbContext.ResourceGroups.Find(item => item.Id == postgres.ResourceGroupId).SingleAsync())
                 .RegistrationFence);
             Assert.True(await Secrets.Find(item => item.Id == credential.Id).AnyAsync());
             Assert.Equal(
@@ -118,7 +118,7 @@ public sealed class ManagedRegistrationLifecycleTests(
 
         if (scenario == "external")
             await DbContext.ResourceGroups.UpdateOneAsync(
-                item => item.Id == postgres.GroupId,
+                item => item.Id == postgres.ResourceGroupId,
                 Builders<ResourceGroup>.Update.Inc(item => item.RegistrationFence, 1));
 
         Assert.IsType<PostgresOutcome<Unit, PostgresClusterDeletionFinalizationError>.PostgresSuccess>(
@@ -140,7 +140,7 @@ public sealed class ManagedRegistrationLifecycleTests(
         var transitions = proofs.SelectMany(item => item.Transitions).OrderBy(item => item.Before).ToArray();
         Assert.Equal(2, transitions.Length);
         Assert.Equal(transitions[0].After, transitions[1].Before);
-        Assert.All(transitions, item => Assert.Equal($"ResourceGroupFence/{postgres.GroupId}", item.DocumentId));
+        Assert.All(transitions, item => Assert.Equal($"ResourceGroupFence/{postgres.ResourceGroupId}", item.DocumentId));
         Assert.False(await Secrets.Find(item => item.Id == credential.Id).AnyAsync());
         var pending = (await Services.GetRequiredService<GitRepositorySources>()
             .RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
@@ -151,7 +151,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                 .RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
             Assert.Equal(GitRunCompletion.Blocked, Assert.IsType<GitRunFinished>(blocked.State).Completion);
             Assert.Contains(blocked.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
-            Assert.True(await DbContext.ResourceGroups.Find(item => item.Id == postgres.GroupId).AnyAsync());
+            Assert.True(await DbContext.ResourceGroups.Find(item => item.Id == postgres.ResourceGroupId).AnyAsync());
             return;
         }
 
@@ -160,11 +160,11 @@ public sealed class ManagedRegistrationLifecycleTests(
             .RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
         Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(complete.State).Completion);
         Assert.Equal(0, await Inventory.CountDocumentsAsync(item => item.SourceId == owner.Id));
-        Assert.False(await DbContext.ResourceGroups.Find(item => item.Id == postgres.GroupId).AnyAsync());
+        Assert.False(await DbContext.ResourceGroups.Find(item => item.Id == postgres.ResourceGroupId).AnyAsync());
         Assert.Equal(
             0,
             await DbContext.ResourceRegistrations.CountDocumentsAsync(item =>
-                item.ResourceGroupId == postgres.GroupId));
+                item.ResourceGroupId == postgres.ResourceGroupId));
     }
 
     [Theory]
@@ -221,7 +221,7 @@ public sealed class ManagedRegistrationLifecycleTests(
         }
         else if (scenario == "user-secret")
         {
-            await InsertUnreviewedUserSecretAsync(postgres.TenantId, postgres.GroupId, credential.IsolationScopeId);
+            await InsertUnreviewedUserSecretAsync(postgres.TenantId, postgres.ResourceGroupId, credential.IsolationScopeId);
         }
         else
         {
@@ -243,7 +243,7 @@ public sealed class ManagedRegistrationLifecycleTests(
             await DbContext.ResourceRegistrations.InsertOneAsync(
                 ResourceRegistrationFactory.Create(
                     postgres.TenantId,
-                    postgres.GroupId,
+                    postgres.ResourceGroupId,
                     ResourceTypeId.Create("plugin/unknown"),
                     postgres.Id,
                     "unknown",
@@ -289,7 +289,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                 item => item.ResourceId == credential.Id,
                 Builders<ResourceRegistration>.Update.Inc(item => item.ReferenceFence, 1));
         else
-            await InsertUnreviewedUserSecretAsync(postgres.TenantId, postgres.GroupId, credential.IsolationScopeId);
+            await InsertUnreviewedUserSecretAsync(postgres.TenantId, postgres.ResourceGroupId, credential.IsolationScopeId);
 
         Assert.IsType<GitPreviewStale>(
             (await Services.GetRequiredService<GitLifecyclePreviews>()

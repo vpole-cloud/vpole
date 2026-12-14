@@ -146,7 +146,7 @@ type MongoClaimPostgresManagedDatabase
                 return changed ()
             else
                 let! secret = createSecret.Invoke(CreateBoundManagedSecretRequest(
-                    credential, cluster.GroupId, participants.Postgres.Items[0].IsolationScopeId,
+                    credential, cluster.ResourceGroupId, participants.Postgres.Items[0].IsolationScopeId,
                     participants.Target.DeploymentId), session, ct)
                 if not (secret.Value :? ManagedSecretMutationSucceeded) then
                     return changed ()

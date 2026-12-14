@@ -50,7 +50,7 @@ public sealed class PostgresNativeObservationKubernetesTests(
         var metadata = new PostgresResourceDeploymentMetadata(Id(), Id(), Id(), targetId, 1);
         var identity = new WorkloadIdentityLabels(
             cluster.TenantId,
-            cluster.GroupId,
+            cluster.ResourceGroupId,
             metadata.IsolationScopeId,
             metadata.RuntimeCellId,
             targetId,
@@ -77,7 +77,7 @@ public sealed class PostgresNativeObservationKubernetesTests(
                 cluster.TenantId,
                 PostgresResourceDeployment.ResourceType,
                 cluster.Id,
-                cluster.GroupId,
+                cluster.ResourceGroupId,
                 metadata.IsolationScopeId,
                 metadata.RuntimeCellId,
                 1,

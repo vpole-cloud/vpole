@@ -9,7 +9,7 @@ export type PostgresReplicationMode = 'Asynchronous' | 'SynchronousHa'
 export interface PostgresCluster {
   id: string
   name: string
-  groupId: string
+  resourceGroupId: string
   revision: number
   lifecycle: 'Prepared' | 'Active' | 'Deleting'
   spec: {
@@ -30,7 +30,7 @@ export interface PostgresCapabilities {
 
 export interface PostgresInput {
   name: string
-  groupId: string
+  resourceGroupId: string
   version: number
   instances: number
   replicationMode: PostgresReplicationMode

@@ -342,7 +342,7 @@ export const postgresCluster = (
 ) => ({
   id,
   name: id,
-  groupId: group.id,
+  resourceGroupId: group.id,
   revision: 1,
   lifecycle: 'Active',
   spec: {

@@ -18,7 +18,7 @@ type PostgresClusterCreatedEvent =
     { EventCore: EventCore
       ClusterId: string
       Name: string
-      GroupId: string
+      ResourceGroupId: string
       ResourceRevision: int64
       Spec: PostgresClusterSpecSnapshot }
 

@@ -20,7 +20,7 @@ module PostgresClusterEvents =
         { EventCore = EventCore.Create(cluster.TenantId)
           ClusterId = cluster.Id
           Name = cluster.Name
-          GroupId = cluster.GroupId
+          ResourceGroupId = cluster.ResourceGroupId
           ResourceRevision = cluster.Revision
           Spec = toSnapshotSpec cluster.Spec }
 
@@ -28,7 +28,7 @@ module PostgresClusterEvents =
         { EventCore = EventCore.Create(cluster.TenantId)
           ClusterId = cluster.Id
           Name = cluster.Name
-          GroupId = cluster.GroupId
+          ResourceGroupId = cluster.ResourceGroupId
           ResourceRevision = cluster.Revision
           Spec = toSnapshotSpec cluster.Spec }
 
@@ -36,7 +36,7 @@ module PostgresClusterEvents =
         { EventCore = EventCore.Create(next.TenantId)
           ClusterId = next.Id
           Name = next.Name
-          GroupId = next.GroupId
+          ResourceGroupId = next.ResourceGroupId
           ResourceRevision = next.Revision
           Changes =
             { Spec = UpdateLog<PostgresClusterSpecSnapshot>.Of(toSnapshotSpec previous.Spec, toSnapshotSpec next.Spec) } }

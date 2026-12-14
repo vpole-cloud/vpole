@@ -17,7 +17,7 @@ type PostgresClusterSpecDto =
 type PostgresClusterDto =
     { Id: string
       Name: string
-      GroupId: string
+      ResourceGroupId: string
       Revision: int64
       Lifecycle: string
       Spec: PostgresClusterSpecDto
@@ -33,7 +33,7 @@ module PostgresClusterDto =
         : PostgresClusterDto =
         { Id = cluster.Id
           Name = cluster.Name
-          GroupId = cluster.GroupId
+          ResourceGroupId = cluster.ResourceGroupId
           Revision = cluster.Revision
           Lifecycle =
             match cluster.Lifecycle with

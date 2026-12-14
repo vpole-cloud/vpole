@@ -14,11 +14,11 @@ module PostgresSearchProjection =
     let SourceType =
         SearchSourceType(ResourceTypeId.Create("pole/postgresql"), "PostgresCluster", 4)
 
-    let snapshot tenantId clusterId name groupId resourceRevision =
+    let snapshot tenantId clusterId name resourceGroupId resourceRevision =
         SearchProjectionSnapshot(
             SearchProjectionIdentity(tenantId, SourceType.ResourceTypeId, clusterId),
             name,
-            groupId,
+            resourceGroupId,
             null,
             [| SearchProjectionField(SearchProjectionFieldType.SourceId, clusterId)
                SearchProjectionField(SearchProjectionFieldType.Name, name) |],
@@ -33,7 +33,7 @@ type AddPostgresClusterToSearchOnPostgresClusterCreatedConsumer(createSearchProj
                 event.EventCore.TenantId
                 event.ClusterId
                 event.Name
-                event.GroupId
+                event.ResourceGroupId
                 event.ResourceRevision,
             cancellationToken
         )
@@ -50,7 +50,7 @@ type UpdatePostgresClusterInSearchOnPostgresClusterUpdatedConsumer(updateSearchP
                 event.EventCore.TenantId
                 event.ClusterId
                 event.Name
-                event.GroupId
+                event.ResourceGroupId
                 event.ResourceRevision,
             cancellationToken
         )

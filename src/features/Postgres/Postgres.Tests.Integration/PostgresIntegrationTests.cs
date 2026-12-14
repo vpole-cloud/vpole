@@ -70,7 +70,7 @@ public sealed class PostgresIntegrationTests(
 
         var response = result.AssertCreated();
         var savedCluster = await DbContext.Postgres.Find(cluster => cluster.Id == response.Id).SingleAsync();
-        Assert.Equal(resourceGroup.Id, savedCluster.GroupId);
+        Assert.Equal(resourceGroup.Id, savedCluster.ResourceGroupId);
         Assert.Equal(17, savedCluster.Spec.Version);
         Assert.Equal(PostgresTestData.DefaultStorageProfileId, savedCluster.Spec.StorageProfileId);
         Assert.Equal(1, savedCluster.Revision);
@@ -173,7 +173,7 @@ public sealed class PostgresIntegrationTests(
             current.Id,
             current.TenantId,
             "renamed",
-            current.GroupId,
+            current.ResourceGroupId,
             current.Spec,
             current.Revision,
             current.Lifecycle,
@@ -269,7 +269,7 @@ public sealed class PostgresIntegrationTests(
             new CreatePostgresClusterRequest(
                 new CreatePostgresClusterRequestBody(
                     body.Name,
-                    body.GroupId,
+                    body.ResourceGroupId,
                     body.Version,
                     FSharpOption<int>.Some(3),
                     body.Storage,
@@ -670,7 +670,7 @@ public sealed class PostgresIntegrationTests(
         }
         // MarkAppliedAsync dates the placement ahead of the clock, so deletion is checked on a second cluster.
         var deleted = await Mediator.Send(
-            PostgresTestData.CreatePostgresClusterRequest(cluster.GroupId, "postgres-deleted"));
+            PostgresTestData.CreatePostgresClusterRequest(cluster.ResourceGroupId, "postgres-deleted"));
         var deletedId = deleted.AssertCreated().Id;
         _ = (await Mediator.Send(
                 new DeletePostgresClusterRequest(deletedId, PostgresTestData.TenantId, PostgresTestData.User)))
@@ -708,7 +708,7 @@ public sealed class PostgresIntegrationTests(
                     new UserAuditActorRecord(PostgresTestData.User.UserId, PostgresTestData.User.Email),
                     record.Actor);
                 Assert.Equal(
-                    new AuditSubjectRecord("pole/postgresql", cluster.Id, cluster.Name, cluster.GroupId),
+                    new AuditSubjectRecord("pole/postgresql", cluster.Id, cluster.Name, cluster.ResourceGroupId),
                     Assert.Single(record.Subjects));
             });
         Assert.Contains(new AuditChangeRecord("instances", new AuditChangeValuesRecord(null, "1")), records[0].Changes);
