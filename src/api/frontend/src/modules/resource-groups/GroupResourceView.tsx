@@ -187,7 +187,7 @@ export function GroupResourceView({
               title={
                 group.gitOps
                   ? 'Edit this configuration in Git.'
-                  : 'Tenant viewer access is read-only.'
+                  : 'Your access does not allow changing this.'
               }
             />
           ))}

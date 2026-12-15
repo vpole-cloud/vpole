@@ -12,7 +12,7 @@ import { auditPermissions } from './permissions'
 
 const actorKinds: readonly AuditActorKind[] = ['User', 'Credential', 'Automation', 'System']
 
-/** Tenant-wide audit history for Admins and Owners, including deleted resources until records expire. */
+/** Tenant-wide audit history for readers with `pole/audit.tenant.read`, including deleted resources until records expire. */
 export function ActivityView() {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
@@ -21,7 +21,7 @@ export function ActivityView() {
       <section className="panel">
         <h1>Activity</h1>
         <EmptyState title="Activity unavailable">
-          Tenant activity is available to tenant Admins and Owners.
+          Your access does not include tenant activity.
         </EmptyState>
       </section>
     )
@@ -49,7 +49,7 @@ function TenantActivity({ administratorRecords }: { administratorRecords: boolea
         label="Tenant activity"
         queryKey={['tenant', administratorRecords, filter]}
         load={(after, signal) => client.tenant(filter, after, signal)}
-        deniedMessage="Tenant activity is available to tenant Admins and Owners."
+        deniedMessage="Your access does not include tenant activity."
         emptyMessage="No accepted changes match these filters."
       />
     </section>

@@ -408,7 +408,7 @@ it('viewer access cannot mutate or start configuration drafts', async () => {
   expect(button('Create network access')).toBeUndefined()
   expect(button('Add Secret reference')).toBeUndefined()
   expect(button('Disconnect network access')).toBeUndefined()
-  expect(container.textContent).toContain('Tenant viewer access is read-only')
+  expect(container.textContent).toContain('Your access does not allow changing this')
 })
 it('retains usable provider fields when another connection provider is unavailable', async () => {
   connectionItems = [

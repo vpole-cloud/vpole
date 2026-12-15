@@ -185,7 +185,7 @@ export function WebServicesView() {
               }}
             />
           ) : (
-            <EmptyState title="Tenant viewer access is read-only." />
+            <EmptyState title="Your access does not allow changing this." />
           )}
         </TabPanel>
       )}

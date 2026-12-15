@@ -126,7 +126,7 @@ export function WebServiceDomains({
             before attaching a hostname.
           </Notice>
         )}
-        {!canWrite && <Notice>Tenant viewer access is read-only.</Notice>}
+        {!canWrite && <Notice>Your access does not allow changing this.</Notice>}
         {[zones.error, targets.error].filter(Boolean).map((error, index) => (
           <Notice key={index} tone="error">
             {error}

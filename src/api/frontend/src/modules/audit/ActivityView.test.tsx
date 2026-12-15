@@ -130,7 +130,7 @@ it.each(['Member', 'Viewer'] as const)('hides tenant activity from %s', async (r
   await render(role)
   expect(navLabels()).not.toContain('Activity')
   expect(text()).not.toContain('Deletion requested')
-  expect(text()).toContain('Tenant activity is available to tenant Admins and Owners.')
+  expect(text()).toContain('Your access does not include tenant activity.')
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
@@ -196,5 +196,5 @@ it('shows a refusal when the server denies the tenant view', async () => {
   denied = true
   await render('Owner')
   expect(text()).toContain('Activity unavailable')
-  expect(text()).toContain('Admins and Owners')
+  expect(text()).toContain('Your access does not include tenant activity.')
 })

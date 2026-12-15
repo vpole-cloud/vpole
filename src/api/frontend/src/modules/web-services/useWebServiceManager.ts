@@ -110,7 +110,7 @@ export function useWebServicesManager({
   )
 
   const submit = async <T>(action: () => Promise<T>, fallback: string, permitted = canWrite) => {
-    if (!permitted) throw new Error('Tenant viewer access is read-only.')
+    if (!permitted) throw new Error('Your access does not allow changing this.')
     try {
       const accepted = await mutation.run(
         async () => {

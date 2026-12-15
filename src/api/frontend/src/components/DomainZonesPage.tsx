@@ -152,7 +152,7 @@ export function DomainZonesPage({
               </div>
             </form>
           ) : (
-            <div className="empty-state">Tenant viewer access is read-only.</div>
+            <div className="empty-state">Your access does not allow changing this.</div>
           )}
         </section>
       </div>

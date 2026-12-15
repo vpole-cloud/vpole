@@ -367,7 +367,7 @@ export function WebServiceResourceView({
                   ? 'Edit this configuration in Git.'
                   : service.spec.image === null
                     ? 'Configuration changes become available after the first artifact.'
-                    : 'Tenant viewer access is read-only.'
+                    : 'Your access does not allow changing this.'
               }
             />
           ))}

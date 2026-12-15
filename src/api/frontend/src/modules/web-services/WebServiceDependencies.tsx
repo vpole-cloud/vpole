@@ -1179,7 +1179,7 @@ function DependencyConfiguration({
       </p>
       {!rows.length && <EmptyState title="No dependency references configured." />}
       {!canWrite ? (
-        <p>Tenant viewer access is read-only.</p>
+        <p>Your access does not allow changing this.</p>
       ) : (
         <form
           className="database-form"
