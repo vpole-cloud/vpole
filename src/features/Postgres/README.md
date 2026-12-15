@@ -1,6 +1,6 @@
 # PostgreSQL clusters
 
-The PostgreSQL provider exposes tenant-scoped CRUD, administrator credential and rotation endpoints.
+The PostgreSQL provider exposes resource-group-scoped CRUD, administrator credential and rotation endpoints.
 `GET /api/v1/postgres/supported-versions` returns the supported version range.
 
 `Postgres.Tests`
@@ -10,6 +10,32 @@ Kubernetes observation checks. `Postgres.Tests.Integration` owns Mongo and HTTP/
 the reusable lab described in `docs/testing.md`.
 
 Pole provisions each logical PostgreSQL cluster through CloudNativePG.
+
+## Resource-group read scope
+
+PostgreSQL follows the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope)
+of the WebServices reference slice. A cluster's group never changes; the persistence guards reject a
+replacement that moves it.
+
+- `GET /` declares `ITenantReadScopedOperation`. `PostgresClusterListQuery` takes `ReadScopeFor(request)`,
+  and items and `TotalCount` use one `ForReadScope` filter ordered by the tenant-unique name. The list has
+  no group filter.
+- `GET /managed-database-candidates` also declares `ITenantReadScopedOperation` and offers only clusters in
+  the scope. `GET /supported-versions` returns settings and declares the read scope too; any group with
+  `pole/postgres.read` suffices.
+- Reads, updates, deletes and the credential endpoints declare `ITenantResourceOperation<PostgresCluster>`.
+  `PostgresClusterGroupLocator` answers 404 `postgres.not-found` outside the scope; a role without the
+  permission in the cluster's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
+- `AddPostgresAuthorization` registers the permission set and the locator, also under the resource type
+  `pole/postgresql` so other features can target a cluster by type. Reconciliation, backups, GitOps,
+  search and realtime paths stay tenant-scoped.
+
+The pages use `UX_Postgres_Tenant_Name`. No group index was added: measured with 20 tenants of 1,000
+clusters in 20 groups, an all-groups page reads 40 keys and 20 documents and its count is a covered count
+scan. A selected scope reads the tenant's 1,000 index entries and documents for its count. Selected scopes
+exist only in tests until resource-group memberships (#141); a `TenantId`/`ResourceGroupId`/`Name` index
+would reduce that count to the selected groups' keys. `PostgresReadScopeContractTests` applies the shared
+API contract.
 
 ## Backup and recovery
 

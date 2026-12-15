@@ -5,6 +5,7 @@ namespace Pole.Features.Postgres.Application.Mongo
 
 open MongoDB.Driver
 open Pole.Database
+open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Domain
 
 [<RequireQualifiedAccess>]
@@ -15,6 +16,10 @@ module PostgresFilters =
 
     let byId tenantId clusterId : FilterDefinition<PostgresCluster> =
         clusters.And(visibleToTenant tenantId, clusters.Eq((fun (cluster: PostgresCluster) -> cluster.Id), clusterId))
+
+    /// A cluster the caller can see: within the read scope's tenant and groups.
+    let visibleById (scope: TenantReadScope) clusterId : FilterDefinition<PostgresCluster> =
+        clusters.And(clusters.ForReadScope scope, clusters.Eq((fun (cluster: PostgresCluster) -> cluster.Id), clusterId))
 
     let byIds
         tenantId
@@ -53,15 +58,16 @@ module PostgresFilters =
                 candidate.Lifecycle)
         )
 
-    let synchronousHa tenantId =
+    /// Synchronous high-availability clusters the caller can see, as managed-database candidates.
+    let synchronousHa (scope: TenantReadScope) =
         clusters.And(
-            visibleToTenant tenantId,
+            clusters.ForReadScope scope,
             clusters.Eq((fun (item: PostgresCluster) -> item.Spec.ReplicationMode), PostgresReplicationMode.SynchronousHa),
             clusters.Gte((fun (item: PostgresCluster) -> item.Spec.Instances), 3),
             clusters.OfType<PostgresClusterLifecycle, ActivePostgresClusterLifecycle>(fun item -> item.Lifecycle),
             clusters.Not(clusters.OfType<PostgresProvisioningState, PreparedPostgresProvisioning>(fun item -> item.Provisioning)))
 
-    let forList tenantId : FilterDefinition<PostgresCluster> = visibleToTenant tenantId
+    let forList (scope: TenantReadScope) : FilterDefinition<PostgresCluster> = clusters.ForReadScope scope
 
 
 [<RequireQualifiedAccess>]

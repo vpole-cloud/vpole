@@ -70,6 +70,9 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     /// <summary>A valid creation request in the group.</summary>
     protected abstract GuardedAction Create(string resourceGroupId);
 
+    /// <summary>Whether the list accepts a <c>resourceGroupId</c> filter that narrows the scope.</summary>
+    protected virtual bool ListFiltersByResourceGroup => true;
+
     protected override void ConfigureTestServices(IServiceCollection services) => GroupAccess.ReplaceIn(services);
 
     public override async Task InitializeAsync()
@@ -131,6 +134,8 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     [Fact]
     public async Task A_group_filter_narrows_the_scope_and_never_reaches_a_hidden_group()
     {
+        if (!ListFiltersByResourceGroup)
+            return;
         GroupAccess.Select(Data.TenantId, VisibleA.Id, visibleC.Id);
 
         var narrowed = await ReadAllPagesAsync(visibleC.Id, PerGroup);

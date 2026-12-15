@@ -104,7 +104,6 @@ public static class OperationAccess
     {
         "Pole.Features.Audit.Application",
         "Pole.Features.Backups.Application",
-        "Pole.Features.Postgres.Application",
         "Pole.Features.PrivateAccess.Application",
         "Pole.Features.ResourceConnections.Application",
         "Pole.Features.ResourceDeployments.Application",

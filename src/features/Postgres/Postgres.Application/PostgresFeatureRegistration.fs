@@ -13,6 +13,7 @@ open Pole.Features.Postgres.Application.Backups
 open Pole.ASP.Helpers
 open Pole.Database
 open Pole.Features.Postgres.Application.Common
+open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Postgres.Application.Endpoints
 open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Application.Kubernetes
@@ -31,9 +32,20 @@ open Hangfire
 
 [<AbstractClass; Sealed>]
 type PostgresFeatureRegistration =
+    /// The feature's permissions and how the Mediator finds the group of a targeted cluster, also by its resource
+    /// type for a backup policy that names the cluster as its source.
+    [<System.Runtime.CompilerServices.Extension>]
+    static member AddPostgresAuthorization(services: IServiceCollection) =
+        services
+            .AddTenantPermissions(PostgresPermissions.Set)
+            .AddResourceGroupLocator<PostgresCluster, PostgresClusterGroupLocator>(
+                PostgresClusterGroupLocator.NotFound,
+                PostgresClusterGroupLocator.Named
+            )
+
     [<System.Runtime.CompilerServices.Extension>]
     static member AddPostgresFeature(services: IServiceCollection, configuration: IConfiguration) =
-        services.AddTenantPermissions(PostgresPermissions.Set) |> ignore
+        PostgresFeatureRegistration.AddPostgresAuthorization(services) |> ignore
         services.AddSingleton(PostgresAudit.Actions) |> ignore
         services.AddSingleton(RealtimeTopic("postgres", RealtimeScope.Tenant)) |> ignore
 

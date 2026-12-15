@@ -26,16 +26,17 @@ type GetPostgresManagedDatabaseCandidatesRequest =
       [<FromTenantHeader>] TenantId: string }
     interface IMediatorRequest<GetPostgresManagedDatabaseCandidatesOutcome>
     interface ITenantOperation with member this.TenantId = this.TenantId
+    interface ITenantReadScopedOperation
 
 type GetPostgresManagedDatabaseCandidatesValidator() as this =
     inherit AbstractValidator<GetPostgresManagedDatabaseCandidatesRequest>()
     do this.RuleFor(_.DeploymentTargetId).MongoObjectId("Deployment target ID") |> ignore
 
-type GetPostgresManagedDatabaseCandidatesHandler(read: ReadPostgresManagedDatabaseCandidates) =
+type GetPostgresManagedDatabaseCandidatesHandler(read: ReadPostgresManagedDatabaseCandidates, permissions: ITenantPermissionEvaluator) =
     interface IMediatorOutcomeHandler<GetPostgresManagedDatabaseCandidatesRequest, GetPostgresManagedDatabaseCandidatesOutcome> with
         member _.HandleAsync(request, ct) =
             task {
-                let! candidates = read.Invoke(request.TenantId, request.DeploymentTargetId, ct)
+                let! candidates = read.Invoke(permissions.ReadScopeFor(request), request.DeploymentTargetId, ct)
                 return ManagedDatabaseCandidates candidates
             }
 

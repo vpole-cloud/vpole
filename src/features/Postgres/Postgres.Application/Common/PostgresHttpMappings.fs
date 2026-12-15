@@ -25,6 +25,19 @@ module PostgresHttpMappings =
         extensions.Add("clusterId", clusterId)
         HttpProblem(int status, PoleProblemTypeId.FromCode(code), title, code, extensions = extensions)
 
+    /// The same 404 the Mediator returns for a cluster outside the caller's read scope.
+    let private notFound clusterId =
+        let problem = PostgresClusterGroupLocator.NotFound
+        let extensions = Dictionary<string, obj>()
+        extensions.Add(problem.ResourceIdName, clusterId)
+        HttpProblem(
+            int HttpStatusCode.NotFound,
+            PoleProblemTypeId.FromCode(problem.Code),
+            problem.Title,
+            problem.Code,
+            extensions = extensions
+        )
+
     let private mapCreateState (error: CreatePostgresClusterStateError) =
         match error with
         | PostgresClusterRestoreTargetAlreadyCreated ->
@@ -54,7 +67,7 @@ module PostgresHttpMappings =
                 "Synchronous HA PostgreSQL requires at least three instances"
                 clusterId
         | PostgresClusterUpdateNotFound clusterId ->
-            problem HttpStatusCode.NotFound "postgres.not-found" "PostgreSQL cluster not found" clusterId
+            notFound clusterId
         | PostgresClusterUpdateUnavailable clusterId ->
             problem
                 HttpStatusCode.Conflict
@@ -71,7 +84,7 @@ module PostgresHttpMappings =
     let private mapPasswordState (error: UpdatePostgresClusterPasswordStateError) =
         match error with
         | PostgresClusterPasswordNotFound clusterId ->
-            problem HttpStatusCode.NotFound "postgres.not-found" "PostgreSQL cluster not found" clusterId
+            notFound clusterId
         | PostgresClusterPasswordRotationUnavailable clusterId ->
             problem
                 HttpStatusCode.Conflict
@@ -82,7 +95,7 @@ module PostgresHttpMappings =
     let private mapDeleteState (error: DeletePostgresClusterStateError) =
         match error with
         | PostgresClusterDeletionNotFound clusterId ->
-            problem HttpStatusCode.NotFound "postgres.not-found" "PostgreSQL cluster not found" clusterId
+            notFound clusterId
         | PostgresClusterDeletionResourceDeploymentMissing clusterId ->
             problem
                 HttpStatusCode.Conflict
@@ -93,7 +106,7 @@ module PostgresHttpMappings =
     let private mapGetById (error: GetPostgresClusterByIdError) =
         match error with
         | PostgresClusterNotFound clusterId ->
-            problem HttpStatusCode.NotFound "postgres.not-found" "PostgreSQL cluster not found" clusterId
+            notFound clusterId
         | PostgresClusterDeploymentUnavailable clusterId ->
             problem
                 HttpStatusCode.Conflict
@@ -104,7 +117,7 @@ module PostgresHttpMappings =
     let private mapConnectionStringState (error: GetPostgresClusterConnectionStringStateError) =
         match error with
         | PostgresClusterConnectionStringNotFound clusterId ->
-            problem HttpStatusCode.NotFound "postgres.not-found" "PostgreSQL cluster not found" clusterId
+            notFound clusterId
         | PostgresClusterConnectionStringDeleting clusterId ->
             problem
                 HttpStatusCode.Conflict

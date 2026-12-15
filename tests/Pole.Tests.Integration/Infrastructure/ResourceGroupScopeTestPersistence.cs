@@ -3,7 +3,12 @@
 
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Microsoft.FSharp.Core;
 using Pole.Features.Functions.Domain;
+using Pole.Features.Postgres.Domain;
+using Pole.Features.ResourceDeployments.Domain;
+using Pole.Tests.Integration.ResourceDeployments;
+using Pole.Workloads;
 using Pole.Features.RedisServices.Domain;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -57,5 +62,70 @@ public static class ResourceGroupScopeTestPersistence
             FunctionAppFactory.DefaultCreateOptions);
         await database.FunctionApps().InsertOneAsync(app);
         return app;
+    }
+
+    public static IMongoCollection<PostgresCluster> PostgresClusters(this IMongoDatabase database) =>
+        database.GetCollection<PostgresCluster>("Postgres");
+
+    /// <summary>An active cluster with the resource deployment its reads require.</summary>
+    public static async Task<PostgresCluster> InsertPostgresClusterAsync(
+        this MongoTestStore store,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var cluster = PostgresCluster.Create(
+            tenantId,
+            name,
+            resourceGroupId,
+            17,
+            ObjectId.GenerateNewId().ToString(),
+            new CreatePostgresClusterOptions(
+                FSharpOption<string>.Some(ObjectId.GenerateNewId().ToString()),
+                1,
+                5,
+                PostgresReplicationMode.Asynchronous));
+        await store.Database.PostgresClusters().InsertOneAsync(cluster);
+        await store.InsertResourceDeploymentAsync(
+            tenantId,
+            ResourceTypeId.Create("pole/postgresql"),
+            cluster.Id,
+            resourceGroupId);
+        return cluster;
+    }
+
+    /// <summary>An applied single-target deployment of a resource in its group.</summary>
+    public static async Task<ResourceDeployment> InsertResourceDeploymentAsync(
+        this MongoTestStore store,
+        string tenantId,
+        ResourceTypeId resourceType,
+        string resourceId,
+        string resourceGroupId)
+    {
+        var deployment = ResourceDeploymentFactory.Create(
+            tenantId,
+            resourceType,
+            resourceId,
+            resourceGroupId,
+            ObjectId.GenerateNewId().ToString(),
+            ResolvedResourcePlacement.Create(
+                TestData.DefaultDeploymentTargetId,
+                ObjectId.GenerateNewId().ToString(),
+                "scope-test-namespace",
+                1,
+                1,
+                ResolvedIngressConfiguration.Create("traefik", "issuer"),
+                null,
+                ResourceDeploymentTestData.Compute(),
+                DateTime.UtcNow),
+            ResourcePlacementCapability.SingleTarget,
+            runtimeCellReady: true,
+            ResourceDeploymentFactory.DefaultOptions with
+            {
+                Id = ObjectId.GenerateNewId().ToString(),
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+        await store.ResourceDeployments.InsertOneAsync(deployment);
+        return deployment;
     }
 }

@@ -42,6 +42,7 @@
         <Compile Include="Clusters\LoadPostgresClusterById.fs"/>
         <Compile Include="Clusters\LoadPostgresConnectionEndpoints.fs"/>
         <Compile Include="Clusters\LoadPostgresClusterPage.fs"/>
+        <Compile Include="Clusters\PostgresClusterGroupLocator.fs"/>
         <Compile Include="Credentials\PostgresCredentialErrors.fs"/>
         <Compile Include="Credentials\CreatePostgresCredential.fs"/>
         <Compile Include="Credentials\InitializePostgresBootstrap.fs"/>

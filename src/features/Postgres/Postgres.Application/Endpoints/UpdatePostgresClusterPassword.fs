@@ -52,6 +52,9 @@ type UpdatePostgresClusterPasswordRequest =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    interface ITenantResourceOperation<PostgresCluster> with
+        member this.ResourceId = this.ClusterId
+
 type private UpdatePostgresClusterPasswordPlan =
     { Cluster: PostgresCluster
       Credential: ManagedSecretValues

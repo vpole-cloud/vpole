@@ -6,20 +6,23 @@ namespace Pole.Features.Postgres.Application.ManagedDatabases
 open System.Threading
 open System.Threading.Tasks
 open MongoDB.Driver
+open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Contracts
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 
+/// Candidates the caller can see: synchronous high-availability clusters within the read scope.
 type ReadPostgresManagedDatabaseCandidates =
-    delegate of tenantId: string * deploymentTargetId: string * ct: CancellationToken -> Task<PostgresManagedDatabaseCandidate array>
+    delegate of scope: TenantReadScope * deploymentTargetId: string * ct: CancellationToken -> Task<PostgresManagedDatabaseCandidate array>
 
 type MongoReadPostgresManagedDatabaseCandidates
     (clusters: IMongoCollection<PostgresCluster>, loadPlacements: LoadResourceDeploymentRuntimePlacements, loadSummaries: LoadResourceDeploymentSets) =
-    member _.InvokeAsync(tenantId: string, deploymentTargetId: string, ct: CancellationToken) =
+    member _.InvokeAsync(scope: TenantReadScope, deploymentTargetId: string, ct: CancellationToken) =
         task {
-            let! found = clusters.Find(PostgresFilters.synchronousHa tenantId).SortBy(fun item -> item.Name).ToListAsync(ct)
+            let tenantId = scope.TenantId
+            let! found = clusters.Find(PostgresFilters.synchronousHa scope).SortBy(fun item -> item.Name).ToListAsync(ct)
             let! placements = loadPlacements.Invoke(
                 LoadResourceDeploymentRuntimePlacementsRequest(tenantId, PostgresResourceDeployment.ResourceType, found |> Seq.map _.Id |> Seq.toArray), ct)
             let! summaries = loadSummaries.Invoke(LoadResourceDeploymentSetsRequest(

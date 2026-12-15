@@ -48,7 +48,7 @@ module PostgresPersistenceRegistration =
             ClaimPostgresManagedDatabase(fun request session ct -> provider.GetRequiredService<MongoClaimPostgresManagedDatabase>().InvokeAsync(request, session, ct)))) |> ignore
         services.AddScoped<MongoReadPostgresManagedDatabaseCandidates>() |> ignore
         services.AddScoped<ReadPostgresManagedDatabaseCandidates>(Func<IServiceProvider, ReadPostgresManagedDatabaseCandidates>(fun provider ->
-            ReadPostgresManagedDatabaseCandidates(fun tenantId targetId ct -> provider.GetRequiredService<MongoReadPostgresManagedDatabaseCandidates>().InvokeAsync(tenantId, targetId, ct)))) |> ignore
+            ReadPostgresManagedDatabaseCandidates(fun scope targetId ct -> provider.GetRequiredService<MongoReadPostgresManagedDatabaseCandidates>().InvokeAsync(scope, targetId, ct)))) |> ignore
 
         services.AddScoped<IResourceConnectionDestinationCapability, MongoLoadPostgresConnectionEndpoints>()
         |> ignore

@@ -54,6 +54,9 @@ type UpdatePostgresClusterRequest =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    interface ITenantResourceOperation<PostgresCluster> with
+        member this.ResourceId = this.ClusterId
+
 type private UpdatePostgresClusterPlan =
     { Cluster: PostgresCluster
       CurrentCompute: CurrentResourceDeploymentComputeDto

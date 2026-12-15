@@ -47,6 +47,9 @@ type DeletePostgresClusterRequest =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    interface ITenantResourceOperation<PostgresCluster> with
+        member this.ResourceId = this.ClusterId
+
 type private DeletePostgresClusterPlan =
     { Cluster: PostgresCluster
       CurrentCompute: CurrentResourceDeploymentComputeDto

@@ -18,13 +18,13 @@ public sealed class PostgresRoleMatrixTests(
         new GuardedAction(
             "read administrator connection string",
             "GET",
-            $"/api/v1/postgres/{GuardedAction.NewId()}/connection-string",
+            $"/api/v1/postgres/{ClusterPlaceholder}/connection-string",
             PostgresPermissions.CredentialsRead,
             TenantRole.Admin),
         new GuardedAction(
             "rotate administrator password",
             "PATCH",
-            $"/api/v1/postgres/{GuardedAction.NewId()}/password",
+            $"/api/v1/postgres/{ClusterPlaceholder}/password",
             PostgresPermissions.CredentialsRotate,
             TenantRole.Admin,
             new { password = "synthetic-password" }),
@@ -36,7 +36,16 @@ public sealed class PostgresRoleMatrixTests(
             TenantRole.Viewer),
     };
 
+    private const string ClusterPlaceholder = "{cluster}";
+
     [Theory]
     [MemberData(nameof(Actions))]
     public Task Built_in_roles_receive_their_permissions(GuardedAction action) => AssertRoleMatrixAsync(action);
+
+    protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
+        var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(Data.TenantId, group.Id, "role-matrix");
+        return action with { Route = action.Route.Replace(ClusterPlaceholder, cluster.Id, StringComparison.Ordinal) };
+    }
 }

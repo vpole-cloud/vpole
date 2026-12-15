@@ -55,6 +55,10 @@ type CreatePostgresClusterRequest =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    interface ITenantResourceGroupTarget with
+        member this.ResourceGroupId =
+            if isNull (box this.Body) then "" else this.Body.ResourceGroupId
+
 type CreatePostgresClusterHandler(creator: PostgresClusterCreator) =
     interface IMediatorOutcomeHandler<CreatePostgresClusterRequest, CreatePostgresClusterOutcome> with
         member _.HandleAsync(request, cancellationToken) =
