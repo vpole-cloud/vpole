@@ -90,7 +90,7 @@ test('a viewer has no tenant activity view', async ({ page, api }) => {
   expect(api.requestsTo('GET', history)).toHaveLength(0)
 })
 
-test('a refused tenant view explains who can read it', async ({ page, api }) => {
+test('a refused tenant view explains that the reader lacks access', async ({ page, api }) => {
   memberOf(api, alpha)
   noResourceGroups(api)
   api.problem('GET', history, 403, {
@@ -101,7 +101,7 @@ test('a refused tenant view explains who can read it', async ({ page, api }) => 
   await page.goto(view)
 
   await expect(page.getByRole('main')).toContainText(
-    'Tenant activity is available to tenant Admins',
+    'Your access does not include tenant activity.',
   )
 })
 
