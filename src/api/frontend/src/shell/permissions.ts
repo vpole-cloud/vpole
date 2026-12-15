@@ -6,10 +6,17 @@ import type { TenantAccess } from '../types'
 /** Where the API grants a permission; it mirrors the backend `TenantPermissionScope`. */
 export type PermissionScope = 'Tenant' | 'ResourceGroup'
 
-/** A backend permission the console checks before offering an action. The API still decides. */
+declare const declared: unique symbol
+
+/**
+ * A backend permission the console checks before offering an action. The API still decides. Only
+ * `tenantPermission` and `groupPermission` produce one, so every check traces to a declaration the
+ * backend catalog test reads.
+ */
 export interface Permission {
   readonly id: string
   readonly scope: PermissionScope
+  readonly [declared]: true
 }
 
 /** Optional resource scope for a check. A resource group adds the permissions granted in it. */
@@ -19,8 +26,8 @@ export interface PermissionContext {
 
 // Declare permissions only in a module's `permissions.ts`, with one string literal per call:
 // a backend test reads those calls and requires each ID to exist in the catalog with this scope.
-export const tenantPermission = (id: string): Permission => ({ id, scope: 'Tenant' })
-export const groupPermission = (id: string): Permission => ({ id, scope: 'ResourceGroup' })
+export const tenantPermission = (id: string) => ({ id, scope: 'Tenant' }) as Permission
+export const groupPermission = (id: string) => ({ id, scope: 'ResourceGroup' }) as Permission
 
 /**
  * Whether effective access grants a permission. A Tenant permission must be tenant-wide; a

@@ -63,7 +63,10 @@ public sealed partial class ConsolePermissionCatalogTests
     public void The_console_test_catalog_equals_the_backend_catalog()
     {
         var source = File.ReadAllText(Path.Combine(ConsoleSource, "test", "permissionCatalog.ts"));
-        var mirrored = CatalogEntry().Matches(source)
+        var entries = CatalogEntry().Matches(source);
+        // Every entry must have the parsed shape; a malformed one would otherwise drop out silently.
+        Assert.Equal(EntryStart().Count(source), entries.Count);
+        var mirrored = entries
             .Select(entry => $"{entry.Groups["id"].Value} {entry.Groups["scope"].Value} {entry.Groups["role"].Value}")
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -101,4 +104,7 @@ public sealed partial class ConsolePermissionCatalogTests
     [GeneratedRegex(
         @"\{\s*id:\s*'(?<id>[^']+)',\s*scope:\s*'(?<scope>Tenant|ResourceGroup)',\s*defaultRole:\s*'(?<role>\w+)',?\s*\}")]
     private static partial Regex CatalogEntry();
+
+    [GeneratedRegex(@"\{\s*id:\s*'")]
+    private static partial Regex EntryStart();
 }
