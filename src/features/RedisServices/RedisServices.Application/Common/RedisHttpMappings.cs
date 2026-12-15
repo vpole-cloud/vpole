@@ -19,9 +19,9 @@ public static class RedisHttpMappings
 
     public static HttpProblem MapNotFound(RedisServiceNotFound error) => Problem(
         HttpStatusCode.NotFound,
-        "redis-services.not-found",
-        "Redis service not found",
-        ("redisId", error.RedisId));
+        RedisGroupLocator.NotFound.Code,
+        RedisGroupLocator.NotFound.Title,
+        (RedisGroupLocator.NotFound.ResourceIdName, error.RedisId));
 
     public static HttpProblem MapUpdateUnavailable(RedisUpdateUnavailable unavailable) => Problem(
         HttpStatusCode.Conflict,

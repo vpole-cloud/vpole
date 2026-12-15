@@ -107,7 +107,6 @@ public static class OperationAccess
         "Pole.Features.Functions.Application",
         "Pole.Features.Postgres.Application",
         "Pole.Features.PrivateAccess.Application",
-        "Pole.Features.RedisServices.Application",
         "Pole.Features.ResourceConnections.Application",
         "Pole.Features.ResourceDeployments.Application",
         "Pole.Features.ResourceGroups.Application",

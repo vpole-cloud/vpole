@@ -24,12 +24,25 @@ public sealed class RedisServicesRoleMatrixTests(
         new GuardedAction(
             "delete Redis service",
             "DELETE",
-            $"/api/v1/redis-services/{GuardedAction.NewId()}",
+            $"/api/v1/redis-services/{RedisPlaceholder}",
             RedisServicesPermissions.Delete,
             TenantRole.Member),
     };
 
+    private const string RedisPlaceholder = "{redis}";
+
     [Theory]
     [MemberData(nameof(Actions))]
     public Task Built_in_roles_receive_their_permissions(GuardedAction action) => AssertRoleMatrixAsync(action);
+
+    protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
+        var redis = await Fixture.Database.InsertRedisAsync(
+            Data.TenantId,
+            group.Id,
+            "role-matrix",
+            GuardedAction.NewId());
+        return action with { Route = action.Route.Replace(RedisPlaceholder, redis.Id, StringComparison.Ordinal) };
+    }
 }

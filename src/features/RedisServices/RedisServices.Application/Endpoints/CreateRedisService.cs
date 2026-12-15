@@ -218,7 +218,10 @@ public sealed record CreateRedisServiceRequest(
     [FromBody] CreateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantResourceGroupTarget
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+}
 
 public sealed record CreateRedisServiceRequestBody(
     string Name,

@@ -42,6 +42,28 @@ requires `pole/redis.delete` (both Member).
 Read DTOs expose GitOps ownership. The UI disables configuration edits and deletion for owned
 resources; persistence guards enforce the same restriction. Deployment retries remain available.
 
+## Resource-group read scope
+
+Redis follows the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope)
+of the WebServices reference slice. A service's group never changes; the persistence guards reject a
+replacement that moves it.
+
+- `GET /` declares `ITenantReadScopedOperation`. `RedisListQuery` takes `ReadScopeFor(request)`,
+  narrowed by the optional `resourceGroupId`, and items and `TotalCount` use one `ForReadScope`
+  filter ordered by the tenant-unique name.
+- Reads, updates and deletes by ID declare `ITenantResourceByIdOperation<Redis>`. `RedisGroupLocator`
+  answers 404 `redis-services.not-found` outside the scope; a role without the permission in the
+  service's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
+- `AddRedisServicesAuthorization` registers the permission set and the locator together.
+  Reconciliation, GitOps, search and realtime paths stay tenant-scoped.
+
+The pages use `UX_RedisServices_Tenant_Name`. No group index was added: measured with 20 tenants of
+1,000 services in 20 groups, an all-groups page reads 40 keys and 20 documents and its count is a
+covered count scan. A selected scope reads the tenant's 1,000 index entries and documents for its
+count. Selected scopes exist only in tests until resource-group memberships (#141); a
+`TenantId`/`ResourceGroupId`/`Name` index would reduce that count to the selected groups' keys.
+`RedisServicesReadScopeContractTests` applies the shared API contract.
+
 ## Module boundaries
 
 - `RedisServices.Domain` owns the Redis aggregate, specification, lifecycle states, and state

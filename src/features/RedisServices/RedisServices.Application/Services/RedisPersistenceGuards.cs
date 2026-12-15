@@ -36,14 +36,13 @@ internal static class RedisPersistenceGuards
     public static void EnsureListQuery(RedisListQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (!ObjectId.TryParse(query.TenantId, out _))
+        ArgumentNullException.ThrowIfNull(query.Scope);
+        if (!ObjectId.TryParse(query.Scope.TenantId, out _))
             throw new ArgumentException("Redis tenant ID must be a MongoDB ObjectId.", nameof(query));
         if (query.PageNumber <= 0)
             throw new ArgumentOutOfRangeException(nameof(query), "Page number must be greater than zero.");
         if (query.PageSize <= 0)
             throw new ArgumentOutOfRangeException(nameof(query), "Page size must be greater than zero.");
-        if (!string.IsNullOrWhiteSpace(query.ResourceGroupId) && !ObjectId.TryParse(query.ResourceGroupId, out _))
-            throw new ArgumentException("Redis resource group ID must be a MongoDB ObjectId.", nameof(query));
     }
 
     public static void EnsureSameIdentity(Redis current, Redis replacement)
@@ -57,6 +56,10 @@ internal static class RedisPersistenceGuards
                 StringComparison.Ordinal))
             throw new InvalidOperationException(
                 "A Redis replacement must preserve tenant, resource identity, and immutable name.");
+
+        // Group membership decides who can read and change the service; it never changes after creation.
+        if (!string.Equals(current.ResourceGroupId, replacement.ResourceGroupId, StringComparison.Ordinal))
+            throw new InvalidOperationException("A Redis replacement must preserve its resource group.");
     }
 
     public static void EnsureActiveUpdate(Redis current, Redis replacement)

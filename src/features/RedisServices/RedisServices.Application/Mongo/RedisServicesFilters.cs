@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 
@@ -20,6 +21,12 @@ internal static class RedisFilters
         var filter = Builders<Redis>.Filter.Eq(item => item.TenantId, tenant);
         return group is null ? filter : filter & Builders<Redis>.Filter.Eq(item => item.ResourceGroupId, group);
     }
+
+    /// <summary>A service the caller can see: within the read scope's tenant and groups.</summary>
+    public static FilterDefinition<Redis> VisibleById(TenantReadScope scope, string redisId) =>
+        Builders<Redis>.Filter.And(
+            Builders<Redis>.Filter.ForReadScope(scope),
+            Builders<Redis>.Filter.Eq(redis => redis.Id, redisId));
 
     public static FilterDefinition<Redis> ById(string tenantId, string redisId) => Builders<Redis>.Filter.And(
         VisibleToTenant(tenantId),
@@ -63,12 +70,10 @@ internal static class RedisFilters
         var builder = Builders<Redis>.Filter;
         var filters = new List<FilterDefinition<Redis>>
         {
-            VisibleToTenant(query.TenantId),
+            builder.ForReadScope(query.Scope),
         };
         if (!string.IsNullOrWhiteSpace(query.Search))
             filters.Add(builder.Regex(redis => redis.Name, new BsonRegularExpression(Regex.Escape(query.Search), "i")));
-        if (!string.IsNullOrWhiteSpace(query.ResourceGroupId))
-            filters.Add(builder.Eq(redis => redis.ResourceGroupId, query.ResourceGroupId));
 
         return filters.Count == 1 ? filters[0] : builder.And(filters);
     }
