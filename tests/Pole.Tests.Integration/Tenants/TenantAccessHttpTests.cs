@@ -55,7 +55,8 @@ public sealed class TenantAccessHttpTests(
 
             var evaluator = new TenantPermissionEvaluator(
                 new TenantContextAccessor { Current = new TenantContext(Data.TenantId, "tenant", role) },
-                catalog);
+                catalog,
+                new TenantWideResourceGroupAccessResolver());
             foreach (var permission in catalog.Permissions)
             {
                 var listed = permission.Scope == TenantPermissionScope.Tenant ? tenant : all;

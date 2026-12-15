@@ -82,7 +82,7 @@ export function PostgresResourceView({
       fetchPostgresCluster(api.baseUrl, id, origin.credential(), api.tenantId, signal),
   })
   const cluster = details.resource
-  const inGroup = { resourceGroupId: cluster?.groupId }
+  const inGroup = { resourceGroupId: cluster?.resourceGroupId }
   const can = {
     write: tenant.can(postgresPermissions.write, inGroup),
     delete: tenant.can(postgresPermissions.delete, inGroup),
