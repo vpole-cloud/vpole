@@ -14,7 +14,12 @@ public sealed class OperationAccessArchitectureTests
 {
     private static readonly TenantPermissionCatalog Catalog = new(ProductionFeatures.PermissionSets);
 
-    /// <summary>The pending list as #136 left it. Entries may only be removed, never added.</summary>
+    /// <summary>
+    ///     The pending list when #136 introduced it. Comparing against a fixed snapshot is what makes the list
+    ///     shrink-only: a feature may leave it once its operations declare targets, but nothing may join it, so a
+    ///     new or migrated feature cannot fall back to the tenant-level check. A set derived from today's code
+    ///     would grow with every new feature and could not guard that.
+    /// </summary>
     private static readonly string[] PendingWhenIntroduced =
     [
         "Pole.Features.Audit.Application",
@@ -31,16 +36,8 @@ public sealed class OperationAccessArchitectureTests
         "Pole.Features.SourceBuilds.Application",
     ];
 
-    /// <summary>Each production locator implementation, standing in for its registration.</summary>
-    private static readonly ResourceGroupLocators Locators = new(ProductionFeatures.ApplicationAssemblies
-        .SelectMany(assembly => assembly.GetTypes())
-        .Where(type => type is { IsAbstract: false, IsInterface: false })
-        .SelectMany(type => type.GetInterfaces())
-        .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>))
-        .Select(type => new ResourceGroupLocatorRegistration(
-            type.GetGenericArguments()[0],
-            new ResourceNotFoundProblem("unused", "unused", "unused"),
-            (_, _, _, _) => Task.FromResult<string?>(null))));
+    /// <summary>The locators the production DI composition registers, not merely the ones implemented.</summary>
+    private static readonly ResourceGroupLocators Locators = new(ProductionFeatures.LocatorRegistrations);
 
     [Fact]
     public void Every_production_request_declares_its_access()
@@ -85,9 +82,33 @@ public sealed class OperationAccessArchitectureTests
     }
 
     [Fact]
+    public void Every_implemented_locator_is_registered_in_production()
+    {
+        var implemented = ProductionFeatures.ApplicationAssemblies
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type is { IsAbstract: false, IsInterface: false })
+            .SelectMany(type => type.GetInterfaces())
+            .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>))
+            .Select(type => type.GetGenericArguments()[0])
+            .ToArray();
+        Assert.NotEmpty(implemented);
+        Assert.All(implemented, resource => Assert.True(
+            Locators.Contains(resource),
+            $"The locator for '{resource.FullName}' is implemented but not registered in production."));
+    }
+
+    [Fact]
     public void The_pending_resource_group_list_only_shrinks_and_every_entry_is_still_needed()
     {
         Assert.Empty(OperationAccess.ResourceGroupTargetsPending.Except(PendingWhenIntroduced));
+
+        // Every pending feature declares resource-group permissions of its own operations.
+        var groupScoped = ProductionFeatures.MediatorRequests
+            .Where(type => TenantPermissionDeclarations.Of(type) is { } permission &&
+                Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup)
+            .Select(type => type.Assembly.GetName().Name!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Subset(groupScoped, OperationAccess.ResourceGroupTargetsPending.ToHashSet(StringComparer.Ordinal));
         var needed = ProductionFeatures.MediatorRequests
             .Where(type => TenantPermissionDeclarations.Of(type) is { } permission &&
                 Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup &&
