@@ -64,10 +64,12 @@ Each module declares the backend IDs it checks in its own `permissions.ts` with 
 `groupPermission` and a literal ID; `ConsolePermissionCatalogTests` requires each ID to exist in the
 backend catalog with that scope, and `src/test/permissionCatalog.ts` to equal the catalog. Never
 derive authorization from a role name: roles are shown, edited and used for the last-Owner rule only.
-`can` returns false while access is loading, failed, or for another user, tenant or discovered
-role; detail views pass their resource group. Command `available:` predicates use the same check.
-The access query lives with tenant discovery, so `tenant-access` hints refresh it, and a read begun
-before an access change is never accepted.
+`can` returns false before a first accepted read, after a 401/403 refusal or a revocation, and for
+another user, tenant or discovered role; a refresh that fails in transport keeps the accepted access,
+so actions and permission-keyed drafts survive a failed poll. Detail views pass their resource group.
+Command `available:` predicates use the same check. The access query lives with tenant discovery,
+so `tenant-access` hints refresh it; a read overtaken by an access change is repeated, never
+accepted, and a revocation drops the held read.
 
 The Members view manages invitations and membership with the `pole/tenants.members.manage` and
 `pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “No tenant access”; tenant workspace views stay hidden while account and platform administration remain available.

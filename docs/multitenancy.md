@@ -434,8 +434,9 @@ Frontend tenant behavior:
 - It shows the active tenant and role in the top band.
 - It authorizes actions only from the access read, through `tenant.can(permission, { resourceGroupId })`.
   The console never infers permissions from a role name; roles appear only for display, role
-  editing and the last-Owner rule. `can` grants nothing while access is loading, failed, or belongs
-  to another user, tenant or discovered role. The API still decides every request.
+  editing and the last-Owner rule. `can` grants nothing before a first accepted read, after a
+  401/403 refusal or a revocation, or for another user, tenant or discovered role. A refresh that
+  fails in transport keeps the accepted access. The API still decides every request.
 
 Membership mutations and their `Tenants.Events` outbox hints commit atomically, including personal
 tenant creation. The own-subject `tenant-access` realtime subscription remains available after
