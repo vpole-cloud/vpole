@@ -21,6 +21,7 @@ using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Tokens;
 
 namespace Pole.Features.WebServices.Application.Common;
@@ -239,11 +240,7 @@ public static class WebServiceHttpMappings
     private static HttpProblem MapLifecycleMutationStateError(WebServiceLifecycleMutationStateError error) =>
         error switch
         {
-            WebServiceNotFound notFound => Problem(
-                HttpStatusCode.NotFound,
-                "web-services.not-found",
-                "Web service not found",
-                ("webServiceId", notFound.WebServiceId)),
+            WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
             WebServiceUpdateUnavailable unavailable => Problem(
                 HttpStatusCode.Conflict,
                 "web-services.update-unavailable",
@@ -256,11 +253,14 @@ public static class WebServiceHttpMappings
                 ("webServiceId", empty.WebServiceId)),
         };
 
-    private static HttpProblem MapWebServiceNotFound(WebServiceNotFound error) => Problem(
+    private static HttpProblem MapWebServiceNotFound(WebServiceNotFound error) => NotFoundProblem(error.WebServiceId);
+
+    // The same 404 the Mediator returns for a service outside the read scope.
+    private static HttpProblem NotFoundProblem(string webServiceId) => Problem(
         HttpStatusCode.NotFound,
-        "web-services.not-found",
-        "Web service not found",
-        ("webServiceId", error.WebServiceId));
+        WebServiceGroupLocator.NotFound.Code,
+        WebServiceGroupLocator.NotFound.Title,
+        (WebServiceGroupLocator.NotFound.ResourceIdName, webServiceId));
 
     private static HttpProblem MapWebServiceDeploymentTokenNotFound(WebServiceDeploymentTokenNotFound error) => Problem(
         HttpStatusCode.NotFound,
@@ -270,11 +270,7 @@ public static class WebServiceHttpMappings
 
     private static HttpProblem MapRollbackStateError(RollbackWebServiceStateError error) => error switch
     {
-        WebServiceNotFound notFound => Problem(
-            HttpStatusCode.NotFound,
-            "web-services.not-found",
-            "Web service not found",
-            ("webServiceId", notFound.WebServiceId)),
+        WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
         WebServiceUpdateUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.update-unavailable",
@@ -307,11 +303,7 @@ public static class WebServiceHttpMappings
                 "web-services.update-unavailable",
                 "Web service cannot be updated in its current lifecycle",
                 ("webServiceId", unavailable.WebServiceId)),
-            WebServiceNotFound notFound => Problem(
-                HttpStatusCode.NotFound,
-                "web-services.not-found",
-                "Web service not found",
-                ("webServiceId", notFound.WebServiceId)),
+            WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
             WebServiceResourceDeploymentNotFound notFound => Problem(
                 HttpStatusCode.NotFound,
                 "web-services.deployments.not-found",
@@ -322,11 +314,7 @@ public static class WebServiceHttpMappings
 
     private static HttpProblem MapDeleteDeploymentStateError(DeleteWebServiceDeploymentStateError error) => error switch
     {
-        WebServiceNotFound notFound => Problem(
-            HttpStatusCode.NotFound,
-            "web-services.not-found",
-            "Web service not found",
-            ("webServiceId", notFound.WebServiceId)),
+        WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
         WebServiceResourceDeploymentNotFound notFound => Problem(
             HttpStatusCode.NotFound,
             "web-services.deployments.not-found",
@@ -348,11 +336,7 @@ public static class WebServiceHttpMappings
 
     private static HttpProblem MapDeleteStateError(DeleteWebServiceStateError error) => error switch
     {
-        WebServiceNotFound notFound => Problem(
-            HttpStatusCode.NotFound,
-            "web-services.not-found",
-            "Web service not found",
-            ("webServiceId", notFound.WebServiceId)),
+        WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
         WebServiceHasNoActiveDeployments empty => Problem(
             HttpStatusCode.Conflict,
             "web-services.no-active-deployments",
@@ -370,11 +354,7 @@ public static class WebServiceHttpMappings
     private static HttpProblem MapGetDeploymentHostnamesError(GetWebServiceDeploymentHostnamesError error) =>
         error switch
         {
-            WebServiceNotFound notFound => Problem(
-                HttpStatusCode.NotFound,
-                "web-services.not-found",
-                "Web service not found",
-                ("webServiceId", notFound.WebServiceId)),
+            WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
             WebServiceResourceDeploymentNotFound notFound => Problem(
                 HttpStatusCode.NotFound,
                 "web-services.deployments.not-found",
@@ -397,11 +377,7 @@ public static class WebServiceHttpMappings
 
     private static HttpProblem MapImageTagStateError(WebServiceImageTagStateError error) => error switch
     {
-        WebServiceNotFound notFound => Problem(
-            HttpStatusCode.NotFound,
-            "web-services.not-found",
-            "Web service not found",
-            ("webServiceId", notFound.WebServiceId)),
+        WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
         WebServiceUpdateUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.update-unavailable",
@@ -417,11 +393,7 @@ public static class WebServiceHttpMappings
 
     private static HttpProblem MapStateError(AddWebServiceDeploymentStateError error) => error switch
     {
-        WebServiceDeploymentNotFound notFound => Problem(
-            HttpStatusCode.NotFound,
-            "web-services.not-found",
-            "Web service not found",
-            ("webServiceId", notFound.WebServiceId)),
+        WebServiceDeploymentNotFound notFound => NotFoundProblem(notFound.WebServiceId),
         WebServiceDeploymentUpdateUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.deployments.update-unavailable",
