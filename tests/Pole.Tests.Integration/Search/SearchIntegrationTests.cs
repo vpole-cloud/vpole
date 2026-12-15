@@ -484,5 +484,24 @@ public sealed class SearchSchemaMigrationTests(
         Assert.Contains(
             versionIndexes,
             index => index["name"] == "IX_SearchProjectionVersions_Source" && index["unique"].AsBoolean);
+
+        await ((IMigration)new SearchReadScopeIndexMigration()).Up(Fixture.Database, CancellationToken.None);
+        await ((IMigration)new SearchReadScopeIndexMigration()).Up(Fixture.Database, CancellationToken.None);
+        var scopedIndexes = await Fixture.Database
+            .GetCollection<BsonDocument>("SearchSourceDocuments")
+            .Indexes
+            .List()
+            .ToListAsync();
+
+        var readScope = Assert.Single(
+            scopedIndexes,
+            index => index["name"] == SearchReadScopeIndexMigration.IndexName);
+        Assert.Equal(
+            ["TenantId", "SearchKeys.Value", "ResourceTypeId", "ResourceGroupId"],
+            readScope["key"].AsBsonDocument.Names);
+        Assert.DoesNotContain(
+            scopedIndexes,
+            index => index["name"] == "IX_SearchSourceDocuments_SearchKeys_Value" ||
+                index["name"] == "IX_SearchSourceDocuments_SourceApiName_SearchKeys_Value");
     }
 }
