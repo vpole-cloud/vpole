@@ -16,7 +16,6 @@ using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Application.SourceDelivery;
 using Pole.Features.WebServices.Application.Tokens;
-using Pole.Features.WebServices.Contracts;
 using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application;
@@ -34,7 +33,6 @@ public static class WebServicePersistenceRegistration
             .GetCollection<WebServiceDeploymentToken>("WebServiceDeploymentTokens"));
         services.AddScoped<IResourceConnectionDestinationCapability, MongoLoadWebServiceConnectionEndpoints>();
         services.AddCapability<MongoLoadWebServiceById, LoadWebServiceById>(x => x.InvokeAsync);
-        services.AddCapability<MongoWebServiceExists, WebServiceExists>(x => x.InvokeAsync);
         services.AddCapability<MongoWebServiceExists, SourceBuildWebServiceExists>(x => x.InvokeAsync);
         services.AddCapability<MongoAdmitSourceBuildWebService, AdmitSourceBuildWebService>(x => x.InvokeAsync);
         services.AddCapability<MongoAdmitSourceBuildWebService, LoadSourceBuildTarget>(x => x.ReadAsync);

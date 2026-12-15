@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Mongo;
 using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Queries;
 
+/// <summary>
+///     A user-facing page. <paramref name="Scope" /> is the caller's read scope, already narrowed by any requested
+///     resource group; items and the total count use the same filter.
+/// </summary>
 public sealed record WebServiceListQuery(
-    string TenantId,
+    TenantReadScope Scope,
     string? Search,
-    string? ResourceGroupId,
     int PageNumber,
     int PageSize
 )

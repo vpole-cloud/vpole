@@ -9,10 +9,11 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Tokens;
-using Pole.Features.WebServices.Contracts;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 
@@ -20,12 +21,12 @@ namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 public sealed record GetWebServiceDeploymentTokensRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union GetWebServiceDeploymentTokensOutcome(IReadOnlyList<WebServiceDeploymentTokenDto>, WebServiceNotFound);
 
 public sealed class GetWebServiceDeploymentTokensHandler(
-    WebServiceExists webServiceExists,
+    LoadWebServiceById loadWebService,
     LoadWebServiceDeploymentTokens loadTokens
 ) : IMediatorOutcomeHandler<GetWebServiceDeploymentTokensRequest, GetWebServiceDeploymentTokensOutcome>
 {
@@ -33,8 +34,7 @@ public sealed class GetWebServiceDeploymentTokensHandler(
         GetWebServiceDeploymentTokensRequest request,
         CancellationToken cancellationToken = default)
     {
-        var exists = await webServiceExists(request.TenantId, request.Id, cancellationToken);
-        if (!exists)
+        if (await loadWebService(request.TenantId, request.Id, cancellationToken) is null)
             return new WebServiceNotFound(request.Id);
 
         var tokens = await loadTokens(request.TenantId, request.Id, cancellationToken);

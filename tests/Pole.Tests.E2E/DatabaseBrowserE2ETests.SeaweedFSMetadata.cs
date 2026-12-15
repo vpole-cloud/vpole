@@ -41,7 +41,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/postgres/",
                 new
                 {
-                    name = name + "-pg", groupId = hostGroup, version = 17, instances = 3, storage = 1,
+                    name = name + "-pg", resourceGroupId = hostGroup, version = 17, instances = 3, storage = 1,
                     replicationMode = "SynchronousHa", password, storageProfileId = postgresProfile.ProfileId,
                     placement = new { deploymentTargetId = postgresProfile.TargetId },
                 },

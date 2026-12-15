@@ -38,7 +38,7 @@ type PostgresCluster =
       TenantId: string
       Name: string
       [<BsonRepresentation(BsonType.ObjectId)>]
-      GroupId: string
+      ResourceGroupId: string
       Spec: PostgresClusterSpec
       Revision: int64
       Lifecycle: PostgresClusterLifecycle
@@ -48,11 +48,14 @@ type PostgresCluster =
     interface ITenantOwned with
         member this.TenantId = this.TenantId
 
+    interface IResourceGroupOwned with
+        member this.ResourceGroupId = this.ResourceGroupId
+
     static member Create
         (
             tenantId: string,
             name: string,
-            groupId: string,
+            resourceGroupId: string,
             version: int,
             storageProfileId: string,
             options: CreatePostgresClusterOptions
@@ -68,7 +71,7 @@ type PostgresCluster =
         { Id = defaultArg options.Id (ObjectId.GenerateNewId().ToString())
           TenantId = tenantId
           Name = name
-          GroupId = groupId
+          ResourceGroupId = resourceGroupId
           Spec =
             { Instances = options.Instances
               Storage = options.Storage
@@ -85,7 +88,7 @@ type PostgresCluster =
         (
             tenantId: string,
             name: string,
-            groupId: string,
+            resourceGroupId: string,
             version: int,
             storageProfileId: string,
             options: CreatePostgresClusterOptions,
@@ -99,7 +102,7 @@ type PostgresCluster =
             )
 
         let cluster =
-            PostgresCluster.Create(tenantId, name, groupId, version, storageProfileId, options)
+            PostgresCluster.Create(tenantId, name, resourceGroupId, version, storageProfileId, options)
 
         { cluster with
             Provisioning = PreparedPostgresProvisioning(validated) }

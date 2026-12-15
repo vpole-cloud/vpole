@@ -23,7 +23,7 @@ public sealed record IsolationScope(
     long Revision,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public IsolationScope RequestDeletion(DateTime requestedAtUtc)
     {

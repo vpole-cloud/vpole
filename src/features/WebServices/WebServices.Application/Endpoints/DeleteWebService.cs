@@ -154,7 +154,7 @@ public sealed record DeleteWebServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteWebServiceOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record DeleteWebServiceResponse(
     string Id,

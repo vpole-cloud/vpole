@@ -36,7 +36,7 @@ internal sealed class ManagedProjectionFixture : IDisposable
         _authority = SecretFactory.CreateManaged(
             Id(),
             cluster.TenantId,
-            cluster.GroupId,
+            cluster.ResourceGroupId,
             Id(),
             "managed-postgres",
             "credentials",

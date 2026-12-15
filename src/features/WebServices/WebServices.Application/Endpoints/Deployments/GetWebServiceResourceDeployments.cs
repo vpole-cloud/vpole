@@ -12,6 +12,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.Deployments;
 
@@ -44,7 +45,7 @@ public union GetWebServiceResourceDeploymentsOutcome(IReadOnlyList<PlacementSumm
 public sealed record GetWebServiceResourceDeploymentsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed class GetWebServiceResourceDeploymentsHandler(
     LoadWebServiceById loadWebServiceById,

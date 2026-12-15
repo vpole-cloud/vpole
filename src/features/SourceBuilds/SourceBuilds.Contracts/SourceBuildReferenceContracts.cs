@@ -42,7 +42,7 @@ public union EnsureNoSourceRepositoryBuildConfigurationOutcome(
 /// <summary>
 ///     Resolves whether the WebServices target named by a source-build
 ///     configuration exists for its tenant. WebServices supplies this narrow
-///     contribution without making SourceBuilds depend on WebServices.Contracts.
+///     contribution without making SourceBuilds depend on WebServices.
 /// </summary>
 public delegate Task<bool> SourceBuildWebServiceExists(
     string tenantId,

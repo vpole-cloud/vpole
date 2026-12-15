@@ -574,8 +574,9 @@ public sealed class FunctionAppIntegrationTests(
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = await CreateAsync(group.Id);
 
-        var get = await Mediator.Send(new GetFunctionAppByIdRequest(created.FunctionAppId, "507f1f77bcf86cd799439012"));
-        var delete = await Mediator.Send(
+        var otherCaller = OtherCaller();
+        var get = await otherCaller.Send(new GetFunctionAppByIdRequest(created.FunctionAppId, "507f1f77bcf86cd799439012"));
+        var delete = await otherCaller.Send(
             new DeleteFunctionAppRequest(created.FunctionAppId, "507f1f77bcf86cd799439012", Data.User));
 
         Assert.IsType<FunctionAppNotFound>(

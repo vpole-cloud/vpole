@@ -16,6 +16,10 @@ internal static class WebServicePersistenceGuards
             !string.Equals(current.Id, replacement.Id, StringComparison.Ordinal))
             throw new InvalidOperationException(
                 "A web service replacement must preserve tenant and resource identity.");
+
+        // Group membership decides who can read and change the service; it never changes after creation.
+        if (!string.Equals(current.ResourceGroupId, replacement.ResourceGroupId, StringComparison.Ordinal))
+            throw new InvalidOperationException("A web service replacement must preserve its resource group.");
     }
 
     public static void EnsureTransaction(IClientSessionHandle session, string operation)

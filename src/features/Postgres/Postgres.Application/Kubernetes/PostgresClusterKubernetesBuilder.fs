@@ -31,7 +31,7 @@ module PostgresClusterKubernetesBuilder =
             [ "app", cluster.Id
               "component", "postgres"
               PoleStorageLabels.TenantId, cluster.TenantId
-              PoleStorageLabels.ResourceGroupId, cluster.GroupId
+              PoleStorageLabels.ResourceGroupId, cluster.ResourceGroupId
               PoleStorageLabels.ResourceType, "Postgres"
               PoleStorageLabels.ResourceId, cluster.Id
               PoleStorageLabels.ResourceName, cluster.Name

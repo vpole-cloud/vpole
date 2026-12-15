@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Pole.Features.Core.Multitenancy;
+using Pole.Multitenancy.Primitives;
 
 namespace Pole.ASP.Helpers;
 
@@ -23,10 +24,36 @@ public static class TenantPermissionServiceCollectionExtensions
             return services.AddTenantPermissionCatalog();
         }
 
+        /// <summary>
+        ///     Registers how the Mediator finds the group of a <typeparamref name="TResource" /> that operations
+        ///     target, and the feature's 404 for a missing or hidden one. Register it with the permission set.
+        /// </summary>
+        public IServiceCollection AddResourceGroupLocator<TResource, TLocator>(ResourceNotFoundProblem notFound)
+            where TResource : IResourceGroupOwned
+            where TLocator : class, IResourceGroupLocator<TResource>
+        {
+            ArgumentNullException.ThrowIfNull(notFound);
+            services.TryAddScoped<IResourceGroupLocator<TResource>, TLocator>();
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(ResourceGroupLocatorRegistration) &&
+                    descriptor.ImplementationInstance is ResourceGroupLocatorRegistration { } existing &&
+                    existing.ResourceType == typeof(TResource)))
+                services.AddSingleton(new ResourceGroupLocatorRegistration(
+                    typeof(TResource),
+                    notFound,
+                    static (provider, scope, resourceId, cancellationToken) => provider
+                        .GetRequiredService<IResourceGroupLocator<TResource>>()
+                        .LocateAsync(scope, resourceId, cancellationToken)));
+            return services.AddTenantPermissionCatalog();
+        }
+
         public IServiceCollection AddTenantPermissionCatalog()
         {
             services.TryAddSingleton(provider =>
                 new TenantPermissionCatalog(provider.GetServices<TenantPermissionSet>()));
+            services.TryAddSingleton<IResourceGroupAccessResolver, TenantWideResourceGroupAccessResolver>();
+            services.TryAddSingleton(provider =>
+                new ResourceGroupLocators(provider.GetServices<ResourceGroupLocatorRegistration>()));
+            services.TryAddScoped<ResourceGroupAuthorizer>();
             services.TryAddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
             if (services.All(descriptor => descriptor.ImplementationType != typeof(TenantPermissionStartupValidation)))
                 services.AddHostedService<TenantPermissionStartupValidation>();
@@ -46,6 +73,7 @@ public sealed class TenantPermissionStartupValidation(
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _ = services.GetRequiredService<TenantPermissionCatalog>();
+        _ = services.GetRequiredService<ResourceGroupLocators>();
         _ = services.GetService<EndpointDataSource>()?.Endpoints;
         return Task.CompletedTask;
     }

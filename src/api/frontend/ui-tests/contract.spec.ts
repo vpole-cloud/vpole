@@ -130,7 +130,7 @@ test('an F# option object rejects properties the server does not send', () => {
   const cluster = (gitOps: unknown) => ({
     id: 'pg',
     name: 'pg',
-    groupId: 'group',
+    resourceGroupId: 'group',
     revision: 1,
     lifecycle: 'Active',
     spec: {

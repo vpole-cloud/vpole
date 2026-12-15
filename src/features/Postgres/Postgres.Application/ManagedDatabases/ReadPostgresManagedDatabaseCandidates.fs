@@ -36,7 +36,7 @@ type MongoReadPostgresManagedDatabaseCandidates
                         summary.ResourceRevision = cluster.Revision && summary.FixedReplicas >= 3
                     | _ -> false
                 if ready && placed.Length = 1 && placed[0].DeploymentTargetId = deploymentTargetId then
-                    Some(PostgresManagedDatabaseCandidate(cluster.Id, cluster.Name, deploymentTargetId, cluster.GroupId,
+                    Some(PostgresManagedDatabaseCandidate(cluster.Id, cluster.Name, deploymentTargetId, cluster.ResourceGroupId,
                         placed[0].IsolationScopeId, cluster.Spec.Instances, cluster.Spec.ReplicationMode.ToString()))
                 else None) |> Seq.toArray
         }

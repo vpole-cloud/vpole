@@ -35,7 +35,7 @@ module PostgresPreparedPlacements =
             cluster.TenantId,
             PostgresResourceDeployment.ResourceType,
             cluster.Id,
-            cluster.GroupId,
+            cluster.ResourceGroupId,
             placement.IsolationScopeId,
             placement.Target,
             placement.Compute,

@@ -33,7 +33,7 @@ module PostgresBootstrapRequests =
             | :? ConfiguredPostgresProvisioning as configured -> configured.Bootstrap
             | _ -> invalidOp "A direct PostgreSQL cluster does not use declarative bootstrap."
 
-        if request.Placement.ResourceGroupId <> cluster.GroupId then
+        if request.Placement.ResourceGroupId <> cluster.ResourceGroupId then
             invalidArg "request" "Bootstrap placement must belong to the PostgreSQL resource group."
 
         BootstrapSecretRequest(

@@ -166,7 +166,7 @@ public sealed class PostgresManifestTests
             source.Id,
             source.TenantId,
             source.Name,
-            source.GroupId,
+            source.ResourceGroupId,
             spec,
             source.Revision,
             source.Lifecycle,

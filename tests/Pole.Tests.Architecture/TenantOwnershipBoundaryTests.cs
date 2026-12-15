@@ -50,4 +50,45 @@ public sealed class TenantOwnershipBoundaryTests
             Assert.DoesNotContain(context, references);
         }
     }
+
+    [Fact]
+    public void Domain_group_ownership_depends_only_on_primitives()
+    {
+        var root = ArchitectureSources.RepositoryRoot;
+        var primitives = Path.Combine(root, "src/shared/Multitenancy.Primitives/Multitenancy.Primitives.csproj");
+        var forbidden = new[]
+        {
+            Path.Combine(root, "src/shared/Multitenancy/Multitenancy.csproj"),
+            Path.Combine(root, "src/shared/Database/Database.csproj"),
+        };
+        var projects = Directory
+            .EnumerateFiles(Path.Combine(root, "src/features"), "*.*proj", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileNameWithoutExtension(path).EndsWith(".Domain", StringComparison.Ordinal))
+            .Where(path => Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*", SearchOption.AllDirectories)
+                .Where(source => Path.GetExtension(source) is ".cs" or ".fs")
+                .Where(source => !source.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+                .Any(source => File.ReadAllText(source).Contains("IResourceGroupOwned", StringComparison.Ordinal)))
+            .ToArray();
+
+        Assert.Equal(
+            [
+                "Backups.Domain", "Functions.Domain", "Postgres.Domain", "RedisServices.Domain",
+                "ResourceDeployments.Domain", "ResourceGroups.Domain", "Secrets.Domain", "WebServices.Domain",
+            ],
+            projects.Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
+
+        foreach (var path in projects)
+        {
+            var references = XDocument.Load(path)
+                .Descendants("ProjectReference")
+                .Select(reference => Path.GetFullPath(
+                    Path.Combine(
+                        Path.GetDirectoryName(path)!,
+                        reference.Attribute("Include")!.Value.Replace('\\', '/'))))
+                .ToArray();
+
+            Assert.Contains(primitives, references);
+            Assert.All(forbidden, project => Assert.DoesNotContain(project, references));
+        }
+    }
 }

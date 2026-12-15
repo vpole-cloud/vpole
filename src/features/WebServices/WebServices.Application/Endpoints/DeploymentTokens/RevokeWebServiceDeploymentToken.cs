@@ -14,6 +14,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 
@@ -23,7 +24,7 @@ public sealed record RevokeWebServiceDeploymentTokenRequest(
     [FromRoute] string TokenId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantOperation;
+) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union RevokeWebServiceDeploymentTokenOutcome(
     RevokeWebServiceDeploymentTokenResponse,

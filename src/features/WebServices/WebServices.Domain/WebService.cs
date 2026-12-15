@@ -26,7 +26,7 @@ public sealed record WebService(
     WebServiceLifecycle Lifecycle,
     [property: BsonIgnoreIfNull] WebServiceDeclaredPlacement? DeclaredPlacement,
     long PlanningFence
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public WebService BindDeclaredPlacement(WebServiceDeclaredPlacement placement)
     {

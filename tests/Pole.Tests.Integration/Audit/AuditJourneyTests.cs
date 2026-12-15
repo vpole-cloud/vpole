@@ -127,7 +127,7 @@ public sealed class AuditJourneyTests(
             new
             {
                 name = "journey-db",
-                groupId,
+                resourceGroupId = groupId,
                 version = 17,
                 instances = 1,
                 storage = 10,

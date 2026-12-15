@@ -31,7 +31,7 @@ module private RecoveryObservation =
             | _ -> false
         cluster.TenantId = request.Archive.Source.TenantId
         && cluster.Id = request.ResourceId
-        && cluster.GroupId = request.Archive.Placement.ResourceGroupId
+        && cluster.ResourceGroupId = request.Archive.Placement.ResourceGroupId
         && match cluster.Spec.Bootstrap with
            | :? RecoveryPostgresBootstrap as recovery ->
                let origin = recovery.Origin
@@ -142,7 +142,7 @@ type PostgresBackupRecovery
             let placement = request.Archive.Placement
             let configuration =
                 { Name = request.Resource.Name
-                  GroupId = placement.ResourceGroupId
+                  ResourceGroupId = placement.ResourceGroupId
                   Version = version
                   Instances = Some request.Archive.Service.Instances
                   Storage = Some(request.Resource.StorageGiB.GetValueOrDefault(request.Archive.Service.StorageGiB))

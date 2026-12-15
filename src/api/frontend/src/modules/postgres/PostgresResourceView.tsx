@@ -76,33 +76,39 @@ export function PostgresResourceView({
     key: ['postgres', 'detail', id],
     active,
     realtime,
-    resourceGroupId: (value) => value.groupId,
+    resourceGroupId: (value) => value.resourceGroupId,
     load: (signal) =>
       fetchPostgresCluster(api.baseUrl, id, origin.credential(), api.tenantId, signal),
   })
   const cluster = details.resource
   const interest = {
     active,
-    realtime: groupInterests(api.tenantId, cluster?.groupId),
-    resourceGroupId: cluster?.groupId,
+    realtime: groupInterests(api.tenantId, cluster?.resourceGroupId),
+    resourceGroupId: cluster?.resourceGroupId,
   }
   const group = useScopedQuery({
     scope,
-    key: ['resource-groups', 'detail', cluster?.groupId],
+    key: ['resource-groups', 'detail', cluster?.resourceGroupId],
     enabled: Boolean(cluster),
     ...interest,
     load: (signal) =>
-      fetchResourceGroup(api.baseUrl, cluster!.groupId, origin.credential(), api.tenantId, signal),
+      fetchResourceGroup(
+        api.baseUrl,
+        cluster!.resourceGroupId,
+        origin.credential(),
+        api.tenantId,
+        signal,
+      ),
   })
   const scopes = useScopedQuery({
     scope,
-    key: eligibilityKeys.scopes(cluster?.groupId),
+    key: eligibilityKeys.scopes(cluster?.resourceGroupId),
     enabled: Boolean(cluster),
     ...interest,
     load: (signal) =>
       fetchIsolationScopes(
         api.baseUrl,
-        cluster!.groupId,
+        cluster!.resourceGroupId,
         origin.credential(),
         api.tenantId,
         signal,
@@ -249,10 +255,10 @@ export function PostgresResourceView({
                 <a
                   href={navigation.resourceHref({
                     resourceTypeId: 'pole/resource-group',
-                    resourceId: cluster.groupId,
+                    resourceId: cluster.resourceGroupId,
                   })}
                 >
-                  {group.resource?.name ?? cluster.groupId}
+                  {group.resource?.name ?? cluster.resourceGroupId}
                 </a>
               </dd>
             </div>
@@ -440,10 +446,10 @@ function PostgresConfiguration({
     key: eligibilityKeys.compute(resourceType, cluster.placement.deploymentTargetId),
     active,
     realtime: [
-      ...groupInterests(api.tenantId, cluster.groupId),
+      ...groupInterests(api.tenantId, cluster.resourceGroupId),
       { topic: 'compute-eligibility', tenantId: api.tenantId },
     ],
-    resourceGroupId: cluster.groupId,
+    resourceGroupId: cluster.resourceGroupId,
     load: (signal) =>
       fetchAvailableComputeProfiles(
         api.baseUrl,

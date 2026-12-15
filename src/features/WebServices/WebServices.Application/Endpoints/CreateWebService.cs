@@ -456,7 +456,10 @@ public sealed record CreateWebServiceRequest(
     [FromBody] CreateWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateWebServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateWebServiceOutcome>, ITenantResourceGroupTarget
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
+}
 
 public sealed record CreateWebServiceRequestBody(
     string Name,

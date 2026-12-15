@@ -56,7 +56,7 @@ public sealed record AddWebServiceDeploymentHostnameRequest(
     [FromBody] AddWebServiceDeploymentHostnameBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantOperation;
+) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record AddWebServiceDeploymentHostnameBody(
     string TenantDomainZoneId,

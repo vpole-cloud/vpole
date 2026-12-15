@@ -29,7 +29,7 @@ public sealed record FunctionApp(
     long PlanningFence,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc
-) : ITenantOwned;
+) : IResourceGroupOwned;
 
 public sealed record FunctionPlacementIdentity(
     string ResourceDeploymentId,

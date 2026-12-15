@@ -484,7 +484,7 @@ internal sealed class PostgresNativeTestApi : DelegatingHandler
                 PostgresReplicationMode.Asynchronous));
         _identity = new WorkloadIdentityLabels(
             Resource.TenantId,
-            Resource.GroupId,
+            Resource.ResourceGroupId,
             "scope",
             "cell",
             "target",
@@ -497,7 +497,7 @@ internal sealed class PostgresNativeTestApi : DelegatingHandler
                 Resource.TenantId,
                 PostgresResourceDeployment.ResourceType,
                 Resource.Id,
-                Resource.GroupId,
+                Resource.ResourceGroupId,
                 "scope",
                 "cell",
                 2,

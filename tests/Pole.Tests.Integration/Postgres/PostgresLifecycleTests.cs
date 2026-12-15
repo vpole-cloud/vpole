@@ -161,7 +161,7 @@ public sealed class PostgresLifecycleTests(
             current = await resources.Find(item => item.Id == resource.ResourceId).SingleAsync();
         }
 
-        var group = await DbContext.ResourceGroups.Find(item => item.Id == current.GroupId).SingleAsync();
+        var group = await DbContext.ResourceGroups.Find(item => item.Id == current.ResourceGroupId).SingleAsync();
         var deployment = await DbContext.ResourceDeployments.Find(item => item.ResourceId == current.Id).SingleAsync();
         var computes = Services.GetRequiredService<IMongoCollection<ComputeProfile>>();
         var compute = await computes.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
@@ -575,7 +575,7 @@ public sealed class PostgresLifecycleTests(
             new PostgresCopyRecoveryTarget("20261012T130001"));
         var configuration = new PostgresCreationConfiguration(
             "restored-after-profile-rename",
-            source.GroupId,
+            source.ResourceGroupId,
             17,
             1,
             10,
@@ -635,7 +635,7 @@ public sealed class PostgresLifecycleTests(
             new PostgresCopyRecoveryTarget("20261012T130001"));
         var configuration = new PostgresCreationConfiguration(
             "disabled-profile-restore",
-            source.GroupId,
+            source.ResourceGroupId,
             17,
             1,
             10,
@@ -683,7 +683,7 @@ public sealed class PostgresLifecycleTests(
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == source.Id).SingleAsync();
         var configuration = new PostgresCreationConfiguration(
             "restored",
-            source.GroupId,
+            source.ResourceGroupId,
             17,
             1,
             10,

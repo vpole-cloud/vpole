@@ -100,7 +100,7 @@ public sealed class PostgresProvisioningTests
         var direct = PostgresCluster.Create(
             prepared.TenantId,
             prepared.Name,
-            prepared.GroupId,
+            prepared.ResourceGroupId,
             prepared.Spec.Version,
             prepared.Spec.StorageProfileId,
             new CreatePostgresClusterOptions(
@@ -145,7 +145,7 @@ public sealed class PostgresProvisioningTests
         var direct = PostgresCluster.Create(
             prepared.TenantId,
             prepared.Name,
-            prepared.GroupId,
+            prepared.ResourceGroupId,
             prepared.Spec.Version,
             prepared.Spec.StorageProfileId,
             new CreatePostgresClusterOptions(
@@ -198,7 +198,7 @@ public sealed class PostgresProvisioningTests
             "direct" => PostgresCluster.Create(
                 prepared.TenantId,
                 prepared.Name,
-                prepared.GroupId,
+                prepared.ResourceGroupId,
                 prepared.Spec.Version,
                 prepared.Spec.StorageProfileId,
                 new CreatePostgresClusterOptions(

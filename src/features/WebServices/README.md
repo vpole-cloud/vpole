@@ -129,7 +129,8 @@ establishes tenant context, and every subsequent operation is tenant-fenced.
 Handlers must not inject `IWebServiceDbContext`, `IMongoDatabase`, or Mongo collections. They
 receive semantic capabilities such as `LoadWebServiceById`, `PersistUpdatedWebService`,
 `BeginWebServiceDeletion`, and `CompleteWebServiceDeployment`. Cross-feature callers receive only
-the capability they require; for example SourceBuild configuration uses `WebServiceExists`.
+the capability they require; for example SourceBuild configuration uses the
+SourceBuild-owned `SourceBuildWebServiceExists`.
 
 Create/update operations join caller-owned quota/deployment transactions through an active Mongo
 session. An unconditional aggregate mutation and its outbox event are one persistence operation.
@@ -172,6 +173,34 @@ documents.
 `WebServiceReleaseSchemaValidationMigration` independently validates the multi-target release
 shape, including polymorphic provenance and exact deployment entries. Deployment tokens retain
 their own migration and persistence rules.
+
+## Resource-group read scope
+
+WebServices is the reference implementation of the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope). `WebService`
+implements `IResourceGroupOwned`, and its group never changes: the persistence guards reject a
+replacement that moves it.
+
+- `GET /` builds `WebServiceListQuery` from `ReadScopeFor(request)` (the readable groups granting
+  `pole/web-services.read`), narrowed by the optional
+  `resourceGroupId` filter. Items and `TotalCount` use the same `ForReadScope` filter, backed by
+  `IX_WebServices_Tenant_Group_Name` on `TenantId`, `ResourceGroupId`, `Name` and `_id`.
+- Every request on an existing service, including its releases, deployments, hostnames and
+  deployment tokens, declares `ITenantResourceByIdOperation<WebService>` with the service `Id`. The Mediator finds the
+  service's group with `WebServiceGroupLocator`: a service outside the scope returns 404
+  `web-services.not-found`, and a role without the permission in that group returns the standard
+  403 permission problem. Handlers load by tenant and ID with `LoadWebServiceById`.
+- `CreateWebServiceRequest` declares `ITenantResourceGroupTarget`: `pole/web-services.write` is
+  required in the requested group before the handler runs.
+- `GetWebServicesRequest` declares `ITenantReadScopedOperation`.
+- `AddWebServicesAuthorization` registers the permission set and the locator together.
+- The image-tag update is a credential operation. A deployment token authorizes it for its own
+  service without a read scope; a signed-in caller gets the same check through
+  `ResourceGroupAuthorizer` (404 outside the scope, `web-services.image-tag.forbidden` without the
+  write permission in the group).
+- Consumers, reconciliation, GitOps and source-build paths stay tenant-scoped.
+
+`WebServicesReadScopeContractTests` applies the shared API contract.
 
 ## Tenant audit records
 

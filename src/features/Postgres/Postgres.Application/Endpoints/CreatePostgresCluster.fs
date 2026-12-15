@@ -25,7 +25,7 @@ open Pole.Features.Postgres.Application.Creation
 
 type CreatePostgresClusterRequestBody =
     { Name: string
-      GroupId: string
+      ResourceGroupId: string
       Version: int
       Instances: int option
       Storage: int option
@@ -65,7 +65,7 @@ type CreatePostgresClusterHandler(creator: PostgresClusterCreator) =
                       ResourceId = ObjectId.GenerateNewId().ToString()
                       Configuration =
                         { Name = body.Name
-                          GroupId = body.GroupId
+                          ResourceGroupId = body.ResourceGroupId
                           Version = body.Version
                           Instances = body.Instances
                           Storage = body.Storage
@@ -89,7 +89,7 @@ type CreatePostgresClusterValidator(settings: PostgresSettings) as this =
     do
         this.RuleFor(_.Body.Name).NotEmpty().WithMessage("Name is required.") |> ignore
 
-        this.RuleFor(_.Body.GroupId).NotEmpty().WithMessage("GroupId is required.").MongoObjectId("Resource group ID")
+        this.RuleFor(_.Body.ResourceGroupId).NotEmpty().WithMessage("ResourceGroupId is required.").MongoObjectId("Resource group ID")
         |> ignore
 
         this.RuleFor(_.Body.Version).GreaterThan(0).WithMessage("Version is required.")

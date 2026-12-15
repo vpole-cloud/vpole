@@ -70,7 +70,7 @@ type PostgresDeclarationLifecycle
                             |> Seq.toArray |}
 
             let intent =
-                {| OwnerGroupId = current.GroupId
+                {| OwnerGroupId = current.ResourceGroupId
                    Spec = current.Spec
                    Provisioning = current.Provisioning.GetType().Name
                    BootstrapSecretId = bootstrap |> Option.map _.SourceSecretId |> Option.defaultValue null
@@ -372,7 +372,7 @@ type PostgresDeclarationLifecycle
 
                     let selected =
                         if request.Resource.Address.Kind = "ResourceGroup" then
-                            item.GroupId = request.Resource.ResourceId
+                            item.ResourceGroupId = request.Resource.ResourceId
                         else
                             match placements.Value with
                             | :? ResourceDeploymentPlanningSnapshot as placed ->

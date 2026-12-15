@@ -53,7 +53,7 @@ type PostgresDeclarationPlanner
         PostgresDeclarations.project
             phase
             { Identity =
-                { ResourceGroupId = current.GroupId
+                { ResourceGroupId = current.ResourceGroupId
                   IsolationScopeId = placement.IsolationScopeId
                   DeploymentTargetId = placement.DeploymentTargetId
                   Version = current.Spec.Version
@@ -112,7 +112,7 @@ type PostgresDeclarationPlanner
                 | (:? ResourceDeploymentPlanningSnapshot as placements), Some bootstrap when
                     placements.Items.Count = 1
                     && placements.Items[0].State <> ResourceDeploymentPlanningState.Deleting
-                    && placements.Items[0].ResourceGroupId = current.GroupId
+                    && placements.Items[0].ResourceGroupId = current.ResourceGroupId
                     && not (isNull placements.Items[0].Storage)
                     ->
                     let phase =

@@ -23,7 +23,7 @@ open Pole.Workloads
 
 type PostgresCreationConfiguration =
     { Name: string
-      GroupId: string
+      ResourceGroupId: string
       Version: int
       Instances: int option
       Storage: int option
@@ -185,7 +185,7 @@ module private CreatePostgresClusterWorkflow =
                             PostgresCluster.Create(
                                 request.TenantId,
                                 request.Configuration.Name,
-                                request.Configuration.GroupId,
+                                request.Configuration.ResourceGroupId,
                                 request.Configuration.Version,
                                 request.Configuration.StorageProfileId,
                                 { Id = Some request.ResourceId
@@ -256,7 +256,7 @@ module private CreatePostgresClusterWorkflow =
                                 resourceRegistrar.RegisterAsync(
                                     RegisterResourceRequest(
                                         plan.Cluster.TenantId,
-                                        plan.Cluster.GroupId,
+                                        plan.Cluster.ResourceGroupId,
                                         ResourceRegistrationDescriptor(
                                             PostgresResourceDeployment.ResourceType,
                                             plan.Cluster.Id,
@@ -278,7 +278,7 @@ module private CreatePostgresClusterWorkflow =
                                             plan.Cluster.TenantId,
                                             PostgresResourceDeployment.ResourceType,
                                             plan.Cluster.Id,
-                                            plan.Cluster.GroupId,
+                                            plan.Cluster.ResourceGroupId,
                                             plan.IsolationScopeId |> Option.toObj,
                                             plan.Target,
                                             plan.Compute,
@@ -302,7 +302,7 @@ module private CreatePostgresClusterWorkflow =
                                         createBoundSecret.Invoke(
                                             CreateBoundManagedSecretRequest(
                                                 plan.Credential,
-                                                plan.Cluster.GroupId,
+                                                plan.Cluster.ResourceGroupId,
                                                 deployment.IsolationScopeId,
                                                 deployment.DeploymentId
                                             ),

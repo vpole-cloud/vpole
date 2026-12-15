@@ -17,14 +17,16 @@ public sealed class TenantAuthorizationBehaviorTests
     private const string WritePermission = "test/things.write";
     private const string SecretPermission = "test/things.secret.read";
 
+    // Tenant-scoped: these undeclared operations test the tenant-level check. Resource-group targets are
+    // covered by ResourceGroupAuthorizationBehaviorTests.
     private static readonly TenantPermissionCatalog Catalog = new(
     [
         new TenantPermissionSet(
             "test/things",
             [
-                new TenantPermission(ReadPermission, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
-                new TenantPermission(WritePermission, TenantPermissionScope.ResourceGroup, TenantRole.Member),
-                new TenantPermission(SecretPermission, TenantPermissionScope.ResourceGroup, TenantRole.Admin),
+                new TenantPermission(ReadPermission, TenantPermissionScope.Tenant, TenantRole.Viewer),
+                new TenantPermission(WritePermission, TenantPermissionScope.Tenant, TenantRole.Member),
+                new TenantPermission(SecretPermission, TenantPermissionScope.Tenant, TenantRole.Admin),
             ]),
     ]);
 
@@ -151,10 +153,9 @@ public sealed class TenantAuthorizationBehaviorTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([AdminClaim])),
         };
-        var accessor = new TenantContextAccessor();
-        var behavior = new TenantAuthorizationBehavior<PlatformRequest, string>(
-            accessor,
-            new TenantPermissionEvaluator(accessor, Catalog),
+        var behavior = TenantAuthorizationPipeline.Create<PlatformRequest>(
+            Catalog,
+            new TenantContextAccessor(),
             new HttpContextAccessor { HttpContext = context });
 
         var result = await behavior.Handle(new PlatformRequest("tenant-1"), MustNotRun, CancellationToken.None);
@@ -201,10 +202,7 @@ public sealed class TenantAuthorizationBehaviorTests
             },
         };
 
-        return new TenantAuthorizationBehavior<TRequest, string>(
-            tenantContextAccessor,
-            new TenantPermissionEvaluator(tenantContextAccessor, Catalog),
-            httpContextAccessor);
+        return TenantAuthorizationPipeline.Create<TRequest>(Catalog, tenantContextAccessor, httpContextAccessor);
     }
 
     private static IMediatorRejection AssertRejected(MediatorResult<string> result) => result switch

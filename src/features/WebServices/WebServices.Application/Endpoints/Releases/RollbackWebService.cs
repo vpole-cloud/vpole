@@ -53,7 +53,7 @@ public sealed record RollbackWebServiceRequest(
     [FromBody] RollbackWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record RollbackWebServiceRequestBody(
     long TargetRevision,

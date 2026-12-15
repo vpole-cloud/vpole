@@ -29,7 +29,4 @@ internal static class OutcomeAssertions
 
     internal static RollbackWebServiceError AssertFailure(this MediatorResult<RollbackWebServiceOutcome> result) =>
         Assert.IsType<RollbackWebServiceError>(Assert.IsType<RollbackWebServiceOutcome>(result.Value).Value);
-
-    internal static WebServiceNotFound AssertFailure(this MediatorResult<GetWebServiceReleasesOutcome> result) =>
-        Assert.IsType<WebServiceNotFound>(Assert.IsType<GetWebServiceReleasesOutcome>(result.Value).Value);
 }

@@ -8,4 +8,8 @@
         <RootNamespace>Pole.Features.Core.Multitenancy</RootNamespace>
     </PropertyGroup>
 
+    <ItemGroup>
+        <ProjectReference Include="..\Multitenancy.Primitives\Multitenancy.Primitives.csproj"/>
+    </ItemGroup>
+
 </Project>

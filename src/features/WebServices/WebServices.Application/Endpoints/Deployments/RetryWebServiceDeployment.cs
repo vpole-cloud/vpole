@@ -54,7 +54,7 @@ public sealed record RetryWebServiceDeploymentRequest(
     [FromBody] RetryWebServiceDeploymentBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryWebServiceDeploymentOutcome>, ITenantOperation;
+) : IMediatorRequest<RetryWebServiceDeploymentOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record RetryWebServiceDeploymentBody(
     long ExpectedDeploymentRevision,

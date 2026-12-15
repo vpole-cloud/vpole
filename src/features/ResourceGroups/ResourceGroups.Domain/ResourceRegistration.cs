@@ -24,7 +24,7 @@ public sealed record ResourceRegistration(
     DateTime UpdatedAtUtc,
     // Written by topology declarations and placement mutations in one transaction.
     long ReferenceFence
-) : ITenantOwned;
+) : IResourceGroupOwned;
 
 public static class ResourceRegistrationFactory
 {

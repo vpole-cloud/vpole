@@ -13,6 +13,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.Releases;
 
@@ -43,7 +44,7 @@ public static class GetWebServiceReleases
 public union GetWebServiceReleasesOutcome(WebServiceReleaseHistoryDto, WebServiceNotFound);
 
 [RequiresTenantPermission(WebServicesPermissions.Read)]
-public sealed record GetWebServiceReleasesRequest : IMediatorRequest<GetWebServiceReleasesOutcome>, ITenantOperation
+public sealed record GetWebServiceReleasesRequest : IMediatorRequest<GetWebServiceReleasesOutcome>, ITenantResourceByIdOperation<WebService>
 {
     [FromRoute] public string Id { get; init; } = "";
     [FromQuery] public int? PageNumber { get; init; }

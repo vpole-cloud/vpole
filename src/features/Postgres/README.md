@@ -35,7 +35,8 @@ as a recovery input. A separate backup policy can enable WAL archiving for the n
 ## Workload model
 
 `PostgresCluster` stores the logical database configuration, version, topology, storage choice,
-and lifecycle state. Credentials are managed by the [Secrets feature](../Secrets/README.md). Kubernetes placement and its resolved infrastructure configuration are
+and lifecycle state. Its owning group is `ResourceGroupId` (`resourceGroupId` in the API and events);
+the record implements `IResourceGroupOwned` explicitly, and the group never changes after creation. Credentials are managed by the [Secrets feature](../Secrets/README.md). Kubernetes placement and its resolved infrastructure configuration are
 stored in `ResourceDeployment`.
 
 Provisioning is separate from deletion lifecycle. Manual creation explicitly initializes `Direct` provisioning.

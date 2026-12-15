@@ -34,7 +34,7 @@ public sealed record BackupDestination(
     BackupStorage Storage,
     long Revision,
     long ReferenceFence
-) : IBackupConfigurationDocument
+) : IBackupConfigurationDocument, IResourceGroupOwned
 {
     public static BackupDestination Create(
         string id,

@@ -23,7 +23,8 @@ public static class TenantEndpointConventionExtensions
 
     /// <summary>
     ///     Fails endpoint construction when a Mediator request lacks exactly one access classification, a tenant
-    ///     operation lacks its permission or required context, or a permission is missing from the catalog.
+    ///     operation lacks its permission or required context, a permission is missing from the catalog, or a
+    ///     resource-group target is missing, misplaced or has no registered locator.
     /// </summary>
     public static TBuilder ValidateTenantContextDeclarations<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder
@@ -35,11 +36,12 @@ public static class TenantEndpointConventionExtensions
                 return;
 
             var catalog = endpoint.ApplicationServices.GetService<TenantPermissionCatalog>();
+            var locators = endpoint.ApplicationServices.GetService<ResourceGroupLocators>();
             foreach (var operation in method.GetParameters()
                          .Select(parameter => parameter.ParameterType)
                          .Where(IsMediatorRequest))
             {
-                var error = OperationAccess.Validate(operation, catalog);
+                var error = OperationAccess.Validate(operation, catalog, locators);
                 if (error is not null)
                     throw new InvalidOperationException($"Endpoint '{endpoint.DisplayName}': {error}");
             }

@@ -324,7 +324,12 @@ public sealed class WebServiceMutationTests(
                 Id = created.WebServiceId,
                 TenantId = otherTenantId,
             });
-        Assert.IsType<WebServiceNotFound>(history.AssertFailure());
+        // The pipeline locates the service in the caller's read scope, so another tenant's caller gets the 404
+        // before the handler runs.
+        var rejected = Assert.IsType<PipelineRejected>(history.Value);
+        var notFound = Assert.IsType<TenantResourceNotFound>(rejected.Reason);
+        Assert.Equal("web-services.not-found", notFound.Problem.Code);
+        Assert.Equal(created.WebServiceId, notFound.ResourceId);
     }
 
     [Fact]

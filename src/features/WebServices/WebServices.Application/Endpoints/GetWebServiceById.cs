@@ -13,6 +13,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints;
 
@@ -80,4 +81,4 @@ public sealed class GetWebServiceByIdHandler(
 public record GetWebServiceByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantResourceByIdOperation<WebService>;

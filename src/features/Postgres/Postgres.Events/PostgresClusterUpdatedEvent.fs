@@ -14,7 +14,7 @@ type PostgresClusterUpdatedEvent =
     { EventCore: EventCore
       ClusterId: string
       Name: string
-      GroupId: string
+      ResourceGroupId: string
       ResourceRevision: int64
       Changes: PostgresClusterUpdatedEventChanges }
 

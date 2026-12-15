@@ -121,7 +121,7 @@ public sealed class PostgresBootstrapTests
         return new PostgresBootstrapRequest(
             cluster,
             new BootstrapSecretPlacement(
-                cluster.GroupId,
+                cluster.ResourceGroupId,
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString()),
             new PostgresDesiredCapacity(1, 20, PostgresReplicationMode.Asynchronous));

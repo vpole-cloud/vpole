@@ -116,7 +116,7 @@ type MongoFinalizePostgresClusterDeletion
                                             resourceRegistrar.UnregisterAsync(
                                                 UnregisterResourceRequest(
                                                     tenantId,
-                                                    cluster.GroupId,
+                                                    cluster.ResourceGroupId,
                                                     PostgresResourceDeployment.ResourceType,
                                                     clusterId
                                                 ),

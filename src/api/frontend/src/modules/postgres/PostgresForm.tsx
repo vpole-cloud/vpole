@@ -148,7 +148,7 @@ export function NewPostgresView({
                   api.baseUrl,
                   {
                     name: name.trim(),
-                    groupId: group,
+                    resourceGroupId: group,
                     version: selectedVersion,
                     instances,
                     replicationMode,

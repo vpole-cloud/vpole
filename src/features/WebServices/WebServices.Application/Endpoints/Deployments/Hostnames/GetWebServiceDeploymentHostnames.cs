@@ -16,6 +16,7 @@ using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
 
@@ -86,7 +87,7 @@ public sealed record GetWebServiceDeploymentHostnamesRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantOperation;
+) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed class GetWebServiceDeploymentHostnamesHandler(
     LoadWebServiceById loadWebService,

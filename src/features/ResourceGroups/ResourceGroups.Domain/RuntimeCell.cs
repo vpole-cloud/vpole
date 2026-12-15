@@ -25,7 +25,7 @@ public sealed record RuntimeCell(
     RuntimeCellState State,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public RuntimeCell MarkReady(long expectedGeneration, DateTime readyAtUtc)
     {

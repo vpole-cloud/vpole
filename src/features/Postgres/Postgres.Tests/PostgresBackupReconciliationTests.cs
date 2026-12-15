@@ -574,7 +574,7 @@ public sealed class PostgresBackupReconciliationTests
             created.Id,
             created.TenantId,
             created.Name,
-            created.GroupId,
+            created.ResourceGroupId,
             new PostgresClusterSpec(
                 1,
                 10,

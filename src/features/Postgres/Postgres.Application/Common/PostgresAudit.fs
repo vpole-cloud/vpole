@@ -84,7 +84,7 @@ module PostgresAudit =
             actionId,
             actor,
             ResizeArray
-                [ AuditSubject(PostgresResourceDeployment.ResourceType.Value, cluster.Id, cluster.Name, cluster.GroupId) ],
+                [ AuditSubject(PostgresResourceDeployment.ResourceType.Value, cluster.Id, cluster.Name, cluster.ResourceGroupId) ],
             ResizeArray changes
         )
 

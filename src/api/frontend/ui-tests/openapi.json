@@ -11439,7 +11439,7 @@
       "CreatePostgresClusterRequestBody": {
         "required": [
           "name",
-          "groupId",
+          "resourceGroupId",
           "version",
           "instances",
           "storage",
@@ -11454,7 +11454,7 @@
           "name": {
             "type": ["null", "string"]
           },
-          "groupId": {
+          "resourceGroupId": {
             "type": ["null", "string"]
           },
           "version": {
@@ -15412,7 +15412,7 @@
         "required": [
           "id",
           "name",
-          "groupId",
+          "resourceGroupId",
           "revision",
           "lifecycle",
           "spec",
@@ -15427,7 +15427,7 @@
           "name": {
             "type": ["null", "string"]
           },
-          "groupId": {
+          "resourceGroupId": {
             "type": ["null", "string"]
           },
           "revision": {

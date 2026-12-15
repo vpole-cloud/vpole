@@ -290,7 +290,13 @@ public sealed class WebServicePlacementQuotaTests(
                 var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
                     Services,
                     context,
-                    new TenantPermissionEvaluator(context, Services.GetRequiredService<TenantPermissionCatalog>()));
+                    new ResourceGroupAuthorizer(
+                        new TenantPermissionEvaluator(
+                            context,
+                            Services.GetRequiredService<TenantPermissionCatalog>(),
+                            new TenantWideResourceGroupAccessResolver()),
+                        Services.GetRequiredService<ResourceGroupLocators>(),
+                        Services));
                 var updated = await handler.HandleAsync(
                     new UpdateWebServiceImageTagRequest(
                         created.WebServiceId,
@@ -342,6 +348,10 @@ public sealed class WebServicePlacementQuotaTests(
         };
         using var firstScope = Services.CreateScope();
         using var secondScope = Services.CreateScope();
+        // The handlers run without the Mediator pipeline, which would establish the caller's active tenant.
+        foreach (var scope in new[] { firstScope, secondScope })
+            scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current =
+                new TenantContext(Data.TenantId, "Test", TenantRole.Member);
         var first = ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(
             firstScope.ServiceProvider,
             synchronizedLoad);

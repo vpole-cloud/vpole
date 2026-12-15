@@ -187,7 +187,7 @@ type PostgresDeclarationAdoption
         PostgresDeclarations.project
             DeclarationPhase.Configure
             { Identity =
-                { ResourceGroupId = current.GroupId
+                { ResourceGroupId = current.ResourceGroupId
                   IsolationScopeId = placement.IsolationScopeId
                   DeploymentTargetId = placement.DeploymentTargetId
                   Version = current.Spec.Version
