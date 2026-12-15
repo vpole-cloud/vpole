@@ -12,6 +12,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Pole.Tests.Integration"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <Compile Include="SearchPermissions.fs"/>
         <Compile Include="Common\SearchSourceTypeRegistry.fs"/>
         <Compile Include="Common\SearchDto.fs"/>
