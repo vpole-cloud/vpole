@@ -107,7 +107,7 @@ public sealed class SearchProjectionOutboxTests(
         var count = await DbContext.CountOutboxMessagesAsync(Data.TenantId, EventName);
         var services = new ServiceCollection().AddSingleton(Fixture.Client)
             .AddSingleton(Fixture.Database)
-            .AddSingleton(new SearchSourceType(Type, "Widget", 3))
+            .AddTestWidgetSearchSource()
             .AddSearchFeature();
         services.AddSingleton<StoreOutboxWrites>(async (
             session, writes,

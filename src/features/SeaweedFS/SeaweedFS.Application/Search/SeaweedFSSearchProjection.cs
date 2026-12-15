@@ -12,7 +12,11 @@ namespace Pole.Features.SeaweedFS.Application.Search;
 
 public static class SeaweedFSSearchProjection
 {
-    public static SearchSourceType SourceType { get; } = new(SeaweedFSResourceDeployment.ResourceType, "SeaweedFS", 8);
+    public static SearchSourceType SourceType { get; } = new(
+        SeaweedFSResourceDeployment.ResourceType,
+        "SeaweedFS",
+        8,
+        SeaweedFSPermissions.Read);
 
     public static SearchProjectionSnapshot Snapshot(SeaweedFSService resource) => new(
         new SearchProjectionIdentity(resource.TenantId, SourceType.ResourceTypeId, resource.Id),

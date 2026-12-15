@@ -13,7 +13,8 @@ public static class ResourceGroupSearchProjection
     public static SearchSourceType SourceType { get; } = new(
         ResourceTypeId.Create("pole/resource-group"),
         "ResourceGroup",
-        0);
+        0,
+        ResourceGroupsPermissions.Read);
 
     public static SearchProjectionSnapshot Snapshot(
         string tenantId,

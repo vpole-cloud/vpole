@@ -5,6 +5,7 @@ namespace Pole.Features.Postgres.Application.Search
 
 open System.Threading
 open MassTransit
+open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Events
 open Pole.Features.Search.Contracts
 open Pole.Workloads
@@ -12,7 +13,7 @@ open Pole.Workloads
 [<RequireQualifiedAccess>]
 module PostgresSearchProjection =
     let SourceType =
-        SearchSourceType(ResourceTypeId.Create("pole/postgresql"), "PostgresCluster", 4)
+        SearchSourceType(ResourceTypeId.Create("pole/postgresql"), "PostgresCluster", 4, PostgresPermissions.Read)
 
     let snapshot tenantId clusterId name resourceGroupId resourceRevision =
         SearchProjectionSnapshot(

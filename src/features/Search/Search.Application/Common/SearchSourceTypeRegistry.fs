@@ -5,17 +5,31 @@ namespace Pole.Features.Search.Application.Common
 
 open System
 open System.Collections.Generic
+open Pole.Features.Core.Multitenancy
 open Pole.Features.Search.Contracts
 open Pole.Workloads
 
-type SearchSourceTypeRegistry(sourceTypes: IEnumerable<SearchSourceType>) =
-    let registered = sourceTypes |> Seq.toArray
+/// The registered searchable types. Each must name a declared, resource-group-scoped read permission, which decides
+/// in which groups a caller sees its documents.
+type SearchSourceTypeRegistry(sourceTypes: IEnumerable<SearchSourceType>, permissions: TenantPermissionCatalog) =
+    let registered =
+        sourceTypes |> Seq.sortBy (fun value -> value.SortOrder, value.ApiName) |> Seq.toArray
 
     do
         registered
         |> Array.iter (fun sourceType ->
             if String.IsNullOrWhiteSpace(sourceType.ApiName) then
                 invalidArg (nameof sourceTypes) "A search source API name is required.")
+
+        registered
+        |> Array.iter (fun sourceType ->
+            if
+                String.IsNullOrWhiteSpace(sourceType.ReadPermission)
+                || permissions.ScopeOf(sourceType.ReadPermission) <> Nullable TenantPermissionScope.ResourceGroup
+            then
+                invalidArg
+                    (nameof sourceTypes)
+                    $"Search type '{sourceType.ResourceTypeId}' must name a declared resource-group read permission; '{sourceType.ReadPermission}' is not one.")
 
         registered
         |> Array.groupBy _.ResourceTypeId
@@ -28,6 +42,9 @@ type SearchSourceTypeRegistry(sourceTypes: IEnumerable<SearchSourceType>) =
         |> Array.tryFind (fun (_, values) -> values.Length > 1)
         |> Option.iter (fun (_, values) ->
             invalidArg (nameof sourceTypes) $"Search API type '{values[0].ApiName}' is registered more than once.")
+
+    /// Every registered type, by sort order.
+    member _.All = registered |> Array.toList
 
     member _.Resolve(resourceTypeId: ResourceTypeId) =
         registered |> Array.tryFind (fun value -> value.ResourceTypeId = resourceTypeId)
