@@ -4,7 +4,6 @@
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Application.Mongo;
-using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 
 namespace Pole.Features.ResourceDeployments.Application.Queries;
@@ -31,10 +30,3 @@ internal sealed class ResourceDeploymentGroupLocator(
         .Project(deployment => (string?)deployment.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 }
-
-/// <summary>The deployment set of a resource, restricted to deployments the caller can see.</summary>
-public delegate Task<IReadOnlyList<PlacementSummaryDto>> LoadVisibleResourceDeploymentSet(
-    TenantReadScope scope,
-    ResourceTypeId resourceType,
-    string resourceId,
-    CancellationToken cancellationToken);
