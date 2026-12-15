@@ -39,7 +39,7 @@ public static class GetFunctionApps
 
 [RequiresTenantPermission(FunctionsPermissions.Read)]
 public sealed record GetFunctionAppsRequest
-    : PaginatedRequest, IMediatorRequest<GetFunctionAppsOutcome>, ITenantOperation
+    : PaginatedRequest, IMediatorRequest<GetFunctionAppsOutcome>, ITenantReadScopedOperation
 {
     [FromQuery] public string? Search { get; init; }
     [FromQuery] public string? ResourceGroupId { get; init; }
@@ -48,7 +48,8 @@ public sealed record GetFunctionAppsRequest
 
 public sealed class GetFunctionAppsHandler(
     LoadFunctionAppPage loadFunctionAppPage,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetFunctionAppsRequest, GetFunctionAppsOutcome>
 {
     public async Task<GetFunctionAppsOutcome> HandleAsync(
@@ -57,9 +58,8 @@ public sealed class GetFunctionAppsHandler(
     {
         var page = await loadFunctionAppPage(
             new FunctionAppListQuery(
-                request.TenantId,
+                permissions.ReadScopeFor(request).Narrow(request.ResourceGroupId),
                 request.Search,
-                request.ResourceGroupId,
                 request.PageNumber,
                 request.PageSize),
             cancellationToken);

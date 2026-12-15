@@ -134,6 +134,22 @@ Reads require `pole/functions.read` (Viewer) and invocation history requires
 `pole/functions.logs.read` (Viewer). Create, update and invocation retry require
 `pole/functions.write`; delete requires `pole/functions.delete` (both Member).
 
+Every permission applies in the app's resource group, following the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope):
+
+- The list declares `ITenantReadScopedOperation`; `FunctionAppListQuery` takes `ReadScopeFor(request)`,
+  narrowed by the optional `resourceGroupId`, for both items and `TotalCount`.
+- Every route under `/{id}`, including revisions, invocations, retries and usage, declares
+  `ITenantResourceByIdOperation<FunctionApp>`. `FunctionAppGroupLocator` answers 404
+  `function-apps.not-found` outside the scope; a missing permission in the app's group is 403.
+  Creation declares `ITenantResourceGroupTarget`.
+- `AddFunctionsAuthorization` registers the locator also under the app's resource type
+  `pole/function-app`, so binding a Secret to an app requires `pole/functions.write` in its group.
+  Secret references in the configuration need such an existing binding in the app's group.
+- App writes update individual fields and never change `ResourceGroupId`. Workers, triggers and
+  reconciliation stay tenant-scoped. All-groups pages use `IX_FunctionApps_Tenant_CreatedAt`; selected
+  groups and their counts use `IX_FunctionApps_Tenant_ResourceGroup`.
+
 Create and update return `202 Accepted` because Kubernetes provisioning happens asynchronously
 through the outbox and a MassTransit consumer. Delete also returns `202 Accepted` after persisting
 the deletion intent and event; runtime cleanup for that event is not implemented yet.

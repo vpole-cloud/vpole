@@ -76,7 +76,10 @@ public sealed record CreateFunctionAppRequest(
     [FromBody] CreateFunctionAppRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateFunctionAppOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateFunctionAppOutcome>, ITenantResourceGroupTarget
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+}
 
 public sealed record CreateFunctionAppRequestBody(
     string Name,

@@ -3,6 +3,7 @@
 
 using System.Net;
 using Pole.ASP.Helpers;
+using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Invocations;
 using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Application.Revisions;
@@ -34,12 +35,12 @@ public static class FunctionAppHttpMappings
 
     public static HttpProblem MapNotFound(FunctionAppNotFound error) => new(
         (int)HttpStatusCode.NotFound,
-        PoleProblemTypeId.FromCode("function-apps.not-found"),
-        "Function App not found",
-        "function-apps.not-found",
+        PoleProblemTypeId.FromCode(FunctionAppGroupLocator.NotFound.Code),
+        FunctionAppGroupLocator.NotFound.Title,
+        FunctionAppGroupLocator.NotFound.Code,
         extensions: new Dictionary<string, object>
         {
-            ["functionAppId"] = error.FunctionAppId,
+            [FunctionAppGroupLocator.NotFound.ResourceIdName] = error.FunctionAppId,
         });
 
     public static HttpProblem MapDefaultDeploymentTargetUnavailable(FunctionAppDefaultDeploymentTargetUnavailable _) =>

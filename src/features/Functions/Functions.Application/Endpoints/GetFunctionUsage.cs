@@ -66,7 +66,7 @@ public sealed record GetFunctionUsageRequest(
     [FromQuery] DateTimeOffset? FromUtc,
     [FromQuery] DateTimeOffset? ToUtc,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionUsageOutcome>, ITenantOperation;
+) : IMediatorRequest<GetFunctionUsageOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public union GetFunctionUsageOutcome(FunctionUsageResponse, FunctionAppNotFound);
 

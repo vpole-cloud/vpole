@@ -64,7 +64,7 @@ public sealed record DeleteFunctionAppRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteFunctionAppOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteFunctionAppOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public sealed record DeleteFunctionAppResponse(
     string FunctionAppId

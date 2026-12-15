@@ -65,7 +65,7 @@ public sealed record GetFunctionInvocationsRequest(
     [FromRoute] string Id,
     [FromQuery] int Take,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionInvocationsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetFunctionInvocationsOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public union GetFunctionInvocationsOutcome(IReadOnlyList<FunctionInvocationDto>, FunctionAppNotFound);
 

@@ -1,0 +1,103 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.Functions.Application;
+using Pole.Features.Functions.Application.Endpoints;
+using Pole.Features.Functions.Domain;
+using Pole.Tests.Integration.Infrastructure;
+using Xunit;
+
+namespace Pole.Tests.Integration.Authorization;
+
+[Collection(IntegrationTestCollection.Tenant3)]
+public sealed class FunctionsReadScopeContractTests(
+    MongoReplicaSetFixture fixture
+) : ResourceGroupReadScopeContractTestBase(fixture)
+{
+    private const string Route = "/api/v1/function-apps";
+
+    protected override string CollectionRoute => Route;
+
+    protected override string ResourceNotFoundCode => "function-apps.not-found";
+
+    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name) =>
+        (await Fixture.Database.InsertPreparedFunctionAppAsync(tenantId, resourceGroupId, name)).Id;
+
+    protected override Task<long> CountResourcesAsync(string tenantId) =>
+        Fixture.Database.FunctionApps().CountDocumentsAsync(app => app.TenantId == tenantId);
+
+    protected override IEnumerable<string> ReadRoutes(string resourceId) =>
+    [
+        $"{Route}/{resourceId}",
+        $"{Route}/{resourceId}/revisions",
+        $"{Route}/{resourceId}/invocations?take=10",
+        $"{Route}/{resourceId}/usage",
+    ];
+
+    protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
+    {
+        var app = await Fixture.Database.FunctionApps()
+            .Find(item => item.TenantId == tenantId && item.Id == resourceId)
+            .SingleAsync();
+        return $"state={app.DesiredState};status={app.Status};next={app.NextRevisionNumber};" +
+            $"fence={app.PlanningFence};updated={app.UpdatedAtUtc:O}";
+    }
+
+    protected override IEnumerable<GuardedAction> Writes(string resourceId) =>
+    [
+        ProbeWrite(resourceId),
+        new GuardedAction(
+            "delete",
+            "DELETE",
+            $"{Route}/{resourceId}",
+            FunctionsPermissions.Delete,
+            TenantRole.Member),
+        new GuardedAction(
+            "retry invocation",
+            "POST",
+            $"{Route}/{resourceId}/invocations/{GuardedAction.NewId()}:retry",
+            FunctionsPermissions.Write,
+            TenantRole.Member),
+    ];
+
+    // A prepared app is not enabled, so an authorized update is a conflict that changes nothing.
+    protected override GuardedAction ProbeWrite(string resourceId) => new(
+        "update",
+        "PUT",
+        $"{Route}/{resourceId}",
+        FunctionsPermissions.Write,
+        TenantRole.Member,
+        Json(new UpdateFunctionAppRequestBody(RevisionRequest(), [])));
+
+    protected override GuardedAction Create(string resourceGroupId) => new(
+        "create",
+        "POST",
+        Route,
+        FunctionsPermissions.Write,
+        TenantRole.Member,
+        Json(new CreateFunctionAppRequestBody("scoped-create", "scoped-create", resourceGroupId, RevisionRequest(), [])));
+
+    // The API reads enums by name.
+    private static JsonElement Json<TBody>(TBody body) => JsonSerializer.SerializeToElement(
+        body,
+        new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } });
+
+    private static FunctionRevisionRequest RevisionRequest() => new(
+        new FunctionImageRequest("registry.example", "team/functions", "v1"),
+        new FunctionConfiguration(
+            ImmutableDictionary<string, string>.Empty,
+            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+        new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
+        new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
+        [
+            new FunctionHandlerRequest(
+                "webhook",
+                4,
+                new HttpFunctionTriggerRequest("orders/{id}", ["POST"], FunctionExposure.Public)),
+        ]);
+}
