@@ -111,7 +111,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
 
     /// <summary>Without a readable group the caller holds the list permission nowhere, so the list is forbidden.</summary>
     [Fact]
-    public async Task An_empty_selection_lists_and_finds_nothing()
+    public async Task An_empty_selection_forbids_the_list_and_finds_nothing_by_id()
     {
         GroupAccess.Select(Data.TenantId);
 

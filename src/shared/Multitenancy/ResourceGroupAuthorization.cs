@@ -29,8 +29,9 @@ public interface ITenantResourceGroupTarget : ITenantOperation
 }
 
 /// <summary>
-///     Lists group-owned resources. The caller needs the permission in at least one readable group; the handler
-///     filters by <see cref="ITenantPermissionEvaluator.ReadScope" />.
+///     Lists group-owned resources. The handler filters with
+///     <see cref="ITenantPermissionEvaluator.ReadScopeFor(ITenantReadScopedOperation)" />: only the readable groups
+///     whose role grants the declared permission. The Mediator rejects the operation when that scope is empty.
 /// </summary>
 public interface ITenantReadScopedOperation : ITenantOperation;
 
@@ -187,5 +188,5 @@ public sealed class ResourceGroupAuthorizer(
             ? new ResourceGroupAccessGranted(resourceGroupId)
             : new ResourceGroupPermissionRequired(permission);
 
-    public bool AuthorizeReadScopedList(string permission) => permissions.HasInAnyResourceGroup(permission);
+    public bool AuthorizeReadScopedList(string permission) => !permissions.ReadScopeFor(permission).IsEmpty;
 }

@@ -57,7 +57,7 @@ public sealed class GetWebServicesHandler(
     {
         var page = await loadWebServicePage(
             new WebServiceListQuery(
-                permissions.ReadScope.Narrow(request.ResourceGroupId),
+                permissions.ReadScopeFor(request).Narrow(request.ResourceGroupId),
                 request.Search,
                 request.PageNumber,
                 request.PageSize),

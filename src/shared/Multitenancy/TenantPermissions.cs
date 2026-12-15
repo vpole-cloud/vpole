@@ -160,10 +160,14 @@ public interface ITenantPermissionEvaluator
     bool Has(string permissionId, string resourceGroupId);
 
     /// <summary>
-    ///     Whether the caller holds a resource-group permission in at least one readable group, as a group-scoped
-    ///     list requires. Until #141 this equals the tenant role's grant.
+    ///     The readable groups whose role grants a resource-group permission: what a list guarded by that
+    ///     permission may show. Empty for a tenant-scoped or undeclared permission. Requires a resolved active
+    ///     tenant.
     /// </summary>
-    bool HasInAnyResourceGroup(string permissionId);
+    TenantReadScope ReadScopeFor(string permissionId);
+
+    /// <summary>The scope for the permission <paramref name="operation" /> declares.</summary>
+    TenantReadScope ReadScopeFor(ITenantReadScopedOperation operation);
 }
 
 public sealed class TenantPermissionEvaluator(
@@ -186,8 +190,18 @@ public sealed class TenantPermissionEvaluator(
         resourceGroups.RoleIn(context, resourceGroupId) is { } role &&
         catalog.Grants(role, permissionId);
 
-    public bool HasInAnyResourceGroup(string permissionId) =>
-        catalog.ScopeOf(permissionId) == TenantPermissionScope.ResourceGroup &&
-        tenantContextAccessor.Current is { } context &&
-        resourceGroups.RolesInReadableGroups(context).Any(role => catalog.Grants(role, permissionId));
+    public TenantReadScope ReadScopeFor(string permissionId)
+    {
+        var context = tenantContextAccessor.Current ??
+            throw new InvalidOperationException("A read scope requires a resolved active tenant.");
+        return catalog.ScopeOf(permissionId) == TenantPermissionScope.ResourceGroup
+            ? TenantReadScope.Of(
+                context.TenantId,
+                resourceGroups.ReadableGroupsWhere(context, role => catalog.Grants(role, permissionId)))
+            : TenantReadScope.Of(context.TenantId, SelectedResourceGroups.None);
+    }
+
+    public TenantReadScope ReadScopeFor(ITenantReadScopedOperation operation) => ReadScopeFor(
+        TenantPermissionDeclarations.Of(operation.GetType()) ?? throw new InvalidOperationException(
+            $"Operation '{operation.GetType().FullName}' declares no required permission."));
 }

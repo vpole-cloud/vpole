@@ -31,10 +31,13 @@ public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
                 ? role ?? context.Role
                 : null;
 
-    public IReadOnlyCollection<TenantRole> RolesInReadableGroups(TenantContext context) =>
+    public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
         selections.TryGetValue(context.TenantId, out var groups)
-            ? groups.Values.Select(role => role ?? context.Role).Distinct().ToArray()
-            : [context.Role];
+            ? new SelectedResourceGroups(groups.Where(group => roleQualifies(group.Value ?? context.Role))
+                .Select(group => group.Key))
+            : roleQualifies(context.Role)
+                ? AllResourceGroups.Instance
+                : SelectedResourceGroups.None;
 
     /// <summary>Covers exactly these groups with the tenant role.</summary>
     public void Select(string tenantId, params string[] resourceGroupIds) => selections[tenantId] =

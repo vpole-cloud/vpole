@@ -64,6 +64,9 @@ public sealed record TenantReadScope
 
     public static TenantReadScope Of(string tenantId, ResourceGroupSelection groups) => new(tenantId, groups);
 
+    /// <summary>True when the scope matches no group at all.</summary>
+    public bool IsEmpty => Groups is SelectedResourceGroups { Ids.Count: 0 };
+
     public bool Includes(string resourceGroupId) => Groups switch
     {
         AllResourceGroups => true,
@@ -99,8 +102,11 @@ public interface IResourceGroupAccessResolver
     /// <summary>The caller's role in one group, or null when the membership does not cover it.</summary>
     TenantRole? RoleIn(TenantContext context, string resourceGroupId);
 
-    /// <summary>The distinct roles the caller holds across its readable groups; empty when it covers none.</summary>
-    IReadOnlyCollection<TenantRole> RolesInReadableGroups(TenantContext context);
+    /// <summary>
+    ///     The readable groups in which the caller's role satisfies <paramref name="roleQualifies" />. Every group
+    ///     stays <see cref="AllResourceGroups" /> only when one role covers them all and qualifies.
+    /// </summary>
+    ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies);
 }
 
 public sealed class TenantWideResourceGroupAccessResolver : IResourceGroupAccessResolver
@@ -109,5 +115,6 @@ public sealed class TenantWideResourceGroupAccessResolver : IResourceGroupAccess
 
     public TenantRole? RoleIn(TenantContext context, string resourceGroupId) => context.Role;
 
-    public IReadOnlyCollection<TenantRole> RolesInReadableGroups(TenantContext context) => [context.Role];
+    public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
+        roleQualifies(context.Role) ? AllResourceGroups.Instance : SelectedResourceGroups.None;
 }

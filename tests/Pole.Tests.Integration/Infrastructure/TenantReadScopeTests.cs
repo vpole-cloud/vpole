@@ -133,25 +133,28 @@ public sealed class TenantReadScopeTests
     }
 
     [Fact]
-    public void A_list_permission_needs_one_readable_group_whose_role_grants_it()
+    public void A_permission_scope_keeps_only_the_readable_groups_whose_role_grants_it()
     {
         var resolver = new TestResourceGroupAccess();
         var owner = Evaluator(TenantRole.Owner, resolver);
         var production = Evaluator(TenantRole.Viewer, new TenantWideResourceGroupAccessResolver());
 
-        Assert.True(production.HasInAnyResourceGroup(Read));
-        Assert.False(production.HasInAnyResourceGroup(Write));
-        Assert.False(production.HasInAnyResourceGroup(Manage));
+        Assert.Equal(TenantReadScope.AllGroups(Tenant), production.ReadScopeFor(Read));
+        Assert.True(production.ReadScopeFor(Write).IsEmpty);
+        Assert.True(production.ReadScopeFor(Manage).IsEmpty);
 
         resolver.Select(Tenant);
-        Assert.False(owner.HasInAnyResourceGroup(Read));
+        Assert.True(owner.ReadScopeFor(Read).IsEmpty);
 
+        // A group-only Viewer role reads group a but must not widen a list guarded by the Member permission.
         resolver.Grant(
             Tenant,
             new Dictionary<string, TenantRole> { ["a"] = TenantRole.Viewer, ["b"] = TenantRole.Member });
-        Assert.True(owner.HasInAnyResourceGroup(Write));
-        Assert.False(owner.HasInAnyResourceGroup(Manage));
-        Assert.False(owner.HasInAnyResourceGroup("pole/things.unknown"));
+        Assert.Equal(TenantReadScope.SelectedGroups(Tenant, ["a", "b"]), owner.ReadScopeFor(Read));
+        Assert.Equal(TenantReadScope.SelectedGroups(Tenant, ["b"]), owner.ReadScopeFor(Write));
+        Assert.Equal(TenantReadScope.SelectedGroups(Tenant, ["a", "b"]), owner.ReadScope);
+        Assert.True(owner.ReadScopeFor(Manage).IsEmpty);
+        Assert.True(owner.ReadScopeFor("pole/things.unknown").IsEmpty);
     }
 
     [Fact]
@@ -164,7 +167,7 @@ public sealed class TenantReadScopeTests
 
         Assert.Throws<InvalidOperationException>(() => evaluator.ReadScope);
         Assert.False(evaluator.Has(Read, "a"));
-        Assert.False(evaluator.HasInAnyResourceGroup(Read));
+        Assert.Throws<InvalidOperationException>(() => evaluator.ReadScopeFor(Read));
     }
 
     private static TenantPermissionEvaluator Evaluator(TenantRole role, IResourceGroupAccessResolver resolver) => new(
