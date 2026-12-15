@@ -9,7 +9,8 @@ import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
-import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
+import { accessFor } from '../../test/permissionCatalog'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webServicesModule } from './WebServicesModule'
 import { WebServicesView } from './WebServicesView'
@@ -1342,6 +1343,25 @@ it('keeps the Git creation form disabled until a source is selected and retains 
   expect(button('Create service').disabled).toBe(false)
   expect(textInput('pole-api').value).toBe('sample')
   expect(textInput('library/nginx').value).toBe('library/nginx')
+})
+
+it('offers Git creation only with source-builds.write as well as web-services.write', async () => {
+  const owner = accessFor('alpha', 'Owner')
+  overrideTenantAccess('alpha', {
+    ...owner,
+    resourceGroups: {
+      ...owner.resourceGroups,
+      all: owner.resourceGroups.all.filter((id) => !id.startsWith('pole/source-builds.')),
+    },
+  })
+  try {
+    await act(async () => render())
+    await fillCreateForm()
+    expect(button('Git repository').disabled).toBe(true)
+    expect(button('Create service').disabled).toBe(false)
+  } finally {
+    overrideTenantAccess('alpha')
+  }
 })
 
 it('links a named repository and copies optional analysis into an explicit build recipe', async () => {

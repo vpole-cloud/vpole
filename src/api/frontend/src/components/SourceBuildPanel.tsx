@@ -10,6 +10,7 @@ import { BuildRecipeForm } from './BuildRecipeForm'
 import { SourceBuildLogViewer } from './SourceBuildLogViewer'
 import type { SourceBuildsManager } from '../modules/web-services/useSourceBuilds'
 import type { SourceBuildJob, SourceRepository, WebService } from '../types'
+import { sourceBuildPermissions } from '../modules/web-services/permissions'
 
 interface SourceBuildPanelProps {
   webService: WebService
@@ -169,6 +170,8 @@ export function SourceBuildPanel({
                 onSelect={setSelectedSource}
                 onRecipeSelected={setDockerfile}
                 disabled={busy}
+                permission={sourceBuildPermissions.write}
+                resourceGroupId={webService.resourceGroupId}
               />
               <label className="field">
                 <span className="field__label">Build configuration technical name</span>

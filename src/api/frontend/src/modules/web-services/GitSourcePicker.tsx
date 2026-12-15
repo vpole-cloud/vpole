@@ -8,7 +8,7 @@ import { Button, EmptyState, Notice } from '../../ui/components'
 import { useGitSourceSelection } from './useGitSourceSelection'
 import { sourceSelectionCurrent } from '../platform/gitRealtime'
 import { gitProviderPermissions } from '../platform/permissions'
-import { webServicePermissions } from './permissions'
+import type { Permission } from '../../shell/permissions'
 
 export function GitSourcePicker({
   source,
@@ -17,8 +17,14 @@ export function GitSourcePicker({
   active = true,
   onSourceCurrent,
   onRecipeSelected,
+  permission,
+  resourceGroupId,
 }: {
   source: SourceRepository | null
+  /** The permission the caller's action needs to use a source, checked in `resourceGroupId`. */
+  permission: Permission
+  /** The group the source will serve; omitted when it is not chosen yet. */
+  resourceGroupId?: string
   onSelect: (source: SourceRepository | null) => void
   disabled?: boolean
   active?: boolean
@@ -26,9 +32,9 @@ export function GitSourcePicker({
   onRecipeSelected?: (dockerfile: string) => void
 }) {
   const { api, tenant, navigation } = useAppServices()
-  // Choosing a linked source is part of writing the service; linking a repository manages the
-  // tenant's Git provider connections.
-  const canSelect = !disabled && tenant.can(webServicePermissions.write)
+  // Choosing a linked source is part of the caller's action; linking a repository also manages
+  // the tenant's Git provider connections.
+  const canSelect = !disabled && tenant.can(permission, { resourceGroupId })
   const canLink = canSelect && tenant.can(gitProviderPermissions.manage)
   const manager = useGitSourceSelection(api, canSelect, active)
   const selectedCurrent =

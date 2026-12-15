@@ -1,11 +1,16 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { TenantRole } from '../types'
+import type { TenantAccess, TenantRole } from '../types'
 import { jsonResponse } from './http'
 import { accessFor } from './permissionCatalog'
 
 const roles = new Map<string, TenantRole>()
+const overrides = new Map<string, TenantAccess>()
+
+/** Answers a tenant's access read with `access` instead of its role's, until cleared. */
+export const overrideTenantAccess = (tenantId: string, access?: TenantAccess) =>
+  access ? overrides.set(tenantId, access) : overrides.delete(tenantId)
 /** Records the tenants and roles the API answers for. */
 export const rememberTenants = (tenants: readonly { id: string; role: TenantRole }[]) => {
   roles.clear()
@@ -26,6 +31,8 @@ export function withTenantAccess(
     if (!match || (init?.method ?? 'GET') !== 'GET') return fetch(input, init)
     const tenantId = decodeURIComponent(match[1])
     const role = roles.get(tenantId)
+    const override = overrides.get(tenantId)
+    if (role && override) return jsonResponse(override)
     return role
       ? jsonResponse(accessFor(tenantId, role))
       : jsonResponse(
