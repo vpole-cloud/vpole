@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Application.Mongo;
 using Pole.Features.ResourceGroups.Domain;
 
 namespace Pole.Features.ResourceGroups.Application.ResourceGroups;
 
+/// <summary>A user-facing page: Scope is the tenant and the groups the caller may list.</summary>
 public sealed record ResourceGroupPageQuery(
-    string TenantId,
+    TenantReadScope Scope,
     int PageNumber,
     int PageSize,
     string? Search
@@ -38,7 +40,7 @@ internal sealed class MongoLoadResourceGroupPage(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var filter = ResourceGroupFilters.Search(query.TenantId, query.Search);
+        var filter = ResourceGroupFilters.Search(query.Scope, query.Search);
         var totalCount = await resourceGroups.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var items = await resourceGroups.Find(filter)
             .SortBy(group => group.Name)
@@ -46,11 +48,12 @@ internal sealed class MongoLoadResourceGroupPage(
             .Skip(checked((query.PageNumber - 1) * query.PageSize))
             .Limit(query.PageSize)
             .ToListAsync(cancellationToken);
+        // Counts cover only the page's groups, which are all visible.
         var groupIds = items.Select(group => group.Id).ToArray();
         var counts = groupIds.Length == 0
             ? []
             : await registrations.Aggregate()
-                .Match(ResourceRegistrationFilters.ByResourceGroups(query.TenantId, groupIds))
+                .Match(ResourceRegistrationFilters.ByResourceGroups(query.Scope.TenantId, groupIds))
                 .Group(
                     registration => registration.ResourceGroupId,
                     group => new ResourceGroupRegistrationCount(group.Key, group.LongCount()))

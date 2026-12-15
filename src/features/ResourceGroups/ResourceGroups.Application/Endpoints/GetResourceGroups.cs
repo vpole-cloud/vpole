@@ -43,7 +43,7 @@ public static class GetResourceGroups
 }
 
 [RequiresTenantPermission(ResourceGroupsPermissions.Read)]
-public record GetResourceGroupsRequest : IMediatorRequest<GetResourceGroupsOutcome>, ITenantOperation
+public record GetResourceGroupsRequest : IMediatorRequest<GetResourceGroupsOutcome>, ITenantReadScopedOperation
 {
     [FromQuery] [DefaultValue(1)] public int PageNumber { get; init; } = 1;
     [FromQuery] [DefaultValue(10)] public int PageSize { get; init; } = 10;
@@ -53,7 +53,8 @@ public record GetResourceGroupsRequest : IMediatorRequest<GetResourceGroupsOutco
 
 public sealed class GetResourceGroupsHandler(
     LoadResourceGroupPage loadResourceGroupPage,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetResourceGroupsRequest, GetResourceGroupsOutcome>
 {
     public async Task<GetResourceGroupsOutcome> HandleAsync(
@@ -61,7 +62,9 @@ public sealed class GetResourceGroupsHandler(
         CancellationToken cancellationToken = default)
     {
         var page = await loadResourceGroupPage(
-            new ResourceGroupPageQuery(request.TenantId, request.PageNumber, request.PageSize, request.Search),
+            new ResourceGroupPageQuery(
+                permissions.ReadScopeFor(request),
+                request.PageNumber, request.PageSize, request.Search),
             cancellationToken);
 
         var statuses = await git.StatusesAsync(

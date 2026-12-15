@@ -106,7 +106,6 @@ public static class OperationAccess
         "Pole.Features.PrivateAccess.Application",
         "Pole.Features.ResourceConnections.Application",
         "Pole.Features.ResourceDeployments.Application",
-        "Pole.Features.ResourceGroups.Application",
         "Pole.Features.SeaweedFS.Application",
         "Pole.Features.SourceBuilds.Application",
     }.ToFrozenSet(StringComparer.Ordinal);

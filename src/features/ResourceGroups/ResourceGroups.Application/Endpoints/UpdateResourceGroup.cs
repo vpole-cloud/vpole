@@ -55,7 +55,7 @@ public sealed record UpdateResourceGroupRequest(
     [FromBody] UpdateResourceGroupRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateResourceGroupOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateResourceGroupOutcome>, ITenantResourceByIdOperation<ResourceGroup>;
 
 public union UpdateResourceGroupError(ResourceGroupNotFound, ResourceGroupRevisionConflict);
 

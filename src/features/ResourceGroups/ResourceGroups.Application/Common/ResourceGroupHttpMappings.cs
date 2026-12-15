@@ -186,11 +186,12 @@ public static class ResourceGroupHttpMappings
         "Runtime cell cannot be retried",
         ("runtimeCellId", rejected.RuntimeCellId));
 
+    /// <summary>The same problem the Mediator returns for a group outside the caller's read scope.</summary>
     private static HttpProblem ResourceGroupNotFoundProblem(string resourceGroupId) => Problem(
         HttpStatusCode.NotFound,
-        "resource-groups.not-found",
-        "Resource group not found",
-        ("resourceGroupId", resourceGroupId));
+        ResourceGroupLocator.NotFound.Code,
+        ResourceGroupLocator.NotFound.Title,
+        (ResourceGroupLocator.NotFound.ResourceIdName, resourceGroupId));
 
     private static HttpProblem ResourceGroupDeletingProblem(string resourceGroupId) => Problem(
         HttpStatusCode.Conflict,

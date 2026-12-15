@@ -74,10 +74,10 @@ repaired before any packet can arrive.
 
 ## Tenant API
 
-`GET /api/v1/resource-groups?pageNumber=1&pageSize=20&search=prod` returns a tenant-scoped
-`PaginatedResponse<ResourceGroupDto>`; search matches group names. `GET /api/v1/resource-groups/{id}`
-reads a group directly for workspace links independently of its inventory page. Missing and
-foreign-tenant IDs both return 404. Both endpoints propagate request cancellation.
+`GET /api/v1/resource-groups?pageNumber=1&pageSize=20&search=prod` returns a
+`PaginatedResponse<ResourceGroupDto>` of the groups the caller can read; search matches group names.
+`GET /api/v1/resource-groups/{id}` reads a group directly for workspace links independently of its
+inventory page. Missing, hidden and foreign-tenant IDs all return 404. Both endpoints propagate request cancellation.
 
 Group responses expose `resourceCount`; lists load counts for the complete page with one grouped
 registration query. Registrations are listed with:
@@ -94,6 +94,21 @@ Isolation scopes and runtime cells belong to their group and share its permissio
 `pole/resource-groups.read` (Viewer). Creating or changing groups and isolation scopes and retrying
 runtime cells require `pole/resource-groups.write`; deleting a group or an isolation scope requires
 `pole/resource-groups.delete` (both Member).
+
+These permissions follow the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope),
+with a group as its own group:
+
+- The list declares `ITenantReadScopedOperation`; `ResourceGroupPageQuery` takes `ReadScopeFor(request)`,
+  so items, `totalCount` and the resource counts (loaded only for the page's groups) cover visible groups.
+- Reads, updates and deletes of a group declare `ITenantResourceByIdOperation<ResourceGroup>`; every route
+  under `/{resourceGroupId}` (isolation scopes, runtime cells, registered resources) declares
+  `ITenantResourceOperation<ResourceGroup>` on that group. `ResourceGroupLocator` answers 404
+  `resource-groups.not-found` outside the scope, and a missing permission in the group is 403.
+- Creating a group declares `ITenantAllResourceGroupsOperation`: it needs `pole/resource-groups.write` in
+  every group of the tenant (a tenant-wide role), because the new group is outside every existing one.
+  Group roles alone, even Owner in each group, get 403.
+- Isolation scopes, runtime cells and registrations never change group. Reconciliation, planning and
+  deletion paths stay tenant-scoped.
 
 ## Compatibility
 

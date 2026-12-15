@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
@@ -114,11 +115,18 @@ internal static class ResourceGroupFilters
             Builders<ResourceGroup>.Filter
                 .OfType<ResourceGroupLifecycleState, DeletingResourceGroupLifecycleState>(group => group.Lifecycle));
 
-    public static FilterDefinition<ResourceGroup> Search(string tenantId, string? search) =>
+    /// <summary>A group the caller can see: in the read scope's tenant and one of its groups.</summary>
+    public static FilterDefinition<ResourceGroup> VisibleById(TenantReadScope scope, string resourceGroupId) =>
+        Builders<ResourceGroup>.Filter.And(
+            Builders<ResourceGroup>.Filter.InReadScope(group => group.Id, scope),
+            Builders<ResourceGroup>.Filter.Eq(group => group.Id, resourceGroupId));
+
+    /// <summary>The groups the caller may list, optionally matching a name fragment.</summary>
+    public static FilterDefinition<ResourceGroup> Search(TenantReadScope scope, string? search) =>
         string.IsNullOrWhiteSpace(search)
-            ? Builders<ResourceGroup>.Filter.ForTenant(tenantId)
+            ? Builders<ResourceGroup>.Filter.InReadScope(group => group.Id, scope)
             : Builders<ResourceGroup>.Filter.And(
-                Builders<ResourceGroup>.Filter.ForTenant(tenantId),
+                Builders<ResourceGroup>.Filter.InReadScope(group => group.Id, scope),
                 Builders<ResourceGroup>.Filter.Regex(
                     group => group.Name,
                     new BsonRegularExpression($".*{Regex.Escape(search)}.*", "i")));

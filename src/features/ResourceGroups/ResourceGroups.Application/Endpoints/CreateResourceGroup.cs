@@ -50,7 +50,7 @@ public sealed record CreateResourceGroupRequest(
     [FromBody] CreateResourceGroupRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateResourceGroupOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateResourceGroupOutcome>, ITenantAllResourceGroupsOperation;
 
 public union CreateResourceGroupOutcome(ResourceGroupDto, ResourceGroupNameAlreadyExists);
 
