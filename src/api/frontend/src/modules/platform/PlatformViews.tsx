@@ -68,6 +68,7 @@ export function IntegrationsView() {
   const manager = useGitIntegrationsManager({
     ...useTenantApiOptions(),
     canManageProviders: tenant.can(gitProviderPermissions.manage),
+    canAnalyze: tenant.can(gitProviderPermissions.read),
     preferredConnectionId: notice?.status === 'connected' ? notice.connectionId : undefined,
   })
   useEffect(() => {
@@ -82,6 +83,7 @@ export function IntegrationsView() {
       notice={notice}
       onDismissNotice={() => setNotice(null)}
       canManageProviders={tenant.can(gitProviderPermissions.manage)}
+      canAnalyze={tenant.can(gitProviderPermissions.read)}
     />
   )
 }

@@ -10,6 +10,7 @@ interface IntegrationsPageProps {
   notice: GitHubConnectionNotice | null
   onDismissNotice: () => void
   canManageProviders: boolean
+  canAnalyze: boolean
 }
 
 const callbackErrors: Record<string, string> = {
@@ -39,6 +40,7 @@ export function IntegrationsPage({
   notice,
   onDismissNotice,
   canManageProviders,
+  canAnalyze,
 }: IntegrationsPageProps) {
   const [previewMode, setPreviewMode] = useState<'dockerfile' | 'commands'>('dockerfile')
   const selectedConnection = manager.connections.find(
@@ -268,7 +270,7 @@ export function IntegrationsPage({
                   <div className="row-actions">
                     <button
                       className="button"
-                      disabled={!canManageProviders || busy}
+                      disabled={!canAnalyze || busy}
                       onClick={() => void manager.reanalyze(source.id)}
                       type="button"
                     >
@@ -396,6 +398,7 @@ export function IntegrationsPage({
           <button
             className="button button--primary repository-controls__action"
             disabled={
+              !canAnalyze ||
               !manager.selection.repositoryId ||
               !manager.selection.branch ||
               manager.actionStatus === 'loading'
