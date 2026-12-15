@@ -413,10 +413,10 @@ caller reads only their own live membership, so the route names the tenant and n
 
 ```json
 {
-  "tenantId": "…",
-  "role": "Member",
-  "tenant": ["pole/domains.read", "…"],
-  "resourceGroups": { "all": ["pole/redis.write", "…"], "groups": {} }
+    "tenantId": "…",
+    "role": "Member",
+    "tenant": ["pole/domains.read", "…"],
+    "resourceGroups": { "all": ["pole/redis.write", "…"], "groups": {} }
 }
 ```
 
