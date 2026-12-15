@@ -158,6 +158,16 @@ public static class OperationAccess
         if (declarations.Count > 1)
             return $"Operation '{operationType.FullName}' declares several resource-group targets.";
 
+        var additional = ResourceGroupDeclarations.DeclaresAdditionalTargets(operationType);
+        if (additional && declarations.Count == 0)
+            return $"Operation '{operationType.FullName}' declares additional resource targets without a primary " +
+                $"resource-group target.";
+
+        if (typeof(ITenantStoredTargetsOperation).IsAssignableFrom(operationType) && locators is not null &&
+            !locators.ResolvesStoredTargets(operationType))
+            return $"Operation '{operationType.FullName}' declares stored resource targets, but no stored-target " +
+                $"resolver is registered.";
+
         if (permission is null || catalog is null)
             return null;
 

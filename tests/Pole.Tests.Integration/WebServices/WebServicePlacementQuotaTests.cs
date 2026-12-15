@@ -295,6 +295,7 @@ public sealed class WebServicePlacementQuotaTests(
                             context,
                             Services.GetRequiredService<TenantPermissionCatalog>(),
                             new TenantWideResourceGroupAccessResolver()),
+                        Services.GetRequiredService<TenantPermissionCatalog>(),
                         Services.GetRequiredService<ResourceGroupLocators>(),
                         Services));
                 var updated = await handler.HandleAsync(

@@ -27,9 +27,13 @@ public static class TenantPermissionServiceCollectionExtensions
         /// <summary>
         ///     Registers how the Mediator finds the group of a <typeparamref name="TResource" /> that operations
         ///     target, and the feature's 404 for a missing or hidden one. Register it with the permission set.
+        ///     <paramref name="named" /> also registers the type under a stable name with its read and write
+        ///     permissions, for additional targets whose type the request names (such as a secret consumer).
         /// </summary>
-        public IServiceCollection AddResourceGroupLocator<TResource, TLocator>(ResourceNotFoundProblem notFound)
-            where TResource : IResourceGroupOwned
+        public IServiceCollection AddResourceGroupLocator<TResource, TLocator>(
+            ResourceNotFoundProblem notFound,
+            NamedResourceType? named = null)
+            where TResource : ITenantOwned
             where TLocator : class, IResourceGroupLocator<TResource>
         {
             ArgumentNullException.ThrowIfNull(notFound);
@@ -42,7 +46,28 @@ public static class TenantPermissionServiceCollectionExtensions
                     notFound,
                     static (provider, scope, resourceId, cancellationToken) => provider
                         .GetRequiredService<IResourceGroupLocator<TResource>>()
-                        .LocateAsync(scope, resourceId, cancellationToken)));
+                        .LocateAsync(scope, resourceId, cancellationToken),
+                    named));
+            return services.AddTenantPermissionCatalog();
+        }
+
+        /// <summary>
+        ///     Registers how the Mediator finds the additional targets of a <typeparamref name="TOperation" /> that
+        ///     only stored data identifies. Register it with the feature's permission set.
+        /// </summary>
+        public IServiceCollection AddStoredResourceTargets<TOperation, TResolver>()
+            where TOperation : ITenantStoredTargetsOperation
+            where TResolver : class, IStoredResourceTargets<TOperation>
+        {
+            services.TryAddScoped<IStoredResourceTargets<TOperation>, TResolver>();
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(StoredResourceTargetsRegistration) &&
+                    descriptor.ImplementationInstance is StoredResourceTargetsRegistration { } existing &&
+                    existing.OperationType == typeof(TOperation)))
+                services.AddSingleton(new StoredResourceTargetsRegistration(
+                    typeof(TOperation),
+                    static (provider, operation, cancellationToken) => provider
+                        .GetRequiredService<IStoredResourceTargets<TOperation>>()
+                        .ResolveAsync((TOperation)operation, cancellationToken)));
             return services.AddTenantPermissionCatalog();
         }
 
@@ -51,8 +76,9 @@ public static class TenantPermissionServiceCollectionExtensions
             services.TryAddSingleton(provider =>
                 new TenantPermissionCatalog(provider.GetServices<TenantPermissionSet>()));
             services.TryAddSingleton<IResourceGroupAccessResolver, TenantWideResourceGroupAccessResolver>();
-            services.TryAddSingleton(provider =>
-                new ResourceGroupLocators(provider.GetServices<ResourceGroupLocatorRegistration>()));
+            services.TryAddSingleton(provider => new ResourceGroupLocators(
+                provider.GetServices<ResourceGroupLocatorRegistration>(),
+                provider.GetServices<StoredResourceTargetsRegistration>()));
             services.TryAddScoped<ResourceGroupAuthorizer>();
             services.TryAddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
             if (services.All(descriptor => descriptor.ImplementationType != typeof(TenantPermissionStartupValidation)))
@@ -63,8 +89,8 @@ public static class TenantPermissionServiceCollectionExtensions
 }
 
 /// <summary>
-///     Prevents startup with an invalid catalog, or with an endpoint whose operation is unclassified or
-///     requires an undeclared permission. Building the endpoints runs their declaration conventions.
+///     Prevents startup with an invalid catalog, a named resource type whose permissions are not resource-group
+///     scoped, or an endpoint whose operation is unclassified or requires an undeclared permission. Building the endpoints runs their declaration conventions.
 /// </summary>
 public sealed class TenantPermissionStartupValidation(
     IServiceProvider services
@@ -72,8 +98,12 @@ public sealed class TenantPermissionStartupValidation(
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _ = services.GetRequiredService<TenantPermissionCatalog>();
-        _ = services.GetRequiredService<ResourceGroupLocators>();
+        var catalog = services.GetRequiredService<TenantPermissionCatalog>();
+        var errors = services.GetRequiredService<ResourceGroupLocators>().Validate(catalog);
+        if (errors.Count > 0)
+            throw new InvalidOperationException(
+                "The resource-group locators are invalid:" + Environment.NewLine +
+                string.Join(Environment.NewLine, errors));
         _ = services.GetService<EndpointDataSource>()?.Endpoints;
         return Task.CompletedTask;
     }

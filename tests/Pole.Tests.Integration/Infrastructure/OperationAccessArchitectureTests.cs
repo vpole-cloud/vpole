@@ -37,7 +37,7 @@ public sealed class OperationAccessArchitectureTests
     ];
 
     /// <summary>The locators the production DI composition registers, not merely the ones implemented.</summary>
-    private static readonly ResourceGroupLocators Locators = new(ProductionFeatures.LocatorRegistrations);
+    private static readonly ResourceGroupLocators Locators = ProductionFeatures.Locators;
 
     [Fact]
     public void Every_production_request_declares_its_access()
@@ -95,6 +95,27 @@ public sealed class OperationAccessArchitectureTests
         Assert.All(implemented, resource => Assert.True(
             Locators.Contains(resource),
             $"The locator for '{resource.FullName}' is implemented but not registered in production."));
+    }
+
+    [Fact]
+    public void Every_named_resource_type_maps_to_resource_group_permissions()
+    {
+        Assert.Empty(Locators.Validate(Catalog));
+    }
+
+    [Fact]
+    public void Every_implemented_stored_target_resolver_is_registered_in_production()
+    {
+        var implemented = ProductionFeatures.ApplicationAssemblies
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type is { IsAbstract: false, IsInterface: false })
+            .SelectMany(type => type.GetInterfaces())
+            .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IStoredResourceTargets<>))
+            .Select(type => type.GetGenericArguments()[0])
+            .ToArray();
+        Assert.All(implemented, operation => Assert.True(
+            Locators.ResolvesStoredTargets(operation),
+            $"The stored-target resolver for '{operation.FullName}' is implemented but not registered in production."));
     }
 
     [Fact]
