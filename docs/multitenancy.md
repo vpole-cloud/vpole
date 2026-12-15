@@ -270,8 +270,12 @@ permission there, after validation and the active-tenant checks, and handlers ne
   outside the scope gets the feature's own 404. Otherwise `Has(permission, group)` decides.
 - `ITenantResourceGroupTarget` with `ResourceGroupId`: a creation in a group, checked with
   `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
-- `ITenantReadScopedOperation`: a group-scoped list. The caller needs the permission in at least one
-  readable group (`HasInAnyResourceGroup`); the handler filters with `ReadScope`.
+- `ITenantReadScopedOperation`: a group-scoped list. `ReadScopeFor(operation)` is the tenant plus only
+  the readable groups whose role grants the operation's declared permission; every group stays
+  `AllResourceGroups` only when the tenant-wide role grants it. The Mediator returns 403 when that
+  scope is empty, and the handler filters with the same scope, so a list guarded by a higher-role
+  permission never shows a group whose role does not grant it. Both compute it from the declared
+  permission, so the handler never repeats the permission name.
 
 Records usually implement the member explicitly, for example
 `string ITenantResourceOperation<WebService>.ResourceId => Id;`. A declared operation gets no
@@ -284,8 +288,9 @@ its permission set. A locator is one small query: `ForReadScope` plus the ID, pr
 Startup (the endpoint convention) and `OperationAccessArchitectureTests` reject a group-scoped
 operation without exactly one target, a target on a tenant-scoped permission, and a targeted resource
 type without a registered locator. Features not migrated yet are listed in
-`OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. The list
-only shrinks: #137 migrates the remaining group-owned resources, #138 search and #139 connections,
+`OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. Any other
+group-scoped operation without a target fails closed at runtime with 500
+`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks: #137 migrates the remaining group-owned resources, #138 search and #139 connections,
 builds, backup history, domains and tenant-wide views. A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.

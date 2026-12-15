@@ -181,7 +181,8 @@ WebServices is the reference implementation of the
 implements `IResourceGroupOwned`, and its group never changes: the persistence guards reject a
 replacement that moves it.
 
-- `GET /` builds `WebServiceListQuery` from the caller's `ReadScope`, narrowed by the optional
+- `GET /` builds `WebServiceListQuery` from `ReadScopeFor(request)` (the readable groups granting
+  `pole/web-services.read`), narrowed by the optional
   `resourceGroupId` filter. Items and `TotalCount` use the same `ForReadScope` filter, backed by
   `IX_WebServices_Tenant_Group_Name` on `TenantId`, `ResourceGroupId`, `Name` and `_id`.
 - Every request on an existing service, including its releases, deployments, hostnames and
