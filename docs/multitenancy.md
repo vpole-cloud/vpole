@@ -277,8 +277,9 @@ permission there, after validation and the active-tenant checks, and handlers ne
   permission never shows a group whose role does not grant it. Both compute it from the declared
   permission, so the handler never repeats the permission name.
 
-Records usually implement the member explicitly, for example
-`string ITenantResourceOperation<WebService>.ResourceId => Id;`. A declared operation gets no
+A request whose `Id` is the targeted resource (or, in a nested route, its parent) declares
+`ITenantResourceByIdOperation<TResource>`, which supplies `ResourceId => Id`; a request whose resource
+ID has another name implements `ResourceId` explicitly. A declared operation gets no
 tenant-level check, so a group-only membership (#141) needs no change here. The 403 is the standard
 `tenant.authorization.permission-required` problem; the 404 uses the `ResourceNotFoundProblem` the
 feature registers with its locator through `AddResourceGroupLocator<TResource, TLocator>` next to

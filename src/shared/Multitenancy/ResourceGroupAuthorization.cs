@@ -22,6 +22,19 @@ public interface ITenantResourceOperation<TResource> : ITenantOperation
     string ResourceId { get; }
 }
 
+/// <summary>
+///     The common shape of <see cref="ITenantResourceOperation{TResource}" />: the request's <see cref="Id" /> is the
+///     ID of the targeted resource. In a nested route (<c>/{Id}/deployments/{DeploymentId}</c>) it is the parent's ID.
+///     A request whose resource ID has another name implements <see cref="ITenantResourceOperation{TResource}" />.
+/// </summary>
+public interface ITenantResourceByIdOperation<TResource> : ITenantResourceOperation<TResource>
+    where TResource : IResourceGroupOwned
+{
+    string Id { get; }
+
+    string ITenantResourceOperation<TResource>.ResourceId => Id;
+}
+
 /// <summary>Creates a resource in a group: the operation is authorized in <see cref="ResourceGroupId" />.</summary>
 public interface ITenantResourceGroupTarget : ITenantOperation
 {

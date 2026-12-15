@@ -51,10 +51,7 @@ public sealed record RedeployWebServiceRequest(
     [FromTenantHeader] string TenantId,
     CurrentUser User,
     [FromQuery] long? ExpectedRevision = null
-) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record RedeployWebServiceResponse(
     string Id,

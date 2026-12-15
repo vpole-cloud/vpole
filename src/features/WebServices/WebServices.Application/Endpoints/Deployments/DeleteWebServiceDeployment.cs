@@ -53,10 +53,7 @@ public sealed record DeleteWebServiceDeploymentRequest(
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceDeploymentOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<DeleteWebServiceDeploymentOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union DeleteWebServiceDeploymentOutcome(PlacementSummaryDto, DeleteWebServiceDeploymentError);
 

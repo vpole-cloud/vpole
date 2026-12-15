@@ -54,10 +54,7 @@ public sealed record UpdateWebServiceDeploymentRequest(
     [FromBody] UpdateWebServiceDeploymentBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<UpdateWebServiceDeploymentOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record UpdateWebServiceDeploymentBody(
     int FixedReplicas,

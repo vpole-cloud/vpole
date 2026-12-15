@@ -87,10 +87,7 @@ public sealed record GetWebServiceDeploymentHostnamesRequest(
     [FromRoute] string Id,
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed class GetWebServiceDeploymentHostnamesHandler(
     LoadWebServiceById loadWebService,

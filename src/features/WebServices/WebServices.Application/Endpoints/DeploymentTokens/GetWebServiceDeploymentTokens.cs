@@ -21,10 +21,7 @@ namespace Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 public sealed record GetWebServiceDeploymentTokensRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<GetWebServiceDeploymentTokensOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union GetWebServiceDeploymentTokensOutcome(IReadOnlyList<WebServiceDeploymentTokenDto>, WebServiceNotFound);
 

@@ -54,10 +54,7 @@ public sealed record DeleteWebServiceDeploymentHostnameRequest(
     [FromRoute] string BindingId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union DeleteWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
 

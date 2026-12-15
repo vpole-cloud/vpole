@@ -81,7 +81,4 @@ public sealed class GetWebServiceByIdHandler(
 public record GetWebServiceByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<GetWebServiceByIdOutcome>, ITenantResourceByIdOperation<WebService>;

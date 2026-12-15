@@ -45,10 +45,7 @@ public union GetWebServiceResourceDeploymentsOutcome(IReadOnlyList<PlacementSumm
 public sealed record GetWebServiceResourceDeploymentsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<GetWebServiceResourceDeploymentsOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed class GetWebServiceResourceDeploymentsHandler(
     LoadWebServiceById loadWebServiceById,

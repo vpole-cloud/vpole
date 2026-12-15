@@ -60,10 +60,7 @@ public sealed record AddWebServiceDeploymentRequest(
     [FromBody] WebServiceDeploymentTargetRequest Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<AddWebServiceDeploymentOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public sealed record WebServiceDeploymentNotFound(
     string WebServiceId

@@ -24,10 +24,7 @@ public sealed record CreateWebServiceDeploymentTokenRequest(
     [FromBody] CreateWebServiceDeploymentTokenRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateWebServiceDeploymentTokenOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<CreateWebServiceDeploymentTokenOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union CreateWebServiceDeploymentTokenOutcome(CreateWebServiceDeploymentTokenResponse, WebServiceNotFound);
 

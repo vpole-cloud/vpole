@@ -24,10 +24,7 @@ public sealed record RevokeWebServiceDeploymentTokenRequest(
     [FromRoute] string TokenId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantResourceOperation<WebService>
-{
-    string ITenantResourceOperation<WebService>.ResourceId => Id;
-}
+) : IMediatorRequest<RevokeWebServiceDeploymentTokenOutcome>, ITenantResourceByIdOperation<WebService>;
 
 public union RevokeWebServiceDeploymentTokenOutcome(
     RevokeWebServiceDeploymentTokenResponse,
