@@ -5,8 +5,10 @@
 import { act, useLayoutEffect } from 'react'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { fetchTenantAccess } from '../api'
+import { ApiError, fetchTenantAccess } from '../api'
 import { createRealtimeConnection } from '../realtime/connection'
+import { useRealtime } from '../realtime/context'
+import type { RealtimeController } from '../realtime/controller'
 import { RealtimeProvider } from '../realtime/RealtimeProvider'
 import { createRealtimeSession } from '../realtime/sessionApi'
 import { groupPermission, tenantPermission } from '../shell/permissions'
@@ -17,7 +19,10 @@ import { createTestApp } from '../test/TestApp'
 import type { TenantAccess, TenantRole } from '../types'
 import { useTenantAccess } from './useTenantAccess'
 
-vi.mock('../api', () => ({ fetchTenantAccess: vi.fn() }))
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  fetchTenantAccess: vi.fn(),
+}))
 vi.mock('../realtime/connection', () => ({ createRealtimeConnection: vi.fn() }))
 vi.mock('../realtime/sessionApi', () => ({
   createRealtimeSession: vi.fn(),
@@ -30,6 +35,7 @@ const credentialsRead = groupPermission('pole/postgres.credentials.read')
 let root: Root
 let connection: FakeConnection
 let state!: ReturnType<typeof useTenantAccess>
+let controller!: RealtimeController
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -53,8 +59,10 @@ afterEach(async () => {
 
 function Probe(props: { userId: string; tenantId: string; role: TenantRole | null }) {
   const value = useTenantAccess('api', 'token', true, props.userId, props.tenantId, props.role)
+  const realtime = useRealtime()
   useLayoutEffect(() => {
     state = value
+    controller = realtime!
   })
   return null
 }
@@ -172,4 +180,83 @@ it('grants nothing in a tenant whose access was revoked', async () => {
   await act(async () => connection.accessRevoked('alpha'))
   await settle()
   expect(state.can(redisWrite)).toBe(false)
+})
+
+it('keeps accepted access when a later poll fails in transport', async () => {
+  await render()
+  await settle()
+  const granted = state.access
+  vi.mocked(fetchTenantAccess).mockRejectedValue(new TypeError('Failed to fetch'))
+  await act(async () => vi.advanceTimersByTimeAsync(60000))
+  await settle()
+  expect(state.status).toBe('error')
+  expect(state.access).toBe(granted)
+  expect(state.can(membersManage)).toBe(true)
+})
+
+it('drops accepted access when the API refuses a later read', async () => {
+  await render()
+  await settle()
+  vi.mocked(fetchTenantAccess).mockRejectedValue(
+    new ApiError(
+      'Tenant membership required.',
+      403,
+      {},
+      'tenant.authorization.membership-required',
+    ),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(60000))
+  await settle()
+  expect(state.access).toBeNull()
+  expect(state.can(redisWrite)).toBe(false)
+})
+
+it('keeps access through a hint during an in-flight read and accepts the read repeated after it', async () => {
+  await render()
+  await settle()
+  const inFlight = deferred<TenantAccess>()
+  vi.mocked(fetchTenantAccess)
+    .mockImplementationOnce(() => inFlight.promise)
+    .mockResolvedValue(accessFor('alpha', 'Member'))
+  await act(async () => vi.advanceTimersByTimeAsync(60000))
+  expect(state.status).toBe('loading')
+  await act(async () =>
+    connection.changed({ version: 1, topic: 'tenant-access', resourceId: 'user' }),
+  )
+  expect(state.can(membersManage)).toBe(true)
+  await act(async () => inFlight.resolve(accessFor('alpha', 'Admin')))
+  expect(state.can(redisWrite)).toBe(true)
+  await settle()
+  expect(state.status).toBe('success')
+  expect(state.error).toBe('')
+  expect(state.access?.role).toBe('Member')
+  expect(state.can(membersManage)).toBe(false)
+  expect(state.can(redisWrite)).toBe(true)
+})
+
+it('never grants a pre-revocation read again after the tenant is restored with the same role', async () => {
+  await render()
+  await settle()
+  expect(state.can(redisWrite)).toBe(true)
+  const inFlight = deferred<TenantAccess>()
+  vi.mocked(fetchTenantAccess).mockImplementation(() => inFlight.promise)
+  await act(async () => connection.accessRevoked('alpha'))
+  expect(state.can(redisWrite)).toBe(false)
+  await act(async () => {
+    const epoch = controller.beginMembershipRead('api', 'user')
+    controller.acceptMembershipSnapshot(
+      'api',
+      'user',
+      epoch,
+      ['alpha'],
+      new AbortController().signal,
+    )
+  })
+  await render()
+  expect(controller.allowed('api', 'alpha')).toBe(true)
+  expect(state.status).toBe('loading')
+  expect(state.can(redisWrite)).toBe(false)
+  await act(async () => inFlight.resolve(accessFor('alpha', 'Admin')))
+  await settle()
+  expect(state.can(redisWrite)).toBe(true)
 })

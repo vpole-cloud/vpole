@@ -34,3 +34,7 @@ export function withTenantAccess(
         )
   }
 }
+
+/** Whether the access route answers a request; see `withTenantAccess`. */
+export const isAccessRequest = (input: RequestInfo | URL) =>
+  /\/api\/v1\/tenants\/[^/]+\/access$/.test(new URL(String(input), 'http://localhost').pathname)

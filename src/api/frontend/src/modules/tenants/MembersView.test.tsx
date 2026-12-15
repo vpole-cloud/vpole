@@ -10,7 +10,9 @@ import type { AppServices } from '../../shell/contracts'
 import { createTestApp } from '../../test/TestApp'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
 import { MembersView } from './MembersView'
-import { canFor } from '../../test/permissionCatalog'
+import { accessFor, canFor } from '../../test/permissionCatalog'
+import { WithTenantAccess } from '../../test/tenantAccess'
+import { isAccessRequest } from '../../test/tenantAccessFetch'
 
 const requests = strictFetch()
 let root: Root
@@ -81,6 +83,43 @@ async function render() {
     await new Promise((resolve) => setTimeout(resolve, 10))
   })
 }
+it('keeps the invitation draft and member actions when an access poll fails', async () => {
+  let accessFails = false
+  const answer = requests.fetch.getMockImplementation()!
+  requests.fetch.mockImplementation((input, init) =>
+    isAccessRequest(input)
+      ? accessFails
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : jsonResponse(accessFor('alpha', 'Admin'))
+      : answer(input, init),
+  )
+  let refetchAccess!: () => Promise<void>
+  await act(async () => {
+    root.render(
+      <WithTenantAccess
+        services={current}
+        role="Admin"
+        onRefetch={(refetch) => (refetchAccess = refetch)}
+      >
+        <MembersView />
+      </WithTenantAccess>,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  const email = () => container.querySelector<HTMLInputElement>('input[type="email"]')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      email()!,
+      'draft@example.test',
+    )
+    email()!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  accessFails = true
+  await act(async () => refetchAccess())
+  expect(email()?.value).toBe('draft@example.test')
+  expect(container.textContent).toContain('Invite member')
+})
+
 it('protects the last owner and allows only owners to offer the Owner role', async () => {
   await render()
   expect(container.textContent).toContain('Last owner')

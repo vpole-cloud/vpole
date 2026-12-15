@@ -9,7 +9,9 @@ import type { AppServices } from '../../shell/contracts'
 import { createTestApp } from '../../test/TestApp'
 import { deferred, strictFetch } from '../../test/http'
 import { BackupsView } from './BackupsView'
-import { canFor } from '../../test/permissionCatalog'
+import { WithTenantAccess } from '../../test/tenantAccess'
+import { isAccessRequest } from '../../test/tenantAccessFetch'
+import { accessFor, canFor } from '../../test/permissionCatalog'
 
 const requests = strictFetch()
 let app: ReturnType<typeof createTestApp>
@@ -211,6 +213,50 @@ async function selectArchive() {
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })
 }
+
+it('keeps its actions and an open policy draft when an access poll fails', async () => {
+  let accessFails = false
+  const answer = requests.fetch.getMockImplementation()!
+  requests.fetch.mockImplementation((input, init) =>
+    isAccessRequest(input)
+      ? accessFails
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(Response.json(accessFor('alpha', 'Owner')))
+      : answer(input, init),
+  )
+  let refetchAccess!: () => Promise<void>
+  await act(async () =>
+    app.root.render(
+      <WithTenantAccess
+        services={services('alpha')}
+        role="Owner"
+        onRefetch={(refetch) => (refetchAccess = refetch)}
+      >
+        <BackupsView />
+      </WithTenantAccess>,
+    ),
+  )
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+  await act(async () =>
+    [...app.container.querySelectorAll('button')]
+      .find((item) => item.textContent === 'Edit')!
+      .click(),
+  )
+  await act(async () => {
+    const field = app.container.querySelector('input[value="0 2 * * *"]')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      field,
+      '0 3 * * *',
+    )
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  accessFails = true
+  await act(async () => refetchAccess())
+  expect(app.container.querySelector('input[value="0 3 * * *"]')).not.toBeNull()
+  expect(
+    [...app.container.querySelectorAll('button')].some((item) => item.textContent === 'Delete'),
+  ).toBe(true)
+})
 
 it('keeps the draft revision when refreshed metadata reopens the same policy', async () => {
   await render()
