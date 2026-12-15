@@ -305,7 +305,7 @@ public sealed class TenantAccessRealtimeJourney(
                         ct);
                     await Assertions.Expect(
                             content.GetByText(
-                                "Tenant viewer access is read-only.",
+                                "Your access does not allow changing this.",
                                 new LocatorGetByTextOptions { Exact = true }))
                         .ToBeVisibleAsync();
                     Assert.Equal(0, await page.GetByLabel("Environment variables").CountAsync());

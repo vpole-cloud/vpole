@@ -199,7 +199,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             var viewer = await ConsoleLoginAsync(viewerContext, fixture.Beta, fixture.Alpha.DefaultTenantId);
             await OpenConsoleSourceAsync(viewer, source);
             await Assertions.Expect(ConsoleSource(viewer, source))
-                .ToContainTextAsync("Tenant viewer access is read-only");
+                .ToContainTextAsync("Your access to GitOps sources is read-only.");
             await Assertions.Expect(ConsoleButton(ConsoleSource(viewer, source), "Resume")).ToBeDisabledAsync();
             await ConsoleSectionAsync(viewer, source, "Previews");
             await Assertions.Expect(ConsoleButton(ConsoleSource(viewer, source), "Build lifecycle preview"))
