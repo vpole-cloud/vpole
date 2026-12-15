@@ -25,7 +25,4 @@ public sealed record SecretBindingsRemain;
 
 public sealed record SecretManagedByProvider;
 
-/// <summary>The caller may bind ordinary Secrets but not a provider-managed credential.</summary>
-public sealed record SecretManagedBindingForbidden;
-
 public sealed record SecretGitOwned;

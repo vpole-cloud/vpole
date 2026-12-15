@@ -205,7 +205,6 @@ public sealed partial class ManagedSecretIntegrationTests(
                         consumer.ResourceId,
                         new AllSecretDeployments(),
                         []),
-                    new SecretBindingAuthority(ProviderManagedSecrets: true),
                     Data.Actor,
                     default)).Value);
         session.StartTransaction();

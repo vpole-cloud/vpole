@@ -8,6 +8,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Encryption;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -708,7 +709,7 @@ public sealed partial class SecretIntegrationTests(
             Values(),
             Data.Actor,
             default));
-        Assert.Empty((await Services.GetRequiredService<LoadSecretPage>()(group.TenantId, null, 50, default)).Items);
+        Assert.Empty((await Services.GetRequiredService<LoadSecretPage>()(TenantReadScope.AllGroups(group.TenantId), null, 50, default)).Items);
         Assert.Equal(
             0,
             await Versions.CountDocumentsAsync(
@@ -1013,7 +1014,7 @@ public sealed partial class SecretIntegrationTests(
         string id,
         SecretBinding binding,
         CancellationToken ct) =>
-        (await Services.GetRequiredService<PersistSecretBinding>()(tenantId, id, binding, new SecretBindingAuthority(ProviderManagedSecrets: true), Data.Actor, ct)).Value;
+        (await Services.GetRequiredService<PersistSecretBinding>()(tenantId, id, binding, Data.Actor, ct)).Value;
 
     private async Task<object?> DetachAsync(
         string tenantId,

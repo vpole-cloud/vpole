@@ -38,7 +38,7 @@ public sealed record RotateSecretRequest(
     [FromBody] RotateSecretBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RotateSecretOutcome>, ITenantOperation;
+) : IMediatorRequest<RotateSecretOutcome>, ITenantResourceByIdOperation<Secret>;
 
 public sealed class RotateSecretValidator : AbstractValidator<RotateSecretRequest>
 {

@@ -8,10 +8,11 @@ namespace Pole.Features.Backups.Application.Common;
 
 public static class BackupDestinationHttpMappings
 {
+    /// <summary>The same code and title the Mediator returns for a destination outside the caller's read scope.</summary>
     public static HttpProblem MapDestinationMissing(BackupDestinationMissing _) => Problem(
         404,
-        "backups.not-found",
-        "Backup destination not found");
+        BackupDestinationGroupLocator.NotFound.Code,
+        BackupDestinationGroupLocator.NotFound.Title);
 
     public static HttpProblem MapDestinationNameExists(BackupDestinationNameAlreadyExists _) => Problem(
         409,

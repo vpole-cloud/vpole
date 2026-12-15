@@ -7,13 +7,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.Secrets.Application.Bindings;
 using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Application.Managed;
 using Pole.Features.Secrets.Application.Projections;
 using Pole.Features.Secrets.Application.References;
+using Pole.Features.Secrets.Application.Secrets;
 using Pole.Features.Secrets.Contracts;
+using Pole.Features.Secrets.Domain;
 
 namespace Pole.Features.Secrets.Application;
 
@@ -25,9 +28,22 @@ public static class SecretFeature
         _ = scope.ServiceProvider.GetRequiredService<SecretBindingConsumerCatalog>();
     }
 
+    /// <summary>
+    ///     The feature's permissions, how the Mediator finds the group of a targeted Secret (also by its resource type,
+    ///     for other features' multi-resource operations) and the stored targets of binding changes: the consumer of a
+    ///     detached binding and the managed-binding permission.
+    /// </summary>
+    public static IServiceCollection AddSecretsAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(SecretsPermissions.Set)
+        .AddResourceGroupLocator<Secret, SecretGroupLocator>(
+            SecretGroupLocator.NotFound,
+            new NamedResourceType(SecretResource.Type.Value, SecretsPermissions.Read, SecretsPermissions.Write))
+        .AddStoredResourceTargets<BindSecretRequest, BindSecretTargets>()
+        .AddStoredResourceTargets<DetachSecretBindingRequest, DetachSecretBindingTargets>();
+
     public static IServiceCollection AddSecretsFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(SecretsPermissions.Set);
+        services.AddSecretsAuthorization();
         services.AddSingleton(new RealtimeTopic("secrets", RealtimeScope.Tenant));
         services.AddSingleton(SecretAudit.Actions);
         services.AddSecretPersistence();

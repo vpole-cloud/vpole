@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Secrets.Contracts;
 using Xunit;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -101,6 +102,22 @@ public sealed class OperationAccessArchitectureTests
     public void Every_named_resource_type_maps_to_resource_group_permissions()
     {
         Assert.Empty(Locators.Validate(Catalog));
+    }
+
+    /// <summary>A Secret binding needs write access to its consumer, so every consumer type must be locatable by name.</summary>
+    [Fact]
+    public void Every_secret_consumer_type_has_a_named_resource_group_locator()
+    {
+        var consumers = ProductionFeatures.ProductionRegistrations
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<SecretDeclarationConsumer>()
+            .Select(consumer => consumer.ResourceType.Value)
+            .ToArray();
+
+        Assert.NotEmpty(consumers);
+        Assert.All(consumers, type => Assert.True(
+            Locators.FindNamed(type) is not null,
+            $"Secret consumer type '{type}' has no named resource-group locator."));
     }
 
     [Fact]

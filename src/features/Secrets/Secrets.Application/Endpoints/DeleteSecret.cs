@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Secrets.Application.Secrets;
+using Pole.Features.Secrets.Domain;
 using Pole.Mediator;
 using Pole.ResultType;
 using Pole.Validation;
@@ -30,7 +31,7 @@ public sealed record DeleteSecretRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteSecretOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteSecretOutcome>, ITenantResourceByIdOperation<Secret>;
 
 public sealed class DeleteSecretValidator : AbstractValidator<DeleteSecretRequest>
 {

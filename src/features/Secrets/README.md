@@ -47,11 +47,32 @@ All routes are under `/api/v1/secrets`, require authentication and `X-Pole-Tenan
 standard tenant Mediator authorization pipeline. Reads require `pole/secrets.read` (Viewer);
 create, update, bind and unbind require `pole/secrets.write` and deletion `pole/secrets.delete`
 (Member). Binding a provider-managed Secret, such as a database or bucket credential, to another
-consumer additionally requires `pole/secrets.managed-bindings.write` (Admin, Owner). The bind
-transaction re-reads the Secret's management state and refuses with 403
-`tenant.authorization.permission-required` naming that permission. A platform administrator has
-no tenant access without a membership. Reads expose metadata/key names, never plaintext,
-ciphertext, wrapped keys or encrypted version documents.
+consumer additionally requires `pole/secrets.managed-bindings.write` (Admin, Owner). A platform
+administrator has no tenant access without a membership. Reads expose metadata/key names, never
+plaintext, ciphertext, wrapped keys or encrypted version documents.
+
+Every permission applies in a resource group, following the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope):
+
+- The list declares `ITenantReadScopedOperation`; `LoadSecretPage` takes `ReadScopeFor(request)` and
+  pages by cursor over the `TenantId`/`_id` index. It has no group filter.
+- Every route under `/{id}` declares `ITenantResourceByIdOperation<Secret>`. `SecretGroupLocator`
+  answers 404 `secrets.not-found` outside the scope; a missing permission in the Secret's group is 403.
+  Usage and projections are read through the Secret; bindings only name consumers in its group.
+  Creation declares `ITenantResourceGroupTarget`.
+- Binding declares the consumer as an additional target: the write permission its type registers (for
+  example `pole/web-services.write`) in the consumer's group, found through the named locator of
+  `consumerType`. A hidden consumer is that resource's 404, and an unregistered type is a 400
+  validation problem on `Body.ConsumerType`. Detaching resolves the binding's consumer from the stored
+  Secret (`DetachSecretBindingTargets`) and requires the same.
+  `BindSecretTargets` adds `pole/secrets.managed-bindings.write` in the Secret's group for a
+  provider-managed Secret; a Secret never becomes provider-managed after creation, so the handler
+  does no authorization.
+- `AddSecretsAuthorization` also registers the Secret as the named type `pole/secret`, so a backup
+  destination can require write access to its credential. Every Secret consumer type must have a named
+  locator; an architecture test enforces it.
+- Secret writes derive from the stored document and never change its group. Projection, rollout and
+  consumer cleanup paths stay tenant-scoped.
 
 | Method | Route                        | Behavior                                                                           |
 | ------ | ---------------------------- | ---------------------------------------------------------------------------------- |

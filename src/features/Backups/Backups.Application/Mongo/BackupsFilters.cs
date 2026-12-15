@@ -4,6 +4,7 @@
 using System.Linq.Expressions;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Backups.Application.Operations;
 using Pole.Features.Backups.Domain;
 
@@ -32,6 +33,14 @@ internal static class BackupConfigurationFilters<T>
 
 internal static class BackupDestinationFilters
 {
+    /// <summary>A destination the caller can see: within the read scope's tenant and groups.</summary>
+    internal static FilterDefinition<BackupDestination> VisibleById(TenantReadScope scope, string id) =>
+        Builders<BackupDestination>.Filter.ForReadScope(scope) & Builders<BackupDestination>.Filter.Eq(d => d.Id, id);
+
+    /// <summary>The destinations the caller may list.</summary>
+    internal static FilterDefinition<BackupDestination> ForList(TenantReadScope scope) =>
+        Builders<BackupDestination>.Filter.ForReadScope(scope);
+
     internal static FilterDefinition<BackupDestination> Scope(
         string tenant,
         string groupId,

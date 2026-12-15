@@ -96,9 +96,8 @@ public static class OperationAccess
 
     /// <summary>
     ///     Feature assemblies whose resource-group-scoped operations do not declare a target yet. Their operations
-    ///     keep the tenant-level permission check. Entries are removed as #137 (remaining group-owned resources),
-    ///     #138 (search) and #139 (connections, builds, backups, domains and tenant-wide views) migrate them; the
-    ///     list only shrinks.
+    ///     keep the tenant-level permission check. Entries are removed as #137 (remaining group-owned resources) and
+    ///     #139 (connections, builds, backups, domains and tenant-wide views) migrate them; the list only shrinks.
     /// </summary>
     public static IReadOnlySet<string> ResourceGroupTargetsPending { get; } = new[]
     {
@@ -109,7 +108,6 @@ public static class OperationAccess
         "Pole.Features.ResourceDeployments.Application",
         "Pole.Features.ResourceGroups.Application",
         "Pole.Features.SeaweedFS.Application",
-        "Pole.Features.Secrets.Application",
         "Pole.Features.SourceBuilds.Application",
     }.ToFrozenSet(StringComparer.Ordinal);
 

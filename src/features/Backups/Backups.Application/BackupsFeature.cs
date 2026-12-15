@@ -27,9 +27,19 @@ namespace Pole.Features.Backups.Application;
 
 public static class BackupsFeature
 {
+    /// <summary>
+    ///     The feature's permissions and how the Mediator finds the group of a targeted destination, also by its
+    ///     resource type for a Secret binding that names the destination as its consumer.
+    /// </summary>
+    public static IServiceCollection AddBackupsAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(BackupsPermissions.Set)
+        .AddResourceGroupLocator<BackupDestination, BackupDestinationGroupLocator>(
+            BackupDestinationGroupLocator.NotFound,
+            BackupDestinationGroupLocator.Named);
+
     public static IServiceCollection AddBackupsFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(BackupsPermissions.Set);
+        services.AddBackupsAuthorization();
         services.AddBackupsMongo();
         services.AddBackupDeclarations();
         services.AddScoped<IIsolationScopeReferenceGuard, BackupDestinationScopeGuard>();

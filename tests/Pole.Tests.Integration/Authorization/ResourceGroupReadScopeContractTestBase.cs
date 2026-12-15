@@ -26,12 +26,13 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     MongoReplicaSetFixture fixture
 ) : ApiIntegrationTestBase(fixture)
 {
-    private const string PermissionRequired = "tenant.authorization.permission-required";
+    protected const string PermissionRequired = "tenant.authorization.permission-required";
     private const int PerGroup = 3;
-    private const int PageSize = 2;
+    protected const int PageSize = 2;
 
     protected ResourceGroup VisibleA { get; private set; } = null!;
     protected ResourceGroup Hidden { get; private set; } = null!;
+    protected ResourceGroup VisibleC => visibleC;
     private ResourceGroup visibleC = null!;
     private Dictionary<string, string> groupOf = null!;
 
@@ -239,7 +240,11 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     protected IReadOnlyList<string> IdsIn(params string[] groups) =>
         groupOf.Where(pair => groups.Contains(pair.Value)).Select(pair => pair.Key).ToArray();
 
-    private async Task<IReadOnlyList<string>> ReadAllPagesAsync(string? resourceGroupId, int expectedTotal)
+    /// <summary>
+    ///     Reads every page of the list and returns the IDs in order, asserting that each page and total agree with
+    ///     <paramref name="expectedTotal" />. A list without numbered pages and totals overrides it.
+    /// </summary>
+    protected virtual async Task<IReadOnlyList<string>> ReadAllPagesAsync(string? resourceGroupId, int expectedTotal)
     {
         var seen = new List<string>();
         var pages = (expectedTotal + PageSize - 1) / PageSize;
@@ -282,7 +287,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         return content;
     }
 
-    private async Task AssertForbiddenAsync(GuardedAction action)
+    protected async Task AssertForbiddenAsync(GuardedAction action)
     {
         using var response = await SendAsync(new HttpMethod(action.Method), action.Route, action.Body);
         var body = await response.Content.ReadAsStringAsync();

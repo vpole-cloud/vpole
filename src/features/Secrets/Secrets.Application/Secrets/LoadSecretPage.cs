@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Secrets.Application.Mongo;
 using Pole.Features.Secrets.Domain;
 
 namespace Pole.Features.Secrets.Application.Secrets;
 
+/// <summary>A cursor page of the Secrets in <paramref name="scope" />, the tenant and groups the caller may list.</summary>
 public delegate Task<SecretPageData> LoadSecretPage(
-    string tenantId,
+    TenantReadScope scope,
     string? after,
     int pageSize,
     CancellationToken ct);
@@ -23,12 +25,12 @@ internal sealed class MongoLoadSecretPage(
 )
 {
     public async Task<SecretPageData> InvokeAsync(
-        string tenantId,
+        TenantReadScope scope,
         string? after,
         int pageSize,
         CancellationToken ct)
     {
-        var filter = SecretFilters.Page(tenantId, after);
+        var filter = SecretFilters.Page(scope, after);
         var page = await secrets.Find(filter).SortBy(x => x.Id).Limit(pageSize + 1).ToListAsync(ct);
         var items = page.Take(pageSize).ToArray();
         return new SecretPageData(items, page.Count > pageSize ? items[^1].Id : null);

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Realtime.Contracts;
@@ -32,10 +33,18 @@ namespace Pole.Features.WebServices.Application;
 
 public static class WebServicesFeatureRegistration
 {
-    /// <summary>The feature's permissions and how the Mediator finds the group of a targeted web service.</summary>
+    /// <summary>
+    ///     The feature's permissions and how the Mediator finds the group of a targeted web service, also by its
+    ///     resource type for a Secret binding that names the service as its consumer.
+    /// </summary>
     public static IServiceCollection AddWebServicesAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(WebServicesPermissions.Set)
-        .AddResourceGroupLocator<WebService, WebServiceGroupLocator>(WebServiceGroupLocator.NotFound);
+        .AddResourceGroupLocator<WebService, WebServiceGroupLocator>(
+            WebServiceGroupLocator.NotFound,
+            new NamedResourceType(
+                WebServiceResourceDeployment.ResourceType.Value,
+                WebServicesPermissions.Read,
+                WebServicesPermissions.Write));
 
     public static IServiceCollection AddWebServicesFeature(this IServiceCollection services)
     {
@@ -43,7 +52,7 @@ public static class WebServicesFeatureRegistration
         services.AddSingleton(
             new SecretDeclarationConsumer(
                 "WebService",
-                ResourceTypeId.Create("pole/web-service"),
+                WebServiceResourceDeployment.ResourceType,
                 SecretBindingUsage.Runtime,
                 SecretConsumerProjectionPolicy.RuntimeBindings,
                 SecretConsumerPlacementRequirement.LiveDeployments,

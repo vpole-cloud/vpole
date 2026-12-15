@@ -38,7 +38,10 @@ public sealed record CreateSecretRequest(
     [FromBody] CreateSecretBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSecretOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateSecretOutcome>, ITenantResourceGroupTarget
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+}
 
 public sealed class CreateSecretValidator : AbstractValidator<CreateSecretRequest>
 {

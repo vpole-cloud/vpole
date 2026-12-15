@@ -27,7 +27,7 @@ public sealed record ListSecretsRequest(
     [FromQuery] string? After,
     [FromQuery] int? PageSize,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListSecretsOutcome>, ITenantOperation;
+) : IMediatorRequest<ListSecretsOutcome>, ITenantReadScopedOperation;
 
 public sealed class ListSecretsValidator : AbstractValidator<ListSecretsRequest>
 {
@@ -40,14 +40,15 @@ public sealed class ListSecretsValidator : AbstractValidator<ListSecretsRequest>
 
 public sealed class ListSecretsHandler(
     LoadSecretPage load,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListSecretsRequest, ListSecretsOutcome>
 {
     public async Task<ListSecretsOutcome> HandleAsync(
         ListSecretsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var page = await load(request.TenantId, request.After, request.PageSize ?? 50, cancellationToken);
+        var page = await load(permissions.ReadScopeFor(request), request.After, request.PageSize ?? 50, cancellationToken);
         var statuses = await git.StatusesAsync(
             new LoadGitResourceStatusesRequest(
                 TenantId: request.TenantId,

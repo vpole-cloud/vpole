@@ -28,7 +28,7 @@ public union GetSecretUsageOutcome(SecretUsage[], SecretMissing);
 public sealed record GetSecretUsageRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSecretUsageOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSecretUsageOutcome>, ITenantResourceByIdOperation<Secret>;
 
 public sealed class GetSecretUsageValidator : AbstractValidator<GetSecretUsageRequest>
 {

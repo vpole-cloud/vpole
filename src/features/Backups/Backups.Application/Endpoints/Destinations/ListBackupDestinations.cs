@@ -21,19 +21,20 @@ namespace Pole.Features.Backups.Application.Endpoints.Destinations;
 [RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record ListBackupDestinationsRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListBackupDestinationsOutcome>, ITenantOperation;
+) : IMediatorRequest<ListBackupDestinationsOutcome>, ITenantReadScopedOperation;
 
 public union ListBackupDestinationsOutcome(BackupDestinationDto[]);
 
 public sealed class ListBackupDestinationsHandler(
-    BackupDestinationQueries reads
+    BackupDestinationQueries reads,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListBackupDestinationsRequest, ListBackupDestinationsOutcome>
 {
     public async Task<ListBackupDestinationsOutcome> HandleAsync(
         ListBackupDestinationsRequest request,
         CancellationToken ct = default)
     {
-        return await reads.DestinationsAsync(request.TenantId, ct);
+        return await reads.DestinationsAsync(permissions.ReadScopeFor(request), ct);
     }
 }
 

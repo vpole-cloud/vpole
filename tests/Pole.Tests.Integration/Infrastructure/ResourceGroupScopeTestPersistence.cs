@@ -4,6 +4,7 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Microsoft.FSharp.Core;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceDeployments.Domain;
@@ -127,5 +128,31 @@ public static class ResourceGroupScopeTestPersistence
             });
         await store.ResourceDeployments.InsertOneAsync(deployment);
         return deployment;
+    }
+
+    public static IMongoCollection<BackupDestination> BackupDestinations(this IMongoDatabase database) =>
+        database.GetCollection<BackupDestination>("BackupDestinations");
+
+    public static async Task<BackupDestination> InsertBackupDestinationAsync(
+        this MongoTestStore store,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var destination = BackupDestination.Create(
+            ObjectId.GenerateNewId().ToString(),
+            tenantId,
+            name,
+            resourceGroupId,
+            ObjectId.GenerateNewId().ToString(),
+            new BackupStorage(
+                "https://s3.example.test",
+                "backups",
+                name,
+                ObjectId.GenerateNewId().ToString(),
+                "access-key",
+                "secret-key"));
+        await store.Database.BackupDestinations().InsertOneAsync(destination);
+        return destination;
     }
 }

@@ -43,6 +43,16 @@ requesting a manual backup require `pole/backups.write`; deleting a destination 
 forgetting an archive requires `pole/backups.archives.forget` (both Admin and Owner). Platform
 administrators have no tenant access without a membership.
 
+Destinations follow the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope):
+the list filters by `ReadScopeFor(request)`, reads, updates and deletes target the destination through
+`BackupDestinationGroupLocator` (404 `backups.not-found` outside the scope, 403 for a missing permission
+in its group), and creation is authorized in the requested group plus `pole/secrets.write` on the
+credential Secret it is granted. The locator is also registered as the named type
+`pole/backup-destination` for Secret bindings. A destination's group is part of its immutable identity.
+Policies, archives and operations still use the tenant-level check: a policy is owned by its source
+resource and destination rather than a group of its own, and archives, restores and operations follow
+from it. `Pole.Features.Backups.Application` stays on the pending list until they migrate.
+
 | Method           | Route                             | Result                                                                                                           |
 | ---------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | GET, POST        | `/destinations`                   | List or connect destinations                                                                                     |
