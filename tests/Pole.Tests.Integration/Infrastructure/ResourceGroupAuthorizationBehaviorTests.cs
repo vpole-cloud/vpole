@@ -168,15 +168,31 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
             await RejectedAsync(new WriteThing(Tenant, "missing"), TenantRole.Owner, resolver));
     }
 
+    /// <summary>Only a pending feature may fall back to the tenant role; any other undeclared operation fails closed.</summary>
+    [Theory]
+    [InlineData(TenantRole.Viewer)]
+    [InlineData(TenantRole.Owner)]
+    public async Task An_undeclared_group_scoped_operation_outside_the_pending_list_fails_closed(TenantRole role)
+    {
+        Assert.False(OperationAccess.IsResourceGroupTargetPending(typeof(UndeclaredWrite)));
+
+        var rejection = await RejectedAsync(
+            new UndeclaredWrite(Tenant),
+            role,
+            new TenantWideResourceGroupAccessResolver());
+
+        Assert.Equal(nameof(UndeclaredWrite), Assert.IsType<OperationAccessUndeclared>(rejection).Operation);
+    }
+
     [Fact]
-    public async Task An_undeclared_group_scoped_operation_keeps_the_tenant_level_check()
+    public async Task A_list_is_denied_when_no_readable_group_grants_its_permission()
     {
         var access = new TestResourceGroupAccess();
-        access.Select(Tenant);
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Viewer });
 
-        Assert.Equal("handled", await AllowedAsync(new UndeclaredWrite(Tenant), TenantRole.Member, access));
-        Assert.IsType<TenantPermissionRequired>(
-            await RejectedAsync(new UndeclaredWrite(Tenant), TenantRole.Viewer, access));
+        Assert.Equal("handled", await AllowedAsync(new ListThings(Tenant), TenantRole.Owner, access));
+        var rejection = await RejectedAsync(new ListWritableThings(Tenant), TenantRole.Owner, access);
+        Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
     }
 
     [Fact]
@@ -253,6 +269,9 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
 
     [RequiresTenantPermission(Read)]
     private sealed record ListThings(string TenantId) : IMediatorRequest<string>, ITenantReadScopedOperation;
+
+    [RequiresTenantPermission(Write)]
+    private sealed record ListWritableThings(string TenantId) : IMediatorRequest<string>, ITenantReadScopedOperation;
 
     [RequiresTenantPermission(Write)]
     private sealed record UndeclaredWrite(string TenantId) : IMediatorRequest<string>, ITenantOperation;

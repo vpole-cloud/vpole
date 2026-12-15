@@ -78,8 +78,17 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
             return new OperationAccessUndeclared(operation.GetType().Name);
 
         var declarations = ResourceGroupDeclarations.Of(operation.GetType());
-        if (catalog.ScopeOf(permission) != TenantPermissionScope.ResourceGroup || declarations.Count == 0)
+        if (catalog.ScopeOf(permission) != TenantPermissionScope.ResourceGroup)
             return permissions.Has(permission) ? null : new TenantPermissionRequired(permission);
+
+        // Only a feature still listed as pending may fall back to the tenant role; any other undeclared
+        // resource-group operation fails closed.
+        if (declarations.Count == 0)
+            return !OperationAccess.IsResourceGroupTargetPending(operation.GetType())
+                ? new OperationAccessUndeclared(operation.GetType().Name)
+                : permissions.Has(permission)
+                    ? null
+                    : new TenantPermissionRequired(permission);
         if (declarations.Count != 1)
             return new OperationAccessUndeclared(operation.GetType().Name);
 

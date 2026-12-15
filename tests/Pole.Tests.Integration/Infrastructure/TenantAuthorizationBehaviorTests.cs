@@ -17,14 +17,16 @@ public sealed class TenantAuthorizationBehaviorTests
     private const string WritePermission = "test/things.write";
     private const string SecretPermission = "test/things.secret.read";
 
+    // Tenant-scoped: these undeclared operations test the tenant-level check. Resource-group targets are
+    // covered by ResourceGroupAuthorizationBehaviorTests.
     private static readonly TenantPermissionCatalog Catalog = new(
     [
         new TenantPermissionSet(
             "test/things",
             [
-                new TenantPermission(ReadPermission, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
-                new TenantPermission(WritePermission, TenantPermissionScope.ResourceGroup, TenantRole.Member),
-                new TenantPermission(SecretPermission, TenantPermissionScope.ResourceGroup, TenantRole.Admin),
+                new TenantPermission(ReadPermission, TenantPermissionScope.Tenant, TenantRole.Viewer),
+                new TenantPermission(WritePermission, TenantPermissionScope.Tenant, TenantRole.Member),
+                new TenantPermission(SecretPermission, TenantPermissionScope.Tenant, TenantRole.Admin),
             ]),
     ]);
 
