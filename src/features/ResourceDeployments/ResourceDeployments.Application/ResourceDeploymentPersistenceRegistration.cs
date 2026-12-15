@@ -93,6 +93,8 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoLoadResourceDeploymentSet, LoadResourceDeploymentSet>(
             services,
             implementation => implementation.InvokeAsync);
+        services.AddScoped<LoadVisibleResourceDeploymentSet>(provider =>
+            provider.GetRequiredService<MongoLoadResourceDeploymentSet>().InvokeVisibleAsync);
         AddCapability<MongoLoadResourceDeploymentConnectionPlacements, LoadResourceDeploymentConnectionPlacements>(
             services,
             implementation => implementation.InvokeAsync);

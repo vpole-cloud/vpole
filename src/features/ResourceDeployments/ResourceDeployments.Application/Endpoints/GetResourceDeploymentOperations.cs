@@ -22,7 +22,7 @@ public sealed record GetResourceDeploymentOperationsRequest(
     [FromQuery] string? ResourceId = null,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 10
-) : IMediatorRequest<GetResourceDeploymentOperationsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceDeploymentOperationsOutcome>, ITenantReadScopedOperation;
 
 public union GetResourceDeploymentOperationsOutcome(ResourceDeploymentOperationsPage);
 
@@ -48,14 +48,14 @@ public sealed class GetResourceDeploymentOperationsValidator : AbstractValidator
 }
 
 public sealed class GetResourceDeploymentOperationsHandler(
-    ResourceDeploymentOperationsPersistence persistence
+    ResourceDeploymentOperationsPersistence persistence,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetResourceDeploymentOperationsRequest, GetResourceDeploymentOperationsOutcome>
 {
     public async Task<GetResourceDeploymentOperationsOutcome> HandleAsync(
         GetResourceDeploymentOperationsRequest request,
         CancellationToken cancellationToken = default) => await persistence.PageAsync(
-        request.TenantId,
-        request.ResourceGroupId?.ToLowerInvariant(),
+        permissions.ReadScopeFor(request).Narrow(request.ResourceGroupId?.ToLowerInvariant()),
         request.ResourceType,
         request.ResourceId?.ToLowerInvariant(),
         request.PageNumber,

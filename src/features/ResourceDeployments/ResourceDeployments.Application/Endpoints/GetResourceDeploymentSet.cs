@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceDeployments.Application.Queries;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
@@ -22,7 +23,7 @@ public sealed record GetResourceDeploymentSetRequest(
     [FromQuery] string ResourceType,
     [FromQuery] string ResourceId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceDeploymentSetOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceDeploymentSetOutcome>, ITenantReadScopedOperation;
 
 public sealed class GetResourceDeploymentSetValidator : AbstractValidator<GetResourceDeploymentSetRequest>
 {
@@ -34,17 +35,18 @@ public sealed class GetResourceDeploymentSetValidator : AbstractValidator<GetRes
 }
 
 public sealed class GetResourceDeploymentSetHandler(
-    LoadResourceDeploymentSet load
+    LoadVisibleResourceDeploymentSet load,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetResourceDeploymentSetRequest, GetResourceDeploymentSetOutcome>
 {
+    /// <summary>A deployment belongs to its resource's group, so a resource outside the scope has an empty set.</summary>
     public async Task<GetResourceDeploymentSetOutcome> HandleAsync(
         GetResourceDeploymentSetRequest request,
         CancellationToken cancellationToken = default) => (await load(
-        new LoadResourceDeploymentSetRequest(
-            TenantId: request.TenantId,
-            ResourceType: ResourceTypeId.Create(request.ResourceType),
-            ResourceId: ObjectId.Parse(request.ResourceId).ToString()),
-        cancellationToken: cancellationToken)).ToArray();
+        permissions.ReadScopeFor(request),
+        ResourceTypeId.Create(request.ResourceType),
+        ObjectId.Parse(request.ResourceId).ToString(),
+        cancellationToken)).ToArray();
 }
 
 public static class GetResourceDeploymentSetEndpoint

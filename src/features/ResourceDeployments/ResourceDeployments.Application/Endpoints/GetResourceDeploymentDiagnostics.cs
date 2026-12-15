@@ -11,6 +11,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Application.Diagnostics;
 using Pole.Features.ResourceDeployments.Application.Reconciliation;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -20,7 +21,10 @@ namespace Pole.Features.ResourceDeployments.Application.Endpoints;
 public sealed record GetResourceDeploymentDiagnosticsRequest(
     [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceDeploymentDiagnosticsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceDeploymentDiagnosticsOutcome>, ITenantResourceOperation<ResourceDeployment>
+{
+    string ITenantResourceOperation<ResourceDeployment>.ResourceId => DeploymentId;
+}
 
 public union GetResourceDeploymentDiagnosticsOutcome(ResourceDeploymentDiagnosticsDto, ResourceDeploymentNotFound);
 

@@ -59,7 +59,10 @@ public sealed record RetryResourceDeploymentRequest(
     CurrentUser User,
     [FromQuery] long? ExpectedRevision = null,
     [FromQuery] string? ExpectedOperation = null
-) : IMediatorRequest<RetryResourceDeploymentOutcome>, ITenantOperation;
+) : IMediatorRequest<RetryResourceDeploymentOutcome>, ITenantResourceOperation<ResourceDeployment>
+{
+    string ITenantResourceOperation<ResourceDeployment>.ResourceId => DeploymentId;
+}
 
 public sealed class RetryResourceDeploymentHandler(
     RunMongoOutcomeTransaction<RetryResourceDeploymentOutcome> runMongoTransaction,
