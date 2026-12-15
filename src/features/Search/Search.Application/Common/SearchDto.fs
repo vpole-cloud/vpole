@@ -31,8 +31,8 @@ type SearchTypeScope =
     { SourceType: SearchSourceType
       Scope: Pole.Features.Core.Multitenancy.TenantReadScope }
 
-/// A user-facing search. <c>Types</c> lists every type the search covers, each with its own read scope: the
-/// requested types, or every registered type when none is requested.
+/// A user-facing search. <c>Types</c> lists every type the search covers, once, each with its own read scope in
+/// <c>TenantId</c>: the requested types, or every registered type when none is requested.
 type SearchQuery =
     { Query: string
       TenantId: string
@@ -113,7 +113,7 @@ type GetSearchRequestValidator(sourceTypes: SearchSourceTypeRegistry) =
 module SearchQuery =
     /// <summary>
     ///     The search a request asks for, in the read scope <paramref name="readScopeFor" /> gives each covered type.
-    ///     Every scope must belong to the request's tenant.
+    ///     The filter rejects a scope of another tenant and a type listed twice.
     /// </summary>
     [<CompiledName("FromRequest")>]
     let ofRequest
@@ -132,13 +132,8 @@ module SearchQuery =
         let types =
             covered
             |> List.map (fun sourceType ->
-                let scope = readScopeFor sourceType
-
-                if scope.TenantId <> request.TenantId then
-                    invalidOp "A search read scope must belong to the request's tenant."
-
                 { SourceType = sourceType
-                  Scope = scope })
+                  Scope = readScopeFor sourceType })
 
         { Query = request.Query
           TenantId = request.TenantId

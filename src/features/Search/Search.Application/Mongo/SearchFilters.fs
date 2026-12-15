@@ -3,6 +3,7 @@
 
 namespace Pole.Features.Search.Application.Mongo
 
+open System
 open System.Text.RegularExpressions
 open MongoDB.Bson
 open MongoDB.Driver
@@ -69,9 +70,26 @@ module internal SearchProjectionFilters =
     ///     document of the type matches, including one without a group. With selected groups, only documents in
     ///     those groups match, so an ungrouped or pending document never does, and an empty selection hides the type.
     ///     Types with the same selection share one condition; with nothing visible the filter matches nothing.
+    ///     Every scope must belong to <paramref name="tenantId" />, and each type may appear only once.
     /// </summary>
-    let readScope (types: SearchTypeScope list) =
+    let readScope (tenantId: string) (types: SearchTypeScope list) =
         let filter = Builders<SearchSourceDocument>.Filter
+
+        if String.IsNullOrWhiteSpace tenantId then
+            invalidArg (nameof tenantId) "A search requires a tenant."
+
+        types
+        |> List.tryFind (fun scope -> scope.Scope.TenantId <> tenantId)
+        |> Option.iter (fun scope ->
+            invalidArg
+                (nameof types)
+                $"The read scope of search type '{scope.SourceType.ResourceTypeId}' belongs to another tenant.")
+
+        types
+        |> List.countBy _.SourceType.ResourceTypeId
+        |> List.tryFind (fun (_, count) -> count > 1)
+        |> Option.iter (fun (resourceTypeId, _) ->
+            invalidArg (nameof types) $"Search type '{resourceTypeId}' has more than one read scope.")
 
         let typeIds (scopes: SearchTypeScope list) =
             scopes |> List.map _.SourceType.ResourceTypeId.Value |> List.distinct
@@ -110,5 +128,5 @@ module internal SearchProjectionFilters =
                 (fun source -> source.SearchKeys :> seq<SearchSourceKey>),
                 Builders<SearchSourceKey>.Filter.Regex((fun key -> key.Value :> obj), regex)
             ),
-            readScope query.Types
+            readScope query.TenantId query.Types
         )

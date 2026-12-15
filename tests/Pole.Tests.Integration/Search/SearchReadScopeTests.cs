@@ -70,11 +70,6 @@ public sealed class SearchReadScopeTests(
         await ProjectAsync(Data.TenantId, WebServiceSearchProjection.SourceType, ungroupedWebService, "orders-web-ungrouped", null);
         await ProjectAsync(Data.TenantId, TestWidgetSearchSource.SourceType, NewId(), "orders-widget-ungrouped", null);
 
-        // A status that arrives before its resource: a document with neither a group nor keys yet.
-        await WithScopeAsync(services => services.GetRequiredService<UpdateSearchOperationalStatus>()(
-            new SearchProjectionIdentity(Data.TenantId, WebServiceSearchProjection.SourceType.ResourceTypeId, NewId()),
-            new SearchOperationalStatusSnapshot(1, 1, "Applied", null, DateTime.UtcNow)));
-
         var otherTenant = ObjectId.GenerateNewId().ToString();
         await ProjectAsync(otherTenant, WebServiceSearchProjection.SourceType, NewId(), "orders-web-0-a", groupA, track: false);
         await ProjectAsync(otherTenant, WebServiceSearchProjection.SourceType, NewId(), "orders-web-x", null, track: false);

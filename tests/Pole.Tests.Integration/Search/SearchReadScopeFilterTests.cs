@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
@@ -13,6 +14,7 @@ using Pole.Features.Search.Application.Mongo;
 using Pole.Features.Search.Contracts;
 using Pole.Features.Search.Domain;
 using Pole.Features.WebServices.Application.Search;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.Search;
@@ -121,6 +123,26 @@ public sealed class SearchReadScopeFilterTests
     /// <summary>How the driver stores <c>Some groupId</c>: the option's mapped <c>Value</c> member.</summary>
     internal static BsonDocument Stored(string groupId) => new("Value", groupId);
 
+    [Fact]
+    public void A_scope_of_another_tenant_is_rejected()
+    {
+        var otherTenant = TenantReadScope.AllGroups("507f1f77bcf86cd799439012");
+
+        var error = Assert.Throws<ArgumentException>(() => Render(Scoped(Web, All()), Scoped(Redis, otherTenant)));
+        Assert.Contains(Redis.ResourceTypeId.Value, error.Message);
+
+        var query = new SearchQuery("orders", TenantId, 1, 10, ListModule.OfSeq([Scoped(Web, otherTenant)]));
+        Assert.Throws<ArgumentException>(() => SearchProjectionFilters.sourceMatch(query));
+    }
+
+    [Fact]
+    public void A_type_with_two_scopes_is_rejected()
+    {
+        var error = Assert.Throws<ArgumentException>(() => Render(Scoped(Web, Selected(GroupA)), Scoped(Web, All())));
+
+        Assert.Contains(Web.ResourceTypeId.Value, error.Message);
+    }
+
     private static TenantReadScope All() => TenantReadScope.AllGroups(TenantId);
 
     private static TenantReadScope Selected(params string[] groups) => TenantReadScope.SelectedGroups(TenantId, groups);
@@ -132,10 +154,79 @@ public sealed class SearchReadScopeFilterTests
         new BsonDocument("$in", new BsonArray(types.Select(type => type.ResourceTypeId.Value))));
 
     private static BsonDocument Render(params SearchTypeScope[] types) =>
-        RenderFilter(SearchProjectionFilters.readScope(ListModule.OfSeq(types)));
+        RenderFilter(SearchProjectionFilters.readScope(TenantId, ListModule.OfSeq(types)));
 
     private static BsonDocument RenderFilter(FilterDefinition<SearchSourceDocument> filter) => filter.Render(
         new RenderArgs<SearchSourceDocument>(
             BsonSerializer.LookupSerializer<SearchSourceDocument>(),
             BsonSerializer.SerializerRegistry));
+}
+
+/// <summary>
+///     The read-scope condition against stored documents. A document without a group, such as a pending
+///     operational-status document before its snapshot, stores <c>ResourceGroupId: null</c>: only all-groups access
+///     matches it.
+/// </summary>
+[Collection(IntegrationTestCollection.Global4)]
+public sealed class SearchReadScopeFilterMongoTests(
+    MongoReplicaSetFixture fixture
+) : MongoIntegrationTestBase(fixture)
+{
+    [Fact]
+    public async Task A_document_without_a_group_matches_only_all_groups()
+    {
+        var tenantId = ObjectId.GenerateNewId().ToString();
+        var groupA = ObjectId.GenerateNewId().ToString();
+        var groupB = ObjectId.GenerateNewId().ToString();
+        var sources = Database.GetCollection<SearchSourceDocument>("SearchSourceDocuments");
+        var inA = Document(tenantId, groupA);
+        var inB = Document(tenantId, groupB);
+        var ungrouped = Document(tenantId, null);
+        await sources.InsertManyAsync([inA, inB, ungrouped]);
+
+        var stored = await Database.GetCollection<BsonDocument>("SearchSourceDocuments")
+            .Find(new BsonDocument("_id", new ObjectId(ungrouped.Id)))
+            .SingleAsync();
+        Assert.Equal(BsonNull.Value, stored["ResourceGroupId"]);
+        Assert.Equal(
+            new BsonDocument("Value", groupA),
+            (await Database.GetCollection<BsonDocument>("SearchSourceDocuments")
+                .Find(new BsonDocument("_id", new ObjectId(inA.Id)))
+                .SingleAsync())["ResourceGroupId"]);
+
+        Assert.Equal([inA.Id], await MatchingAsync(sources, TenantReadScope.SelectedGroups(tenantId, [groupA])));
+        Assert.Equal(
+            new[] { inA.Id, inB.Id }.Order(),
+            await MatchingAsync(sources, TenantReadScope.SelectedGroups(tenantId, [groupA, groupB])));
+        Assert.Empty(await MatchingAsync(sources, TenantReadScope.SelectedGroups(tenantId, [])));
+        Assert.Equal(
+            new[] { inA.Id, inB.Id, ungrouped.Id }.Order(),
+            await MatchingAsync(sources, TenantReadScope.AllGroups(tenantId)));
+    }
+
+    private static async Task<IReadOnlyList<string>> MatchingAsync(
+        IMongoCollection<SearchSourceDocument> sources,
+        TenantReadScope scope)
+    {
+        var filter = Builders<SearchSourceDocument>.Filter.And(
+            Builders<SearchSourceDocument>.Filter.Eq(source => source.TenantId, scope.TenantId),
+            SearchProjectionFilters.readScope(
+                scope.TenantId,
+                ListModule.OfSeq([new SearchTypeScope(WebServiceSearchProjection.SourceType, scope)])));
+        var matched = await sources.Find(filter).ToListAsync();
+        return matched.Select(source => source.Id).Order().ToArray();
+    }
+
+    private static SearchSourceDocument Document(string tenantId, string? groupId) => new(
+        ObjectId.GenerateNewId().ToString(),
+        WebServiceSearchProjection.SourceType.ResourceTypeId.Value,
+        WebServiceSearchProjection.SourceType.ApiName,
+        WebServiceSearchProjection.SourceType.SortOrder,
+        tenantId,
+        ObjectId.GenerateNewId().ToString(),
+        "",
+        groupId is null ? FSharpOption<string>.None : FSharpOption<string>.Some(groupId),
+        FSharpOption<string>.None,
+        [],
+        FSharpOption<SearchOperationalStatus>.None);
 }
