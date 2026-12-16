@@ -315,8 +315,9 @@ access | permission, field)` when the request names the type at runtime (a Secre
   Secret's group and groups never change, so the Secret's own write permission covers it.
 
 A hidden or missing additional target answers with that resource's own 404 problem; a missing permission
-is the standard 403 naming the permission; an unregistered named type is a 400 validation problem keyed
-by the request field, never a 500. A named type registers with
+is the standard 403 naming the permission; an unregistered type named in the request is a 400 validation
+problem keyed by the request field, never a 500. A type read from stored data without a named locator is a
+server error (fail closed); the architecture tests require a named locator for every declared resource type. A named type registers with
 `AddResourceGroupLocator<TResource, TLocator>(notFound, new NamedResourceType(type, read, write))`, and
 startup rejects a named type whose permissions are not `ResourceGroup`-scoped. Secret bind and detach
 (consumer write), the managed-binding permission on a provider-managed Secret, backup-destination

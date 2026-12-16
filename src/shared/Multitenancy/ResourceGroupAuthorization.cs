@@ -228,7 +228,11 @@ public static class ResourceGroupDeclarations
         });
 }
 
-/// <summary>Finds the group of a resource the caller can see. One small lookup: read scope, ID, group only.</summary>
+/// <summary>
+///     Finds the group of a resource the caller can see. One small lookup: read scope, ID, group only. Locate by tenant
+///     and ID only and never filter by lifecycle (deleting, soft-deleted): a stale Secret detach treats "not located
+///     under all groups" as "deleted" and falls back to the Secret's own permission.
+/// </summary>
 public interface IResourceGroupLocator<TResource>
     where TResource : ITenantOwned
 {

@@ -138,14 +138,13 @@ public sealed class OperationAccessArchitectureTests
     {
         var declared = DeclaredResourceTypes().Except(NotRegistrableResourceTypes, StringComparer.Ordinal).ToArray();
 
-        Assert.Superset(
-            new HashSet<string>(
-                [
-                    "pole/backup-destination", "pole/function-app", "pole/postgresql", "pole/redis", "pole/seaweedfs",
-                    "pole/secret", "pole/web-service",
-                ],
-                StringComparer.Ordinal),
-            declared.ToHashSet(StringComparer.Ordinal));
+        // An exact set: a new type forces a review, and a discovery that finds nothing cannot pass.
+        Assert.Equal(
+            [
+                "pole/backup-destination", "pole/function-app", "pole/postgresql", "pole/redis", "pole/seaweedfs",
+                "pole/secret", "pole/web-service",
+            ],
+            declared.Order(StringComparer.Ordinal));
         Assert.All(declared, type => Assert.True(
             Locators.FindNamed(type) is not null,
             $"Resource type '{type}' has no named resource-group locator."));
@@ -159,14 +158,22 @@ public sealed class OperationAccessArchitectureTests
     [Fact]
     public void Every_typed_additional_target_has_a_locator_and_a_resource_group_permission()
     {
-        var uses = Directory
+        var sources = Directory
             .EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "features"), "*.*", SearchOption.AllDirectories)
             .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".fs", StringComparison.Ordinal))
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
                 !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
                 !path.Contains(".Tests", StringComparison.Ordinal))
-            .SelectMany(path => TypedTarget.Matches(File.ReadAllText(path))
-                .Select(match => (Path: path, Resource: match.Groups["resource"].Value,
+            .Select(path => (Path: path, Text: File.ReadAllText(path)))
+            .ToArray();
+        // Every occurrence must parse, so a use written in another shape fails instead of being skipped.
+        foreach (var source in sources)
+            Assert.True(
+                TypedTargetOccurrence.Count(source.Text) == TypedTarget.Count(source.Text),
+                $"{source.Path}: write each ResourceTarget.Of<T>(id, <Feature>Permissions.<Name>) on one call so this check can verify it.");
+        var uses = sources
+            .SelectMany(source => TypedTarget.Matches(source.Text)
+                .Select(match => (source.Path, Resource: match.Groups["resource"].Value,
                     Permission: match.Groups["permission"].Value)))
             .ToArray();
         Assert.NotEmpty(uses);
@@ -190,6 +197,10 @@ public sealed class OperationAccessArchitectureTests
                 $"{use.Path}: '{use.Permission}' is not a declared resource-group permission.");
         }
     }
+
+    private static readonly System.Text.RegularExpressions.Regex TypedTargetOccurrence = new(
+        @"ResourceTarget\.Of<",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static readonly System.Text.RegularExpressions.Regex TypedTarget = new(
         @"ResourceTarget\.Of<(?<resource>\w+)>\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*(?<permission>[\w.]+)\s*\)",
