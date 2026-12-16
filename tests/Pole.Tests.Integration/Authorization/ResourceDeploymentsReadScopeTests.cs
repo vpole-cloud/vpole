@@ -125,6 +125,28 @@ public sealed class ResourceDeploymentsReadScopeTests(
             await authorized.Content.ReadAsStringAsync());
     }
 
+    /// <summary>Handlers accept any hex case, so the group check must find an upper-case ID too.</summary>
+    [Fact]
+    public async Task An_upper_case_deployment_id_reaches_the_same_group_check()
+    {
+        var id = IdsIn(visibleA.Id)[0];
+        var upper = id.ToUpperInvariant();
+        Assert.NotEqual(id, upper);
+
+        groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Viewer });
+        var refused = await SendAsync(HttpMethod.Post, $"{Route}/{upper}/retry?{RetryQuery}", HttpStatusCode.Forbidden);
+        Assert.Contains(ResourceDeploymentsPermissions.Write, refused);
+
+        // The diagnostics handler loads the canonical ID, so a visible deployment answers under any hex case.
+        using (var read = await Client.GetAsync($"{Route}/{upper}/diagnostics"))
+            Assert.True(
+                read.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.NotFound),
+                $"{read.StatusCode} {await read.Content.ReadAsStringAsync()}");
+
+        groupAccess.Select(Data.TenantId, visibleC.Id);
+        Assert.Contains(NotFound, await SendAsync(HttpMethod.Get, $"{Route}/{upper}/diagnostics", HttpStatusCode.NotFound));
+    }
+
     private static IEnumerable<(HttpMethod Method, string Route)> Routes(string id) =>
     [
         (HttpMethod.Get, $"{Route}/{id}/diagnostics"),

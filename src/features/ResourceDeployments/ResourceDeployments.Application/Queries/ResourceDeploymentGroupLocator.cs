@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Application.Mongo;
@@ -26,7 +27,11 @@ internal sealed class ResourceDeploymentGroupLocator(
         TenantReadScope scope,
         string resourceId,
         CancellationToken cancellationToken) => deployments
-        .Find(ResourceDeploymentFilters.VisibleById(scope, resourceId))
+        // Handlers accept any hex case and load the canonical lower-case ID, so the check does the same.
+        .Find(ResourceDeploymentFilters.VisibleById(scope, Canonical(resourceId)))
         .Project(deployment => (string?)deployment.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
+
+    private static string Canonical(string resourceId) =>
+        ObjectId.TryParse(resourceId, out var id) ? id.ToString() : resourceId;
 }
