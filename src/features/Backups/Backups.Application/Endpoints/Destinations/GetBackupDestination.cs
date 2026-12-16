@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Destinations;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 using Pole.Validation;
@@ -20,7 +21,7 @@ namespace Pole.Features.Backups.Application.Endpoints.Destinations;
 public sealed record GetBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id
-) : IMediatorRequest<GetBackupDestinationOutcome>, ITenantOperation;
+) : IMediatorRequest<GetBackupDestinationOutcome>, ITenantResourceByIdOperation<BackupDestination>;
 
 public union GetBackupDestinationOutcome(BackupDestinationDto, BackupDestinationMissing);
 

@@ -144,11 +144,7 @@ public sealed class SeaweedFSRetentionJob(
                         token) is null)
                     return tx.Abort(new SeaweedFSRetentionConflict());
                 var replacement = service.BeginPurge();
-                var replaced = await services.ReplaceOneAsync(
-                    tx.Session,
-                    SeaweedFSFilters.AtRevision(service),
-                    replacement,
-                    cancellationToken: token);
+                var replaced = await services.ReplaceAtRevisionAsync(tx.Session, service, replacement, token);
                 if (replaced.ModifiedCount != 1)
                     return tx.Abort(new SeaweedFSRetentionConflict());
                 var children = await buckets.Find(tx.Session, SeaweedFSFilters.Buckets(service.TenantId, service.Id))
@@ -163,11 +159,7 @@ public sealed class SeaweedFSRetentionJob(
                     if (bucket.Lifecycle is DeletingSeaweedFSLifecycle && !bucket.Lifecycle.IsPurgeDue(now))
                         continue;
                     var purging = bucket.BeginPurge(instancePurge);
-                    if ((await buckets.ReplaceOneAsync(
-                            tx.Session,
-                            SeaweedFSFilters.BucketAtRevision(bucket),
-                            purging,
-                            cancellationToken: token)).ModifiedCount != 1)
+                    if ((await buckets.ReplaceAtRevisionAsync(tx.Session, bucket, purging, token)).ModifiedCount != 1)
                         return tx.Abort(new SeaweedFSRetentionConflict());
                 }
 
@@ -192,11 +184,7 @@ public sealed class SeaweedFSRetentionJob(
                         .FirstOrDefaultAsync(token);
                     if (service is null)
                         return tx.Abort(new SeaweedFSRetentionConflict());
-                    if ((await buckets.ReplaceOneAsync(
-                            tx.Session,
-                            SeaweedFSFilters.BucketAtRevision(bucket),
-                            replacement,
-                            cancellationToken: token)).ModifiedCount != 1)
+                    if ((await buckets.ReplaceAtRevisionAsync(tx.Session, bucket, replacement, token)).ModifiedCount != 1)
                         return tx.Abort(new SeaweedFSRetentionConflict());
                     await ChangedAsync(
                         tx.Session,
@@ -225,11 +213,7 @@ public sealed class SeaweedFSRetentionJob(
             async (tx, token) =>
             {
                 var tombstone = bucket.Tombstone(clock.GetUtcNow().UtcDateTime);
-                if ((await buckets.ReplaceOneAsync(
-                        tx.Session,
-                        SeaweedFSFilters.BucketAtRevision(bucket),
-                        tombstone,
-                        cancellationToken: token)).ModifiedCount != 1)
+                if ((await buckets.ReplaceAtRevisionAsync(tx.Session, bucket, tombstone, token)).ModifiedCount != 1)
                     return tx.Abort(new SeaweedFSRetentionConflict());
                 var released = await releaseSecret(
                     new(bucket.TenantId, SeaweedFSCredentials.BucketOwner(bucket.SeaweedFSId, bucket.Id)),
@@ -359,11 +343,7 @@ public sealed class SeaweedFSRetentionJob(
                 return tx.Abort(new SeaweedFSRetentionConflict());
 
             var tombstone = service.Tombstone(clock.GetUtcNow().UtcDateTime);
-            if ((await services.ReplaceOneAsync(
-                    tx.Session,
-                    SeaweedFSFilters.AtRevision(service),
-                    tombstone,
-                    cancellationToken: token)).ModifiedCount != 1)
+            if ((await services.ReplaceAtRevisionAsync(tx.Session, service, tombstone, token)).ModifiedCount != 1)
                 return tx.Abort(new SeaweedFSRetentionConflict());
 
             var released = await releaseSecret(new(tenant, SeaweedFSCredentials.AdminOwner(id)), tx.Session, token);

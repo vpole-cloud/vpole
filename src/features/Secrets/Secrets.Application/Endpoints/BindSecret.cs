@@ -25,8 +25,7 @@ public union BindSecretOutcome(
     SecretBindingLimitReached,
     SecretConsumerAlreadyBound,
     SecretUnknownKeys,
-    SecretReferenceRejected,
-    SecretManagedBindingForbidden);
+    SecretReferenceRejected);
 
 public sealed record BindSecretBody(
     string ConsumerType,
@@ -42,7 +41,22 @@ public sealed record BindSecretRequest(
     [FromBody] BindSecretBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<BindSecretOutcome>, ITenantOperation;
+) : IMediatorRequest<BindSecretOutcome>, ITenantResourceByIdOperation<Secret>, ITenantMultiResourceOperation,
+    ITenantStoredTargetsOperation
+{
+    /// <summary>
+    ///     Binding changes the consumer's workload, so it needs write access to the consumer in its group. The target
+    ///     uses the canonical type and ID the binding stores.
+    /// </summary>
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+    [
+        ResourceTarget.Named(
+            ResourceTypeId.TryCreate(Body.ConsumerType, out var type) ? type.Value : Body.ConsumerType,
+            SecretIdentity.ObjectId(Body.ConsumerId),
+            ResourceAccess.Write,
+            $"{nameof(Body)}.{nameof(BindSecretBody.ConsumerType)}"),
+    ];
+}
 
 public sealed class BindSecretValidator : AbstractValidator<BindSecretRequest>
 {
@@ -76,8 +90,7 @@ public sealed class BindSecretValidator : AbstractValidator<BindSecretRequest>
 }
 
 public sealed class BindSecretHandler(
-    PersistSecretBinding persist,
-    ITenantPermissionEvaluator permissions
+    PersistSecretBinding persist
 ) : IMediatorOutcomeHandler<BindSecretRequest, BindSecretOutcome>
 {
     public async Task<BindSecretOutcome>
@@ -92,7 +105,6 @@ public sealed class BindSecretHandler(
                     ? new AllSecretDeployments()
                     : new SelectedSecretDeployments(request.Body.DeploymentIds.ToImmutableArray()),
                 request.Body.KeyMappings ?? []),
-            new SecretBindingAuthority(permissions.Has(SecretsPermissions.ManagedBindingsWrite)),
             SecretAudit.User(request.User),
             cancellationToken) switch
         {
@@ -102,7 +114,6 @@ public sealed class BindSecretHandler(
             SecretConsumerAlreadyBound error => error,
             SecretUnknownKeys error => error,
             SecretReferenceRejected error => error,
-            SecretManagedBindingForbidden error => error,
         };
 }
 
@@ -122,7 +133,6 @@ public static class BindSecretEndpoint
                     SecretConsumerAlreadyBound error => MapConsumerAlreadyBound(error),
                     SecretUnknownKeys error => MapUnknownKeys(error),
                     SecretReferenceRejected error => MapReferenceRejected(error),
-                    SecretManagedBindingForbidden error => MapManagedBindingForbidden(error),
                 }))
             .WithName("BindSecret")
             .WithAuditActions(SecretAudit.Bound)

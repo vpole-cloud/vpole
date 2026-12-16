@@ -238,9 +238,10 @@ Root documents that always belong to exactly one resource group implement `IReso
 FunctionApp, PostgresCluster, Secret, SecretProjection, BackupDestination, ResourceDeployment,
 ResourceRegistration, IsolationScope and RuntimeCell. F# records implement it explicitly with a mapped
 property named `ResourceGroupId`; the driver cannot map the interface to a differently named member.
-WebService and PostgresCluster persistence guards enforce that a document's group never changes after
-creation. The guards for the other group-owned documents arrive with their read scope in #137; until
-then, their stores must not move a document between groups.
+A document's group never changes after creation. WebService, Redis and PostgresCluster persistence
+guards reject a replacement that moves it, and BackupDestination treats it as immutable identity. The
+other implementations never write the field after creation: their writes update other fields or replace
+the document with a domain transition of the stored one. A store that adds a write path must keep it so.
 
 `TenantReadScope` is the set of groups whose resources a caller may see in one tenant. It has two
 explicit cases: `AllResourceGroups` and `SelectedResourceGroups`. An empty selection matches nothing;
@@ -272,6 +273,10 @@ permission there, after validation and the active-tenant checks, and handlers ne
   outside the scope gets the feature's own 404. Otherwise `Has(permission, group)` decides.
 - `ITenantResourceGroupTarget` with `ResourceGroupId`: a creation in a group, checked with
   `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
+- `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
+  group. The permission must be granted in every group of the tenant (`ReadScopeFor(permission)` is
+  `AllResourceGroups`), which today means a tenant-wide role; group roles alone, even Owner in each
+  group, get 403. Use it only for a new group or another object that no group contains.
 - `ITenantReadScopedOperation`: a group-scoped list. `ReadScopeFor(operation)` is the tenant plus only
   the readable groups whose role grants the operation's declared permission; every group stays
   `AllResourceGroups` only when the tenant-wide role grants it. The Mediator returns 403 when that
@@ -288,13 +293,51 @@ feature registers with its locator through `AddResourceGroupLocator<TResource, T
 its permission set. A locator is one small query: `ForReadScope` plus the ID, projecting
 `ResourceGroupId`. Handlers then load by tenant and ID as before.
 
+#### Multi-resource operations
+
+An operation that changes or reads more than one group-owned resource keeps one primary target and
+also declares the others; the pipeline checks every one before the handler runs, primary first, and
+handlers do no authorization:
+
+- `ITenantMultiResourceOperation.AdditionalTargets` lists targets from the request:
+  `ResourceTarget.Of<TResource>(id, permission)` for a typed resource, or `ResourceTarget.Named(type, id,
+access | permission, field)` when the request names the type at runtime (a Secret binding's
+  `consumerType`). A named type resolves through the registry of named locators, keyed by the stable
+  resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
+  `pole/backup-destination`, `pole/secret`); `ResourceAccess.Read`/`Write` maps to the read/write permission
+  the type registers. Every resource type a feature declares registers a name, because the console offers any
+  registered resource of a Secret's group as a binding consumer.
+- `ITenantStoredTargetsOperation` marks targets that only stored data identifies, such as the consumer
+  of the binding a detach names. Its `IStoredResourceTargets<TOperation>` resolver, registered with
+  `AddStoredResourceTargets<TOperation, TResolver>()`, runs after the primary target passed and may load
+  that resource by tenant and ID; an empty result means no other resource is involved. A detach whose stored
+  consumer no longer exists (consumer cleanup is asynchronous) has no extra target: bindings stay within the
+  Secret's group and groups never change, so the Secret's own write permission covers it.
+
+A hidden or missing additional target answers with that resource's own 404 problem; a missing permission
+is the standard 403 naming the permission; an unregistered type named in the request is a 400 validation
+problem keyed by the request field, never a 500. A type read from stored data without a named locator is a
+server error (fail closed); the architecture tests require a named locator for every declared resource type. A named type registers with
+`AddResourceGroupLocator<TResource, TLocator>(notFound, new NamedResourceType(type, read, write))`, and
+startup rejects a named type whose permissions are not `ResourceGroup`-scoped. Secret bind and detach
+(consumer write), the managed-binding permission on a provider-managed Secret, backup-destination
+creation (write on its credential Secret) and SeaweedFS creation on existing metadata PostgreSQL (write on
+the cluster, which may be in another group of the tenant) use these declarations.
+
 Startup (the endpoint convention) and `OperationAccessArchitectureTests` reject a group-scoped
 operation without exactly one target, a target on a tenant-scoped permission, and a targeted resource
-type without a registered locator. Features not migrated yet are listed in
+type without a registered locator, additional targets without a primary target, and stored targets
+without a registered resolver. The architecture tests also require a named locator for every resource type
+a feature declares, a registered locator and a resource-group permission for every typed
+`ResourceTarget.Of<TResource>` target in production code, and production registration of every
+stored-target resolver. Features not migrated yet are listed in
 `OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. Any other
 group-scoped operation without a target fails closed at runtime with 500
-`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks: #137 migrates the remaining group-owned resources and #139 connections,
-builds, backup history, domains and tenant-wide views. A credential operation such as the WebService
+`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks. After #137 it holds Audit, Backups (policies, archives, restores and operations;
+destinations are migrated), PrivateAccess, ResourceConnections and SourceBuilds; #139 migrates
+connections, builds, backup history, domains and tenant-wide views. The remaining Backups entry belongs
+to #139: a policy is authorized in its source resource's group, with its destination as an additional
+target. A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.
 

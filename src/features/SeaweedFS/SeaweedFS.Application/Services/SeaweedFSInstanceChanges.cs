@@ -93,11 +93,7 @@ public sealed class SeaweedFSInstanceChanges(
         string? bucketId,
         CancellationToken ct)
     {
-        var replaced = await services.ReplaceOneAsync(
-            session,
-            SeaweedFSFilters.AtRevision(current),
-            replacement,
-            cancellationToken: ct);
+        var replaced = await services.ReplaceAtRevisionAsync(session, current, replacement, ct);
         if (replaced.ModifiedCount != 1)
             return SeaweedFSConflict.Revision;
 
@@ -130,11 +126,7 @@ public sealed class SeaweedFSInstanceChanges(
         string operation,
         CancellationToken ct)
     {
-        var replaced = await services.ReplaceOneAsync(
-            session,
-            SeaweedFSFilters.AtRevision(current),
-            replacement,
-            cancellationToken: ct);
+        var replaced = await services.ReplaceAtRevisionAsync(session, current, replacement, ct);
         if (replaced.ModifiedCount != 1)
             return SeaweedFSConflict.Revision;
         await outbox(session, [Changed(replacement, operation, null)], ct);

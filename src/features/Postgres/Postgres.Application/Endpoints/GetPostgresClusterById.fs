@@ -36,6 +36,9 @@ type GetPostgresClusterByIdRequest =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    interface ITenantResourceOperation<PostgresCluster> with
+        member this.ResourceId = this.ClusterId
+
 type GetPostgresClusterHandler
     (loadCluster: LoadPostgresClusterById, loadDeployment: LoadResourceDeployment, git: IGitOpsMutations) =
     interface IMediatorOutcomeHandler<GetPostgresClusterByIdRequest, GetPostgresClusterByIdOutcome> with

@@ -30,6 +30,8 @@ type GetPostgresClustersRequest() =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    interface ITenantReadScopedOperation
+
     [<Pole.ASP.Helpers.FromTenantHeader>]
     member val TenantId = "" with get, set
 
@@ -40,13 +42,18 @@ type GetPostgresClustersRequest() =
     member val PageSize = 10 with get, set
 
 type GetPostgresClustersHandler
-    (loadClusters: LoadPostgresClusterPage, loadDeployments: LoadResourceDeployments, git: IGitOpsMutations) =
+    (
+        loadClusters: LoadPostgresClusterPage,
+        loadDeployments: LoadResourceDeployments,
+        git: IGitOpsMutations,
+        permissions: ITenantPermissionEvaluator
+    ) =
     interface IMediatorOutcomeHandler<GetPostgresClustersRequest, GetPostgresClustersOutcome> with
         member _.HandleAsync(request, cancellationToken) =
             task {
                 let! page =
                     loadClusters.Invoke(
-                        { TenantId = request.TenantId
+                        { Scope = permissions.ReadScopeFor(request)
                           PageNumber = request.PageNumber
                           PageSize = request.PageSize },
                         cancellationToken

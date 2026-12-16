@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Functions.Application.Mongo;
 using Pole.Features.Functions.Domain;
 
 namespace Pole.Features.Functions.Application.FunctionApps;
 
+/// <summary>A user-facing page: <paramref name="Scope" /> is the tenant and the groups the caller may list.</summary>
 public sealed record FunctionAppListQuery(
-    string TenantId,
+    TenantReadScope Scope,
     string? Search,
-    string? ResourceGroupId,
     int PageNumber,
     int PageSize
 );

@@ -48,7 +48,20 @@ public sealed record CreateBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
     [FromBody] CreateBackupDestinationBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantResourceGroupTarget, ITenantMultiResourceOperation
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
+
+    /// <summary>The destination is granted the credential Secret's keys, which writes that Secret.</summary>
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+    [
+        ResourceTarget.Named(
+            SecretResourceType.Id.Value,
+            Body.CredentialSecretId,
+            ResourceAccess.Write,
+            $"{nameof(Body)}.{nameof(CreateBackupDestinationBody.CredentialSecretId)}"),
+    ];
+}
 
 public union CreateBackupDestinationOutcome(
     BackupDestinationDto,

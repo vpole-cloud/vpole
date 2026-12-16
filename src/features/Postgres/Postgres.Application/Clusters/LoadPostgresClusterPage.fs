@@ -7,12 +7,14 @@ open System.Collections.Generic
 open System.Threading
 open System.Threading.Tasks
 open MongoDB.Driver
+open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
 
+/// A user-facing page: Scope is the tenant and the groups the caller may list.
 type PostgresClusterListQuery =
-    { TenantId: string
+    { Scope: TenantReadScope
       PageNumber: int
       PageSize: int }
 
@@ -31,15 +33,17 @@ type MongoLoadPostgresClusterPage(clusters: IMongoCollection<PostgresCluster>) =
             if isNull (box query) then
                 nullArg "query"
 
-            PostgresPersistenceGuards.listQuery query.TenantId query.PageNumber query.PageSize
-            let clustersVisibleToTenant = PostgresFilters.forList query.TenantId
+            PostgresPersistenceGuards.listQuery query.Scope.TenantId query.PageNumber query.PageSize
+            let visibleClusters = PostgresFilters.forList query.Scope
 
             let! totalCount =
-                clusters.CountDocumentsAsync(clustersVisibleToTenant, cancellationToken = cancellationToken)
+                clusters.CountDocumentsAsync(visibleClusters, cancellationToken = cancellationToken)
 
+            // Names are unique per tenant, so the tenant/name index orders every page.
             let! items =
                 clusters
-                    .Find(clustersVisibleToTenant)
+                    .Find(visibleClusters)
+                    .SortBy(fun cluster -> cluster.Name)
                     .Skip(query.Skip)
                     .Limit(query.PageSize)
                     .ToListAsync(cancellationToken)

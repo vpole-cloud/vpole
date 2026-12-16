@@ -213,7 +213,6 @@ public sealed partial class ManagedSecretIntegrationTests
                 group.TenantId,
                 prepared.SecretId,
                 attemptedBinding,
-                new SecretBindingAuthority(ProviderManagedSecrets: true),
                 Data.Actor,
                 default)).Value);
         var original = Assert.IsType<Secret>(

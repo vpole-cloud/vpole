@@ -42,11 +42,16 @@ public static class ResourceGroupApplicationRegistration
             normalizedPluginId);
     }
 
+    /// <summary>The feature's permissions and how the Mediator finds a targeted resource group.</summary>
+    public static IServiceCollection AddResourceGroupsAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(ResourceGroupsPermissions.Set)
+        .AddResourceGroupLocator<ResourceGroup, ResourceGroupLocator>(ResourceGroupLocator.NotFound);
+
     public static IServiceCollection AddResourceGroupsFeature(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddTenantPermissions(ResourceGroupsPermissions.Set);
+        services.AddResourceGroupsAuthorization();
         services.AddResourceGroupHttpMappings();
         services.AddSingleton(new RealtimeTopic("resource-groups", RealtimeScope.Tenant));
         services.AddSingleton(new RealtimeTopic("workspace-inventory", RealtimeScope.Tenant));

@@ -30,6 +30,9 @@ type GetSupportedPostgresVersionsRequest =
     interface ITenantOperation with
         member this.TenantId = this.TenantId
 
+    /// The supported versions are the same in every group; any group that grants the read permission suffices.
+    interface ITenantReadScopedOperation
+
 type GetSupportedPostgresVersionsHandler(settings: PostgresSettings) =
     interface IMediatorOutcomeHandler<GetSupportedPostgresVersionsRequest, GetSupportedPostgresVersionsOutcome> with
         member _.HandleAsync(_, _) =

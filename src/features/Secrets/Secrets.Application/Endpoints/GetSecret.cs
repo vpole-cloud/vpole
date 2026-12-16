@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Secrets.Application.Secrets;
+using Pole.Features.Secrets.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.Secrets.Application.SecretHttpMappings;
@@ -22,7 +23,7 @@ public union GetSecretOutcome(SecretMetadata, SecretMissing);
 public sealed record GetSecretRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSecretOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSecretOutcome>, ITenantResourceByIdOperation<Secret>;
 
 public sealed class GetSecretValidator : AbstractValidator<GetSecretRequest>
 {

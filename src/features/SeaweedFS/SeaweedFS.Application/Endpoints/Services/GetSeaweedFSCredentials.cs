@@ -28,7 +28,7 @@ public sealed record GetSeaweedFSCredentialsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<GetSeaweedFSCredentialsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSeaweedFSCredentialsOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
 
 public sealed class GetSeaweedFSCredentialsValidator : AbstractValidator<GetSeaweedFSCredentialsRequest>
 {

@@ -28,7 +28,7 @@ public sealed record GetSeaweedFSCapacityRequest(
     [FromQuery] int SizeGb,
     [FromTenantHeader] string TenantId,
     [FromQuery] bool UsesExistingPostgres = false
-) : IMediatorRequest<GetSeaweedFSCapacityOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSeaweedFSCapacityOutcome>, ITenantReadScopedOperation;
 
 public sealed class GetSeaweedFSCapacityValidator : AbstractValidator<GetSeaweedFSCapacityRequest>
 {

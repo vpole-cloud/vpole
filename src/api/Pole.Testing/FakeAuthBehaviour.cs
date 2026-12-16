@@ -1,11 +1,19 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 
 namespace Pole.Testing;
 
-public class FakeAuthBehaviour<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+/// <summary>
+///     Skips authorization for isolated handler tests. Like the production pipeline, it gives a tenant operation a
+///     resolved active tenant, here with the Owner role, so handlers can resolve the caller's read scope. A context
+///     the test already set for the request's tenant is kept.
+/// </summary>
+public class FakeAuthBehaviour<TRequest, TResponse>(
+    ITenantContextAccessor tenantContextAccessor
+) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IMediatorRequest<TResponse>
     where TResponse : notnull
 {
@@ -18,6 +26,10 @@ public class FakeAuthBehaviour<TRequest, TResponse> : IPipelineBehavior<TRequest
     {
         if (Mocks.TryGetValue(request, out var response))
             return Task.FromResult(response);
+
+        if (request is ITenantOperation { TenantId: { Length: > 0 } tenantId } &&
+            tenantContextAccessor.Current?.TenantId != tenantId)
+            tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner);
 
         return next();
     }

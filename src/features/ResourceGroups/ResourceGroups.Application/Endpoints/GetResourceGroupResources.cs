@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.ResourceGroups.Domain;
 using System.ComponentModel;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
@@ -49,7 +50,10 @@ public sealed record GetResourceGroupResourcesRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] [DefaultValue(1)] int PageNumber = 1,
     [FromQuery] [DefaultValue(20)] int PageSize = 20
-) : IMediatorRequest<GetResourceGroupResourcesOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceGroupResourcesOutcome>, ITenantResourceOperation<ResourceGroup>
+{
+    string ITenantResourceOperation<ResourceGroup>.ResourceId => ResourceGroupId;
+}
 
 public union GetResourceGroupResourcesOutcome(PaginatedResponse<ResourceRegistrationDto>, ResourceGroupNotFound);
 

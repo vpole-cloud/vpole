@@ -162,6 +162,7 @@ public sealed class WebServiceAuditTests(
                             context,
                             Services.GetRequiredService<TenantPermissionCatalog>(),
                             new TenantWideResourceGroupAccessResolver()),
+                        Services.GetRequiredService<TenantPermissionCatalog>(),
                         Services.GetRequiredService<ResourceGroupLocators>(),
                         Services));
 

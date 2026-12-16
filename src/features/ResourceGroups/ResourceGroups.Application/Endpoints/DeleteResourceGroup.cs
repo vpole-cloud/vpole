@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -52,7 +53,7 @@ public sealed record DeleteResourceGroupRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantResourceByIdOperation<ResourceGroup>;
 
 public sealed class DeleteResourceGroupRequestValidator : AbstractValidator<DeleteResourceGroupRequest>
 {

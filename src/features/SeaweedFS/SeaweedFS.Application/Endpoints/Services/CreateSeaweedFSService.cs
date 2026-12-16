@@ -373,7 +373,24 @@ public sealed record CreateSeaweedFSServiceRequest(
     [FromBody] CreateSeaweedFSServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSeaweedFSServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateSeaweedFSServiceOutcome>, ITenantResourceGroupTarget, ITenantMultiResourceOperation
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
+
+    /// <summary>Existing metadata Postgres claims a database and login on that cluster, which writes the cluster.</summary>
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+        Body?.Spec?.ExistingPostgresId is { } postgresId
+            ?
+            [
+                ResourceTarget.Named(
+                    PostgresResourceType.Id.Value,
+                    postgresId,
+                    ResourceAccess.Write,
+                    $"{nameof(Body)}.{nameof(CreateSeaweedFSServiceRequestBody.Spec)}." +
+                    $"{nameof(SeaweedFSSpecDto.ExistingPostgresId)}"),
+            ]
+            : [];
+}
 
 public sealed record CreateSeaweedFSServiceRequestBody(
     string Name,

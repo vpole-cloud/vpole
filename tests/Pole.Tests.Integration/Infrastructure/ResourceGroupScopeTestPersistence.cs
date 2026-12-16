@@ -1,0 +1,190 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Microsoft.FSharp.Core;
+using Pole.Features.Backups.Domain;
+using Pole.Features.Functions.Domain;
+using Pole.Features.Postgres.Domain;
+using Pole.Features.ResourceDeployments.Domain;
+using Pole.Tests.Integration.ResourceDeployments;
+using Pole.Workloads;
+using Pole.Features.RedisServices.Domain;
+using Pole.Features.SeaweedFS.Domain;
+
+namespace Pole.Tests.Integration.Infrastructure;
+
+/// <summary>
+///     Stores group-owned resources directly, for read-scope contract and role-matrix tests that need a real
+///     resource in a group but none of its runtime state.
+/// </summary>
+public static class ResourceGroupScopeTestPersistence
+{
+    public static IMongoCollection<Redis> RedisServices(this IMongoDatabase database) =>
+        database.GetCollection<Redis>("RedisServices");
+
+    public static async Task<Redis> InsertRedisAsync(
+        this IMongoDatabase database,
+        string tenantId,
+        string resourceGroupId,
+        string name,
+        string storageProfileId)
+    {
+        var redis = RedisFactory.Create(
+            tenantId,
+            name,
+            resourceGroupId,
+            new RedisSpec(new Storage(1, storageProfileId)),
+            RedisFactory.DefaultCreateOptions);
+        await database.RedisServices().InsertOneAsync(redis);
+        return redis;
+    }
+
+    public static IMongoCollection<FunctionApp> FunctionApps(this IMongoDatabase database) =>
+        database.GetCollection<FunctionApp>("FunctionApps");
+
+    /// <summary>A prepared app: no revision, route binding or deployment, so it is visible but not enabled.</summary>
+    public static async Task<FunctionApp> InsertPreparedFunctionAppAsync(
+        this IMongoDatabase database,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var app = FunctionAppFactory.CreatePrepared(
+            tenantId,
+            resourceGroupId,
+            new FunctionPlacementIdentity(
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                TestData.DefaultDeploymentTargetId),
+            name,
+            name,
+            DateTimeOffset.UtcNow,
+            FunctionAppFactory.DefaultCreateOptions);
+        await database.FunctionApps().InsertOneAsync(app);
+        return app;
+    }
+
+    public static IMongoCollection<PostgresCluster> PostgresClusters(this IMongoDatabase database) =>
+        database.GetCollection<PostgresCluster>("Postgres");
+
+    /// <summary>An active cluster with the resource deployment its reads require.</summary>
+    public static async Task<PostgresCluster> InsertPostgresClusterAsync(
+        this MongoTestStore store,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var cluster = PostgresCluster.Create(
+            tenantId,
+            name,
+            resourceGroupId,
+            17,
+            ObjectId.GenerateNewId().ToString(),
+            new CreatePostgresClusterOptions(
+                FSharpOption<string>.Some(ObjectId.GenerateNewId().ToString()),
+                1,
+                5,
+                PostgresReplicationMode.Asynchronous));
+        await store.Database.PostgresClusters().InsertOneAsync(cluster);
+        await store.InsertResourceDeploymentAsync(
+            tenantId,
+            ResourceTypeId.Create("pole/postgresql"),
+            cluster.Id,
+            resourceGroupId);
+        return cluster;
+    }
+
+    /// <summary>An applied single-target deployment of a resource in its group.</summary>
+    public static async Task<ResourceDeployment> InsertResourceDeploymentAsync(
+        this MongoTestStore store,
+        string tenantId,
+        ResourceTypeId resourceType,
+        string resourceId,
+        string resourceGroupId)
+    {
+        var deployment = ResourceDeploymentFactory.Create(
+            tenantId,
+            resourceType,
+            resourceId,
+            resourceGroupId,
+            ObjectId.GenerateNewId().ToString(),
+            ResolvedResourcePlacement.Create(
+                TestData.DefaultDeploymentTargetId,
+                ObjectId.GenerateNewId().ToString(),
+                "scope-test-namespace",
+                1,
+                1,
+                ResolvedIngressConfiguration.Create("traefik", "issuer"),
+                null,
+                ResourceDeploymentTestData.Compute(),
+                DateTime.UtcNow),
+            ResourcePlacementCapability.SingleTarget,
+            runtimeCellReady: true,
+            ResourceDeploymentFactory.DefaultOptions with
+            {
+                Id = ObjectId.GenerateNewId().ToString(),
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+        await store.ResourceDeployments.InsertOneAsync(deployment);
+        return deployment;
+    }
+
+    public static IMongoCollection<BackupDestination> BackupDestinations(this IMongoDatabase database) =>
+        database.GetCollection<BackupDestination>("BackupDestinations");
+
+    public static async Task<BackupDestination> InsertBackupDestinationAsync(
+        this MongoTestStore store,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var destination = BackupDestination.Create(
+            ObjectId.GenerateNewId().ToString(),
+            tenantId,
+            name,
+            resourceGroupId,
+            ObjectId.GenerateNewId().ToString(),
+            new BackupStorage(
+                "https://s3.example.test",
+                "backups",
+                name,
+                ObjectId.GenerateNewId().ToString(),
+                "access-key",
+                "secret-key"));
+        await store.Database.BackupDestinations().InsertOneAsync(destination);
+        return destination;
+    }
+
+    public static IMongoCollection<SeaweedFSService> SeaweedFSServices(this IMongoDatabase database) =>
+        database.GetCollection<SeaweedFSService>("SeaweedFS");
+
+    public static IMongoCollection<SeaweedFSBucket> SeaweedFSBuckets(this IMongoDatabase database) =>
+        database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets");
+
+    /// <summary>An active single-node instance and one active bucket, without placement or credentials.</summary>
+    public static async Task<(SeaweedFSService Service, SeaweedFSBucket Bucket)> InsertSeaweedFSAsync(
+        this IMongoDatabase database,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var service = SeaweedFSFactory.Create(
+            tenantId,
+            name,
+            resourceGroupId,
+            new SeaweedFSSpec(
+                SeaweedFSMode.SingleNode,
+                new SeaweedFSStorage(10, ObjectId.GenerateNewId().ToString()),
+                new EmbeddedSeaweedFSMetadata()),
+            ImmutableHashSet<string>.Empty,
+            ObjectId.GenerateNewId().ToString(),
+            new SeaweedFSQuotaCharge(100, 128, 4, 12));
+        var bucket = SeaweedFSBucket.Create(tenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+        await database.SeaweedFSServices().InsertOneAsync(service);
+        await database.SeaweedFSBuckets().InsertOneAsync(bucket);
+        return (service, bucket);
+    }
+}

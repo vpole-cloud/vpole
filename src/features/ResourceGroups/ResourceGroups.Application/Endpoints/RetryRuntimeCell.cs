@@ -22,7 +22,10 @@ public sealed record RetryRuntimeCellRequest(
     [FromRoute] string CellId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryRuntimeCellOutcome>, ITenantOperation;
+) : IMediatorRequest<RetryRuntimeCellOutcome>, ITenantResourceOperation<ResourceGroup>
+{
+    string ITenantResourceOperation<ResourceGroup>.ResourceId => ResourceGroupId;
+}
 
 public union RetryRuntimeCellError(
     RuntimeCellNotFound,

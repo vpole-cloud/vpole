@@ -218,7 +218,10 @@ public sealed record CreateRedisServiceRequest(
     [FromBody] CreateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateRedisServiceOutcome>, ITenantResourceGroupTarget
+{
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
+}
 
 public sealed record CreateRedisServiceRequestBody(
     string Name,
@@ -238,7 +241,7 @@ public sealed class CreateRedisServiceRequestValidator : AbstractValidator<Creat
 {
     public CreateRedisServiceRequestValidator()
     {
-        RuleFor(x => x.Body).SetValidator(new CreateRedisServiceRequestBodyValidator());
+        RuleFor(x => x.Body).NotNull().SetValidator(new CreateRedisServiceRequestBodyValidator());
     }
 }
 

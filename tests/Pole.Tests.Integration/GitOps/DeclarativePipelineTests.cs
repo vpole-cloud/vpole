@@ -850,7 +850,7 @@ public sealed class DeclarativePipelineCoreTests(
         var service = await Service();
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == service.Id).SingleAsync();
         var operations = await Services.GetRequiredService<ResourceDeploymentOperationsPersistence>()
-            .PageAsync(service.TenantId, null, "pole/web-service", service.Id, 1, 10, default);
+            .PageAsync(TenantReadScope.AllGroups(service.TenantId), "pole/web-service", service.Id, 1, 10, default);
         var operation = Assert.Single(operations.Items);
         Assert.Equal("Prepared", operation.Phase);
         Assert.False(operation.Retryable);

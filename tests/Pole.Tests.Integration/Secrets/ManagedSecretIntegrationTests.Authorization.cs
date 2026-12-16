@@ -2,13 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.DependencyInjection;
-using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Application.Managed;
 using Pole.Features.Secrets.Application.Secrets;
-using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -18,26 +16,16 @@ namespace Pole.Tests.Integration.Secrets;
 
 public sealed partial class ManagedSecretIntegrationTests
 {
-    [Theory]
-    [InlineData(TenantRole.Member, false)]
-    [InlineData(TenantRole.Admin, true)]
-    [InlineData(TenantRole.Owner, true)]
-    public async Task Binding_a_provider_managed_credential_requires_the_managed_binding_permission(
-        TenantRole role,
-        bool managedAllowed)
+    /// <summary>
+    ///     The pipeline requires the managed-binding permission in the Secret's group (see
+    ///     <c>SecretsReadScopeContractTests</c>); once authorized, the handler binds a provider-managed credential like
+    ///     an ordinary Secret.
+    /// </summary>
+    [Fact]
+    public async Task An_authorized_caller_binds_a_provider_managed_credential_to_another_consumer()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var managed = await BoundManagedCredential(group);
-        var ordinary = Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistCreatedSecret>()(
-                group.TenantId,
-                group.Id,
-                group.DefaultIsolationScopeId,
-                "ordinary",
-                "tests",
-                new Dictionary<string, string> { ["token"] = "synthetic" },
-                Data.Actor,
-                default)).Value);
         var consumer = new ManagedSecretOwner("pole/web-service", Id(), ManagedSecretPurposes.Credentials);
         using (var session = await Fixture.Client.StartSessionAsync())
         {
@@ -46,25 +34,11 @@ public sealed partial class ManagedSecretIntegrationTests
             await session.CommitTransactionAsync();
         }
 
-        Services.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(group.TenantId, "Test", role);
-        var changes = await SecretChanges(group.TenantId);
+        var result = (await Mediator.Send(Bind(group.TenantId, managed.Id, consumer))).AssertSuccess();
 
-        var managedResult = (await Mediator.Send(Bind(group.TenantId, managed.Id, consumer))).AssertSuccess();
+        Assert.IsType<SecretMetadata>(result.Value);
         var stored = await Services.GetRequiredService<LoadSecretById>()(group.TenantId, managed.Id, default);
-        if (managedAllowed)
-        {
-            Assert.IsType<SecretMetadata>(managedResult.Value);
-            Assert.Equal(2, stored!.Bindings.Length);
-        }
-        else
-        {
-            Assert.IsType<SecretManagedBindingForbidden>(managedResult.Value);
-            Assert.Single(stored!.Bindings);
-            Assert.Equal(changes, await SecretChanges(group.TenantId));
-        }
-
-        var ordinaryResult = (await Mediator.Send(Bind(group.TenantId, ordinary.Id, consumer))).AssertSuccess();
-        Assert.IsType<SecretMetadata>(ordinaryResult.Value);
+        Assert.Equal(2, stored!.Bindings.Length);
     }
 
     private BindSecretRequest Bind(string tenantId, string secretId, ManagedSecretOwner consumer) => new(
@@ -72,9 +46,6 @@ public sealed partial class ManagedSecretIntegrationTests
         new BindSecretBody(consumer.ResourceType, consumer.ResourceId, true, []),
         tenantId,
         Data.User);
-
-    private Task<long> SecretChanges(string tenantId) =>
-        DbContext.CountOutboxMessagesAsync(tenantId, "pole.secrets/v1/secret-changed");
 
     private async Task<Secret> BoundManagedCredential(ResourceGroup group)
     {

@@ -463,8 +463,13 @@ public sealed class SeaweedFSServiceHandlerTests(
     private Task<GetSeaweedFSServiceOutcome> GetAsync(string tenantId, string id) =>
         Case.Create<GetSeaweedFSServiceHandler>().HandleAsync(new GetSeaweedFSServiceRequest(id, tenantId));
 
-    private Task<ListSeaweedFSOutcome> ListAsync(ListSeaweedFSRequest request) =>
-        Case.Create<ListSeaweedFSHandler>().HandleAsync(request);
+    // The list reads its scope from the resolved tenant, which the Mediator pipeline sets before the handler.
+    private Task<ListSeaweedFSOutcome> ListAsync(ListSeaweedFSRequest request)
+    {
+        Case.Service<ITenantContextAccessor>().Current =
+            new TenantContext(request.TenantId, "Test tenant", TenantRole.Owner);
+        return Case.Create<ListSeaweedFSHandler>().HandleAsync(request);
+    }
 
     private Task<UpdateSeaweedFSServiceOutcome> UpdateAsync(
         string id,

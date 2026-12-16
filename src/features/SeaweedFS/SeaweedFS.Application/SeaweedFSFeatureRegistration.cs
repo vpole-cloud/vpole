@@ -4,6 +4,7 @@
 using Hangfire;
 using Microsoft.Extensions.Configuration;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.SeaweedFS.Application.Declarations;
@@ -23,9 +24,22 @@ namespace Pole.Features.SeaweedFS.Application;
 
 public static class SeaweedFSFeatureRegistration
 {
+    /// <summary>
+    ///     The feature's permissions and how the Mediator finds the group of a targeted SeaweedFS instance, also by its
+    ///     resource type, so a Secret binding can target the instance as its consumer.
+    /// </summary>
+    public static IServiceCollection AddSeaweedFSAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(SeaweedFSPermissions.Set)
+        .AddResourceGroupLocator<SeaweedFSService, SeaweedFSGroupLocator>(
+            SeaweedFSGroupLocator.NotFound,
+            new NamedResourceType(
+                SeaweedFSResourceDeployment.ResourceType.Value,
+                SeaweedFSPermissions.Read,
+                SeaweedFSPermissions.Write));
+
     public static IServiceCollection AddSeaweedFSFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(SeaweedFSPermissions.Set);
+        services.AddSeaweedFSAuthorization();
         services.TryAddSingleton(sp =>
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SeaweedFSService>("SeaweedFS"));
         services.TryAddSingleton(sp =>

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceDeployments.Application.Auditing;
 using Pole.Features.ResourceDeployments.Application.Common;
@@ -14,21 +15,29 @@ using Pole.Features.ResourceDeployments.Application.Diagnostics;
 using Pole.Features.ResourceDeployments.Application.Jobs;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Application.Observation;
+using Pole.Features.ResourceDeployments.Application.Queries;
 using Pole.Features.ResourceDeployments.Application.Realtime;
 using Pole.Features.ResourceDeployments.Application.Reconciliation;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Contracts.HttpMapping;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Observation;
 
 namespace Pole.Features.ResourceDeployments.Application;
 
 public static class ResourceDeploymentFeature
 {
+    /// <summary>The feature's permissions and how the Mediator finds the group of a targeted deployment.</summary>
+    public static IServiceCollection AddResourceDeploymentsAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(ResourceDeploymentsPermissions.Set)
+        .AddResourceGroupLocator<ResourceDeployment, ResourceDeploymentGroupLocator>(
+            ResourceDeploymentGroupLocator.NotFound);
+
     public static IServiceCollection AddResourceDeploymentsFeature(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddTenantPermissions(ResourceDeploymentsPermissions.Set);
+        services.AddResourceDeploymentsAuthorization();
         services.AddSingleton(ResourceDeploymentAudit.Actions);
         services.AddSingleton(new RealtimeTopic("operations", RealtimeScope.Tenant));
         services.AddSingleton(new RealtimeTopic("runtime-observations", RealtimeScope.Tenant));

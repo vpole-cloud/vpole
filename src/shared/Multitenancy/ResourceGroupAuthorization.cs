@@ -8,16 +8,18 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.Core.Multitenancy;
 
-// An operation whose permission is resource-group scoped declares exactly one of the targets below. The
-// Mediator authorizes it in the target's group; the handler loads by tenant and ID and never repeats the check.
+// An operation whose permission is resource-group scoped declares exactly one of the primary targets below, and
+// optionally additional targets for the other resources it changes or reads. The Mediator authorizes every target
+// in its own group before the handler runs; the handler loads by tenant and ID and never repeats the check.
 
 /// <summary>
 ///     Acts on one existing group-owned resource: the operation is authorized in the group of the resource with
 ///     <see cref="ResourceId" />. A nested route (a deployment, hostname, token or release) targets its parent.
-///     A resource outside the caller's read scope is reported as not found.
+///     A resource outside the caller's read scope is reported as not found. A resource group itself is a
+///     <typeparamref name="TResource" /> whose locator answers with its own ID.
 /// </summary>
 public interface ITenantResourceOperation<TResource> : ITenantOperation
-    where TResource : IResourceGroupOwned
+    where TResource : ITenantOwned
 {
     string ResourceId { get; }
 }
@@ -28,7 +30,7 @@ public interface ITenantResourceOperation<TResource> : ITenantOperation
 ///     A request whose resource ID has another name implements <see cref="ITenantResourceOperation{TResource}" />.
 /// </summary>
 public interface ITenantResourceByIdOperation<TResource> : ITenantResourceOperation<TResource>
-    where TResource : IResourceGroupOwned
+    where TResource : ITenantOwned
 {
     string Id { get; }
 
@@ -48,11 +50,137 @@ public interface ITenantResourceGroupTarget : ITenantOperation
 /// </summary>
 public interface ITenantReadScopedOperation : ITenantOperation;
 
+/// <summary>
+///     Creates a resource group, or another object that no existing group contains: the declared permission must be
+///     granted in every group of the tenant, which only a tenant-wide role does. A caller whose access covers selected
+///     groups is rejected, even when one of them grants the permission.
+/// </summary>
+public interface ITenantAllResourceGroupsOperation : ITenantOperation;
+
+/// <summary>
+///     Changes or reads other resources besides its primary target, such as the consumer a Secret is bound to. The
+///     Mediator checks each target after the primary one, with the permission the target names: a missing or hidden
+///     target is reported with its own feature's 404, a missing permission with 403. The targets are named by the
+///     request itself; a target that only stored data identifies is resolved by
+///     <see cref="IStoredResourceTargets{TOperation}" />.
+/// </summary>
+public interface ITenantMultiResourceOperation : ITenantOperation
+{
+    IEnumerable<ResourceTarget> AdditionalTargets { get; }
+}
+
+/// <summary>
+///     Like <see cref="ITenantMultiResourceOperation" />, for targets that only stored data identifies, such as the
+///     consumer of an existing secret binding. The feature registers an <see cref="IStoredResourceTargets{TOperation}" />
+///     with <c>AddStoredResourceTargets</c>; the Mediator resolves the targets after the primary target passed.
+/// </summary>
+public interface ITenantStoredTargetsOperation : ITenantOperation;
+
+/// <summary>
+///     Resolves the additional targets of an <see cref="ITenantStoredTargetsOperation" /> from stored data. It runs
+///     only after the primary target passed, so it may load that resource by tenant and ID. An empty result means
+///     that no other resource is involved (for example, an unknown binding, which the handler then reports).
+/// </summary>
+public interface IStoredResourceTargets<in TOperation>
+    where TOperation : ITenantStoredTargetsOperation
+{
+    Task<IReadOnlyList<ResourceTarget>> ResolveAsync(TOperation operation, CancellationToken cancellationToken);
+}
+
+/// <summary>The access an additional target needs on a resource type named at runtime.</summary>
+public enum ResourceAccess
+{
+    Read,
+    Write,
+}
+
+/// <summary>
+///     One additional resource an operation involves: its type, its ID and the permission it needs there. The type is
+///     either a CLR type with a registered locator or a stable name registered with <see cref="NamedResourceType" />,
+///     for a type the request chooses (a secret consumer). A named target either states its permission or asks for
+///     <see cref="ResourceAccess" />, which the named type maps to its own permission. <see cref="Field" /> names the
+///     request field that chose a named type, for the 400 an unknown name produces.
+/// </summary>
+public sealed record ResourceTarget
+{
+    private ResourceTarget(
+        Type? resourceType,
+        string? resourceTypeName,
+        string resourceId,
+        string? permission,
+        ResourceAccess? access,
+        string? field)
+    {
+        ResourceType = resourceType;
+        ResourceTypeName = resourceTypeName;
+        ResourceId = resourceId ?? "";
+        Permission = permission;
+        Access = access;
+        Field = field;
+    }
+
+    public Type? ResourceType { get; }
+
+    public string? ResourceTypeName { get; }
+
+    public string ResourceId { get; }
+
+    public string? Permission { get; }
+
+    public ResourceAccess? Access { get; }
+
+    public string? Field { get; }
+
+    /// <summary>A resource of a known type that needs <paramref name="permission" /> in its group.</summary>
+    public static ResourceTarget Of<TResource>(string resourceId, string permission)
+        where TResource : ITenantOwned
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
+        return new ResourceTarget(typeof(TResource), null, resourceId, permission, null, null);
+    }
+
+    /// <summary>A resource whose type the request names, needing the type's own permission for <paramref name="access" />.</summary>
+    public static ResourceTarget Named(string resourceTypeName, string resourceId, ResourceAccess access, string field) =>
+        new(null, resourceTypeName ?? "", resourceId, null, access, field);
+
+    /// <summary>A resource whose type the request names, needing <paramref name="permission" /> in its group.</summary>
+    public static ResourceTarget Named(string resourceTypeName, string resourceId, string permission, string field)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
+        return new ResourceTarget(null, resourceTypeName ?? "", resourceId, permission, null, field);
+    }
+}
+
+/// <summary>
+///     The stable name under which a feature registers a resource type for targets named at runtime, such as a secret
+///     consumer's resource type ID, and its permissions for each <see cref="ResourceAccess" />.
+/// </summary>
+public sealed record NamedResourceType(
+    string Name,
+    string ReadPermission,
+    string WritePermission
+)
+{
+    public string PermissionFor(ResourceAccess access) => access switch
+    {
+        ResourceAccess.Read => ReadPermission,
+        ResourceAccess.Write => WritePermission,
+        _ => throw new ArgumentOutOfRangeException(nameof(access), access, "Unknown resource access."),
+    };
+}
+
+/// <summary>The operation types whose stored additional targets a feature resolves.</summary>
+public sealed record StoredResourceTargetsRegistration(
+    Type OperationType,
+    Func<IServiceProvider, object, CancellationToken, Task<IReadOnlyList<ResourceTarget>>> Resolve
+);
+
 public enum ResourceGroupDeclarationKind
 {
     Resource,
     ResourceGroup,
     ReadScopedList,
+    AllResourceGroups,
 }
 
 /// <summary>One resource-group target an operation declares; <see cref="ResourceType" /> only for a resource.</summary>
@@ -73,7 +201,12 @@ public static class ResourceGroupDeclarations
                 .GetProperty(nameof(ITenantResourceOperation<>.ResourceId))!)
         .GetValue(operation) ?? "";
 
-    /// <summary>The resource-group targets an operation type declares; a valid operation declares at most one.</summary>
+    /// <summary>Whether an operation type declares additional targets, named by the request or resolved from storage.</summary>
+    public static bool DeclaresAdditionalTargets(Type operationType) =>
+        typeof(ITenantMultiResourceOperation).IsAssignableFrom(operationType) ||
+        typeof(ITenantStoredTargetsOperation).IsAssignableFrom(operationType);
+
+    /// <summary>The primary resource-group targets an operation type declares; a valid operation declares at most one.</summary>
     public static IReadOnlyList<ResourceGroupDeclaration> Of(Type operationType) => Cache.GetOrAdd(
         operationType,
         static type =>
@@ -89,13 +222,19 @@ public static class ResourceGroupDeclarations
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup));
             if (typeof(ITenantReadScopedOperation).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ReadScopedList));
+            if (typeof(ITenantAllResourceGroupsOperation).IsAssignableFrom(type))
+                declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.AllResourceGroups));
             return declarations.AsReadOnly();
         });
 }
 
-/// <summary>Finds the group of a resource the caller can see. One small lookup: read scope, ID, group only.</summary>
+/// <summary>
+///     Finds the group of a resource the caller can see. One small lookup: read scope, ID, group only. Locate by tenant
+///     and ID only and never filter by lifecycle (deleting, soft-deleted): a stale Secret detach treats "not located
+///     under all groups" as "deleted" and falls back to the Secret's own permission.
+/// </summary>
 public interface IResourceGroupLocator<TResource>
-    where TResource : IResourceGroupOwned
+    where TResource : ITenantOwned
 {
     /// <summary>The resource's group, or null when it does not exist in the scope's tenant or lies outside it.</summary>
     Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken);
@@ -111,33 +250,84 @@ public sealed record ResourceNotFoundProblem(
     string ResourceIdName
 );
 
-/// <summary>A feature's locator for one resource type, registered with its permission set.</summary>
+/// <summary>
+///     A feature's locator for one resource type, registered with its permission set. <see cref="Named" /> also
+///     registers the type under a stable name, for targets whose type the request names.
+/// </summary>
 public sealed record ResourceGroupLocatorRegistration(
     Type ResourceType,
     ResourceNotFoundProblem NotFound,
-    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<string?>> Locate
+    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<string?>> Locate,
+    NamedResourceType? Named = null
 );
 
-/// <summary>The registered locators by resource type. Startup rejects a declared resource without one.</summary>
+/// <summary>
+///     The registered locators by resource type and by stable name, and the stored-target resolvers by operation type.
+///     Startup rejects a declared resource without a locator and a named type whose permissions are not
+///     resource-group scoped.
+/// </summary>
 public sealed class ResourceGroupLocators
 {
     private readonly FrozenDictionary<Type, ResourceGroupLocatorRegistration> registrations;
+    private readonly FrozenDictionary<string, ResourceGroupLocatorRegistration> named;
+    private readonly FrozenDictionary<Type, StoredResourceTargetsRegistration> storedTargets;
 
-    public ResourceGroupLocators(IEnumerable<ResourceGroupLocatorRegistration> registrations)
+    public ResourceGroupLocators(
+        IEnumerable<ResourceGroupLocatorRegistration> registrations,
+        IEnumerable<StoredResourceTargetsRegistration>? storedTargets = null)
     {
         var byType = new Dictionary<Type, ResourceGroupLocatorRegistration>();
+        var byName = new Dictionary<string, ResourceGroupLocatorRegistration>(StringComparer.Ordinal);
         foreach (var registration in registrations)
+        {
             if (!byType.TryAdd(registration.ResourceType, registration) &&
                 !ReferenceEquals(byType[registration.ResourceType], registration))
                 throw new InvalidOperationException(
                     $"Resource type '{registration.ResourceType.FullName}' has more than one resource-group locator.");
+            if (registration.Named is { } name &&
+                (string.IsNullOrWhiteSpace(name.Name) || !byName.TryAdd(name.Name, registration) &&
+                    !ReferenceEquals(byName[name.Name], registration)))
+                throw new InvalidOperationException(
+                    $"Resource type name '{name.Name}' is blank or registered for more than one resource type.");
+        }
+
+        var resolvers = new Dictionary<Type, StoredResourceTargetsRegistration>();
+        foreach (var resolver in storedTargets ?? [])
+            if (!resolvers.TryAdd(resolver.OperationType, resolver) &&
+                !ReferenceEquals(resolvers[resolver.OperationType], resolver))
+                throw new InvalidOperationException(
+                    $"Operation '{resolver.OperationType.FullName}' has more than one stored-target resolver.");
+
         this.registrations = byType.ToFrozenDictionary();
+        named = byName.ToFrozenDictionary(StringComparer.Ordinal);
+        this.storedTargets = resolvers.ToFrozenDictionary();
     }
 
     public bool Contains(Type resourceType) => registrations.ContainsKey(resourceType);
 
     public ResourceGroupLocatorRegistration? Find(Type resourceType) =>
         registrations.GetValueOrDefault(resourceType);
+
+    /// <summary>The registration of a resource type named at runtime, or null for an unknown name.</summary>
+    public ResourceGroupLocatorRegistration? FindNamed(string resourceTypeName) =>
+        named.GetValueOrDefault(resourceTypeName);
+
+    public IReadOnlyCollection<NamedResourceType> NamedTypes =>
+        named.Values.Select(registration => registration.Named!).ToArray();
+
+    public bool ResolvesStoredTargets(Type operationType) => storedTargets.ContainsKey(operationType);
+
+    public StoredResourceTargetsRegistration? FindStoredTargets(Type operationType) =>
+        storedTargets.GetValueOrDefault(operationType);
+
+    /// <summary>Why the named types are invalid for <paramref name="catalog" />: each permission must be resource-group scoped.</summary>
+    public IReadOnlyList<string> Validate(TenantPermissionCatalog catalog) => named.Values
+        .SelectMany(registration => new[] { registration.Named!.ReadPermission, registration.Named.WritePermission }
+            .Where(permission => catalog.ScopeOf(permission) != TenantPermissionScope.ResourceGroup)
+            .Select(permission =>
+                $"Resource type name '{registration.Named!.Name}' maps to permission '{permission}', which is not a " +
+                $"declared resource-group permission."))
+        .ToArray();
 }
 
 /// <summary>The caller may act: <see cref="ResourceGroupId" /> is the group that granted the permission.</summary>
@@ -156,10 +346,23 @@ public sealed record ResourceGroupPermissionRequired(
     string Permission
 );
 
+/// <summary>A target names a resource type that no feature registered; the request field <see cref="Field" /> chose it.</summary>
+public sealed record ResourceGroupTargetTypeUnknown(
+    string ResourceTypeName,
+    string Field
+);
+
 public union ResourceGroupAccess(
     ResourceGroupAccessGranted,
     ResourceGroupResourceNotFound,
     ResourceGroupPermissionRequired);
+
+/// <summary>The check of an additional target, which can also name an unknown resource type.</summary>
+public union ResourceTargetAccess(
+    ResourceGroupAccessGranted,
+    ResourceGroupResourceNotFound,
+    ResourceGroupPermissionRequired,
+    ResourceGroupTargetTypeUnknown);
 
 /// <summary>
 ///     The resource-group checks the Mediator applies to declared operations. A credential operation, which the
@@ -167,6 +370,7 @@ public union ResourceGroupAccess(
 /// </summary>
 public sealed class ResourceGroupAuthorizer(
     ITenantPermissionEvaluator permissions,
+    TenantPermissionCatalog catalog,
     ResourceGroupLocators locators,
     IServiceProvider services
 )
@@ -175,17 +379,56 @@ public sealed class ResourceGroupAuthorizer(
         string resourceId,
         string permission,
         CancellationToken cancellationToken)
-        where TResource : IResourceGroupOwned =>
+        where TResource : ITenantOwned =>
         AuthorizeResourceAsync(typeof(TResource), resourceId, permission, cancellationToken);
 
-    public async Task<ResourceGroupAccess> AuthorizeResourceAsync(
+    public Task<ResourceGroupAccess> AuthorizeResourceAsync(
         Type resourceType,
+        string resourceId,
+        string permission,
+        CancellationToken cancellationToken) => AuthorizeAsync(
+        locators.Find(resourceType) ?? throw new InvalidOperationException(
+            $"Resource type '{resourceType.FullName}' has no registered resource-group locator."),
+        resourceId,
+        permission,
+        cancellationToken);
+
+    /// <summary>
+    ///     Checks an additional target. A target whose named type is unknown is rejected as invalid input, not as a
+    ///     server error: the request chose the name.
+    /// </summary>
+    public async Task<ResourceTargetAccess> AuthorizeTargetAsync(ResourceTarget target, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ResourceGroupLocatorRegistration registration;
+        if (target.ResourceType is { } type)
+            registration = locators.Find(type) ?? throw new InvalidOperationException(
+                $"Resource type '{type.FullName}' has no registered resource-group locator.");
+        else if (locators.FindNamed(target.ResourceTypeName ?? "") is { } found)
+            registration = found;
+        else
+            return new ResourceGroupTargetTypeUnknown(target.ResourceTypeName ?? "", target.Field ?? "resourceType");
+
+        var permission = target.Permission ?? registration.Named?.PermissionFor(target.Access!.Value) ??
+            throw new InvalidOperationException(
+                $"Resource type '{registration.ResourceType.FullName}' has no registered name and permissions.");
+        if (catalog.ScopeOf(permission) != TenantPermissionScope.ResourceGroup)
+            throw new InvalidOperationException(
+                $"Additional target permission '{permission}' is not a declared resource-group permission.");
+        return await AuthorizeAsync(registration, target.ResourceId, permission, cancellationToken) switch
+        {
+            ResourceGroupAccessGranted granted => granted,
+            ResourceGroupResourceNotFound notFound => notFound,
+            ResourceGroupPermissionRequired required => required,
+        };
+    }
+
+    private async Task<ResourceGroupAccess> AuthorizeAsync(
+        ResourceGroupLocatorRegistration locator,
         string resourceId,
         string permission,
         CancellationToken cancellationToken)
     {
-        var locator = locators.Find(resourceType) ?? throw new InvalidOperationException(
-            $"Resource type '{resourceType.FullName}' has no registered resource-group locator.");
         var group = string.IsNullOrWhiteSpace(resourceId)
             ? null
             : await locator.Locate(services, permissions.ReadScope, resourceId, cancellationToken);
@@ -202,4 +445,27 @@ public sealed class ResourceGroupAuthorizer(
             : new ResourceGroupPermissionRequired(permission);
 
     public bool AuthorizeReadScopedList(string permission) => !permissions.ReadScopeFor(permission).IsEmpty;
+
+    /// <summary>The additional targets of an operation: those its request names, then those stored data identifies.</summary>
+    public async Task<IReadOnlyList<ResourceTarget>> AdditionalTargetsAsync(
+        object operation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var targets = new List<ResourceTarget>();
+        if (operation is ITenantMultiResourceOperation multi)
+            targets.AddRange(multi.AdditionalTargets);
+        if (operation is ITenantStoredTargetsOperation)
+        {
+            var resolver = locators.FindStoredTargets(operation.GetType()) ?? throw new InvalidOperationException(
+                $"Operation '{operation.GetType().FullName}' has no registered stored-target resolver.");
+            targets.AddRange(await resolver.Resolve(services, operation, cancellationToken));
+        }
+
+        return targets;
+    }
+
+    /// <summary>Whether the permission is granted in every group of the tenant, including groups created later.</summary>
+    public bool AuthorizeAllResourceGroups(string permission) =>
+        permissions.ReadScopeFor(permission).Groups is AllResourceGroups;
 }

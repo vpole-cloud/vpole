@@ -7,9 +7,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Endpoints;
@@ -24,6 +26,7 @@ using Pole.Features.Secrets.Contracts;
 using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Mediator;
+using Pole.Multitenancy.Primitives;
 using Pole.Platform.Hosting;
 using Pole.Testing;
 
@@ -128,6 +131,12 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
 
     private static void AddTenantFakes(IServiceCollection services, SeaweedFSTestFakes fakes)
     {
+        // The fake claim stands in for the PostgreSQL feature, so its cluster target is a stand-in too: every
+        // cluster ID is in the tenant and needs the same permissions as production's pole/postgresql type.
+        services.AddTenantPermissions(MetadataPostgres.Permissions)
+            .AddResourceGroupLocator<MetadataPostgres, MetadataPostgresLocator>(
+                MetadataPostgres.NotFound,
+                new NamedResourceType(PostgresResourceType.Id.Value, MetadataPostgres.Read, MetadataPostgres.Write));
         services.AddScoped<ClaimPostgresManagedDatabase>(_ => (
             request, session,
             ct) => fakes.For(request.TenantId).ClaimMetadata(request, session, ct));
@@ -169,4 +178,37 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
             },
             appendAudit.Lifetime));
     }
+}
+
+/// <summary>A metadata PostgreSQL cluster as the SeaweedFS create pipeline targets it.</summary>
+internal sealed record MetadataPostgres(
+    string Id,
+    string TenantId
+) : ITenantOwned
+{
+    public const string Read = "pole/postgres.read";
+    public const string Write = "pole/postgres.write";
+
+    public static ResourceNotFoundProblem NotFound { get; } = new(
+        "postgres.not-found",
+        "PostgreSQL cluster not found",
+        "clusterId");
+
+    public static TenantPermissionSet Permissions { get; } = new(
+        "pole/postgres",
+        [
+            new TenantPermission(Read, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
+            new TenantPermission(Write, TenantPermissionScope.ResourceGroup, TenantRole.Member),
+        ]);
+}
+
+/// <summary>Places every cluster in one group of the caller's tenant.</summary>
+internal sealed class MetadataPostgresLocator : IResourceGroupLocator<MetadataPostgres>
+{
+    private static readonly string Group = ObjectId.GenerateNewId().ToString();
+
+    public Task<string?> LocateAsync(
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken) => Task.FromResult<string?>(Group);
 }

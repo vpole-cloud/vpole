@@ -4,6 +4,8 @@
 using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Domain;
 
@@ -30,9 +32,15 @@ internal static class FunctionAppFilters
             ByTenant(tenantId),
             Builders<FunctionApp>.Filter.Eq(app => app.Id, functionAppId));
 
+    /// <summary>An app the caller can see: within the read scope's tenant and groups.</summary>
+    public static FilterDefinition<FunctionApp> VisibleById(TenantReadScope scope, string functionAppId) =>
+        Builders<FunctionApp>.Filter.And(
+            Builders<FunctionApp>.Filter.ForReadScope(scope),
+            Builders<FunctionApp>.Filter.Eq(app => app.Id, functionAppId));
+
     public static FilterDefinition<FunctionApp> ForList(FunctionAppListQuery query)
     {
-        var filter = ByTenant(query.TenantId);
+        var filter = Builders<FunctionApp>.Filter.ForReadScope(query.Scope);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var namePattern = new BsonRegularExpression($".*{Regex.Escape(query.Search)}.*", "i");
@@ -41,9 +49,6 @@ internal static class FunctionAppFilters
                 ? Builders<FunctionApp>.Filter.Or(name, Builders<FunctionApp>.Filter.Eq(app => app.Id, query.Search))
                 : name;
         }
-
-        if (!string.IsNullOrWhiteSpace(query.ResourceGroupId))
-            filter &= Builders<FunctionApp>.Filter.Eq(app => app.ResourceGroupId, query.ResourceGroupId);
 
         return filter;
     }

@@ -37,12 +37,26 @@ public sealed class BackupsRoleMatrixTests(
         new GuardedAction(
             "delete destination",
             "DELETE",
-            $"/api/v1/backups/destinations/{GuardedAction.NewId()}?expectedRevision=1",
+            $"/api/v1/backups/destinations/{DestinationPlaceholder}?expectedRevision=1",
             BackupsPermissions.Delete,
             TenantRole.Member),
     };
 
+    private const string DestinationPlaceholder = "{destination}";
+
     [Theory]
     [MemberData(nameof(Actions))]
     public Task Built_in_roles_receive_their_permissions(GuardedAction action) => AssertRoleMatrixAsync(action);
+
+    protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
+    {
+        if (!action.Route.Contains(DestinationPlaceholder, StringComparison.Ordinal))
+            return action;
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
+        var destination = await Fixture.DbContext.InsertBackupDestinationAsync(Data.TenantId, group.Id, "role-matrix");
+        return action with
+        {
+            Route = action.Route.Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal),
+        };
+    }
 }

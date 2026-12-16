@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Mongo;
@@ -42,16 +43,20 @@ public sealed class ResourceDeploymentOperationsPersistence(
         .Find(ResourceDeploymentFilters.ForTenantDeployment(tenantId, deploymentId))
         .FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>
+    ///     A page of the operations in <paramref name="scope" />, the tenant and groups the caller may list. Items,
+    ///     the total and the state counts share one base filter.
+    /// </summary>
     public async Task<ResourceDeploymentOperationsPage> PageAsync(
-        string tenantId,
-        string? groupId,
+        TenantReadScope scope,
         string? resourceType,
         string? resourceId,
         int page,
         int size,
         CancellationToken cancellationToken)
     {
-        var filter = ResourceDeploymentFilters.ForOperations(tenantId, groupId, resourceType, resourceId);
+        var tenantId = scope.TenantId;
+        var filter = ResourceDeploymentFilters.ForOperations(scope, resourceType, resourceId);
         var count = await deployments.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var rows = await deployments.Find(filter)
             .SortByDescending(deployment => deployment.UpdatedAtUtc)

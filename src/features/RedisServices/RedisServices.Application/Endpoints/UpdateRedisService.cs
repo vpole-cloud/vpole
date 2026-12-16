@@ -93,7 +93,7 @@ public sealed record UpdateRedisServiceRequest(
     [FromBody] UpdateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateRedisServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateRedisServiceOutcome>, ITenantResourceByIdOperation<Redis>;
 
 public sealed record UpdateRedisServiceRequestBody(
     RedisSpecDto Spec,

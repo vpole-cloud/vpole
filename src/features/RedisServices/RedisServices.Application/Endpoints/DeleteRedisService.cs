@@ -180,7 +180,7 @@ public sealed record DeleteRedisServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteRedisServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteRedisServiceOutcome>, ITenantResourceByIdOperation<Redis>;
 
 public sealed record DeleteRedisServiceResponse(
     string Id,

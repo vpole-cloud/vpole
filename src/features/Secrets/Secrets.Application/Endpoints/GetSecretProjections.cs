@@ -53,7 +53,7 @@ public sealed record GetSecretProjectionsRequest(
     [FromRoute] string Id,
     [FromHeader(Name = TenantHeaders.TenantId)]
     string TenantId
-) : IMediatorRequest<GetSecretProjectionsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSecretProjectionsOutcome>, ITenantResourceByIdOperation<Secret>;
 
 public sealed class GetSecretProjectionsValidator : AbstractValidator<GetSecretProjectionsRequest>
 {

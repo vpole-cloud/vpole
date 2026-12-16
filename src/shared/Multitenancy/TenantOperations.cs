@@ -96,23 +96,15 @@ public static class OperationAccess
 
     /// <summary>
     ///     Feature assemblies whose resource-group-scoped operations do not declare a target yet. Their operations
-    ///     keep the tenant-level permission check. Entries are removed as #137 (remaining group-owned resources),
-    ///     #138 (search) and #139 (connections, builds, backups, domains and tenant-wide views) migrate them; the
-    ///     list only shrinks.
+    ///     keep the tenant-level permission check. Entries are removed as #137 (remaining group-owned resources) and
+    ///     #139 (connections, builds, backups, domains and tenant-wide views) migrate them; the list only shrinks.
     /// </summary>
     public static IReadOnlySet<string> ResourceGroupTargetsPending { get; } = new[]
     {
         "Pole.Features.Audit.Application",
         "Pole.Features.Backups.Application",
-        "Pole.Features.Functions.Application",
-        "Pole.Features.Postgres.Application",
         "Pole.Features.PrivateAccess.Application",
-        "Pole.Features.RedisServices.Application",
         "Pole.Features.ResourceConnections.Application",
-        "Pole.Features.ResourceDeployments.Application",
-        "Pole.Features.ResourceGroups.Application",
-        "Pole.Features.SeaweedFS.Application",
-        "Pole.Features.Secrets.Application",
         "Pole.Features.SourceBuilds.Application",
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -157,6 +149,16 @@ public static class OperationAccess
         var declarations = ResourceGroupDeclarations.Of(operationType);
         if (declarations.Count > 1)
             return $"Operation '{operationType.FullName}' declares several resource-group targets.";
+
+        var additional = ResourceGroupDeclarations.DeclaresAdditionalTargets(operationType);
+        if (additional && declarations.Count == 0)
+            return $"Operation '{operationType.FullName}' declares additional resource targets without a primary " +
+                $"resource-group target.";
+
+        if (typeof(ITenantStoredTargetsOperation).IsAssignableFrom(operationType) && locators is not null &&
+            !locators.ResolvesStoredTargets(operationType))
+            return $"Operation '{operationType.FullName}' declares stored resource targets, but no stored-target " +
+                $"resolver is registered.";
 
         if (permission is null || catalog is null)
             return null;

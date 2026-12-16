@@ -48,7 +48,7 @@ public sealed record UpdateBackupDestinationRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromBody] UpdateBackupDestinationBody Body
-) : IMediatorRequest<UpdateBackupDestinationOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateBackupDestinationOutcome>, ITenantResourceByIdOperation<BackupDestination>;
 
 public union UpdateBackupDestinationOutcome(
     BackupDestinationDto,

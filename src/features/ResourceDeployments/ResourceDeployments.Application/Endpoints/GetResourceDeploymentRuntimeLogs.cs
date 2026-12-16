@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Application.Diagnostics;
 using Pole.Features.ResourceDeployments.Application.Reconciliation;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -25,7 +26,10 @@ public sealed record GetResourceDeploymentRuntimeLogsRequest(
     [FromQuery] bool Follow = false,
     [FromQuery] bool Previous = false,
     [FromQuery] int TailLines = 100
-) : IMediatorRequest<GetResourceDeploymentRuntimeLogsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceDeploymentRuntimeLogsOutcome>, ITenantResourceOperation<ResourceDeployment>
+{
+    string ITenantResourceOperation<ResourceDeployment>.ResourceId => DeploymentId;
+}
 
 public union GetResourceDeploymentRuntimeLogsOutcome(
     PreparedRuntimeLogSession,

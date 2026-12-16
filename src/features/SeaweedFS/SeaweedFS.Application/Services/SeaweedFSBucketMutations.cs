@@ -323,11 +323,7 @@ public sealed class SeaweedFSBucketMutations(
         IClientSessionHandle session,
         SeaweedFSBucket current,
         SeaweedFSBucket replacement,
-        CancellationToken ct) => (await buckets.ReplaceOneAsync(
-        session,
-        SeaweedFSFilters.BucketAtRevision(current),
-        replacement,
-        cancellationToken: ct)).ModifiedCount == 1;
+        CancellationToken ct) => (await buckets.ReplaceAtRevisionAsync(session, current, replacement, ct)).ModifiedCount == 1;
 
     private async Task<SeaweedFSConflict?> CommitAsync(
         IClientSessionHandle session,

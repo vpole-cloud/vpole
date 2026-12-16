@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Bson;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -120,7 +121,7 @@ public sealed class ResourceDeploymentIsolationProjectionTests(
             },
             TimeProvider.System);
 
-        var page = await operations.PageAsync(tenant, null, null, null, 1, 20, default);
+        var page = await operations.PageAsync(TenantReadScope.AllGroups(tenant), null, null, 1, 20, default);
 
         Assert.Equal(2, page.Items.Count);
         var policy = target.NetworkPolicy;

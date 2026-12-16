@@ -39,6 +39,17 @@ public static class ProductionFeatures
             .OfType<ResourceGroupLocatorRegistration>()
             .ToArray();
 
+    /// <summary>The stored-target resolvers the production composition registers.</summary>
+    public static IReadOnlyList<StoredResourceTargetsRegistration> StoredTargetRegistrations { get; } =
+        ProductionRegistrations
+            .Where(descriptor => descriptor.ServiceType == typeof(StoredResourceTargetsRegistration))
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<StoredResourceTargetsRegistration>()
+            .ToArray();
+
+    /// <summary>The production locators and stored-target resolvers, as the Mediator sees them.</summary>
+    public static ResourceGroupLocators Locators { get; } = new(LocatorRegistrations, StoredTargetRegistrations);
+
     /// <summary>
     ///     Registers every feature permission set and the production resource-group locators, for hosts that map
     ///     the production endpoint graph without composing every feature.
@@ -49,8 +60,10 @@ public static class ProductionFeatures
             services.AddTenantPermissions(permissions);
         foreach (var descriptor in ProductionRegistrations.Where(descriptor =>
                      descriptor.ServiceType == typeof(ResourceGroupLocatorRegistration) ||
+                     descriptor.ServiceType == typeof(StoredResourceTargetsRegistration) ||
                      descriptor.ServiceType.IsGenericType &&
-                     descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>)))
+                     (descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>) ||
+                         descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IStoredResourceTargets<>))))
             services.Add(descriptor);
     }
 

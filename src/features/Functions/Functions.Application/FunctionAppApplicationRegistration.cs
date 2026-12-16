@@ -6,7 +6,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pole.ASP.Helpers;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Declarations;
+using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Lifecycle;
+using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
@@ -17,9 +19,19 @@ namespace Pole.Features.Functions.Application;
 
 public static class FunctionAppApplicationRegistration
 {
+    /// <summary>
+    ///     The feature's permissions and how the Mediator finds the group of a targeted function app, also by its
+    ///     resource type for a Secret binding that names the app as its consumer.
+    /// </summary>
+    public static IServiceCollection AddFunctionsAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(FunctionsPermissions.Set)
+        .AddResourceGroupLocator<FunctionApp, FunctionAppGroupLocator>(
+            FunctionAppGroupLocator.NotFound,
+            FunctionAppGroupLocator.Named);
+
     public static IServiceCollection AddFunctionAppsFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(FunctionsPermissions.Set);
+        services.AddFunctionsAuthorization();
         services.AddFunctionAppPersistence();
         services.AddScoped<FunctionDeclarationPlanning>();
         services.AddScoped<FunctionDeclarationReferences>();

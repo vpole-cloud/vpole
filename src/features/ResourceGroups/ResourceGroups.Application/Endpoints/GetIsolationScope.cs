@@ -12,6 +12,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Application.IsolationScopes;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -22,7 +23,10 @@ public sealed record GetIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string ScopeId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetIsolationScopeOutcome>, ITenantOperation;
+) : IMediatorRequest<GetIsolationScopeOutcome>, ITenantResourceOperation<ResourceGroup>
+{
+    string ITenantResourceOperation<ResourceGroup>.ResourceId => ResourceGroupId;
+}
 
 public union GetIsolationScopeOutcome(
     IsolationScopeDto,

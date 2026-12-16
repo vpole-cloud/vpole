@@ -262,11 +262,7 @@ internal sealed class SeaweedFSDeclarationExecution(
                 session,
                 ct))
             return new GitOperationResult(current.Id, new GitDeclarationOwnershipConflict());
-        var replaced = await resources.ReplaceOneAsync(
-            session,
-            SeaweedFSFilters.AtRevision(current),
-            next,
-            cancellationToken: ct);
+        var replaced = await resources.ReplaceAtRevisionAsync(session, current, next, ct);
         if (replaced.ModifiedCount != 1)
             return new GitOperationResult(current.Id, new DeclarationPreconditionsChanged());
 

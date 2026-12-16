@@ -66,6 +66,20 @@ explicitly mark stale observations. Bearer renewal preserves ordinary drafts, ta
 runtime streams while the realtime cookie transport renews. The API is authoritative for Viewer versus writer access:
 deployment sets, operations, observations and diagnostics require `pole/resource-deployments.read` (Viewer).
 
+A deployment belongs to its resource's group and follows the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope):
+
+- `GET /operations` declares `ITenantReadScopedOperation`. `ResourceDeploymentOperationsPersistence.PageAsync`
+  takes `ReadScopeFor(request)`, narrowed by the optional `resourceGroupId`, and derives the page, the total
+  and the five state counts from one base filter (`ResourceDeploymentFilters.ForOperations`).
+- `GET /?resourceType=&resourceId=` also declares the read scope; a resource outside it has an empty set.
+- Diagnostics, observation, runtime logs and retry declare `ITenantResourceOperation<ResourceDeployment>`.
+  `ResourceDeploymentGroupLocator` answers 404 `resource-deployments.not-found` outside the scope, and a
+  missing permission in the deployment's group is 403.
+- Reconciliation, observation workers, recovery jobs and the `LoadResourceDeployment*` contracts stay
+  tenant-scoped. An all-groups scope builds the same tenant filter as before, so the existing indexes serve
+  it unchanged.
+
 ## Runtime logs and Kubernetes diagnostics
 
 `GET /resource-deployments/{deploymentId}/diagnostics` discovers a bounded sample of owned

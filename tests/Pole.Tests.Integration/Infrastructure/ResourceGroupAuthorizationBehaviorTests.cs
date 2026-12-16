@@ -10,6 +10,7 @@ using Pole.Mediator;
 using Pole.Multitenancy.Primitives;
 using Xunit;
 using Xunit.Sdk;
+using static Pole.Tests.Integration.Infrastructure.TenantAuthorizationPipeline;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
@@ -21,7 +22,8 @@ internal static class TenantAuthorizationPipeline
         ITenantContextAccessor tenantContextAccessor,
         IHttpContextAccessor httpContextAccessor,
         IResourceGroupAccessResolver? resolver = null,
-        IReadOnlyDictionary<string, string>? thingGroups = null)
+        IReadOnlyDictionary<string, string>? thingGroups = null,
+        IEnumerable<Action<IServiceCollection>>? registrations = null)
         where TRequest : IMediatorRequest<string>
     {
         var services = new ServiceCollection();
@@ -30,7 +32,12 @@ internal static class TenantAuthorizationPipeline
         services.AddSingleton<IResourceGroupAccessResolver>(resolver ?? new TenantWideResourceGroupAccessResolver());
         services.AddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
         services.AddResourceGroupLocator<Thing, ThingLocator>(ThingLocator.NotFound);
+        services.AddResourceGroupLocator<Gadget, GadgetLocator>(
+            GadgetLocator.NotFound,
+            new NamedResourceType(GadgetLocator.TypeName, GadgetLocator.Read, GadgetLocator.Write));
         services.AddSingleton(new ThingGroups(thingGroups ?? new Dictionary<string, string>()));
+        foreach (var register in registrations ?? [])
+            register(services);
         var provider = services.BuildServiceProvider().CreateScope().ServiceProvider;
         return new TenantAuthorizationBehavior<TRequest, string>(
             tenantContextAccessor,
@@ -59,6 +66,27 @@ internal static class TenantAuthorizationPipeline
             Task.FromResult(
                 things.GroupById.TryGetValue(resourceId, out var group) && scope.Includes(group) ? group : null);
     }
+
+    /// <summary>A second resource type, also registered under a stable name like a secret consumer.</summary>
+    public sealed record Gadget(
+        string Id,
+        string TenantId,
+        string ResourceGroupId
+    ) : IResourceGroupOwned;
+
+    public sealed class GadgetLocator(ThingGroups things) : IResourceGroupLocator<Gadget>
+    {
+        public const string TypeName = "test/gadget";
+        public const string Read = "test/gadgets.read";
+        public const string Write = "test/gadgets.write";
+
+        public static ResourceNotFoundProblem NotFound { get; } =
+            new("gadgets.not-found", "Gadget not found", "gadgetId");
+
+        public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
+            Task.FromResult(
+                things.GroupById.TryGetValue(resourceId, out var group) && scope.Includes(group) ? group : null);
+    }
 }
 
 /// <summary>The pipeline's resource-group check for each declared target.</summary>
@@ -72,6 +100,8 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     private const string GroupB = "group-b";
     private const string ThingInA = "thing-a";
     private const string ThingInB = "thing-b";
+    private const string GadgetInA = "gadget-a";
+    private const string GadgetInB = "gadget-b";
 
     private static readonly TenantPermissionCatalog Catalog = new(
     [
@@ -81,6 +111,18 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
                 new TenantPermission(Read, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
                 new TenantPermission(Write, TenantPermissionScope.ResourceGroup, TenantRole.Member),
                 new TenantPermission(Manage, TenantPermissionScope.Tenant, TenantRole.Admin),
+            ]),
+        new TenantPermissionSet(
+            "test/gadgets",
+            [
+                new TenantPermission(
+                    TenantAuthorizationPipeline.GadgetLocator.Read,
+                    TenantPermissionScope.ResourceGroup,
+                    TenantRole.Viewer),
+                new TenantPermission(
+                    TenantAuthorizationPipeline.GadgetLocator.Write,
+                    TenantPermissionScope.ResourceGroup,
+                    TenantRole.Admin),
             ]),
     ]);
 
@@ -202,6 +244,156 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
             await RejectedAsync(new AmbiguousThing(Tenant, ThingInA, GroupA), TenantRole.Owner));
     }
 
+    [Fact]
+    public async Task An_all_groups_operation_needs_the_permission_in_every_group()
+    {
+        Assert.Equal("handled", await AllowedAsync(new CreateGroup(Tenant), TenantRole.Member));
+        Assert.Equal(
+            Write,
+            Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new CreateGroup(Tenant), TenantRole.Viewer))
+                .Permission);
+
+        // Selected groups never cover groups that do not exist yet, even with the permission in each of them.
+        var access = new TestResourceGroupAccess();
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Owner, [GroupB] = TenantRole.Owner });
+        var rejection = await RejectedAsync(new CreateGroup(Tenant), TenantRole.Owner, access);
+        Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
+    }
+
+    [Fact]
+    public async Task Every_additional_target_is_checked_in_its_own_group()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(
+            Tenant,
+            new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member, [GroupB] = TenantRole.Admin });
+
+        Assert.Equal(
+            "handled",
+            await AllowedAsync(new LinkThing(Tenant, ThingInA, GadgetLocator.TypeName, GadgetInB), TenantRole.Viewer, access));
+        Assert.Equal("handled", await AllowedAsync(new AttachTypedGadget(Tenant, ThingInA, GadgetInA), TenantRole.Viewer, access));
+    }
+
+    [Fact]
+    public async Task A_hidden_additional_target_is_not_found_with_its_own_problem()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Owner });
+
+        foreach (var gadget in new[] { GadgetInB, "missing" })
+        {
+            var rejection = await RejectedAsync(
+                new LinkThing(Tenant, ThingInA, GadgetLocator.TypeName, gadget),
+                TenantRole.Owner,
+                access);
+            var notFound = Assert.IsType<TenantResourceNotFound>(rejection);
+            Assert.Equal(gadget, notFound.ResourceId);
+            Assert.Equal(GadgetLocator.NotFound, notFound.Problem);
+        }
+    }
+
+    [Fact]
+    public async Task An_additional_target_without_its_permission_is_forbidden()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(
+            Tenant,
+            new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member, [GroupB] = TenantRole.Member });
+
+        // The named type maps Write to its own permission, which needs Admin.
+        var named = await RejectedAsync(
+            new LinkThing(Tenant, ThingInA, GadgetLocator.TypeName, GadgetInB),
+            TenantRole.Owner,
+            access);
+        Assert.Equal(GadgetLocator.Write, Assert.IsType<TenantPermissionRequired>(named).Permission);
+
+        // A typed target states its permission; the Viewer role in the gadget's group lacks it.
+        access.Grant(
+            Tenant,
+            new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member, [GroupB] = TenantRole.Viewer });
+        var typed = await RejectedAsync(new AttachTypedGadget(Tenant, ThingInA, GadgetInB), TenantRole.Owner, access);
+        Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(typed).Permission);
+    }
+
+    [Fact]
+    public async Task The_primary_target_is_checked_before_additional_targets()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Viewer });
+
+        var rejection = await RejectedAsync(
+            new LinkThing(Tenant, ThingInA, GadgetLocator.TypeName, GadgetInB),
+            TenantRole.Owner,
+            access);
+        Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
+    }
+
+    [Fact]
+    public async Task An_unknown_target_type_is_invalid_input()
+    {
+        var rejection = await RejectedAsync(
+            new LinkThing(Tenant, ThingInA, "test/unknown", GadgetInA),
+            TenantRole.Owner);
+
+        var invalid = Assert.IsType<RequestValidationRejected>(rejection);
+        Assert.Contains("test/unknown", Assert.Single(invalid.Errors["Body.GadgetType"]));
+    }
+
+    [Fact]
+    public async Task Stored_targets_are_resolved_after_the_primary_target_and_checked()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(
+            Tenant,
+            new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member, [GroupB] = TenantRole.Admin });
+        Assert.Equal("handled", await AllowedStoredAsync(new UnlinkThing(Tenant, ThingInA, GadgetInB), access));
+
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member });
+        var hidden = await RejectedStoredAsync(new UnlinkThing(Tenant, ThingInA, GadgetInB), access);
+        Assert.Equal(GadgetLocator.NotFound, Assert.IsType<TenantResourceNotFound>(hidden).Problem);
+
+        access.Grant(
+            Tenant,
+            new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member, [GroupB] = TenantRole.Member });
+        var forbidden = await RejectedStoredAsync(new UnlinkThing(Tenant, ThingInA, GadgetInB), access);
+        Assert.Equal(GadgetLocator.Write, Assert.IsType<TenantPermissionRequired>(forbidden).Permission);
+
+        // A hidden primary target fails first; the resolver never runs for it.
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupB] = TenantRole.Owner });
+        var primary = await RejectedStoredAsync(new UnlinkThing(Tenant, ThingInA, "resolver-must-not-run"), access);
+        Assert.Equal(TenantAuthorizationPipeline.ThingLocator.NotFound, Assert.IsType<TenantResourceNotFound>(primary).Problem);
+    }
+
+    private static async Task<string> AllowedStoredAsync(UnlinkThing request, IResourceGroupAccessResolver resolver)
+    {
+        var result = await StoredBehavior(resolver).Handle(request, Handled, CancellationToken.None);
+        return result.Match(value => value, rejected => rejected.Reason.ToString()!);
+    }
+
+    private static async Task<IMediatorRejection> RejectedStoredAsync(
+        UnlinkThing request,
+        IResourceGroupAccessResolver resolver)
+    {
+        var result = await StoredBehavior(resolver).Handle(request, MustNotRun, CancellationToken.None);
+        return result switch
+        {
+            string value => throw new XunitException($"Expected a pipeline rejection, but received '{value}'."),
+            PipelineRejected rejected => rejected.Reason,
+        };
+    }
+
+    private static TenantAuthorizationBehavior<UnlinkThing, string> StoredBehavior(IResourceGroupAccessResolver resolver) =>
+        TenantAuthorizationPipeline.Create<UnlinkThing>(
+            Catalog,
+            new TenantContextAccessor { Current = new TenantContext(Tenant, "Tenant 1", TenantRole.Owner) },
+            new HttpContextAccessor
+            {
+                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([], "test")) },
+            },
+            resolver,
+            Groups,
+            [services => services.AddStoredResourceTargets<UnlinkThing, UnlinkThingTargets>()]);
+
     private static async Task<string> AllowedAsync<TRequest>(
         TRequest request,
         TenantRole role,
@@ -237,7 +429,15 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([], "test")) },
         },
         resolver,
-        new Dictionary<string, string> { [ThingInA] = GroupA, [ThingInB] = GroupB });
+        Groups);
+
+    private static IReadOnlyDictionary<string, string> Groups { get; } = new Dictionary<string, string>
+    {
+        [ThingInA] = GroupA,
+        [ThingInB] = GroupB,
+        [GadgetInA] = GroupA,
+        [GadgetInB] = GroupB,
+    };
 
     private static Task<MediatorResult<string>> Handled() => Task.FromResult<MediatorResult<string>>("handled");
 
@@ -284,5 +484,58 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     ) : IMediatorRequest<string>, ITenantResourceOperation<TenantAuthorizationPipeline.Thing>, ITenantResourceGroupTarget
     {
         string ITenantResourceOperation<TenantAuthorizationPipeline.Thing>.ResourceId => ThingId;
+    }
+
+    [RequiresTenantPermission(Write)]
+    private sealed record CreateGroup(string TenantId) : IMediatorRequest<string>, ITenantAllResourceGroupsOperation;
+
+    /// <summary>The second resource's type and ID come from the body, like a secret consumer.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record LinkThing(
+        string TenantId,
+        string Id,
+        string GadgetType,
+        string GadgetId
+    ) : IMediatorRequest<string>, ITenantResourceByIdOperation<TenantAuthorizationPipeline.Thing>,
+        ITenantMultiResourceOperation
+    {
+        public IEnumerable<ResourceTarget> AdditionalTargets =>
+            [ResourceTarget.Named(GadgetType, GadgetId, ResourceAccess.Write, "Body.GadgetType")];
+    }
+
+    [RequiresTenantPermission(Write)]
+    private sealed record AttachTypedGadget(
+        string TenantId,
+        string Id,
+        string GadgetId
+    ) : IMediatorRequest<string>, ITenantResourceByIdOperation<TenantAuthorizationPipeline.Thing>,
+        ITenantMultiResourceOperation
+    {
+        public IEnumerable<ResourceTarget> AdditionalTargets =>
+            [ResourceTarget.Of<TenantAuthorizationPipeline.Gadget>(GadgetId, Write)];
+    }
+
+    /// <summary>The linked gadget is stored with the thing; here the request carries it for the test resolver.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record UnlinkThing(
+        string TenantId,
+        string Id,
+        string StoredGadgetId
+    ) : IMediatorRequest<string>, ITenantResourceByIdOperation<TenantAuthorizationPipeline.Thing>,
+        ITenantStoredTargetsOperation;
+
+    private sealed class UnlinkThingTargets : IStoredResourceTargets<UnlinkThing>
+    {
+        public Task<IReadOnlyList<ResourceTarget>> ResolveAsync(UnlinkThing operation, CancellationToken cancellationToken) =>
+            operation.StoredGadgetId == "resolver-must-not-run"
+                ? throw new XunitException("The resolver must not run before the primary target passed.")
+                : Task.FromResult<IReadOnlyList<ResourceTarget>>(
+                [
+                    ResourceTarget.Named(
+                        TenantAuthorizationPipeline.GadgetLocator.TypeName,
+                        operation.StoredGadgetId,
+                        ResourceAccess.Write,
+                        "bindingId"),
+                ]);
     }
 }

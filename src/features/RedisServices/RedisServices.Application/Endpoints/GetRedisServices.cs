@@ -49,7 +49,8 @@ public union GetRedisServicesOutcome(PaginatedResponse<RedisDto>);
 public sealed class GetRedisServicesHandler(
     LoadRedisPage loadRedisPage,
     LoadResourceDeployments loadDeployments,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetRedisServicesRequest, GetRedisServicesOutcome>
 {
     public async Task<GetRedisServicesOutcome> HandleAsync(
@@ -58,9 +59,8 @@ public sealed class GetRedisServicesHandler(
     {
         var page = await loadRedisPage(
             new RedisListQuery(
-                request.TenantId,
+                permissions.ReadScopeFor(request).Narrow(request.ResourceGroupId),
                 request.Search,
-                request.ResourceGroupId,
                 request.PageNumber,
                 request.PageSize),
             cancellationToken);
@@ -90,7 +90,7 @@ public sealed class GetRedisServicesHandler(
 }
 
 [RequiresTenantPermission(RedisServicesPermissions.Read)]
-public sealed record GetRedisServicesRequest : IMediatorRequest<GetRedisServicesOutcome>, ITenantOperation
+public sealed record GetRedisServicesRequest : IMediatorRequest<GetRedisServicesOutcome>, ITenantReadScopedOperation
 {
     [FromQuery] public string? Search { get; init; }
     [FromQuery] public string? ResourceGroupId { get; init; }

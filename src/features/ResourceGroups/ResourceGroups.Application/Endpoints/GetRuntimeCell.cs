@@ -11,6 +11,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.ResourceGroups.Application.RuntimeCells;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -21,7 +22,10 @@ public sealed record GetRuntimeCellRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string CellId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetRuntimeCellOutcome>, ITenantOperation;
+) : IMediatorRequest<GetRuntimeCellOutcome>, ITenantResourceOperation<ResourceGroup>
+{
+    string ITenantResourceOperation<ResourceGroup>.ResourceId => ResourceGroupId;
+}
 
 public union GetRuntimeCellOutcome(
     RuntimeCellDto,

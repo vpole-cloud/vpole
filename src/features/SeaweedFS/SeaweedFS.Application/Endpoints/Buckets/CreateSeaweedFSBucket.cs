@@ -11,6 +11,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -32,7 +33,7 @@ public sealed record CreateSeaweedFSBucketRequest(
     [FromBody] CreateSeaweedFSBucketBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSeaweedFSBucketOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateSeaweedFSBucketOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
 
 public sealed class CreateSeaweedFSBucketValidator : AbstractValidator<CreateSeaweedFSBucketRequest>
 {

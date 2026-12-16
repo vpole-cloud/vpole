@@ -24,12 +24,22 @@ public sealed class ResourceGroupsRoleMatrixTests(
         new GuardedAction(
             "delete resource group",
             "DELETE",
-            $"/api/v1/resource-groups/{GuardedAction.NewId()}",
+            $"/api/v1/resource-groups/{GroupPlaceholder}",
             ResourceGroupsPermissions.Delete,
             TenantRole.Member),
     };
 
+    private const string GroupPlaceholder = "{group}";
+
     [Theory]
     [MemberData(nameof(Actions))]
     public Task Built_in_roles_receive_their_permissions(GuardedAction action) => AssertRoleMatrixAsync(action);
+
+    protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
+    {
+        if (!action.Route.Contains(GroupPlaceholder, StringComparison.Ordinal))
+            return action;
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
+        return action with { Route = action.Route.Replace(GroupPlaceholder, group.Id, StringComparison.Ordinal) };
+    }
 }

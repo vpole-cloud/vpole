@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Declarations;
@@ -82,4 +83,4 @@ public sealed class GetRedisServiceByIdHandler(
 public record GetRedisServiceByIdRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetRedisServiceByIdOutcome>, ITenantOperation;
+) : IMediatorRequest<GetRedisServiceByIdOutcome>, ITenantResourceByIdOperation<Redis>;

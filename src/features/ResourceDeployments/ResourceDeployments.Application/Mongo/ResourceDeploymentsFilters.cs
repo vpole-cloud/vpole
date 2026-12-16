@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Database.Observation;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Observation;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -44,15 +45,17 @@ internal static class ResourceDeploymentFilters
         where TState : ResourceDeploymentState => scope &
         Builders<ResourceDeployment>.Filter.OfType<ResourceDeploymentState, TState>(deployment => deployment.State);
 
+    /// <summary>
+    ///     The one base filter of the operations view: unfinished deployments in the read scope, optionally of one
+    ///     resource. Its page, total and state counts all derive from it.
+    /// </summary>
     public static FilterDefinition<ResourceDeployment> ForOperations(
-        string tenantId,
-        string? groupId,
+        TenantReadScope scope,
         string? resourceType,
         string? resourceId)
     {
-        var filter = VisibleToTenant(tenantId) & Builders<ResourceDeployment>.Filter.Not(IsDeleted());
-        if (groupId is not null)
-            filter &= Builders<ResourceDeployment>.Filter.Eq(deployment => deployment.ResourceGroupId, groupId);
+        var filter = Builders<ResourceDeployment>.Filter.ForReadScope(scope) &
+            Builders<ResourceDeployment>.Filter.Not(IsDeleted());
         if (resourceType is not null)
             filter &= Builders<ResourceDeployment>.Filter.Eq(deployment => deployment.ResourceType, resourceType);
         if (resourceId is not null)
@@ -112,6 +115,20 @@ internal static class ResourceDeploymentFilters
             ForResource(tenantId, resourceType, resourceId),
             Builders<ResourceDeployment>.Filter.Eq(deployment => deployment.Id, deploymentId));
     }
+
+    /// <summary>A deployment the caller can see: within the read scope's tenant and groups.</summary>
+    public static FilterDefinition<ResourceDeployment> VisibleById(TenantReadScope scope, string deploymentId) =>
+        Builders<ResourceDeployment>.Filter.And(
+            Builders<ResourceDeployment>.Filter.ForReadScope(scope),
+            ByDeploymentId(deploymentId));
+
+    /// <summary>The deployments of one resource that the caller can see.</summary>
+    public static FilterDefinition<ResourceDeployment> VisibleForResource(
+        TenantReadScope scope,
+        ResourceTypeId resourceType,
+        string resourceId) => Builders<ResourceDeployment>.Filter.And(
+        ForResource(scope.TenantId, resourceType, resourceId),
+        Builders<ResourceDeployment>.Filter.ForReadScope(scope));
 
     public static FilterDefinition<ResourceDeployment> ForTenantDeployment(string tenantId, string deploymentId) =>
         Builders<ResourceDeployment>.Filter.And(VisibleToTenant(tenantId), ByDeploymentId(deploymentId));

@@ -5,12 +5,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Search;
+using Pole.Features.RedisServices.Application.Services;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Search.Contracts;
@@ -19,9 +22,22 @@ namespace Pole.Features.RedisServices.Application;
 
 public static class RedisServicesFeatureRegistration
 {
+    /// <summary>
+    ///     The feature's permissions and how the Mediator finds the group of a targeted Redis service, also by its
+    ///     resource type, so a Secret binding can target the service as its consumer.
+    /// </summary>
+    public static IServiceCollection AddRedisServicesAuthorization(this IServiceCollection services) => services
+        .AddTenantPermissions(RedisServicesPermissions.Set)
+        .AddResourceGroupLocator<Redis, RedisGroupLocator>(
+            RedisGroupLocator.NotFound,
+            new NamedResourceType(
+                RedisResourceDeployment.ResourceType.Value,
+                RedisServicesPermissions.Read,
+                RedisServicesPermissions.Write));
+
     public static IServiceCollection AddRedisServicesFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(RedisServicesPermissions.Set);
+        services.AddRedisServicesAuthorization();
         services.AddSingleton(RedisAudit.Actions);
         services.AddSingleton(new RealtimeTopic("redis", RealtimeScope.Tenant));
         services.AddSingleton<SearchSourceType>(RedisServiceSearchProjection.SourceType);

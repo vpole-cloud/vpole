@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Secrets.Contracts;
 using Xunit;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -37,7 +38,7 @@ public sealed class OperationAccessArchitectureTests
     ];
 
     /// <summary>The locators the production DI composition registers, not merely the ones implemented.</summary>
-    private static readonly ResourceGroupLocators Locators = new(ProductionFeatures.LocatorRegistrations);
+    private static readonly ResourceGroupLocators Locators = ProductionFeatures.Locators;
 
     [Fact]
     public void Every_production_request_declares_its_access()
@@ -95,6 +96,158 @@ public sealed class OperationAccessArchitectureTests
         Assert.All(implemented, resource => Assert.True(
             Locators.Contains(resource),
             $"The locator for '{resource.FullName}' is implemented but not registered in production."));
+    }
+
+    [Fact]
+    public void Every_named_resource_type_maps_to_resource_group_permissions()
+    {
+        Assert.Empty(Locators.Validate(Catalog));
+    }
+
+    /// <summary>A Secret binding needs write access to its consumer, so every consumer type must be locatable by name.</summary>
+    [Fact]
+    public void Every_secret_consumer_type_has_a_named_resource_group_locator()
+    {
+        var consumers = ProductionFeatures.ProductionRegistrations
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<SecretDeclarationConsumer>()
+            .Select(consumer => consumer.ResourceType.Value)
+            .ToArray();
+
+        Assert.NotEmpty(consumers);
+        Assert.All(consumers, type => Assert.True(
+            Locators.FindNamed(type) is not null,
+            $"Secret consumer type '{type}' has no named resource-group locator."));
+    }
+
+    /// <summary>
+    ///     Resource types that are not resource registrations and so can never be a Secret binding consumer. Every other
+    ///     resource type a feature declares may be registered in a group, offered by the console as a consumer and
+    ///     bound, which needs write access to it by name.
+    /// </summary>
+    private static readonly string[] NotRegistrableResourceTypes = [];
+
+    /// <summary>
+    ///     The console offers every registered resource of the Secret's group as a binding consumer, and bind and
+    ///     detach target that consumer by its type name. Production code registers resources only under a resource
+    ///     type it declares as a static <see cref="Pole.Workloads.ResourceTypeId" /> member, so every such type needs
+    ///     a named locator; otherwise a bind the console offers would be rejected as an unknown type.
+    /// </summary>
+    [Fact]
+    public void Every_declared_resource_type_has_a_named_resource_group_locator()
+    {
+        var declared = DeclaredResourceTypes().Except(NotRegistrableResourceTypes, StringComparer.Ordinal).ToArray();
+
+        // An exact set: a new type forces a review, and a discovery that finds nothing cannot pass.
+        Assert.Equal(
+            [
+                "pole/backup-destination", "pole/function-app", "pole/postgresql", "pole/redis", "pole/seaweedfs",
+                "pole/secret", "pole/web-service",
+            ],
+            declared.Order(StringComparer.Ordinal));
+        Assert.All(declared, type => Assert.True(
+            Locators.FindNamed(type) is not null,
+            $"Resource type '{type}' has no named resource-group locator."));
+    }
+
+    /// <summary>
+    ///     A typed additional target, <c>ResourceTarget.Of&lt;TResource&gt;(id, permission)</c>, is checked only when a
+    ///     request runs. Every use in production code names a resource with a registered locator and a declared
+    ///     resource-group permission, written as a <c>Permissions</c> member so this check can resolve it.
+    /// </summary>
+    [Fact]
+    public void Every_typed_additional_target_has_a_locator_and_a_resource_group_permission()
+    {
+        var sources = Directory
+            .EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "features"), "*.*", SearchOption.AllDirectories)
+            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".fs", StringComparison.Ordinal))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                !path.Contains(".Tests", StringComparison.Ordinal))
+            .Select(path => (Path: path, Text: File.ReadAllText(path)))
+            .ToArray();
+        // Every occurrence must parse, so a use written in another shape fails instead of being skipped.
+        foreach (var source in sources)
+            Assert.True(
+                TypedTargetOccurrence.Count(source.Text) == TypedTarget.Count(source.Text),
+                $"{source.Path}: write each ResourceTarget.Of<T>(id, <Feature>Permissions.<Name>) on one call so this check can verify it.");
+        var uses = sources
+            .SelectMany(source => TypedTarget.Matches(source.Text)
+                .Select(match => (source.Path, Resource: match.Groups["resource"].Value,
+                    Permission: match.Groups["permission"].Value)))
+            .ToArray();
+        Assert.NotEmpty(uses);
+
+        var types = ProductionFeatures.ApplicationAssemblies
+            .SelectMany(FeatureAssemblies)
+            .Distinct()
+            .SelectMany(assembly => assembly.GetTypes())
+            .ToArray();
+        foreach (var use in uses)
+        {
+            var resource = Assert.Single(types, type => type.Name == use.Resource && type.IsPublic);
+            Assert.True(Locators.Contains(resource), $"{use.Path}: '{resource.FullName}' has no registered locator.");
+            var parts = use.Permission.Split('.');
+            Assert.True(parts.Length == 2, $"{use.Path}: write the permission as '<Feature>Permissions.<Name>'.");
+            var owner = Assert.Single(types, type => type.Name == parts[0]);
+            var permission = (string?)owner.GetField(parts[1])?.GetValue(null) ??
+                (string?)owner.GetProperty(parts[1])?.GetValue(null);
+            Assert.True(
+                permission is not null && Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup,
+                $"{use.Path}: '{use.Permission}' is not a declared resource-group permission.");
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TypedTargetOccurrence = new(
+        @"ResourceTarget\.Of<",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static readonly System.Text.RegularExpressions.Regex TypedTarget = new(
+        @"ResourceTarget\.Of<(?<resource>\w+)>\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*(?<permission>[\w.]+)\s*\)",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static IEnumerable<System.Reflection.Assembly> FeatureAssemblies(System.Reflection.Assembly application) =>
+        application.GetReferencedAssemblies()
+            .Where(reference => reference.Name?.StartsWith("Pole.Features.", StringComparison.Ordinal) == true)
+            .Select(System.Reflection.Assembly.Load)
+            .Append(application);
+
+    private static IEnumerable<string> DeclaredResourceTypes()
+    {
+        const System.Reflection.BindingFlags members = System.Reflection.BindingFlags.Static |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.DeclaredOnly;
+        return ProductionFeatures.ApplicationAssemblies
+            .SelectMany(FeatureAssemblies)
+            .Distinct()
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => !type.ContainsGenericParameters)
+            .SelectMany(type => type.GetProperties(members)
+                .Where(property => property.PropertyType == typeof(Pole.Workloads.ResourceTypeId) &&
+                    property.GetIndexParameters().Length == 0 && property.GetMethod is not null)
+                .Select(property => property.GetValue(null))
+                .Concat(type.GetFields(members)
+                    .Where(field => field.FieldType == typeof(Pole.Workloads.ResourceTypeId))
+                    .Select(field => field.GetValue(null))))
+            .OfType<Pole.Workloads.ResourceTypeId>()
+            .Select(type => type.Value)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void Every_implemented_stored_target_resolver_is_registered_in_production()
+    {
+        var implemented = ProductionFeatures.ApplicationAssemblies
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type is { IsAbstract: false, IsInterface: false })
+            .SelectMany(type => type.GetInterfaces())
+            .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IStoredResourceTargets<>))
+            .Select(type => type.GetGenericArguments()[0])
+            .ToArray();
+        Assert.All(implemented, operation => Assert.True(
+            Locators.ResolvesStoredTargets(operation),
+            $"The stored-target resolver for '{operation.FullName}' is implemented but not registered in production."));
     }
 
     [Fact]

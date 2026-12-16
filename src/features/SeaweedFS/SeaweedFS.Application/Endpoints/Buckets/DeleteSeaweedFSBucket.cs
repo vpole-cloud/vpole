@@ -11,6 +11,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -28,7 +29,7 @@ public sealed record DeleteSeaweedFSBucketRequest(
     [FromQuery] long ExpectedRevision,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteSeaweedFSBucketOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteSeaweedFSBucketOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
 
 public sealed class DeleteSeaweedFSBucketValidator : AbstractValidator<DeleteSeaweedFSBucketRequest>
 {

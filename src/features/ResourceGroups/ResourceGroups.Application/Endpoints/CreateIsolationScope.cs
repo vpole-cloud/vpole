@@ -24,7 +24,10 @@ public sealed record CreateIsolationScopeRequest(
     [FromBody] CreateIsolationScopeRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateIsolationScopeOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateIsolationScopeOutcome>, ITenantResourceOperation<ResourceGroup>
+{
+    string ITenantResourceOperation<ResourceGroup>.ResourceId => ResourceGroupId;
+}
 
 public union CreateIsolationScopeError(
     ResourceGroupNotFound,

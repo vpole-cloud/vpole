@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.ASP.Helpers;
+using Pole.Features.Secrets.Application.Secrets;
 
 namespace Pole.Features.Secrets.Application;
 
@@ -17,19 +18,11 @@ public static class SecretHttpMappings
         "secrets.managed-by-provider",
         "Change the managed credential through its owning resource");
 
-    /// <summary>Uses the standard permission refusal, so clients handle it like a declared permission.</summary>
-    public static HttpProblem MapManagedBindingForbidden(SecretManagedBindingForbidden _) => new(
-        403,
-        PoleProblemTypeId.FromCode("tenant.authorization.permission-required"),
-        "Tenant permission required",
-        "tenant.authorization.permission-required",
-        "Binding a provider-managed credential to another consumer requires an administrator.",
-        new Dictionary<string, object>
-        {
-            ["permission"] = SecretsPermissions.ManagedBindingsWrite,
-        });
-
-    public static HttpProblem MapMissing(SecretMissing _) => Problem(404, "secrets.not-found", "Secret not found");
+    /// <summary>The same code and title the Mediator returns for a Secret outside the caller's read scope.</summary>
+    public static HttpProblem MapMissing(SecretMissing _) => Problem(
+        404,
+        SecretGroupLocator.NotFound.Code,
+        SecretGroupLocator.NotFound.Title);
 
     public static HttpProblem MapNameAlreadyExists(SecretNameAlreadyExists _) => Problem(
         409,

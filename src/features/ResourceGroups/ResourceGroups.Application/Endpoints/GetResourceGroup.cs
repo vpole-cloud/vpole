@@ -12,6 +12,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.ResourceGroups.Application.ResourceRegistrations;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -46,7 +47,7 @@ public static class GetResourceGroup
 public sealed record GetResourceGroupRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceGroupOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceGroupOutcome>, ITenantResourceByIdOperation<ResourceGroup>;
 
 public union GetResourceGroupOutcome(ResourceGroupDto, ResourceGroupNotFound);
 

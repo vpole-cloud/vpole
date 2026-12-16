@@ -71,7 +71,7 @@ public sealed record UpdateFunctionAppRequest(
     [FromBody] UpdateFunctionAppRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateFunctionAppOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateFunctionAppOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public sealed record UpdateFunctionAppRequestBody(
     FunctionRevisionRequest Spec,

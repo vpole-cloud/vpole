@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Functions.Application.Common;
+using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Revisions;
 using Pole.Mediator;
@@ -44,7 +45,7 @@ public static class GetFunctionRevisions
 public sealed record GetFunctionRevisionsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetFunctionRevisionsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetFunctionRevisionsOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public union GetFunctionRevisionsOutcome(IReadOnlyList<FunctionRevisionDto>, FunctionAppNotFound);
 

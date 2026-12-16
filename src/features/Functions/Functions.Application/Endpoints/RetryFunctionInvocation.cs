@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Application.Invocations;
 using Pole.Mediator;
 using Pole.Validation;
@@ -45,7 +46,7 @@ public sealed record RetryFunctionInvocationRequest(
     [FromRoute] string InvocationId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RetryFunctionInvocationOutcome>, ITenantOperation;
+) : IMediatorRequest<RetryFunctionInvocationOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public sealed record RetryFunctionInvocationResponse(
     string InvocationId,

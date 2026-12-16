@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Domain;
@@ -53,13 +54,22 @@ internal static class SecretFilters
         Builders<Secret>.Filter.Eq(item => item.TenantId, tenant) &
         Builders<Secret>.Filter.Eq(item => item.NormalizedName, name);
 
+    /// <summary>A Secret the caller can see: within the read scope's tenant and groups.</summary>
+    internal static FilterDefinition<Secret> VisibleById(TenantReadScope scope, string id) =>
+        Builders<Secret>.Filter.ForReadScope(scope) &
+        Builders<Secret>.Filter.Eq(x => x.Id, SecretIdentity.ObjectId(id));
+
+    internal static FilterDefinition<Secret> ProviderManaged { get; } =
+        Builders<Secret>.Filter.OfType<SecretManagement, ProviderManagedSecret>(x => x.Management);
+
     internal static FilterDefinition<Secret> Identity(string tenantId, string id) =>
         Builders<Secret>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId)) &
         Builders<Secret>.Filter.Eq(x => x.Id, SecretIdentity.ObjectId(id));
 
-    internal static FilterDefinition<Secret> Page(string tenantId, string? after) => after is null
-        ? Builders<Secret>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId))
-        : Builders<Secret>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId)) &
+    /// <summary>The next page of Secrets the caller can see, after the cursor.</summary>
+    internal static FilterDefinition<Secret> Page(TenantReadScope scope, string? after) => after is null
+        ? Builders<Secret>.Filter.ForReadScope(scope)
+        : Builders<Secret>.Filter.ForReadScope(scope) &
         Builders<Secret>.Filter.Gt(x => x.Id, SecretIdentity.ObjectId(after));
 
     internal static FilterDefinition<Secret> Scope(
