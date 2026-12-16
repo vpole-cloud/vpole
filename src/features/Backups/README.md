@@ -49,9 +49,11 @@ the list filters by `ReadScopeFor(request)`, reads, updates and deletes target t
 in its group), and creation is authorized in the requested group plus `pole/secrets.write` on the
 credential Secret it is granted. The locator is also registered as the named type
 `pole/backup-destination` for Secret bindings. A destination's group is part of its immutable identity.
-Policies, archives and operations still use the tenant-level check: a policy is owned by its source
-resource and destination rather than a group of its own, and archives, restores and operations follow
-from it. `Pole.Features.Backups.Application` stays on the pending list until they migrate.
+Policies, archives, restores and operations still use the tenant-level check: a policy is owned by its
+source resource and destination rather than a group of its own, and archives, restores and operations
+follow from it. They migrate in #139: a policy is authorized in its source resource's group, with the
+destination as an additional target. Until then `Pole.Features.Backups.Application` stays on the pending
+list.
 
 | Method           | Route                             | Result                                                                                                           |
 | ---------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

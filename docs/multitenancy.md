@@ -303,31 +303,40 @@ handlers do no authorization:
   `ResourceTarget.Of<TResource>(id, permission)` for a typed resource, or `ResourceTarget.Named(type, id,
 access | permission, field)` when the request names the type at runtime (a Secret binding's
   `consumerType`). A named type resolves through the registry of named locators, keyed by the stable
-  resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/backup-destination`,
-  `pole/secret`); `ResourceAccess.Read`/`Write` maps to the read/write permission the type registers.
+  resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
+  `pole/backup-destination`, `pole/secret`); `ResourceAccess.Read`/`Write` maps to the read/write permission
+  the type registers. Every resource type a feature declares registers a name, because the console offers any
+  registered resource of a Secret's group as a binding consumer.
 - `ITenantStoredTargetsOperation` marks targets that only stored data identifies, such as the consumer
   of the binding a detach names. Its `IStoredResourceTargets<TOperation>` resolver, registered with
   `AddStoredResourceTargets<TOperation, TResolver>()`, runs after the primary target passed and may load
-  that resource by tenant and ID; an empty result means no other resource is involved.
+  that resource by tenant and ID; an empty result means no other resource is involved. A detach whose stored
+  consumer no longer exists (consumer cleanup is asynchronous) has no extra target: bindings stay within the
+  Secret's group and groups never change, so the Secret's own write permission covers it.
 
 A hidden or missing additional target answers with that resource's own 404 problem; a missing permission
 is the standard 403 naming the permission; an unregistered named type is a 400 validation problem keyed
 by the request field, never a 500. A named type registers with
 `AddResourceGroupLocator<TResource, TLocator>(notFound, new NamedResourceType(type, read, write))`, and
 startup rejects a named type whose permissions are not `ResourceGroup`-scoped. Secret bind and detach
-(consumer write), the managed-binding permission on a provider-managed Secret and backup-destination
-creation (write on its credential Secret) use these declarations.
+(consumer write), the managed-binding permission on a provider-managed Secret, backup-destination
+creation (write on its credential Secret) and SeaweedFS creation on existing metadata PostgreSQL (write on
+the cluster, which may be in another group of the tenant) use these declarations.
 
 Startup (the endpoint convention) and `OperationAccessArchitectureTests` reject a group-scoped
 operation without exactly one target, a target on a tenant-scoped permission, and a targeted resource
 type without a registered locator, additional targets without a primary target, and stored targets
-without a registered resolver. The architecture tests also require a named locator for every Secret
-consumer type and production registration of every stored-target resolver. Features not migrated yet are listed in
+without a registered resolver. The architecture tests also require a named locator for every resource type
+a feature declares, a registered locator and a resource-group permission for every typed
+`ResourceTarget.Of<TResource>` target in production code, and production registration of every
+stored-target resolver. Features not migrated yet are listed in
 `OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. Any other
 group-scoped operation without a target fails closed at runtime with 500
 `authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks. After #137 it holds Audit, Backups (policies, archives, restores and operations;
-destinations are migrated), PrivateAccess, ResourceConnections, SeaweedFS and SourceBuilds; #139
-migrates connections, builds, backup history, domains and tenant-wide views. A credential operation such as the WebService
+destinations are migrated), PrivateAccess, ResourceConnections and SourceBuilds; #139 migrates
+connections, builds, backup history, domains and tenant-wide views. The remaining Backups entry belongs
+to #139: a policy is authorized in its source resource's group, with its destination as an additional
+target. A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.
 
