@@ -12,9 +12,9 @@ namespace Pole.Mediator;
 ///     Enforces each operation's access classification. Tenant operations run only in the caller's resolved
 ///     active tenant and only with their declared permission; platform administration grants no tenant access.
 ///     A resource-group permission is checked in the group of the operation's declared target instead of the
-///     tenant role: an existing resource (not found when outside the read scope), a creation's group, any
-///     readable group for a list, or every group for a creation outside existing groups. Additional targets of a
-///     multi-resource operation are then checked in their own groups.
+///     tenant role: an existing resource (not found when outside the read scope), also one whose type the request
+///     names, a creation's group, any readable group for a list, or every group for a creation outside existing
+///     groups. Additional targets of a multi-resource operation are then checked in their own groups.
 /// </summary>
 public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
     ITenantContextAccessor tenantContextAccessor,
@@ -101,24 +101,25 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         // Every other resource the operation involves is checked in its own group before the handler writes.
         foreach (var target in await resourceGroups.AdditionalTargetsAsync(operation, cancellationToken))
         {
-            rejection = await resourceGroups.AuthorizeTargetAsync(target, cancellationToken) switch
-            {
-                ResourceGroupAccessGranted => null,
-                ResourceGroupResourceNotFound notFound =>
-                    new TenantResourceNotFound(notFound.ResourceId, notFound.Problem),
-                ResourceGroupPermissionRequired required => new TenantPermissionRequired(required.Permission),
-                ResourceGroupTargetTypeUnknown unknown => new RequestValidationRejected(
-                    new Dictionary<string, string[]>
-                    {
-                        [unknown.Field] = [$"Resource type '{unknown.ResourceTypeName}' is not supported."],
-                    }),
-            };
+            rejection = Rejection(await resourceGroups.AuthorizeTargetAsync(target, cancellationToken));
             if (rejection is not null)
                 return rejection;
         }
 
         return null;
     }
+
+    private static IMediatorRejection? Rejection(ResourceTargetAccess access) => access switch
+    {
+        ResourceGroupAccessGranted => null,
+        ResourceGroupResourceNotFound notFound => new TenantResourceNotFound(notFound.ResourceId, notFound.Problem),
+        ResourceGroupPermissionRequired required => new TenantPermissionRequired(required.Permission),
+        ResourceGroupTargetTypeUnknown unknown => new RequestValidationRejected(
+            new Dictionary<string, string[]>
+            {
+                [unknown.Field] = [$"Resource type '{unknown.ResourceTypeName}' is not supported."],
+            }),
+    };
 
     private async Task<IMediatorRejection?> AuthorizePrimaryAsync(
         ITenantOperation operation,
@@ -136,6 +137,12 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
                 return resourceGroups.AuthorizeAllResourceGroups(permission)
                     ? null
                     : new TenantPermissionRequired(permission);
+            case ResourceGroupDeclarationKind.NamedResource:
+                return Rejection(
+                    await resourceGroups.AuthorizeNamedResourceAsync(
+                        (ITenantNamedResourceOperation)operation,
+                        permission,
+                        cancellationToken));
         }
 
         var access = declaration is { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource }

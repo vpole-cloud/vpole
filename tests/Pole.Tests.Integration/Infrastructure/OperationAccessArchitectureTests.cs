@@ -273,6 +273,31 @@ public sealed class OperationAccessArchitectureTests
             needed.Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    ///     A Tenant-scoped operation is visible to tenant-wide roles only. Each one is reviewed and classified as a
+    ///     tenant object, a tenant-wide view or a subject-bound operation, so a new one cannot bypass the review.
+    /// </summary>
+    [Fact]
+    public void Every_tenant_scoped_request_is_classified()
+    {
+        var tenantScoped = ProductionFeatures.MediatorRequests
+            .Where(type => OperationAccess.Of(type) is [OperationAccessKind.Tenant] &&
+                TenantPermissionDeclarations.Of(type) is { } permission &&
+                Catalog.ScopeOf(permission) == TenantPermissionScope.Tenant)
+            .Select(type => type.FullName!)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.NotEmpty(tenantScoped);
+        var unclassified = tenantScoped.Except(TenantScopedOperationClassification.Reviewed.Keys).ToArray();
+        var stale = TenantScopedOperationClassification.Reviewed.Keys.Except(tenantScoped).ToArray();
+        Assert.True(
+            unclassified.Length == 0 && stale.Length == 0,
+            "Unclassified Tenant-scoped requests:" + Environment.NewLine + string.Join(Environment.NewLine, unclassified) +
+            Environment.NewLine + "Classified requests that are not Tenant-scoped:" + Environment.NewLine +
+            string.Join(Environment.NewLine, stale));
+    }
+
     [Fact]
     public void Every_resource_group_scoped_web_services_request_declares_its_target()
     {

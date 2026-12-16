@@ -364,6 +364,84 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
         Assert.Equal(TenantAuthorizationPipeline.ThingLocator.NotFound, Assert.IsType<TenantResourceNotFound>(primary).Problem);
     }
 
+    [Fact]
+    public async Task A_resource_whose_type_the_request_names_is_authorized_in_its_group()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Member });
+
+        Assert.Equal(
+            "handled",
+            await AllowedAsync(new UseNamedGadget(Tenant, GadgetLocator.TypeName, GadgetInA), TenantRole.Owner, access));
+
+        foreach (var gadget in new[] { GadgetInB, "missing" })
+        {
+            var hidden = await RejectedAsync(
+                new UseNamedGadget(Tenant, GadgetLocator.TypeName, gadget),
+                TenantRole.Owner,
+                access);
+            var notFound = Assert.IsType<TenantResourceNotFound>(hidden);
+            Assert.Equal(gadget, notFound.ResourceId);
+            Assert.Equal(GadgetLocator.NotFound, notFound.Problem);
+        }
+
+        // The operation's own permission is checked in the named resource's group.
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Viewer });
+        var forbidden = await RejectedAsync(
+            new UseNamedGadget(Tenant, GadgetLocator.TypeName, GadgetInA),
+            TenantRole.Owner,
+            access);
+        Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(forbidden).Permission);
+    }
+
+    [Fact]
+    public async Task An_unknown_primary_resource_type_is_invalid_input_keyed_by_its_field()
+    {
+        var rejection = await RejectedAsync(new UseNamedGadget(Tenant, "test/unknown", GadgetInA), TenantRole.Owner);
+
+        var invalid = Assert.IsType<RequestValidationRejected>(rejection);
+        Assert.Contains("test/unknown", Assert.Single(invalid.Errors["Body.ResourceType"]));
+    }
+
+    [Fact]
+    public void A_named_primary_target_is_one_declaration()
+    {
+        Assert.Equal(
+            new ResourceGroupDeclaration(ResourceGroupDeclarationKind.NamedResource),
+            Assert.Single(ResourceGroupDeclarations.Of(typeof(UseNamedGadget))));
+        Assert.Null(OperationAccess.Validate(typeof(UseNamedGadget), Catalog));
+        Assert.Contains(
+            "several resource-group targets",
+            OperationAccess.Validate(typeof(NamedAndCreate), Catalog));
+    }
+
+    /// <summary>A membership of selected groups only has no tenant-wide role (#141): group roles still decide.</summary>
+    [Fact]
+    public async Task A_group_only_member_holds_group_permissions_and_no_tenant_permission()
+    {
+        var access = new TestResourceGroupAccess();
+        access.Grant(Tenant, new Dictionary<string, TenantRole> { [GroupA] = TenantRole.Owner });
+
+        Assert.Equal("handled", await AllowedAsync(new WriteThing(Tenant, ThingInA), null, access));
+        Assert.Equal("handled", await AllowedAsync(new ListThings(Tenant), null, access));
+        Assert.Equal(
+            Manage,
+            Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new ManageThings(Tenant), null, access))
+                .Permission);
+        Assert.Equal(
+            Write,
+            Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new CreateGroup(Tenant), null, access))
+                .Permission);
+
+        // The production resolver gives a membership without a tenant-wide role no group at all.
+        var production = new TenantWideResourceGroupAccessResolver();
+        Assert.Equal(
+            Read,
+            Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new ListThings(Tenant), null, production))
+                .Permission);
+        Assert.IsType<TenantResourceNotFound>(await RejectedAsync(new ReadThing(Tenant, ThingInA), null, production));
+    }
+
     private static async Task<string> AllowedStoredAsync(UnlinkThing request, IResourceGroupAccessResolver resolver)
     {
         var result = await StoredBehavior(resolver).Handle(request, Handled, CancellationToken.None);
@@ -396,7 +474,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
 
     private static async Task<string> AllowedAsync<TRequest>(
         TRequest request,
-        TenantRole role,
+        TenantRole? role,
         IResourceGroupAccessResolver? resolver = null)
         where TRequest : IMediatorRequest<string>
     {
@@ -406,7 +484,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
 
     private static async Task<IMediatorRejection> RejectedAsync<TRequest>(
         TRequest request,
-        TenantRole role,
+        TenantRole? role,
         IResourceGroupAccessResolver? resolver = null)
         where TRequest : IMediatorRequest<string>
     {
@@ -419,7 +497,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     }
 
     private static TenantAuthorizationBehavior<TRequest, string> Behavior<TRequest>(
-        TenantRole role,
+        TenantRole? role,
         IResourceGroupAccessResolver? resolver)
         where TRequest : IMediatorRequest<string> => TenantAuthorizationPipeline.Create<TRequest>(
         Catalog,
@@ -488,6 +566,31 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
 
     [RequiresTenantPermission(Write)]
     private sealed record CreateGroup(string TenantId) : IMediatorRequest<string>, ITenantAllResourceGroupsOperation;
+
+    [RequiresTenantPermission(Manage)]
+    private sealed record ManageThings(string TenantId) : IMediatorRequest<string>, ITenantOperation;
+
+    /// <summary>The primary resource's type comes from the body, like the source of a backup policy.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record UseNamedGadget(
+        string TenantId,
+        string ResourceType,
+        string ResourceId
+    ) : IMediatorRequest<string>, ITenantNamedResourceOperation
+    {
+        public string ResourceTypeField => "Body.ResourceType";
+    }
+
+    [RequiresTenantPermission(Write)]
+    private sealed record NamedAndCreate(
+        string TenantId,
+        string ResourceType,
+        string ResourceId,
+        string ResourceGroupId
+    ) : IMediatorRequest<string>, ITenantNamedResourceOperation, ITenantResourceGroupTarget
+    {
+        public string ResourceTypeField => "Body.ResourceType";
+    }
 
     /// <summary>The second resource's type and ID come from the body, like a secret consumer.</summary>
     [RequiresTenantPermission(Write)]

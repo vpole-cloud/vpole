@@ -37,6 +37,24 @@ public interface ITenantResourceByIdOperation<TResource> : ITenantResourceOperat
     string ITenantResourceOperation<TResource>.ResourceId => Id;
 }
 
+/// <summary>
+///     Acts on one existing resource whose type the request names at runtime, such as the source of a backup policy:
+///     the operation is authorized in that resource's group. The type resolves through the locators registered with a
+///     <see cref="NamedResourceType" />. A name no feature registered is a 400 validation problem keyed by
+///     <see cref="ResourceTypeField" />; a missing resource, or one outside the caller's read scope, is reported with
+///     the named type's own 404.
+/// </summary>
+public interface ITenantNamedResourceOperation : ITenantOperation
+{
+    /// <summary>The stable resource type name, such as <c>pole/postgresql</c>.</summary>
+    string ResourceType { get; }
+
+    string ResourceId { get; }
+
+    /// <summary>The request field that names the type, for the 400 an unknown name produces.</summary>
+    string ResourceTypeField { get; }
+}
+
 /// <summary>Creates a resource in a group: the operation is authorized in <see cref="ResourceGroupId" />.</summary>
 public interface ITenantResourceGroupTarget : ITenantOperation
 {
@@ -178,6 +196,7 @@ public sealed record StoredResourceTargetsRegistration(
 public enum ResourceGroupDeclarationKind
 {
     Resource,
+    NamedResource,
     ResourceGroup,
     ReadScopedList,
     AllResourceGroups,
@@ -218,6 +237,8 @@ public static class ResourceGroupDeclarations
                     ResourceGroupDeclarationKind.Resource,
                     candidate.GetGenericArguments()[0]))
                 .ToList();
+            if (typeof(ITenantNamedResourceOperation).IsAssignableFrom(type))
+                declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.NamedResource));
             if (typeof(ITenantResourceGroupTarget).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup));
             if (typeof(ITenantReadScopedOperation).IsAssignableFrom(type))
@@ -437,6 +458,21 @@ public sealed class ResourceGroupAuthorizer(
         return permissions.Has(permission, group)
             ? new ResourceGroupAccessGranted(group)
             : new ResourceGroupPermissionRequired(permission);
+    }
+
+    /// <summary>
+    ///     Checks the primary target of an <see cref="ITenantNamedResourceOperation" /> with the operation's own
+    ///     permission, like an additional target whose type the request names.
+    /// </summary>
+    public Task<ResourceTargetAccess> AuthorizeNamedResourceAsync(
+        ITenantNamedResourceOperation operation,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return AuthorizeTargetAsync(
+            ResourceTarget.Named(operation.ResourceType, operation.ResourceId, permission, operation.ResourceTypeField),
+            cancellationToken);
     }
 
     public ResourceGroupAccess AuthorizeResourceGroup(string resourceGroupId, string permission) =>
