@@ -30,7 +30,8 @@ test('switching tenant scopes every following request to the selected tenant', a
   api.requests.forEach((request, index) => {
     const name = `${request.method} ${request.path}`
     expect(request.headers.authorization, name).toMatch(/^Bearer /)
-    if (request.path !== '/api/v1/tenants')
+    // Tenant discovery and access reads carry no tenant header; the route names the tenant.
+    if (!request.path.startsWith('/api/v1/tenants'))
       expect(request.headers['x-pole-tenant-id'], name).toBe(index < switched ? alpha.id : beta.id)
   })
 })

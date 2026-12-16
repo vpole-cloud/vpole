@@ -17,6 +17,7 @@ import { RealtimeProvider } from '../../realtime/RealtimeProvider'
 import { createRealtimeConnection } from '../../realtime/connection'
 import { createRealtimeSession } from '../../realtime/sessionApi'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
+import { canFor } from '../../test/permissionCatalog'
 
 vi.mock('../../realtime/connection', () => ({ createRealtimeConnection: vi.fn() }))
 vi.mock('../../realtime/sessionApi', () => ({
@@ -258,6 +259,7 @@ async function render(
       value={
         {
           api: { baseUrl: 'http://localhost', token: 'bearer', tenantId: tenant },
+          tenant: { can: canFor(canWrite ? 'Owner' : 'Viewer') },
           navigation: { openResource: vi.fn(), resourceHref: () => '/owned-resource' },
         } as unknown as AppServices
       }
@@ -266,7 +268,13 @@ async function render(
       <WebServiceDependencies
         key={tenant}
         service={value}
-        canWrite={canWrite}
+        can={{
+          configure: canWrite,
+          connect: canWrite,
+          disconnect: canWrite,
+          bindSecrets: canWrite,
+          bindManagedSecrets: canWrite,
+        }}
         active={active}
         onDirtyChange={dirty}
         onChanged={changed}
@@ -400,7 +408,7 @@ it('viewer access cannot mutate or start configuration drafts', async () => {
   expect(button('Create network access')).toBeUndefined()
   expect(button('Add Secret reference')).toBeUndefined()
   expect(button('Disconnect network access')).toBeUndefined()
-  expect(container.textContent).toContain('Tenant viewer access is read-only')
+  expect(container.textContent).toContain('Your access does not allow changing this')
 })
 it('retains usable provider fields when another connection provider is unavailable', async () => {
   connectionItems = [

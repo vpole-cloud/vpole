@@ -51,6 +51,8 @@ import {
   postgresReplicationLabels,
   reapplyPostgresChanges,
 } from './configurationModel'
+import { resourceDeploymentPermissions } from '../operations/permissions'
+import { postgresPermissions } from './permissions'
 
 const resourceType = 'pole/postgresql'
 export function PostgresResourceView({
@@ -68,7 +70,6 @@ export function PostgresResourceView({
 }) {
   const { api, tenant, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
-  const scopeKey = `${origin.identity}:${id}:${tenant.canManage}`
   const scope = [api.baseUrl, api.tenantId]
   const realtime = resourceInterests('postgres', api.tenantId, id)
   const details = useScopedQuery<PostgresCluster>({
@@ -81,6 +82,16 @@ export function PostgresResourceView({
       fetchPostgresCluster(api.baseUrl, id, origin.credential(), api.tenantId, signal),
   })
   const cluster = details.resource
+  const inGroup = { resourceGroupId: cluster?.resourceGroupId }
+  const can = {
+    write: tenant.can(postgresPermissions.write, inGroup),
+    delete: tenant.can(postgresPermissions.delete, inGroup),
+    credentialsRead: tenant.can(postgresPermissions.credentialsRead, inGroup),
+    credentialsRotate: tenant.can(postgresPermissions.credentialsRotate, inGroup),
+    retry: tenant.can(resourceDeploymentPermissions.write, inGroup),
+  }
+  // A permission change fences pending writes and unmounts revealed credentials.
+  const scopeKey = `${origin.identity}:${id}:${JSON.stringify(can)}`
   const interest = {
     active,
     realtime: groupInterests(api.tenantId, cluster?.resourceGroupId),
@@ -200,8 +211,12 @@ export function PostgresResourceView({
       </EmptyState>
     )
   const panelId = `postgres-${id}`
-  const canOperate = tenant.canManage && cluster.lifecycle === 'Active'
-  const canWrite = canEditDesiredConfiguration(canOperate, cluster.gitOps)
+  const operable = cluster.lifecycle === 'Active'
+  const canWrite = canEditDesiredConfiguration(can.write && operable, cluster.gitOps)
+  const canDelete = canEditDesiredConfiguration(can.delete && operable, cluster.gitOps)
+  const canReadCredentials = can.credentialsRead && operable
+  const canRotateCredentials = can.credentialsRotate && operable
+  const credentials = can.credentialsRead || can.credentialsRotate
   return (
     <div>
       <header className="ui-page-header">
@@ -214,7 +229,7 @@ export function PostgresResourceView({
           <Button onClick={() => void details.refresh()} disabled={details.status === 'loading'}>
             Refresh database
           </Button>
-          {canWrite && (
+          {canDelete && (
             <Button variant="danger" onClick={() => setDeleting(true)}>
               Delete database
             </Button>
@@ -239,7 +254,7 @@ export function PostgresResourceView({
           { id: 'operations', label: 'Operations' },
           { id: 'configuration', label: 'Configuration' },
           { id: 'activity', label: 'Activity' },
-          ...(tenant.canManage ? [{ id: 'credentials', label: 'Credentials' }] : []),
+          ...(credentials ? [{ id: 'credentials', label: 'Credentials' }] : []),
         ]}
       />
       <TabPanel id={panelId} tabId="overview" activeId={section}>
@@ -320,7 +335,7 @@ export function PostgresResourceView({
         {active && section === 'overview' && (
           <ResourceEndpoints resourceType="pole/postgresql" resourceId={id} />
         )}
-        {tenant.canManage && cluster.placement.status === 'Failed' && (
+        {can.retry && cluster.placement.status === 'Failed' && (
           <Button
             disabled={mutation.busy}
             onClick={() => {
@@ -350,16 +365,19 @@ export function PostgresResourceView({
           <ResourceOperations
             filter={{ resourceType: 'pole/postgresql', resourceId: id }}
             onAccepted={afterWrite}
-            onRetry={(operation, signal) =>
-              retryResourceDeployment(
-                api.baseUrl,
-                operation.deployment.id,
-                operation.deployment.placement.deploymentRevision!,
-                operation.deployment.placement.desiredOperation!,
-                origin.credential(),
-                api.tenantId,
-                signal,
-              )
+            onRetry={
+              can.retry
+                ? (operation, signal) =>
+                    retryResourceDeployment(
+                      api.baseUrl,
+                      operation.deployment.id,
+                      operation.deployment.placement.deploymentRevision!,
+                      operation.deployment.placement.desiredOperation!,
+                      origin.credential(),
+                      api.tenantId,
+                      signal,
+                    )
+                : undefined
             }
           />
         )}
@@ -380,24 +398,30 @@ export function PostgresResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="activity" activeId={section}>
         {active && section === 'activity' && (
-          <ResourceActivity resourceType={resourceType} resourceId={id} />
+          <ResourceActivity
+            resourceType={resourceType}
+            resourceId={id}
+            resourceGroupId={inGroup.resourceGroupId}
+          />
         )}
       </TabPanel>
       <TabPanel id={panelId} tabId="credentials" activeId={section}>
-        {active && section === 'credentials' && canOperate && (
+        {active && section === 'credentials' && (canReadCredentials || canRotateCredentials) && (
           <PostgresCredentials
-            key={`${scopeKey}:${tenant.canManage}`}
+            key={scopeKey}
             cluster={cluster}
+            canReveal={canReadCredentials}
+            canRotate={canRotateCredentials}
             onDirtyChange={setCredentialsDirty}
             onChanged={afterWrite}
           />
         )}
-        {!tenant.canManage && section === 'credentials' && (
-          <EmptyState title="Tenant viewer access is read-only. Credentials require write access." />
+        {!credentials && section === 'credentials' && (
+          <EmptyState title="Your tenant access does not include database credentials." />
         )}
       </TabPanel>
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
-      {deleting && canWrite && (
+      {deleting && canDelete && (
         <ConfirmationDialog
           title={`Delete ${cluster.name}?`}
           confirmLabel="Delete database"

@@ -3,7 +3,7 @@
 
 import { lazy } from 'react'
 import type { AppModule } from '../../shell/contracts'
-import { canReadTenantActivity } from './access'
+import { auditPermissions } from './permissions'
 
 const ActivityView = lazy(() =>
   import('./ActivityView').then((module) => ({ default: module.ActivityView })),
@@ -20,7 +20,7 @@ export const auditModule: AppModule = {
       label: 'Activity',
       component: ActivityView,
       access: 'tenant',
-      available: ({ tenant }) => canReadTenantActivity(tenant.active?.role),
+      available: ({ tenant }) => tenant.can(auditPermissions.tenantRead),
     },
     {
       id: 'platform-activity',

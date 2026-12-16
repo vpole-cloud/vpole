@@ -7,7 +7,8 @@ import { deferred, strictFetch } from '../test/http'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { retryResourceDeployment } from '../api'
-import { AppShell } from '../shell/AppShell'
+import { TestAppShell } from '../test/tenantAccess'
+import { withTenantAccess } from '../test/tenantAccessFetch'
 import { createAppRegistry } from '../shell/moduleRegistry'
 import { useAppServices } from '../shell/AppContext'
 import type {
@@ -16,22 +17,26 @@ import type {
   ResourcePlacement,
 } from '../types'
 import { ResourceOperations } from './ResourceOperations'
+import { resourceDeploymentPermissions } from '../modules/operations/permissions'
 
 function View() {
-  const { api } = useAppServices()
+  const { api, tenant } = useAppServices()
   return (
     <ResourceOperations
       filter={{ resourceGroupId: 'group' }}
-      onRetry={(operation, signal) =>
-        retryResourceDeployment(
-          api.baseUrl,
-          operation.deployment.id,
-          operation.deployment.placement.deploymentRevision!,
-          operation.deployment.placement.desiredOperation!,
-          api.token,
-          api.tenantId,
-          signal,
-        )
+      onRetry={
+        tenant.can(resourceDeploymentPermissions.write, { resourceGroupId: 'group' })
+          ? (operation, signal) =>
+              retryResourceDeployment(
+                api.baseUrl,
+                operation.deployment.id,
+                operation.deployment.placement.deploymentRevision!,
+                operation.deployment.placement.desiredOperation!,
+                api.token,
+                api.tenantId,
+                signal,
+              )
+          : undefined
       }
     />
   )
@@ -193,7 +198,7 @@ beforeEach(() => {
     }
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -206,7 +211,7 @@ async function render(tenantId = 'active', role: 'Owner' | 'Viewer' = 'Owner', t
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="operations"
         api={{ baseUrl: 'http://localhost', token }}

@@ -10,11 +10,12 @@ import { BuildRecipeForm } from './BuildRecipeForm'
 import { SourceBuildLogViewer } from './SourceBuildLogViewer'
 import type { SourceBuildsManager } from '../modules/web-services/useSourceBuilds'
 import type { SourceBuildJob, SourceRepository, WebService } from '../types'
+import { sourceBuildPermissions } from '../modules/web-services/permissions'
 
 interface SourceBuildPanelProps {
   webService: WebService
   manager: SourceBuildsManager
-  canManage: boolean
+  canWrite: boolean
   onDirtyChange?: (dirty: boolean) => void
   active?: boolean
 }
@@ -41,7 +42,7 @@ const buildDetail = (job: SourceBuildJob) => {
 export function SourceBuildPanel({
   webService,
   manager,
-  canManage,
+  canWrite,
   onDirtyChange,
   active = true,
 }: SourceBuildPanelProps) {
@@ -84,7 +85,7 @@ export function SourceBuildPanel({
     webService.spec.imageAuthority?.mode === 'UnboundSourceBuild' &&
     webService.lifecycle === 'Prepared' &&
     !webService.gitOps
-  const canConfigure = canManage && !configuration?.gitOps
+  const canConfigure = canWrite && !configuration?.gitOps
   const busy = manager.actionStatus === 'loading'
   const dirty = (!configuration && Boolean(selectedSource)) || recipeDirty
   useEffect(() => {
@@ -128,7 +129,7 @@ export function SourceBuildPanel({
           <div className="row-actions">
             <button
               className="button button--primary"
-              disabled={!canManage || busy || manager.hasActiveBuild}
+              disabled={!canWrite || busy || manager.hasActiveBuild}
               onClick={() => void manager.start(configuration.id).catch(() => {})}
               type="button"
             >
@@ -149,7 +150,7 @@ export function SourceBuildPanel({
           <BuildRecipeForm
             key={configuration.id}
             configuration={configuration}
-            canManage={canConfigure}
+            canWrite={canConfigure}
             busy={busy}
             onSave={(recipe) => manager.updateRecipe(configuration.id, recipe)}
             onDirtyChange={setRecipeDirty}
@@ -162,13 +163,15 @@ export function SourceBuildPanel({
         </p>
       ) : (
         <div className="source-build-setup">
-          {canManage ? (
+          {canWrite ? (
             <>
               <GitSourcePicker
                 source={selectedSource}
                 onSelect={setSelectedSource}
                 onRecipeSelected={setDockerfile}
                 disabled={busy}
+                permission={sourceBuildPermissions.write}
+                resourceGroupId={webService.resourceGroupId}
               />
               <label className="field">
                 <span className="field__label">Build configuration technical name</span>
@@ -190,11 +193,11 @@ export function SourceBuildPanel({
               </label>
             </>
           ) : (
-            <p>No source is configured. Tenant viewer access is read-only.</p>
+            <p>No source is configured. Your tenant access cannot configure source builds.</p>
           )}
           <button
             className="button button--primary"
-            disabled={!canManage || busy || !selectedSource || !technicalName || !dockerfile.trim()}
+            disabled={!canWrite || busy || !selectedSource || !technicalName || !dockerfile.trim()}
             onClick={() =>
               void manager
                 .create(selectedSource!.id, webService.id, technicalName, { dockerfile })

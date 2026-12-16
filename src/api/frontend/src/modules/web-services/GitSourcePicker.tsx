@@ -7,6 +7,8 @@ import type { SourceRepository } from '../../types'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { useGitSourceSelection } from './useGitSourceSelection'
 import { sourceSelectionCurrent } from '../platform/gitRealtime'
+import { gitProviderPermissions } from '../platform/permissions'
+import type { Permission } from '../../shell/permissions'
 
 export function GitSourcePicker({
   source,
@@ -15,8 +17,14 @@ export function GitSourcePicker({
   active = true,
   onSourceCurrent,
   onRecipeSelected,
+  permission,
+  resourceGroupId,
 }: {
   source: SourceRepository | null
+  /** The permission the caller's action needs to use a source, checked in `resourceGroupId`. */
+  permission: Permission
+  /** The group the source will serve; omitted when it is not chosen yet. */
+  resourceGroupId?: string
   onSelect: (source: SourceRepository | null) => void
   disabled?: boolean
   active?: boolean
@@ -24,7 +32,11 @@ export function GitSourcePicker({
   onRecipeSelected?: (dockerfile: string) => void
 }) {
   const { api, tenant, navigation } = useAppServices()
-  const manager = useGitSourceSelection(api, !disabled && tenant.canManage, active)
+  // Choosing a linked source is part of the caller's action; linking a repository also manages
+  // the tenant's Git provider connections.
+  const canSelect = !disabled && tenant.can(permission, { resourceGroupId })
+  const canLink = canSelect && tenant.can(gitProviderPermissions.manage)
+  const manager = useGitSourceSelection(api, canSelect, active)
   const selectedCurrent =
     !source || !manager.sourcesCurrent || sourceSelectionCurrent(source, manager.sources)
   useEffect(() => {
@@ -35,7 +47,7 @@ export function GitSourcePicker({
   const plan = manager.selection.analysis?.candidates.find(
     (item) => item.candidateKey === manager.selection.candidateKey,
   )
-  const readOnly = disabled || !tenant.canManage
+  const readOnly = !canSelect
   return (
     <section data-testid="git-source-picker" className="panel git-source-picker">
       <div className="panel__header">
@@ -88,13 +100,13 @@ export function GitSourcePicker({
           <p className="field__hint">Build resolves the latest branch commit when requested.</p>
         </div>
       )}
-      {!readOnly && (
+      {canLink && (
         <Button onClick={() => setChooseNew((value) => !value)}>
           {chooseNew ? 'Hide repository selection' : 'Choose another repository'}
         </Button>
       )}
       {(chooseNew || (manager.status === 'success' && manager.sources.length === 0)) && (
-        <fieldset disabled={readOnly || manager.busy} className="web-service-form__fields">
+        <fieldset disabled={!canLink || manager.busy} className="web-service-form__fields">
           {manager.status === 'success' && manager.connections.length === 0 ? (
             <EmptyState title="Connect a GitHub account first.">
               <p>

@@ -12,6 +12,18 @@ export interface Tenant {
   isDefault: boolean
 }
 
+/**
+ * The caller's effective permissions in one tenant, from `GET /api/v1/tenants/{tenantId}/access`.
+ * `tenant` holds Tenant-scoped permission IDs; `resourceGroups.all` holds ResourceGroup-scoped IDs
+ * granted in every group and `resourceGroups.groups` those granted in one group.
+ */
+export interface TenantAccess {
+  tenantId: string
+  role: TenantRole
+  tenant: string[]
+  resourceGroups: { all: string[]; groups: Record<string, string[]> }
+}
+
 export interface ResourceRegistration {
   registrationId: string
   resourceId: string

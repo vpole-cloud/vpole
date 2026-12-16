@@ -348,6 +348,8 @@ see [workload placement](workload-placement.md).
 Tenant and user control-plane endpoints:
 
 - `GET /api/v1/tenants`: returns tenants where the current user is a member, including role and default-tenant flag.
+- `GET /api/v1/tenants/{tenantId}/access`: returns the current user's effective permissions in that
+  tenant. See [effective permissions](#effective-permissions).
 - `POST /api/v1/tenants`: creates a tenant owned by the current user; requires platform admin policy.
 - `GET /api/v1/tenants/{tenantId}/members`: lists members for a tenant.
 - `POST /api/v1/tenants/{tenantId}/invitations`: invites a member by email.
@@ -403,16 +405,42 @@ unknown tenant returns 404 and invalid input 400; neither changes or records any
 invitation that changes concurrently returns 409 `tenants.invitation.revision-conflict`. The
 console offers the operation in the Owner recovery view to platform administrators.
 
+### Effective permissions
+
+`GET /api/v1/tenants/{tenantId}/access` is a self-service operation (`ISelfServiceOperation`): the
+caller reads only their own live membership, so the route names the tenant and no
+`X-Pole-Tenant-ID` header is needed. The response is computed from `TenantPermissionCatalog`:
+
+```json
+{
+    "tenantId": "…",
+    "role": "Member",
+    "tenant": ["pole/domains.read", "…"],
+    "resourceGroups": { "all": ["pole/redis.write", "…"], "groups": {} }
+}
+```
+
+`tenant` lists the role's Tenant-scoped permissions, `resourceGroups.all` its ResourceGroup-scoped
+permissions in every group, and `groups` maps a group ID to permissions granted only there; it stays
+empty until resource-group roles exist (#141). Every array is sorted. A caller without a membership,
+platform administrators included, receives 403 `tenant.authorization.membership-required`; an
+unknown tenant answers the same way, so the response does not reveal whether a tenant exists.
+
 Frontend tenant behavior:
 
 - The SPA loads `GET /api/v1/tenants` after login.
 - It stores the active tenant id in `localStorage` under `pole.activeTenantId`.
 - It sends `X-Pole-Tenant-ID` on resource API calls.
 - It shows the active tenant and role in the top band.
+- It authorizes actions only from the access read, through `tenant.can(permission, { resourceGroupId })`.
+  The console never infers permissions from a role name; roles appear only for display, role
+  editing and the last-Owner rule. `can` grants nothing before a first accepted read, after a
+  401/403 refusal or a revocation, or for another user, tenant or discovered role. A refresh that
+  fails in transport keeps the accepted access. The API still decides every request.
 
 Membership mutations and their `Tenants.Events` outbox hints commit atomically, including personal
 tenant creation. The own-subject `tenant-access` realtime subscription remains available after
-membership removal, allowing `GET /api/v1/tenants` to discover additions, removals and role changes.
+membership removal, allowing `GET /api/v1/tenants` and the access read to discover additions, removals and role changes.
 The frontend accepts permissions only from a current authoritative read; a response begun before
 an access change cannot restore old membership. Removal clears that tenant's cached data, and
 restoring a blocked tenant requires a fresh membership read. Discovery also refreshes every

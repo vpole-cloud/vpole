@@ -104,6 +104,7 @@ export type {
   LoadStatus,
   TenantRole,
   Tenant,
+  TenantAccess,
   ResourceRegistration,
   ComputeProfileSummary,
   AvailableDeploymentTarget,

@@ -16,7 +16,8 @@ import { createRealtimeConnection } from '../../realtime/connection'
 import { useRealtime } from '../../realtime/context'
 import type { RealtimeController } from '../../realtime/controller'
 import { createRealtimeSession } from '../../realtime/sessionApi'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { immediateWebCrypto } from '../../test/crypto'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
@@ -170,7 +171,7 @@ beforeEach(() => {
       )
     return http.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', http.fetch)
+  vi.stubGlobal('fetch', withTenantAccess(http.fetch))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -260,7 +261,7 @@ function Frame({
   return (
     <>
       {probe && <PrivateProbe token={token} enabled={platformAdminClaim} />}
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="storage"
         api={{ baseUrl: '/api', token }}

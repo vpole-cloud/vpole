@@ -16,7 +16,7 @@ import type { RealtimeSubscription } from '../../realtime/types'
 export function WebServiceOperations({
   id,
   active,
-  canRetry = true,
+  canRetry = false,
 }: {
   id: string
   active: boolean

@@ -10,6 +10,7 @@ import type { AppServices } from '../../shell/contracts'
 import { createTestApp } from '../../test/TestApp'
 import { jsonResponse, strictFetch } from '../../test/http'
 import { OwnerRecoveryView } from './OwnerRecoveryView'
+import { canFor } from '../../test/permissionCatalog'
 
 const requests = strictFetch()
 const route = 'api/api/v1/platform/tenants/tenant-7/owner-recovery'
@@ -33,7 +34,7 @@ beforeEach(() => {
     api: { baseUrl: 'api', token: 'bearer', tenantId: 'alpha' },
     tenant: {
       active: { id: 'alpha', name: 'Alpha', role: 'Viewer', isDefault: true },
-      canManage: false,
+      can: canFor(null),
     },
     navigation: {
       viewId: 'owner-recovery',

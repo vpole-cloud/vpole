@@ -18,6 +18,7 @@ import {
 import type { GitOpsPreview, GitOpsSource } from './types'
 import { useGitOpsMutation } from './useGitOpsQuery'
 import { usePreviewReview } from './usePreviewReview'
+import { gitOpsPermissions } from './permissions'
 
 export function PreviewSummary({ preview }: { preview: GitOpsPreview }) {
   const summary = preview.summary
@@ -52,10 +53,11 @@ export function PreviewReview({
   onNewPreview: () => void
 }) {
   const { tenant } = useAppServices()
+  const canManageSources = tenant.can(gitOpsPermissions.manage)
   const query = usePreviewReview(source.id, previewId, active)
   const mutation = useGitOpsMutation(
     `preview-confirm:${source.id}:${previewId}`,
-    tenant.canManage && active,
+    canManageSources && active,
   )
   const [page, setPage] = useState(1)
   const [dialog, setDialog] = useState<string | null>(null)
@@ -77,13 +79,13 @@ export function PreviewReview({
     hasHealthyCurrentQueryData(query) &&
     current &&
     preview.state === 'AwaitingConfirmation' &&
-    tenant.canManage &&
+    canManageSources &&
     active &&
     previewActivityAllowed(source, preview.intent) &&
     !acceptedRun &&
     staleStamp !== stamp,
   )
-  const identity = `${source.id}:${previewId}:${stamp}:${tenant.canManage}:${active}`
+  const identity = `${source.id}:${previewId}:${stamp}:${canManageSources}:${active}`
   const [formIdentity, setFormIdentity] = useState(identity)
   if (formIdentity !== identity) {
     setFormIdentity(identity)
@@ -246,7 +248,7 @@ export function PreviewReview({
         onPage={setPage}
       />
       <div className="row-actions">
-        <Button onClick={onNewPreview} disabled={!tenant.canManage || !active || mutation.busy}>
+        <Button onClick={onNewPreview} disabled={!canManageSources || !active || mutation.busy}>
           Build a new preview
         </Button>
         {runId ? (

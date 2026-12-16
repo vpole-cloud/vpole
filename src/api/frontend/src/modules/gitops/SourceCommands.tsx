@@ -8,6 +8,7 @@ import { commandSource, safeGitOpsError } from './api'
 import { sourceExecuting, retryAvailable } from './model'
 import { useGitOpsMutation } from './useGitOpsQuery'
 import type { GitOpsSource, GitOpsRun, SourceCommand } from './types'
+import { gitOpsPermissions } from './permissions'
 export function SourceCommands({
   source,
   active,
@@ -26,12 +27,13 @@ export function SourceCommands({
   onlyRetry?: boolean
 }) {
   const { tenant } = useAppServices()
+  const canManageSources = tenant.can(gitOpsPermissions.manage)
   const [command, setCommand] = useState<SourceCommand | null>(null)
   const [error, setError] = useState('')
   const [unknown, setUnknown] = useState(false)
   const [notice, setNotice] = useState('')
-  const mutation = useGitOpsMutation(source.id + ':commands', tenant.canManage && active)
-  const lifetime = `${mutation.origin.identity}:${source.id}:${tenant.canManage}:${active}`
+  const mutation = useGitOpsMutation(source.id + ':commands', canManageSources && active)
+  const lifetime = `${mutation.origin.identity}:${source.id}:${canManageSources}:${active}`
   const [previousLifetime, setPreviousLifetime] = useState(lifetime)
   if (previousLifetime !== lifetime) {
     setPreviousLifetime(lifetime)
@@ -97,14 +99,14 @@ export function SourceCommands({
       <div className="row-actions">
         <Button
           hidden={onlyRetry}
-          disabled={!tenant.canManage || !healthy || source.activity !== 'Active' || mutation.busy}
+          disabled={!canManageSources || !healthy || source.activity !== 'Active' || mutation.busy}
           onClick={() => begin('sync')}
         >
           Sync
         </Button>
         <Button
           disabled={
-            !tenant.canManage || !healthy || !retryAvailable(source, latest) || mutation.busy
+            !canManageSources || !healthy || !retryAvailable(source, latest) || mutation.busy
           }
           onClick={() => begin('retry')}
         >
@@ -112,7 +114,7 @@ export function SourceCommands({
         </Button>
         {!onlyRetry && source.activity === 'Active' && (
           <Button
-            disabled={!tenant.canManage || !healthy || mutation.busy}
+            disabled={!canManageSources || !healthy || mutation.busy}
             onClick={() => begin('pause')}
           >
             Pause
@@ -120,7 +122,7 @@ export function SourceCommands({
         )}
         {!onlyRetry && source.activity === 'Paused' && (
           <Button
-            disabled={!tenant.canManage || !healthy || mutation.busy}
+            disabled={!canManageSources || !healthy || mutation.busy}
             onClick={() => begin('resume')}
           >
             Resume
@@ -129,7 +131,7 @@ export function SourceCommands({
         <Button
           variant="danger"
           hidden={onlyRetry}
-          disabled={!tenant.canManage || !healthy || !canDelete || mutation.busy}
+          disabled={!canManageSources || !healthy || !canDelete || mutation.busy}
           onClick={() => begin('delete')}
         >
           Delete source
@@ -151,7 +153,7 @@ export function SourceCommands({
           }
           confirmLabel={unknown ? 'Repeat same command' : 'Confirm ' + command.action}
           busy={mutation.busy}
-          confirmDisabled={!permitted || !tenant.canManage}
+          confirmDisabled={!permitted || !canManageSources}
           onCancel={() => {
             setCommand(null)
             setUnknown(false)

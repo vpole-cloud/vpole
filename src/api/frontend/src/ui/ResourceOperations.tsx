@@ -23,10 +23,11 @@ export function ResourceOperations({
 }: {
   filter?: ResourceOperationsFilter
   active?: boolean
+  /** Pass only when the reader holds the retry permission; retry actions appear only with it. */
   onRetry?: (operation: ResourceDeploymentOperation, signal: AbortSignal) => Promise<unknown>
   onAccepted?: () => Promise<unknown>
 }) {
-  const { api, tenant, navigation } = useAppServices()
+  const { api, navigation } = useAppServices()
   const { identity } = useApiScope(api)
   const scope = `${identity}:${filter.resourceGroupId}:${filter.resourceType}:${filter.resourceId}`
   return (
@@ -35,7 +36,6 @@ export function ResourceOperations({
       filter={filter}
       active={active}
       scope={scope}
-      canManage={tenant.canManage}
       resourceHref={navigation.resourceHref}
       onRetry={onRetry}
       onAccepted={onAccepted}
@@ -47,7 +47,6 @@ function ResourceOperationsContent({
   filter,
   active,
   scope,
-  canManage,
   resourceHref,
   onRetry,
   onAccepted,
@@ -55,7 +54,6 @@ function ResourceOperationsContent({
   filter: ResourceOperationsFilter
   active: boolean
   scope: string
-  canManage: boolean
   onAccepted?: () => Promise<unknown>
   onRetry?: (operation: ResourceDeploymentOperation, signal: AbortSignal) => Promise<unknown>
   resourceHref: (identity: {
@@ -90,7 +88,9 @@ function ResourceOperationsContent({
         signal,
       ),
   })
-  const mutation = useScopedMutation(`${scope}:${canManage}`)
+  // Callers pass onRetry only with the permission to retry, so its presence fences retries.
+  const canRetry = Boolean(onRetry)
+  const mutation = useScopedMutation(`${scope}:${canRetry}`)
   useVisibleRefresh(active, operations.refresh, 20000, interest)
   const value = operations.resource
   const counts = value?.counts
@@ -199,7 +199,7 @@ function ResourceOperationsContent({
                 >
                   {operation.phase}
                 </StatusBadge>
-                {canManage && onRetry && operation.retryable && operation.phase === 'Failed' && (
+                {onRetry && operation.retryable && operation.phase === 'Failed' && (
                   <Button
                     disabled={!metadataCurrent || mutation.busy}
                     onClick={() => setSelected(operation)}
@@ -262,7 +262,7 @@ function ResourceOperationsContent({
           </Button>
         </Notice>
       )}
-      {selected && canManage && onRetry && (
+      {selected && onRetry && (
         <ConfirmationDialog
           title={`Retry ${selected.deployment.placement.desiredOperation?.toLowerCase()} on this target?`}
           confirmLabel="Retry selected operation"

@@ -12,7 +12,6 @@ import {
   updateSeaweedFSTags,
 } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
-import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -26,6 +25,7 @@ import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { Tabs, TabPanel } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import type { SeaweedFSSection } from './SeaweedFSView'
+import { seaweedFSPermissions } from './permissions'
 import { seaweedFSType, type SeaweedFSBucket } from './types'
 
 type PendingAction =
@@ -33,9 +33,9 @@ type PendingAction =
   | { operation: 'rotate'; name: string; bucketId: string; revision: number }
 
 function Credentials({ id, bucketId }: { id: string; bucketId: string | null }) {
-  const { api, tenant } = useAppServices()
+  const { api } = useAppServices()
   const origin = useProviderInvalidation(api)
-  const mutation = useScopedMutation(`${origin.identity}:${tenant.active?.role}:${id}:${bucketId}`)
+  const mutation = useScopedMutation(`${origin.identity}:${id}:${bucketId}`)
   const [values, setValues] = useState<{ accessKey: string; secretKey: string } | null>(null)
   const cancel = mutation.cancel
   useEffect(() => {
@@ -101,21 +101,15 @@ type InstanceProps = {
 }
 
 export function SeaweedFSResourceView(props: InstanceProps) {
-  const { api, tenant } = useAppServices()
+  const { api } = useAppServices()
   const origin = useProviderInvalidation(api)
-  return (
-    <InstanceDetails
-      key={JSON.stringify([origin.identity, tenant.active?.role, props.id])}
-      {...props}
-    />
-  )
+  return <InstanceDetails key={JSON.stringify([origin.identity, props.id])} {...props} />
 }
 
 function InstanceDetails({ id, active, section, onSection, actions }: InstanceProps) {
   const { api, tenant, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scope = [api.baseUrl, api.tenantId]
-  const mutation = useScopedMutation(`${origin.identity}:${id}:${tenant.active?.role}:${active}`)
   const [name, setName] = useState('')
   const [tags, setTags] = useState<{ revision: number; value: string } | null>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
@@ -149,6 +143,15 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
     load: (signal) => listSeaweedFSBuckets(context(), id, signal),
   })
   const instance = detail.resource
+  const inGroup = { resourceGroupId: instance?.resourceGroupId }
+  const can = {
+    write: tenant.can(seaweedFSPermissions.write, inGroup),
+    delete: tenant.can(seaweedFSPermissions.delete, inGroup),
+    credentialsRead: tenant.can(seaweedFSPermissions.credentialsRead, inGroup),
+    credentialsRotate: tenant.can(seaweedFSPermissions.credentialsRotate, inGroup),
+  }
+  // A permission change fences pending writes and drops revealed credentials.
+  const mutation = useScopedMutation(`${origin.identity}:${id}:${JSON.stringify(can)}:${active}`)
   const loaded = actions.loaded
   useEffect(() => {
     if (instance) loaded(id, instance.name)
@@ -160,11 +163,18 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       <p>Loading instance…</p>
     )
   const available = instance.lifecycle === 'Active'
-  const canManage = tenant.canManage && detail.isCurrent && active
+  const current = detail.isCurrent && active
+  const canWrite = can.write && current
   // Bucket and credential operations stay manual; desired instance configuration belongs to its Git source.
-  const canEditInstance =
-    canManage && canEditDesiredConfiguration(tenant.canManage, instance.gitOps)
-  const admin = tenant.active?.role === 'Owner' || tenant.active?.role === 'Admin'
+  const managedByGit = Boolean(instance.gitOps)
+  const allowed = (operation: PendingAction['operation'], isBucket: boolean) =>
+    current &&
+    (isBucket || !managedByGit) &&
+    (operation === 'delete'
+      ? can.delete
+      : operation === 'restore'
+        ? can.write
+        : can.credentialsRotate)
   const refresh = () =>
     origin.invalidate([['seaweedfs'], ['resource-groups'], ['search'], ['overview'], ['secrets']])
   const run = (action: (signal: AbortSignal) => Promise<unknown>, accepted: () => void) => {
@@ -185,11 +195,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
     },
     isBucket: boolean,
   ) {
-    if (
-      !(isBucket ? canManage : canEditInstance) ||
-      (isBucket && (!available || !buckets.isCurrent))
-    )
-      return null
+    if (isBucket && (!available || !buckets.isCurrent)) return null
     // A prepared instance never ran and can only be deleted. Restore is offered only before the stored deadline;
     // a prepared instance's deletion is due at once.
     const restorable =
@@ -203,7 +209,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         : restorable
           ? 'restore'
           : null
-    if (!operation) return null
+    if (!operation || !allowed(operation, isBucket)) return null
     return (
       <Button
         disabled={mutation.busy}
@@ -225,12 +231,13 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
   const credential = (bucket: SeaweedFSBucket | null) =>
     overview &&
     available &&
-    canManage &&
-    (bucket ? bucket.lifecycle === 'Active' && buckets.isCurrent : admin) && (
+    current &&
+    can.credentialsRead &&
+    (bucket ? bucket.lifecycle === 'Active' && buckets.isCurrent : true) && (
       <Credentials
         key={JSON.stringify([
           origin.identity,
-          tenant.active?.role,
+          can.credentialsRead,
           id,
           bucket?.id,
           bucket?.revision,
@@ -295,7 +302,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         {instance.lifecycle === 'Prepared' && (
           <Notice>Configuration is pending. No workload is running yet.</Notice>
         )}
-        {available && canEditInstance ? (
+        {available && canWrite && !managedByGit ? (
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -373,7 +380,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
           </>
         )}
         <h2>Buckets</h2>
-        {available && canManage && (
+        {available && canWrite && (
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -424,7 +431,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
                   >
                     Open workload Secret
                   </Button>
-                  {canManage && (
+                  {allowed('rotate', true) && (
                     <Button
                       disabled={mutation.busy || !buckets.isCurrent}
                       onClick={() =>
@@ -448,13 +455,17 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       </TabPanel>
       <TabPanel id={`seaweedfs-${id}`} tabId="activity" activeId={section}>
         {active && section === 'activity' && (
-          <ResourceActivity resourceType={seaweedFSType} resourceId={id} />
+          <ResourceActivity
+            resourceType={seaweedFSType}
+            resourceId={id}
+            resourceGroupId={inGroup.resourceGroupId}
+          />
         )}
       </TabPanel>
       {Boolean(mutation.error) && (
         <Notice tone="error">The request failed. Refresh the instance before retrying.</Notice>
       )}
-      {pending && canManage && (
+      {pending && allowed(pending.operation, pending.bucketId !== null) && (
         <ConfirmationDialog
           title={`${pending.operation === 'rotate' ? 'Rotate key for' : pending.operation === 'restore' ? 'Restore' : 'Delete'} ${pending.name}?`}
           confirmLabel={

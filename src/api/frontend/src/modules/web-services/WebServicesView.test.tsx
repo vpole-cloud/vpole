@@ -8,7 +8,9 @@ import { createTestApp } from '../../test/TestApp'
 import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
+import { accessFor } from '../../test/permissionCatalog'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webServicesModule } from './WebServicesModule'
 import { WebServicesView } from './WebServicesView'
@@ -169,7 +171,7 @@ beforeEach(() => {
       })
     return requests.unhandled(url, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => {
@@ -188,7 +190,7 @@ function render(
 ) {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   root.render(
-    <AppShell
+    <TestAppShell
       registry={registry}
       initialViewId="web-services"
       api={{ baseUrl: 'http://localhost', token }}
@@ -740,7 +742,7 @@ it('does not expose a creation form through a direct URL for a Viewer', async ()
   await act(async () => {
     render('alpha', 'Viewer')
   })
-  expect(visibleText()).toContain('Tenant viewer access is read-only.')
+  expect(visibleText()).toContain('Your access does not allow changing this.')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
 })
 
@@ -1103,7 +1105,7 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
   expect(button('New service').disabled).toBe(true)
   await click('Inspect')
   await click('Configuration')
-  expect(visibleText()).toContain('Tenant viewer access is read-only.')
+  expect(visibleText()).toContain('Your access does not allow changing this.')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
   await click('Deployments')
   expect(visibleText()).toContain('Physical deployments')
@@ -1343,6 +1345,25 @@ it('keeps the Git creation form disabled until a source is selected and retains 
   expect(textInput('library/nginx').value).toBe('library/nginx')
 })
 
+it('offers Git creation only with source-builds.write as well as web-services.write', async () => {
+  const owner = accessFor('alpha', 'Owner')
+  overrideTenantAccess('alpha', {
+    ...owner,
+    resourceGroups: {
+      ...owner.resourceGroups,
+      all: owner.resourceGroups.all.filter((id) => !id.startsWith('pole/source-builds.')),
+    },
+  })
+  try {
+    await act(async () => render())
+    await fillCreateForm()
+    expect(button('Git repository').disabled).toBe(true)
+    expect(button('Create service').disabled).toBe(false)
+  } finally {
+    overrideTenantAccess('alpha')
+  }
+})
+
 it('links a named repository and copies optional analysis into an explicit build recipe', async () => {
   const base = fetchMock.getMockImplementation()!
   let linked = false
@@ -1498,7 +1519,7 @@ it('clears the discarded editor guard and disables mutations when membership bec
   await click('Configuration')
   await fill(textInput('latest'), 'privileged-draft')
   await act(async () => render('alpha', 'Viewer'))
-  expect(container.textContent).toContain('Tenant viewer access is read-only.')
+  expect(container.textContent).toContain('Your access does not allow changing this.')
   expect(button('Save changes')).toBeUndefined()
   expect(workspaceTab('sample').getAttribute('aria-label')).toBe('sample')
   await click('Resource groups')

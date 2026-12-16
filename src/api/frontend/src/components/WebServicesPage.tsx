@@ -23,7 +23,8 @@ export function WebServicesPage({
   onSearch,
   deletingId,
   deleteError,
-  canManage,
+  canWrite,
+  canDelete,
   onRefresh,
   onCreate,
   onOpen,
@@ -43,7 +44,8 @@ export function WebServicesPage({
   onPageSize: (pageSize: number) => void
   onSearch: (search: string) => void
   deleteError?: string
-  canManage: boolean
+  canWrite: boolean
+  canDelete: boolean
   onRefresh: () => void
   onCreate: () => void
   onOpen: (id: string, edit?: boolean) => void
@@ -63,7 +65,7 @@ export function WebServicesPage({
           <Button aria-label="Refresh web services" onClick={onRefresh}>
             Refresh
           </Button>
-          <Button variant="primary" disabled={!canManage} onClick={onCreate}>
+          <Button variant="primary" disabled={!canWrite} onClick={onCreate}>
             New service
           </Button>
         </div>
@@ -141,17 +143,17 @@ export function WebServicesPage({
                   <div className="row-actions">
                     <Button
                       onClick={() =>
-                        onOpen(item.id, canEditDesiredConfiguration(canManage, item.gitOps))
+                        onOpen(item.id, canEditDesiredConfiguration(canWrite, item.gitOps))
                       }
                     >
-                      {canEditDesiredConfiguration(canManage, item.gitOps) ? 'Edit' : 'Inspect'}
+                      {canEditDesiredConfiguration(canWrite, item.gitOps) ? 'Edit' : 'Inspect'}
                     </Button>
                     <Button
                       variant="danger"
                       disabled={
                         status !== 'success' ||
                         deletingId === item.id ||
-                        !canEditDesiredConfiguration(canManage, item.gitOps)
+                        !canEditDesiredConfiguration(canDelete, item.gitOps)
                       }
                       aria-label={`Delete ${item.name}`}
                       onClick={() => setDeleteCandidate(item)}
@@ -182,7 +184,7 @@ export function WebServicesPage({
             status !== 'success' ||
             !items.some(
               (row) =>
-                row.id === deleteCandidate.id && canEditDesiredConfiguration(canManage, row.gitOps),
+                row.id === deleteCandidate.id && canEditDesiredConfiguration(canDelete, row.gitOps),
             )
           }
           onCancel={() => setDeleteCandidate(null)}
@@ -192,7 +194,7 @@ export function WebServicesPage({
               !items.some(
                 (row) =>
                   row.id === deleteCandidate.id &&
-                  canEditDesiredConfiguration(canManage, row.gitOps),
+                  canEditDesiredConfiguration(canDelete, row.gitOps),
               )
             )
               return

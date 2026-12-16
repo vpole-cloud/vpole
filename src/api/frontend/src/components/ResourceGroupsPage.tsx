@@ -16,7 +16,8 @@ export function ResourceGroupsPage({
   pageNumber,
   pageSize,
   search,
-  canManage,
+  canWrite,
+  canDelete,
   deletingId,
   deleteError,
   onRefresh,
@@ -35,7 +36,8 @@ export function ResourceGroupsPage({
   pageNumber: number
   pageSize: number
   search: string
-  canManage: boolean
+  canWrite: boolean
+  canDelete: boolean
   deletingId: string | null
   deleteError: string
   onRefresh: () => void
@@ -60,7 +62,7 @@ export function ResourceGroupsPage({
           <Button aria-label="Refresh resource groups" onClick={onRefresh}>
             Refresh
           </Button>
-          <Button variant="primary" disabled={!canManage} onClick={onCreate}>
+          <Button variant="primary" disabled={!canWrite} onClick={onCreate}>
             New group
           </Button>
         </div>
@@ -110,16 +112,16 @@ export function ResourceGroupsPage({
                   <div className="row-actions">
                     <Button
                       onClick={() =>
-                        onOpen(group.id, canEditDesiredConfiguration(canManage, group.gitOps))
+                        onOpen(group.id, canEditDesiredConfiguration(canWrite, group.gitOps))
                       }
                     >
-                      {canEditDesiredConfiguration(canManage, group.gitOps) ? 'Edit' : 'Inspect'}
+                      {canEditDesiredConfiguration(canWrite, group.gitOps) ? 'Edit' : 'Inspect'}
                     </Button>
                     <Button
                       variant="danger"
                       disabled={
                         status !== 'success' ||
-                        !canEditDesiredConfiguration(canManage, group.gitOps) ||
+                        !canEditDesiredConfiguration(canDelete, group.gitOps) ||
                         deletingId === group.id
                       }
                       aria-label={`Delete ${group.name}`}
@@ -150,7 +152,7 @@ export function ResourceGroupsPage({
           confirmDisabled={
             status !== 'success' ||
             !items.some(
-              (row) => row.id === deleting.id && canEditDesiredConfiguration(canManage, row.gitOps),
+              (row) => row.id === deleting.id && canEditDesiredConfiguration(canDelete, row.gitOps),
             )
           }
           onCancel={() => setDeleting(null)}
@@ -159,7 +161,7 @@ export function ResourceGroupsPage({
               status !== 'success' ||
               !items.some(
                 (row) =>
-                  row.id === deleting.id && canEditDesiredConfiguration(canManage, row.gitOps),
+                  row.id === deleting.id && canEditDesiredConfiguration(canDelete, row.gitOps),
               )
             )
               return

@@ -79,7 +79,7 @@ public sealed class TenantContextHttpTests
         [
             "CreateTenantInvitation", "GetTenantInvitations", "UpdateTenantInvitation", "RevokeTenantInvitation",
             "ResendTenantInvitation", "PreviewTenantInvitation", "StartInvitationOnboarding", "AcceptTenantInvitation",
-            "GetTenantMembers", "UpdateTenantMember", "DeleteTenantMember"
+            "GetTenantMembers", "UpdateTenantMember", "DeleteTenantMember", "GetTenantAccess"
         ];
         foreach (var name in membershipEndpoints)
         {

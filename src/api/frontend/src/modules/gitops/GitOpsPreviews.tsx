@@ -14,6 +14,7 @@ import { PageControls } from './PageControls'
 import { PreviewReview } from './PreviewReview'
 import type { GitOpsSource, PreviewRequest } from './types'
 import { useGitOpsMutation, useGitOpsQuery } from './useGitOpsQuery'
+import { gitOpsPermissions } from './permissions'
 
 export function GitOpsPreviews({
   source,
@@ -27,12 +28,13 @@ export function GitOpsPreviews({
   onRun: (runId: string) => void
 }) {
   const { tenant, navigation } = useAppServices()
+  const canManageSources = tenant.can(gitOpsPermissions.manage)
   const [page, setPage] = useState(1)
   const history = useGitOpsQuery(['previews', source.id, page], active, 20000, (api, signal) =>
     fetchPreviews(api, { sourceId: source.id, page }, signal),
   )
   const selected = selectedReference(navigation.search, source.id, 'preview')
-  const formKey = `${history.origin.identity}:${source.id}:${tenant.canManage}:${active}`
+  const formKey = `${history.origin.identity}:${source.id}:${canManageSources}:${active}`
   const [draftIdentity, setDraftIdentity] = useState(formKey)
   const [draft, setDraft] = useState<LifecycleDraft>(() =>
     initialLifecycleDraft(source.activity === 'Detaching' ? 'Detach' : 'ResourceChanges', source),
@@ -139,11 +141,12 @@ function NewPreview({
   onDraft: (draft: LifecycleDraft) => void
 }) {
   const { tenant } = useAppServices()
-  const mutation = useGitOpsMutation(`preview-create:${source.id}`, tenant.canManage && active)
+  const canManageSources = tenant.can(gitOpsPermissions.manage)
+  const mutation = useGitOpsMutation(`preview-create:${source.id}`, canManageSources && active)
   const [error, setError] = useState<ApiError | null>(null)
   const [unknown, setUnknown] = useState(false)
   const allowed =
-    tenant.canManage &&
+    canManageSources &&
     active &&
     healthy &&
     (source.activity === 'Active' ||

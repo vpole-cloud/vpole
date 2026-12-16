@@ -65,10 +65,14 @@ function useGroupInventory(secret: SecretMetadata) {
 export function SecretBindings({
   secret,
   canWrite,
+  canBind,
   onChanged,
 }: {
   secret: SecretMetadata
+  /** Detach bindings: `pole/secrets.write`. */
   canWrite: boolean
+  /** Add bindings: `pole/secrets.write`, plus `pole/secrets.managed-bindings.write` for a managed credential. */
+  canBind: boolean
   onChanged: () => Promise<void>
 }) {
   const { api, navigation, resourceTypes } = useAppServices()
@@ -99,7 +103,7 @@ export function SecretBindings({
             environment configuration and network access are separate.
           </p>
         </div>
-        {canWrite && allowsSharing && (
+        {canBind && allowsSharing && (
           <Button variant="primary" onClick={() => setAdding(true)}>
             Add binding
           </Button>
@@ -193,7 +197,7 @@ export function SecretBindings({
       >
         Refresh bindings
       </Button>
-      {adding && canWrite && allowsSharing && (
+      {adding && canBind && allowsSharing && (
         <BindingForm
           secret={secret}
           resources={inventory.resource ?? []}

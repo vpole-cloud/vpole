@@ -16,6 +16,7 @@ import { SourceCommands } from './SourceCommands'
 import { fetchSource } from './api'
 import { useGitOpsQuery } from './useGitOpsQuery'
 import type { GitOpsSource } from './types'
+import { canFor } from '../../test/permissionCatalog'
 let app: ReturnType<typeof createTestApp>
 let services = gitOpsTestServices()
 let source: GitOpsSource
@@ -181,7 +182,7 @@ it('clears a confirmation and dirty management settings on permission loss', asy
   await act(async () => button('Pause').click())
   expect(app.container.querySelector('dialog')).not.toBeNull()
   await change('Polling interval (seconds)', '600')
-  services = { ...services, tenant: { ...services.tenant, canManage: false } }
+  services = { ...services, tenant: { ...services.tenant, can: canFor('Member') } }
   await render(
     <>
       <SourceCommands source={source} active healthy onAccepted={accepted} onDeleted={vi.fn()} />

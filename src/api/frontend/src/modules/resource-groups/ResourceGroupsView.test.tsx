@@ -6,7 +6,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { useAppServices } from '../../shell/AppContext'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { resourceGroupsModule } from '../platform/PlatformModules'
@@ -194,7 +195,7 @@ beforeEach(() => {
       })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -212,7 +213,7 @@ function render(
 ) {
   const tenant = { id: active, name: active, role, isDefault: true }
   root.render(
-    <AppShell
+    <TestAppShell
       registry={registry}
       initialViewId="resource-groups"
       api={{ baseUrl: 'http://localhost', token }}
@@ -555,7 +556,7 @@ it('blocks unknown tenant links before group or tree requests and keeps viewer a
   expect(main().textContent).toContain('This tenant is unavailable')
   await route('?view=resource-groups&resource=group&section=configuration&tenant=alpha')
   await act(async () => render('alpha', 'user', true, 'Viewer'))
-  expect(main().textContent).toContain('Tenant viewer access is read-only.')
+  expect(main().textContent).toContain('Your access does not allow changing this.')
   expect(main().querySelector('textarea')).toBeNull()
 })
 

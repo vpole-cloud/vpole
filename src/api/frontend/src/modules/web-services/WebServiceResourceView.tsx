@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { imageDescription } from './imageModel'
-import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { useApiScope } from '../../data/useApiScope'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
@@ -20,12 +19,18 @@ import { useWebServicesManager } from './useWebServiceManager'
 import type { ResourceGroup, WebService } from '../../types'
 import { useWebService } from './useWebService'
 import { serviceSections, type ServiceSection } from './workspaceState'
-import { WebServiceDependencies } from './WebServiceDependencies'
+import { WebServiceDependencies, type DependencyPermissions } from './WebServiceDependencies'
 import { WebServiceDomains } from './WebServiceDomains'
 import { WebServiceOperations } from './WebServiceOperations'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { WebServiceReleases } from './WebServiceReleases'
 import { ResourceActivity } from '../audit/ResourceActivity'
+import { secretPermissions } from '../secrets/permissions'
+import {
+  resourceConnectionPermissions,
+  sourceBuildPermissions,
+  webServicePermissions,
+} from './permissions'
 
 const sectionLabels: Record<ServiceSection, string> = {
   overview: 'Overview',
@@ -70,15 +75,24 @@ export function WebServiceResourceView({
     active: active && ['configuration', 'deployments'].includes(section),
     resourceGroupId: details.service?.resourceGroupId,
   })
-  const canConfigure =
-    canEditDesiredConfiguration(tenant.canManage, details.service?.gitOps) &&
-    details.service?.spec.image !== null
+  const inGroup = { resourceGroupId: details.service?.resourceGroupId }
+  // Desired configuration is editable only without a Git owner and after the first artifact.
+  const editable = !details.service?.gitOps && details.service?.spec.image !== null
+  const canConfigure = tenant.can(webServicePermissions.write, inGroup) && editable
+  const dependencies: DependencyPermissions = {
+    configure: canConfigure,
+    connect: tenant.can(resourceConnectionPermissions.write, inGroup) && editable,
+    disconnect: tenant.can(resourceConnectionPermissions.delete, inGroup) && editable,
+    bindSecrets: tenant.can(secretPermissions.write, inGroup) && editable,
+    bindManagedSecrets: tenant.can(secretPermissions.managedBindingsWrite, inGroup) && editable,
+  }
+  const canBuild = tenant.can(sourceBuildPermissions.write, inGroup)
   const builds = useSourceBuildsManager({
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
     webServiceId: id,
-    canManage: tenant.canManage,
+    canWrite: canBuild,
     enabled: active && section === 'builds',
   })
   const [configurationDirty, setConfigurationDirty] = useState(false)
@@ -281,7 +295,11 @@ export function WebServiceResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="activity" activeId={section}>
         {active && section === 'activity' && (
-          <ResourceActivity resourceType="pole/web-service" resourceId={id} />
+          <ResourceActivity
+            resourceType="pole/web-service"
+            resourceId={id}
+            resourceGroupId={inGroup.resourceGroupId}
+          />
         )}
       </TabPanel>
       <TabPanel id={panelId} tabId="releases" activeId={section}>
@@ -349,7 +367,7 @@ export function WebServiceResourceView({
                   ? 'Edit this configuration in Git.'
                   : service.spec.image === null
                     ? 'Configuration changes become available after the first artifact.'
-                    : 'Tenant viewer access is read-only.'
+                    : 'Your access does not allow changing this.'
               }
             />
           ))}
@@ -360,7 +378,7 @@ export function WebServiceResourceView({
             webService={service}
             availableTargets={manager.availableTargets}
             computeProfilesByTarget={manager.computeProfilesByTarget}
-            canManage={canConfigure}
+            canWrite={canConfigure}
             onDirtyChange={setDeploymentDirty}
             onLoadComputeProfiles={manager.loadComputeProfiles}
             onAddDeployment={(...args) => mutate(() => manager.addDeployment(...args))}
@@ -390,7 +408,7 @@ export function WebServiceResourceView({
             active={active && section === 'dependencies'}
             key={`${api.baseUrl}:${api.tenantId}:${id}`}
             service={service}
-            canWrite={canConfigure}
+            can={dependencies}
             onDirtyChange={setDependencyDirty}
             onChanged={async () => {
               await details.refreshAfterWrite()
@@ -404,7 +422,7 @@ export function WebServiceResourceView({
           <SourceBuildPanel
             webService={service}
             manager={builds}
-            canManage={tenant.canManage}
+            canWrite={canBuild}
             onDirtyChange={setBuildDirty}
             active={active && section === 'builds'}
           />

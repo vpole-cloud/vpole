@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { AppServices } from '../../shell/contracts'
+import { canFor } from '../../test/permissionCatalog'
 export function gitOpsTestServices(overrides: Partial<AppServices> = {}): AppServices {
   return {
     auth: {
@@ -16,7 +17,7 @@ export function gitOpsTestServices(overrides: Partial<AppServices> = {}): AppSer
     api: { baseUrl: 'https://api.test', tenantId: 'tenant', token: 'token' },
     tenant: {
       active: { id: 'tenant', name: 'Tenant', role: 'Owner', isDefault: true },
-      canManage: true,
+      can: canFor('Owner'),
     },
     navigation: {
       viewId: 'gitops',

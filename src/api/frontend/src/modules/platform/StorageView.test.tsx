@@ -6,7 +6,8 @@ import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { StorageView } from './PlatformViews'
 import { deferred, strictFetch } from '../../test/http'
@@ -115,7 +116,7 @@ beforeEach(() => {
             : []
     return Promise.resolve(new Response(JSON.stringify(value)))
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -135,7 +136,7 @@ async function render(admin = true, token = 'bearer') {
   ])
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="storage"
         api={{ baseUrl: '/api', token }}

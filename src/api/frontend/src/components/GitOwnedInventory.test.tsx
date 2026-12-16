@@ -58,7 +58,8 @@ it('keeps Git-owned services inspectable and prevents a stale catalog deletion',
           onPageSize={vi.fn()}
           onSearch={vi.fn()}
           deletingId={null}
-          canManage
+          canWrite
+          canDelete
           onRefresh={vi.fn()}
           onCreate={vi.fn()}
           onOpen={vi.fn()}
@@ -101,7 +102,8 @@ it('disables deletion of owned groups while keeping manual groups editable', () 
           pageNumber={1}
           pageSize={10}
           search=""
-          canManage
+          canWrite
+          canDelete
           deletingId={null}
           deleteError=""
           onRefresh={vi.fn()}

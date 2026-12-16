@@ -17,6 +17,7 @@ import { Button, EmptyState, Notice } from '../../ui/components'
 import { GitSourcePicker } from './GitSourcePicker'
 import { createId } from './workspaceState'
 import type { ServiceSection } from './workspaceState'
+import { sourceBuildPermissions } from './permissions'
 
 export function NewWebServiceView({
   groups,
@@ -35,10 +36,12 @@ export function NewWebServiceView({
   onDirtyChange: (id: string, dirty: boolean) => void
   active?: boolean
 }) {
-  const { api, notifications, navigation } = useAppServices()
+  const { api, notifications, navigation, tenant } = useAppServices()
   const { credential } = useApiScope(api)
   const [selectedGroup, setSelectedGroup] = useState('')
   const groupId = selectedGroup || groups[0]?.id || ''
+  // Git creation also writes a build configuration and starts a build in the chosen group.
+  const canBuildFromGit = tenant.can(sourceBuildPermissions.write, { resourceGroupId: groupId })
   const scopesQuery = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: eligibilityKeys.scopes(groupId),
@@ -116,7 +119,7 @@ export function NewWebServiceView({
           </Button>
           <Button
             aria-pressed={mode === 'git'}
-            disabled={creation.locked || creation.busy}
+            disabled={creation.locked || creation.busy || !canBuildFromGit}
             onClick={() => {
               setMode('git')
               setGitVisited(true)
@@ -146,6 +149,8 @@ export function NewWebServiceView({
             active={active && mode === 'git'}
             disabled={creation.locked || creation.busy}
             onSourceCurrent={updateSourceValidity}
+            permission={sourceBuildPermissions.write}
+            resourceGroupId={groupId}
           />
           <section className="panel">
             <h2 className="panel__title">Build configuration</h2>
@@ -259,7 +264,8 @@ export function NewWebServiceView({
             submitLabel={mode === 'git' ? 'Create service and build' : undefined}
             submitDisabled={
               mode === 'git' &&
-              (!source ||
+              (!canBuildFromGit ||
+                !source ||
                 !/^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(technicalName) ||
                 !dockerfile.trim() ||
                 (sourceValidity.id === source.id && !sourceValidity.current))

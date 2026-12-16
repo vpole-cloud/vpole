@@ -4,6 +4,7 @@
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { secretType } from './workspaceState'
+import { secretPermissions } from './permissions'
 const SecretsView = lazy(() =>
   import('./SecretsView').then((module) => ({ default: module.SecretsView })),
 )
@@ -18,7 +19,7 @@ export const secretModule: AppModule = {
       label: 'Create Secret',
       viewId: 'secrets',
       surface: 'palette',
-      available: ({ tenant }) => tenant.canManage,
+      available: ({ tenant }) => tenant.can(secretPermissions.write),
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: secretType, resourceId: 'create' }),
     },

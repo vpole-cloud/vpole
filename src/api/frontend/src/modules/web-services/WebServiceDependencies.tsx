@@ -47,6 +47,9 @@ import {
   Notice,
   StatusBadge,
 } from '../../ui/components'
+import { postgresPermissions } from '../postgres/permissions'
+import { redisPermissions } from '../redis/permissions'
+import { seaweedFSPermissions } from '../seaweedfs/permissions'
 
 const sourceType = 'pole/web-service'
 const discoveryReasons: Record<string, string> = {
@@ -59,20 +62,35 @@ const discoveryReasons: Record<string, string> = {
   DestinationUnsupported: 'This resource does not publish connection endpoints.',
 }
 
+/** What the reader may change here; each value is the permission named, in the service's group. */
+export interface DependencyPermissions {
+  /** `pole/web-services.write`: the application's dependency references. */
+  configure: boolean
+  /** `pole/resource-connections.write`. */
+  connect: boolean
+  /** `pole/resource-connections.delete`. */
+  disconnect: boolean
+  /** `pole/secrets.write`: authorize and detach application Secret bindings. */
+  bindSecrets: boolean
+  /** `pole/secrets.managed-bindings.write`: authorize a provider-managed credential. */
+  bindManagedSecrets: boolean
+}
+
 export function WebServiceDependencies({
   service,
-  canWrite,
+  can,
   onDirtyChange,
   onChanged,
   active = true,
 }: {
   service: WebService
   active?: boolean
-  canWrite: boolean
+  can: DependencyPermissions
   onDirtyChange: (dirty: boolean) => void
   onChanged: () => Promise<void>
 }) {
-  const { api, navigation } = useAppServices()
+  const { api, navigation, tenant } = useAppServices()
+  const inGroup = { resourceGroupId: service.resourceGroupId }
   const apiScope = useApiScope(api)
   const { credential, isCurrent } = apiScope
   const scope = `${apiScope.identity}:${service.id}`
@@ -225,7 +243,7 @@ export function WebServiceDependencies({
       ),
     },
   )
-  const network = useWebServiceMutation(scope, canWrite)
+  const network = useWebServiceMutation(scope, can.connect || can.disconnect)
   const [disconnecting, setDisconnecting] = useState<ResourceConnection | null>(null)
   const refreshConnections = connections.refresh
   const pending =
@@ -268,7 +286,7 @@ export function WebServiceDependencies({
             onClick={() =>
               navigation.openResource({ resourceTypeId: 'pole/postgresql', resourceId: 'create' })
             }
-            disabled={!canWrite}
+            disabled={!tenant.can(postgresPermissions.write, inGroup)}
           >
             Create PostgreSQL
           </Button>
@@ -276,7 +294,7 @@ export function WebServiceDependencies({
             onClick={() =>
               navigation.openResource({ resourceTypeId: 'pole/redis', resourceId: 'create' })
             }
-            disabled={!canWrite}
+            disabled={!tenant.can(redisPermissions.write, inGroup)}
           >
             Create Redis
           </Button>
@@ -284,7 +302,7 @@ export function WebServiceDependencies({
             onClick={() =>
               navigation.openResource({ resourceTypeId: 'pole/seaweedfs', resourceId: 'create' })
             }
-            disabled={!canWrite}
+            disabled={!tenant.can(seaweedFSPermissions.write, inGroup)}
           >
             Create SeaweedFS
           </Button>
@@ -384,7 +402,7 @@ export function WebServiceDependencies({
                   },
                 ]}
               />
-              {canWrite && !connection.gitOps && connection.status !== 'Deleting' && (
+              {can.disconnect && !connection.gitOps && connection.status !== 'Deleting' && (
                 <Button variant="danger" onClick={() => setDisconnecting(connection)}>
                   Disconnect network access
                 </Button>
@@ -397,7 +415,7 @@ export function WebServiceDependencies({
           application to prove connectivity. Failed targets are recovered independently; refresh to
           see the latest attempt.
         </p>
-        {canWrite && (
+        {can.connect && (
           <form
             className="database-form"
             onSubmit={(event) => {
@@ -544,7 +562,8 @@ export function WebServiceDependencies({
         secrets={secrets.resource ?? []}
         choicesCurrent={hasHealthyCurrentQueryData(secrets)}
         unavailable={Boolean(secrets.error)}
-        canWrite={canWrite}
+        canBind={can.bindSecrets}
+        canBindManaged={can.bindManagedSecrets}
         targetName={targetName}
       />
       <DependencyConfiguration
@@ -553,7 +572,7 @@ export function WebServiceDependencies({
         service={service}
         connections={connections.resource ?? []}
         secrets={secrets.resource ?? []}
-        canWrite={canWrite}
+        canWrite={can.configure}
         onDirtyChange={setConfigurationDirty}
         onChanged={onChanged}
       />
@@ -601,7 +620,8 @@ function DependencySecretAccess({
   secrets,
   choicesCurrent,
   unavailable,
-  canWrite,
+  canBind,
+  canBindManaged,
   targetName,
 }: {
   active: boolean
@@ -609,7 +629,8 @@ function DependencySecretAccess({
   secrets: SecretMetadata[]
   choicesCurrent: boolean
   unavailable: boolean
-  canWrite: boolean
+  canBind: boolean
+  canBindManaged: boolean
   targetName: (id: string) => string
 }) {
   const { api, navigation } = useAppServices()
@@ -700,11 +721,13 @@ function DependencySecretAccess({
         binding.binding.allDeployments || binding.binding.deploymentIds.includes(item.deploymentId),
     ),
   )
-  const mutation = useWebServiceMutation(scope, canWrite)
+  const mutation = useWebServiceMutation(scope, canBind)
   const metadataCurrent = choicesCurrent && hasHealthyCurrentQueryData(usage)
-  const canAuthorize = canWrite && metadataCurrent && eligible && !binding
+  // Authorizing a provider-managed credential for this application shares it, which needs more.
+  const canBindSelected = canBind && (!secret?.managedBy || canBindManaged)
+  const canAuthorize = canBindSelected && metadataCurrent && eligible && !binding
   const canDetach =
-    canWrite &&
+    canBind &&
     metadataCurrent &&
     Boolean(secret && binding && secret.managedBy?.bindingId !== binding.binding.id)
   const eligibleDetach =
@@ -820,7 +843,7 @@ function DependencySecretAccess({
           ) : (
             <Notice>No Secret binding exists for this application.</Notice>
           )}
-          {canWrite && !binding && eligible && (
+          {canBindSelected && !binding && eligible && (
             <Button
               disabled={mutation.busy || !canAuthorize}
               onClick={() => {
@@ -911,7 +934,7 @@ function DependencySecretAccess({
             >
               Refresh Secret access
             </Button>
-            {canWrite && binding && secret.managedBy?.bindingId !== binding.binding.id && (
+            {canBind && binding && secret.managedBy?.bindingId !== binding.binding.id && (
               <Button
                 variant="danger"
                 disabled={!canDetach || mutation.busy}
@@ -943,7 +966,7 @@ function DependencySecretAccess({
         application release. Rotation alone does not refresh environment values in an already
         running process.
       </p>
-      {detaching && canWrite && (
+      {detaching && canBind && (
         <ConfirmationDialog
           title="Detach application Secret access?"
           confirmLabel="Detach binding"
@@ -1156,7 +1179,7 @@ function DependencyConfiguration({
       </p>
       {!rows.length && <EmptyState title="No dependency references configured." />}
       {!canWrite ? (
-        <p>Tenant viewer access is read-only.</p>
+        <p>Your access does not allow changing this.</p>
       ) : (
         <form
           className="database-form"

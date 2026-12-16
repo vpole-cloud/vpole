@@ -11,6 +11,7 @@ import { fetchSources } from './api'
 import { PageControls } from './PageControls'
 import { sourceExecuting, sourceLabel, type GitOpsSection } from './model'
 import { useGitOpsQuery } from './useGitOpsQuery'
+import { gitOpsPermissions } from './permissions'
 export function GitOpsCatalog({
   active,
   actions,
@@ -36,7 +37,7 @@ export function GitOpsCatalog({
         </div>
         <div className="row-actions">
           <Button onClick={() => void query.refresh()}>Refresh sources</Button>
-          {tenant.canManage && (
+          {tenant.can(gitOpsPermissions.manage) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               New source
             </Button>

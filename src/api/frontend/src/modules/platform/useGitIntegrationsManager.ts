@@ -30,7 +30,10 @@ interface UseGitIntegrationsManagerOptions {
   token?: string
   tenantId?: string
   enabled: boolean
-  canManage?: boolean
+  /** `pole/git-providers.manage`: install or delete connections and link or delete sources. */
+  canManageProviders: boolean
+  /** `pole/git-providers.read`: browse repositories and analyze or reanalyze a build plan. */
+  canAnalyze: boolean
   preferredConnectionId?: string
 }
 export function useGitIntegrationsManager({
@@ -38,19 +41,21 @@ export function useGitIntegrationsManager({
   token,
   tenantId,
   enabled,
-  canManage = true,
+  canManageProviders,
+  canAnalyze,
   preferredConnectionId,
 }: UseGitIntegrationsManagerOptions) {
   const origin = useApiScope({ baseUrl: apiBaseUrl, token, tenantId })
-  const identity = `${origin.identity}:${enabled}:${canManage}`
-  const permission = useRef({ enabled, canManage })
+  const identity = `${origin.identity}:${enabled}:${canManageProviders}:${canAnalyze}`
+  const permission = useRef({ enabled, canManageProviders, canAnalyze })
   useLayoutEffect(() => {
-    permission.current = { enabled, canManage }
-  }, [enabled, canManage])
+    permission.current = { enabled, canManageProviders, canAnalyze }
+  }, [enabled, canManageProviders, canAnalyze])
   const current = () =>
     origin.isCurrent() &&
     permission.current.enabled === enabled &&
-    permission.current.canManage === canManage
+    permission.current.canManageProviders === canManageProviders &&
+    permission.current.canAnalyze === canAnalyze
   const [ownedSelection, dispatchOwned] = useReducer(
     (
       state: { identity: string; value: typeof initialIntegrationSelection },
@@ -181,8 +186,9 @@ export function useGitIntegrationsManager({
       branchQuery.refresh(),
     ])
   }
+  // Connections and source links need the manage permission; analysis needs only read.
   const write = async (action: (signal: AbortSignal) => Promise<unknown>, sourceId?: string) => {
-    if (!enabled || !canManage || !current()) return
+    if (!enabled || !canManageProviders || !current()) return
     setAccepted(null)
     if (sourceId) setBusySource({ identity, id: sourceId })
     try {
@@ -201,7 +207,7 @@ export function useGitIntegrationsManager({
   const connectionNameValid =
     /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(technicalName) && technicalName.length <= 63
   const connectGitHub = async () => {
-    if (!enabled || !canManage || !current() || !connectionNameValid) return
+    if (!enabled || !canManageProviders || !current() || !connectionNameValid) return
     try {
       await mutation.run(
         (signal) =>
@@ -217,7 +223,7 @@ export function useGitIntegrationsManager({
   const analyze = async () => {
     if (
       !enabled ||
-      !canManage ||
+      !canAnalyze ||
       !selection.connectionId ||
       !selection.repositoryId ||
       !selection.branch
@@ -344,7 +350,7 @@ export function useGitIntegrationsManager({
     link,
     reanalyze: async (id: string) => {
       const source = sources.resource?.find((item) => item.id === id)
-      if (!source || !enabled || !canManage || !current()) return
+      if (!source || !enabled || !canAnalyze || !current()) return
       setBusySource({ identity, id })
       try {
         await mutation.run(

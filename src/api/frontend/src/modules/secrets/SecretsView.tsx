@@ -10,6 +10,7 @@ import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorks
 import { NewSecretView } from './SecretCreate'
 import { SecretResourceView } from './SecretResourceView'
 import { secretSections, type SecretSection } from './workspaceState'
+import { secretPermissions } from './permissions'
 
 export function SecretsView() {
   return (
@@ -22,6 +23,7 @@ export function SecretsView() {
       Catalog={SecretCatalog}
       Create={NewSecretView}
       Resource={SecretResourceView}
+      createPermission={secretPermissions.write}
     />
   )
 }
@@ -56,7 +58,7 @@ function SecretCatalog({
           <Button onClick={() => void list.refresh()} disabled={list.status === 'loading'}>
             Refresh Secrets
           </Button>
-          {tenant.canManage && (
+          {tenant.can(secretPermissions.write) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               New Secret
             </Button>

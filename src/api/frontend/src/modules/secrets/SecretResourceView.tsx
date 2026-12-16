@@ -25,6 +25,7 @@ import { SecretBindings, SecretProjections } from './SecretBindings'
 import { SecretValues } from './SecretValues'
 import { useClearOnLeave, useWriteOnlyValues, validateValues } from './useWriteOnlyValues'
 import { secretType, type SecretSection } from './workspaceState'
+import { secretPermissions } from './permissions'
 
 export function SecretResourceView({
   id,
@@ -80,7 +81,12 @@ export function SecretResourceView({
         <Button onClick={() => void details.refresh()}>Retry Secret</Button>
       </EmptyState>
     )
-  const canWrite = tenant.canManage && secret.lifecycle === 'Active'
+  const inGroup = { resourceGroupId: secret.resourceGroupId }
+  const canWrite = tenant.can(secretPermissions.write, inGroup) && secret.lifecycle === 'Active'
+  const canDelete = tenant.can(secretPermissions.delete, inGroup) && secret.lifecycle === 'Active'
+  // Sharing a provider-managed credential exposes it to another workload, so it needs more.
+  const canBind =
+    canWrite && (!secret.managedBy || tenant.can(secretPermissions.managedBindingsWrite, inGroup))
   const panel = `secret-${id}`
   const changed = async () => {
     await origin.invalidate([['secrets'], ['audit-records']])
@@ -95,7 +101,7 @@ export function SecretResourceView({
         </div>
         <div className="row-actions">
           <Button onClick={() => void details.refresh()}>Refresh metadata</Button>
-          {canWrite && !secret.managedBy && !secret.gitOps && (
+          {canDelete && !secret.managedBy && !secret.gitOps && (
             <Button variant="danger" onClick={() => setDeleting(true)}>
               Delete Secret
             </Button>
@@ -217,7 +223,12 @@ export function SecretResourceView({
       </TabPanel>
       <TabPanel id={panel} tabId="bindings" activeId={section}>
         {active && section === 'bindings' && (
-          <SecretBindings secret={secret} canWrite={canWrite} onChanged={changed} />
+          <SecretBindings
+            secret={secret}
+            canWrite={canWrite}
+            canBind={canBind}
+            onChanged={changed}
+          />
         )}
       </TabPanel>
       <TabPanel id={panel} tabId="projections" activeId={section}>
@@ -225,11 +236,15 @@ export function SecretResourceView({
       </TabPanel>
       <TabPanel id={panel} tabId="activity" activeId={section}>
         {active && section === 'activity' && (
-          <ResourceActivity resourceType={secretType} resourceId={id} />
+          <ResourceActivity
+            resourceType={secretType}
+            resourceId={id}
+            resourceGroupId={inGroup.resourceGroupId}
+          />
         )}
       </TabPanel>
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
-      {deleting && canWrite && !secret.managedBy && !secret.gitOps && (
+      {deleting && canDelete && !secret.managedBy && !secret.gitOps && (
         <ConfirmationDialog
           title={`Delete ${secret.name}?`}
           confirmLabel="Delete Secret"

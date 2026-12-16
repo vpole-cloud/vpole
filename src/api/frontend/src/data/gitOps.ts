@@ -11,6 +11,7 @@ export interface GitOpsStatus {
   configurationApplied: boolean
 }
 
-export function canEditDesiredConfiguration(canManage: boolean, status?: GitOpsStatus | null) {
-  return canManage && !status
+/** A permitted writer may edit desired configuration only when no Git source owns it. */
+export function canEditDesiredConfiguration(canWrite: boolean, status?: GitOpsStatus | null) {
+  return canWrite && !status
 }

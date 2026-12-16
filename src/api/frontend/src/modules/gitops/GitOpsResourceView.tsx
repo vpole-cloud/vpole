@@ -18,6 +18,7 @@ import { SourceRuns } from './SourceRuns'
 import { SourceSettings } from './SourceSettings'
 import { GitOpsPreviews } from './GitOpsPreviews'
 import type { GitOpsSource } from './types'
+import { gitOpsPermissions } from './permissions'
 export function GitOpsResourceView({
   id,
   section,
@@ -96,7 +97,9 @@ export function GitOpsResourceView({
           {query.error} Loaded metadata remains visible; commands require a successful current read.
         </Notice>
       )}
-      {!tenant.canManage && <Notice>Tenant viewer access is read-only.</Notice>}
+      {!tenant.can(gitOpsPermissions.manage) && (
+        <Notice>Your access to GitOps sources is read-only.</Notice>
+      )}
       <Tabs
         id={workspace}
         label="GitOps source sections"

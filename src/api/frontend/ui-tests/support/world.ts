@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { PaginatedResponse, Tenant } from '../../src/types'
+import { accessFor } from '../../src/test/permissionCatalog'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 
 export const alpha: Tenant = { id: 'tenant-a', name: 'Alpha', role: 'Owner', isDefault: true }
@@ -25,9 +26,24 @@ export const gitOpsPage = <T>(request: RecordedRequest, items: T[] = [], hasMore
   hasMore,
 })
 
-/** The tenants the signed-in user belongs to. */
-export const memberOf = (api: FakePoleApi, ...tenants: Tenant[]) =>
-  api.json('GET', '/api/v1/tenants', tenants)
+/**
+ * The tenants the signed-in user belongs to, and the effective permissions the API answers for
+ * each tenant's role. Another tenant is refused as the API refuses a non-member.
+ */
+export const memberOf = (api: FakePoleApi, ...tenants: Tenant[]) => {
+  api.on('GET', /^\/api\/v1\/tenants\/[^/]+\/access$/, (request) => {
+    const tenantId = decodeURIComponent(request.path.split('/')[4])
+    const tenant = tenants.find((item) => item.id === tenantId)
+    return tenant
+      ? { body: accessFor(tenant.id, tenant.role) }
+      : {
+          status: 403,
+          headers: { 'Content-Type': 'application/problem+json' },
+          body: { status: 403, title: 'Tenant membership required.' },
+        }
+  })
+  return api.json('GET', '/api/v1/tenants', tenants)
+}
 
 /** The resource tree beside every workspace, answered with no resource groups. */
 export const noResourceGroups = (api: FakePoleApi) =>

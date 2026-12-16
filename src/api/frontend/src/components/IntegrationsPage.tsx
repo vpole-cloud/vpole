@@ -9,7 +9,8 @@ interface IntegrationsPageProps {
   manager: GitIntegrationsManager
   notice: GitHubConnectionNotice | null
   onDismissNotice: () => void
-  canManage: boolean
+  canManageProviders: boolean
+  canAnalyze: boolean
 }
 
 const callbackErrors: Record<string, string> = {
@@ -38,7 +39,8 @@ export function IntegrationsPage({
   manager,
   notice,
   onDismissNotice,
-  canManage,
+  canManageProviders,
+  canAnalyze,
 }: IntegrationsPageProps) {
   const [previewMode, setPreviewMode] = useState<'dockerfile' | 'commands'>('dockerfile')
   const selectedConnection = manager.connections.find(
@@ -91,7 +93,7 @@ export function IntegrationsPage({
             <input
               value={manager.technicalName}
               onChange={(event) => manager.setTechnicalName(event.target.value)}
-              disabled={!canManage || manager.actionStatus === 'loading'}
+              disabled={!canManageProviders || manager.actionStatus === 'loading'}
               maxLength={63}
               pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
               placeholder="production-git"
@@ -102,7 +104,9 @@ export function IntegrationsPage({
           <button
             className="button button--primary"
             disabled={
-              !canManage || !manager.connectionNameValid || manager.actionStatus === 'loading'
+              !canManageProviders ||
+              !manager.connectionNameValid ||
+              manager.actionStatus === 'loading'
             }
             onClick={() => void manager.connectGitHub()}
             type="button"
@@ -225,7 +229,7 @@ export function IntegrationsPage({
                 </button>
                 <button
                   className="button button--danger"
-                  disabled={!canManage || manager.actionStatus === 'loading'}
+                  disabled={!canManageProviders || manager.actionStatus === 'loading'}
                   onClick={() => void disconnect(connection.id)}
                   type="button"
                 >
@@ -266,7 +270,7 @@ export function IntegrationsPage({
                   <div className="row-actions">
                     <button
                       className="button"
-                      disabled={!canManage || busy}
+                      disabled={!canAnalyze || busy}
                       onClick={() => void manager.reanalyze(source.id)}
                       type="button"
                     >
@@ -274,7 +278,7 @@ export function IntegrationsPage({
                     </button>
                     <button
                       className="button button--danger"
-                      disabled={!canManage || busy || Boolean(source.gitOps)}
+                      disabled={!canManageProviders || busy || Boolean(source.gitOps)}
                       onClick={() => void unlink(source.id, source.repositoryFullName)}
                       type="button"
                     >
@@ -301,7 +305,7 @@ export function IntegrationsPage({
                 value={manager.sourceTechnicalName}
                 onChange={(event) => manager.setSourceTechnicalName(event.target.value)}
                 maxLength={63}
-                disabled={!canManage || manager.actionStatus === 'loading'}
+                disabled={!canManageProviders || manager.actionStatus === 'loading'}
                 placeholder="application-source"
               />
             </label>
@@ -309,7 +313,7 @@ export function IntegrationsPage({
               className="button button--primary"
               type="button"
               disabled={
-                !canManage ||
+                !canManageProviders ||
                 !manager.selection.repositoryId ||
                 !manager.selection.branch ||
                 !manager.sourceNameValid ||
@@ -394,6 +398,7 @@ export function IntegrationsPage({
           <button
             className="button button--primary repository-controls__action"
             disabled={
+              !canAnalyze ||
               !manager.selection.repositoryId ||
               !manager.selection.branch ||
               manager.actionStatus === 'loading'
@@ -420,7 +425,7 @@ export function IntegrationsPage({
               value={manager.sourceTechnicalName}
               onChange={(event) => manager.setSourceTechnicalName(event.target.value)}
               maxLength={63}
-              disabled={!canManage || manager.actionStatus === 'loading'}
+              disabled={!canManageProviders || manager.actionStatus === 'loading'}
               placeholder="application-source"
             />
           </label>
@@ -428,7 +433,7 @@ export function IntegrationsPage({
             className="button button--primary"
             type="button"
             disabled={
-              !canManage ||
+              !canManageProviders ||
               !manager.selection.repositoryId ||
               !manager.selection.branch ||
               !manager.sourceNameValid ||

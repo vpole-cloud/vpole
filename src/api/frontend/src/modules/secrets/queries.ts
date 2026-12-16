@@ -8,20 +8,26 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { secretInterests } from './realtime'
+import { secretPermissions } from './permissions'
 
 export function useSecretScope() {
   const { api, tenant } = useAppServices()
   const scope = useProviderInvalidation(api)
   const scopeIsCurrent = scope.isCurrent
-  const permission = useRef(tenant.canManage)
+  // Writes are fenced to the permissions they started with; a change makes their continuation stale.
+  const permissions = JSON.stringify([
+    tenant.can(secretPermissions.write),
+    tenant.can(secretPermissions.delete),
+  ])
+  const permission = useRef(permissions)
   useLayoutEffect(() => {
-    permission.current = tenant.canManage
-  }, [tenant.canManage])
+    permission.current = permissions
+  }, [permissions])
   const isCurrent = useCallback(
-    () => scopeIsCurrent() && permission.current === tenant.canManage,
-    [scopeIsCurrent, tenant.canManage],
+    () => scopeIsCurrent() && permission.current === permissions,
+    [scopeIsCurrent, permissions],
   )
-  return { ...scope, isCurrent, api, writeIdentity: `${scope.identity}:${tenant.canManage}` }
+  return { ...scope, isCurrent, api, writeIdentity: `${scope.identity}:${permissions}` }
 }
 export function useSecretQuery<T>(
   key: readonly unknown[],

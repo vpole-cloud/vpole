@@ -11,6 +11,7 @@ import { sourceLabel, type GitOpsSection } from './model'
 import { sourceDirty, sourceDraft, reapplySourceDraft } from './configurationModel'
 import { safeGitOpsError, updateSource } from './api'
 import { useGitOpsMutation } from './useGitOpsQuery'
+import { gitOpsPermissions } from './permissions'
 export function SourceSettings({
   source,
   active,
@@ -23,12 +24,13 @@ export function SourceSettings({
   actions: WorkspaceActions<GitOpsSection>
 }) {
   const { tenant } = useAppServices()
-  const mutation = useGitOpsMutation(source.id + ':settings', tenant.canManage && active)
+  const canManageSources = tenant.can(gitOpsPermissions.manage)
+  const mutation = useGitOpsMutation(source.id + ':settings', canManageSources && active)
   const [state, setState] = useState(() => sourceDraft(source))
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState('')
   const [uncertain, setUncertain] = useState<Parameters<typeof updateSource>[1] | null>(null)
-  const formScope = `${mutation.origin.identity}:${source.id}:${tenant.canManage}`
+  const formScope = `${mutation.origin.identity}:${source.id}:${canManageSources}`
   const [previousScope, setPreviousScope] = useState(formScope)
   if (previousScope !== formScope) {
     setPreviousScope(formScope)
@@ -122,7 +124,7 @@ export function SourceSettings({
           void save()
         }}
       >
-        <fieldset disabled={!tenant.canManage || !editable || mutation.busy || uncertain !== null}>
+        <fieldset disabled={!canManageSources || !editable || mutation.busy || uncertain !== null}>
           <legend>{sourceLabel(source)}</legend>
           <Field label="Polling interval (seconds)">
             <input
@@ -161,7 +163,7 @@ export function SourceSettings({
           type="submit"
           variant="primary"
           disabled={
-            !tenant.canManage ||
+            !canManageSources ||
             !editable ||
             !healthy ||
             conflict ||

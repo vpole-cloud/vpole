@@ -12,6 +12,7 @@ import { previewFixture } from './previewFixtures'
 import { gitOpsSourceFixture } from './testFixtures'
 import { gitOpsTestServices } from './testServices'
 import type { GitOpsPreview, GitOpsSource, PreviewRequest, SourceResource } from './types'
+import { canFor } from '../../test/permissionCatalog'
 const requests = strictFetch()
 let app: ReturnType<typeof createTestApp>
 let services: ReturnType<typeof gitOpsTestServices>
@@ -384,11 +385,11 @@ it('role loss clears adoption selectors and viewer controls stay read-only', asy
   await click('Find adoption candidates')
   await click('Select candidate')
   expect(app.container.textContent).toContain('Selected identities (1)')
-  services = { ...services, tenant: { ...services.tenant, canManage: false } }
+  services = { ...services, tenant: { ...services.tenant, can: canFor('Member') } }
   await render()
   expect((control('Lifecycle intent') as HTMLSelectElement).value).toBe('ResourceChanges')
   expect(button('Build lifecycle preview').disabled).toBe(true)
-  services = { ...services, tenant: { ...services.tenant, canManage: true } }
+  services = { ...services, tenant: { ...services.tenant, can: canFor('Admin') } }
   await render()
   await set('Lifecycle intent', 'Adoption')
   expect(app.container.textContent).toContain('Selected identities (0)')

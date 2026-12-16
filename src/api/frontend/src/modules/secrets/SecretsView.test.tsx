@@ -7,7 +7,8 @@ import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AppShell } from '../../shell/AppShell'
+import { TestAppShell } from '../../test/tenantAccess'
+import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import type { ResourcePlacement, SecretMetadata } from '../../types'
 import { secretModule } from './SecretModule'
@@ -231,7 +232,7 @@ beforeEach(() => {
       })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -243,7 +244,7 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   await act(async () =>
     root.render(
-      <AppShell
+      <TestAppShell
         registry={registry}
         initialViewId="secrets"
         api={{ baseUrl: 'http://localhost', token }}

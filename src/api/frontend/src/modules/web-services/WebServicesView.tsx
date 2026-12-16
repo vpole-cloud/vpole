@@ -14,6 +14,7 @@ import type { WebService } from '../../types'
 import { NewWebServiceView } from './NewWebServiceView'
 import { WebServiceResourceView } from './WebServiceResourceView'
 import { catalogId, createId, serviceSections, type ServiceSection } from './workspaceState'
+import { webServicePermissions } from './permissions'
 
 const workspaceId = 'web-services-workspace'
 
@@ -149,7 +150,8 @@ export function WebServicesView() {
           onSearch={(search) => setInventory({ search, pageNumber: 1 })}
           deletingId={services.deletingId}
           deleteError={services.submitError}
-          canManage={tenant.canManage}
+          canWrite={tenant.can(webServicePermissions.write)}
+          canDelete={tenant.can(webServicePermissions.delete)}
           onRefresh={() => {
             void origin.invalidate([['web-services']])
           }}
@@ -166,7 +168,7 @@ export function WebServicesView() {
       </TabPanel>
       {creating && (
         <TabPanel id={workspaceId} tabId={createId} activeId={activeId}>
-          {tenant.canManage ? (
+          {tenant.can(webServicePermissions.write) ? (
             <NewWebServiceView
               active={activeId === createId}
               groups={groups.items}
@@ -183,7 +185,7 @@ export function WebServicesView() {
               }}
             />
           ) : (
-            <EmptyState title="Tenant viewer access is read-only." />
+            <EmptyState title="Your access does not allow changing this." />
           )}
         </TabPanel>
       )}

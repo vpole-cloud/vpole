@@ -276,6 +276,17 @@ export class RealtimeController {
       throw new DOMException('Aborted', 'AbortError')
     return this.membershipEpoch
   }
+  /** Whether a membership read begun at `epoch` is still current: no access change has followed. */
+  membershipReadCurrent(baseUrl: string, userId: string, epoch: number) {
+    return (
+      this.ownsApi(baseUrl) &&
+      epoch === this.membershipEpoch &&
+      !this.revoked &&
+      this.session.isActive() &&
+      Boolean(userId) &&
+      userId === this.dependencies.userId
+    )
+  }
   acceptMembershipSnapshot(
     baseUrl: string,
     userId: string,
@@ -283,15 +294,7 @@ export class RealtimeController {
     tenantIds: readonly string[],
     signal: AbortSignal,
   ) {
-    if (
-      !this.ownsApi(baseUrl) ||
-      signal.aborted ||
-      epoch !== this.membershipEpoch ||
-      this.revoked ||
-      !this.session.isActive() ||
-      userId !== this.dependencies.userId
-    )
-      return false
+    if (signal.aborted || !this.membershipReadCurrent(baseUrl, userId, epoch)) return false
     const next = new Set(tenantIds)
     // Include inactive tenant cache owners, so a first authoritative read also removes old
     // membership evidence. User discovery and platform data have independent scopes.

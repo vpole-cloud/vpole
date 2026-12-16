@@ -9,13 +9,13 @@ import { Button, ConfirmationDialog, Notice } from '../ui/components'
 
 export function BuildRecipeForm({
   configuration,
-  canManage,
+  canWrite,
   busy,
   onSave,
   onDirtyChange,
 }: {
   configuration: SourceBuildConfiguration
-  canManage: boolean
+  canWrite: boolean
   busy: boolean
   onSave: (recipe: SourceBuildRecipe) => Promise<SourceBuildConfiguration>
   onDirtyChange: (dirty: boolean) => void
@@ -57,7 +57,7 @@ export function BuildRecipeForm({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          if (!canManage || busy || !dirty || conflict) return
+          if (!canWrite || busy || !dirty || conflict) return
           setFailure(null)
           const recipe = { dockerfile: fields.dockerfile }
           void onSave(recipe)
@@ -76,7 +76,7 @@ export function BuildRecipeForm({
             <textarea
               className="field__control field__control--textarea build-recipe__dockerfile"
               value={fields.dockerfile}
-              readOnly={!canManage}
+              readOnly={!canWrite}
               onChange={(event) => setFields({ dockerfile: event.target.value })}
             />
             {validationMessage(failure, 'recipe.dockerfile') && (
@@ -88,7 +88,7 @@ export function BuildRecipeForm({
               {failure instanceof Error ? failure.message : 'Unable to save the build recipe.'}
             </Notice>
           )}
-          {canManage && (
+          {canWrite && (
             <div className="row-actions">
               <Button type="submit" variant="primary" disabled={!dirty || busy || conflict}>
                 Save build recipe

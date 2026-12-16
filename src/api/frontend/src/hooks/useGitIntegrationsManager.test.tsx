@@ -49,18 +49,21 @@ function deferred<T>() {
 function Probe({
   token = 'token',
   tenant = 'alpha',
-  canManage = true,
+  canManageProviders = true,
+  canAnalyze = true,
 }: {
   token?: string
   tenant?: string
-  canManage?: boolean
+  canManageProviders?: boolean
+  canAnalyze?: boolean
 }) {
   const value = useGitIntegrationsManager({
     apiBaseUrl: '/api',
     token,
     tenantId: tenant,
     enabled: true,
-    canManage,
+    canManageProviders,
+    canAnalyze,
   })
   useLayoutEffect(() => {
     state = value
@@ -195,10 +198,24 @@ it('fences role loss and preserves explicit provider page numbers', async () => 
   )
   await act(async () => state.selectRepository('two'))
   await act(async () => state.analyze())
-  await act(async () => app.root.render(<Probe canManage={false} />))
+  await act(async () => app.root.render(<Probe canManageProviders={false} />))
   expect(state.selection.analysis).toBeNull()
   await act(async () => state.link())
   expect(api.linkProviderRepository).not.toHaveBeenCalled()
+})
+
+it('lets a reader without provider management analyze and reanalyze but not link', async () => {
+  await act(async () => app.root.render(<Probe canManageProviders={false} />))
+  await act(async () => state.selectRepository('one'))
+  await act(async () => state.setSourceTechnicalName('application-source'))
+  await act(async () => state.analyze())
+  expect(api.analyzeProviderRepository).toHaveBeenCalledTimes(1)
+  expect(state.selection.candidateKey).toBe('plan')
+  await act(async () => state.link())
+  expect(api.linkProviderRepository).not.toHaveBeenCalled()
+  await act(async () => app.root.render(<Probe canManageProviders={false} canAnalyze={false} />))
+  await act(async () => state.analyze())
+  expect(api.analyzeProviderRepository).toHaveBeenCalledTimes(1)
 })
 
 it('refreshes external Git discovery at 60 seconds and pauses it while hidden', async () => {

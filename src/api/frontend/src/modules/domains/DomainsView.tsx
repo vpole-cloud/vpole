@@ -31,6 +31,7 @@ import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorks
 import { TabPanel, Tabs } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { domainZoneHref } from './navigation'
+import { domainPermissions } from './permissions'
 
 const sections = ['overview', 'activity'] as const
 type Section = (typeof sections)[number]
@@ -49,6 +50,7 @@ export function DomainsView() {
       Catalog={ZoneCatalog}
       Create={ZoneCreate}
       Resource={ZoneDetails}
+      createPermission={domainPermissions.write}
     />
   )
 }
@@ -86,7 +88,7 @@ function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean })
           >
             Refresh zones
           </Button>
-          {tenant.canManage && (
+          {tenant.can(domainPermissions.write) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               Reserve zone
             </Button>
@@ -223,7 +225,8 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
         className="database-form"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!target || !validLabel || !validTechnicalName || !tenant.canManage) return
+          if (!target || !validLabel || !validTechnicalName || !tenant.can(domainPermissions.write))
+            return
           void mutation
             .run(
               (signal) =>
@@ -384,7 +387,7 @@ function ZoneDetails({
   const current = zone.resource
   const panelId = `domain-zone-${id}`
   const removable =
-    tenant.canManage &&
+    tenant.can(domainPermissions.delete) &&
     hasHealthyCurrentQueryData(zone) &&
     hasHealthyCurrentQueryData(usage) &&
     current.id === id &&
@@ -415,7 +418,7 @@ function ZoneDetails({
           >
             Refresh ownership
           </Button>
-          {tenant.canManage && current.kind === 'managed-reservation' && (
+          {tenant.can(domainPermissions.delete) && current.kind === 'managed-reservation' && (
             <Button
               variant="danger"
               disabled={mutation.busy || !removable}

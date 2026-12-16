@@ -25,18 +25,19 @@ import {
   removeTenantMember,
   updateTenantMember,
 } from './api'
+import { tenantMemberPermissions } from './permissions'
 import type { TenantInvitation, TenantMember } from './types'
 
 const roles: TenantRole[] = ['Viewer', 'Member', 'Admin', 'Owner']
 function RoleActions({
   current,
-  owner,
+  canManageOwners,
   disabled,
   label,
   save,
 }: {
   current: TenantRole
-  owner: boolean
+  canManageOwners: boolean
   disabled: boolean
   label: string
   save: (role: TenantRole) => void
@@ -51,7 +52,7 @@ function RoleActions({
         onChange={(event) => setRole(event.target.value as TenantRole)}
       >
         {roles
-          .filter((item) => owner || item !== 'Owner')
+          .filter((item) => canManageOwners || item !== 'Owner')
           .map((item) => (
             <option key={item}>{item}</option>
           ))}
@@ -65,17 +66,33 @@ function RoleActions({
 export function MembersView() {
   const app = useAppServices()
   if (!app.tenant.active) return <EmptyState title="Select an available tenant." />
+  const canManageMembers = app.tenant.can(tenantMemberPermissions.membersManage)
+  const canManageOwners = app.tenant.can(tenantMemberPermissions.ownersManage)
+  // A permission change starts over, so no draft or confirmation outlives the authority it needed.
   return (
-    <MembersContent key={`${app.auth.userId}:${app.tenant.active.id}:${app.tenant.active.role}`} />
+    <MembersContent
+      key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}`}
+      canManageMembers={canManageMembers}
+      canManageOwners={canManageOwners}
+    />
   )
 }
-function MembersContent() {
+/**
+ * `canManageMembers` and `canManageOwners` are the `pole/tenants.members.manage` and `pole/tenants.owners.manage`
+ * permissions. Member roles are shown and edited here, and the last-Owner rule is a domain rule;
+ * neither authorizes the reader.
+ */
+function MembersContent({
+  canManageMembers,
+  canManageOwners,
+}: {
+  canManageMembers: boolean
+  canManageOwners: boolean
+}) {
   const { api, tenant, notifications, navigation } = useAppServices()
   const id = tenant.active!.id
-  const owner = tenant.active!.role === 'Owner'
-  const canManage = owner || tenant.active!.role === 'Admin'
   const origin = useProviderInvalidation(api)
-  const mutation = useScopedMutation(`${origin.identity}:${tenant.active!.role}`)
+  const mutation = useScopedMutation(`${origin.identity}:${canManageMembers}:${canManageOwners}`)
   const members = useScopedQuery<TenantMember[]>({
     scope: [api.baseUrl, id],
     key: ['tenant-members', 'members'],
@@ -86,7 +103,7 @@ function MembersContent() {
   const invitations = useScopedQuery<TenantInvitation[]>({
     scope: [api.baseUrl, id],
     key: ['tenant-members', 'invitations'],
-    enabled: canManage,
+    enabled: canManageMembers,
     realtime: [{ topic: 'tenant-members', tenantId: id }],
     interval: 60000,
     load: (signal) => fetchTenantInvitations(api.baseUrl, id, origin.credential(), signal),
@@ -103,19 +120,19 @@ function MembersContent() {
   )
   const { key, session } = origin
   useEffect(() => {
-    if (canManage) return
+    if (canManageMembers) return
     const queryKey = key(['tenant-members', 'invitations'])
     void session.client
       .cancelQueries({ queryKey })
       .then(() => session.client.removeQueries({ queryKey }))
-  }, [canManage, key, session])
+  }, [canManageMembers, key, session])
   const afterWrite = async () => {
     if (!origin.isCurrent()) return
     await origin.invalidate([['tenant-members']])
     if (origin.isCurrent()) notifications.publish('Membership updated.')
   }
   const submit = () => {
-    if (!canManage || !healthy || !inviteHealthy) return
+    if (!canManageMembers || !healthy || !inviteHealthy) return
     const command = { email: email.trim(), role }
     void mutation
       .run(
@@ -138,7 +155,12 @@ function MembersContent() {
       .catch(() => {})
   }
   const changeMember = (member: TenantMember, next: TenantRole | 'remove') => {
-    if (!canManage || !healthy || (!owner && (member.role === 'Owner' || next === 'Owner'))) return
+    if (
+      !canManageMembers ||
+      !healthy ||
+      (!canManageOwners && (member.role === 'Owner' || next === 'Owner'))
+    )
+      return
     void mutation
       .run(
         async (signal) => {
@@ -171,9 +193,9 @@ function MembersContent() {
     action: 'resend' | 'revoke' | TenantRole,
   ) => {
     if (
-      !canManage ||
+      !canManageMembers ||
       !inviteHealthy ||
-      (!owner && (invitation.role === 'Owner' || action === 'Owner'))
+      (!canManageOwners && (invitation.role === 'Owner' || action === 'Owner'))
     )
       return
     const command = {
@@ -242,12 +264,12 @@ function MembersContent() {
                 const lastOwner =
                   member.role === 'Owner' &&
                   rows.filter((item) => item.role === 'Owner').length === 1
-                return canManage && (owner || member.role !== 'Owner') ? (
+                return canManageMembers && (canManageOwners || member.role !== 'Owner') ? (
                   <div className="row-actions">
                     <RoleActions
                       key={`${member.id}:${member.role}`}
                       current={member.role}
-                      owner={owner}
+                      canManageOwners={canManageOwners}
                       label={`Role for ${member.email}`}
                       disabled={mutation.busy || !healthy || lastOwner}
                       save={(next) => changeMember(member, next)}
@@ -269,7 +291,7 @@ function MembersContent() {
           ]}
         />
       )}
-      {canManage && (
+      {canManageMembers && (
         <>
           <h2>Invite member</h2>
           <form
@@ -295,7 +317,7 @@ function MembersContent() {
                 disabled={mutation.busy}
               >
                 {roles
-                  .filter((item) => owner || item !== 'Owner')
+                  .filter((item) => canManageOwners || item !== 'Owner')
                   .map((item) => (
                     <option key={item}>{item}</option>
                   ))}
@@ -346,7 +368,8 @@ function MembersContent() {
                 id: 'actions',
                 label: 'Actions',
                 render: (invitation) =>
-                  invitation.status === 'Pending' && (owner || invitation.role !== 'Owner') ? (
+                  invitation.status === 'Pending' &&
+                  (canManageOwners || invitation.role !== 'Owner') ? (
                     <div className="row-actions">
                       <Button
                         disabled={mutation.busy || !inviteHealthy}
@@ -363,7 +386,7 @@ function MembersContent() {
                       <RoleActions
                         key={`${invitation.id}:${invitation.revision}:${invitation.role}`}
                         current={invitation.role}
-                        owner={owner}
+                        canManageOwners={canManageOwners}
                         label={`Invitation role for ${invitation.email}`}
                         disabled={mutation.busy || !inviteHealthy}
                         save={(next) => changeInvitation(invitation, next)}
