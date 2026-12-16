@@ -68,7 +68,7 @@ internal static class PrivateAccessGrantAudit
 
     private static AuditSubject[] Subjects(PrivateAccessGrant grant, RegisteredResource? resource) =>
     [
-        new(grant.ResourceType, grant.ResourceId, resource?.DisplayName ?? grant.ResourceId, resource?.ResourceGroupId),
-        new(Namespace, grant.Id, grant.EndpointId, resource?.ResourceGroupId),
+        new(grant.ResourceType, grant.ResourceId, resource?.DisplayName ?? grant.ResourceId, grant.ResourceGroupId),
+        new(Namespace, grant.Id, grant.EndpointId, grant.ResourceGroupId),
     ];
 }

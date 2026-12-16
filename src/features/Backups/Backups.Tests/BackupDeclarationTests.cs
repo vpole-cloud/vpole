@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Application.Declarations;
 using Pole.Features.Backups.Contracts;
+using Pole.Features.Backups.Application.Providers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Xunit;
@@ -34,6 +37,37 @@ public class BackupDeclarationTests
         null!,
         null!,
         null!);
+
+    [Fact]
+    public void Startup_rejects_a_backup_source_type_without_a_named_resource_group_locator()
+    {
+        var services = ProviderServices([]);
+
+        var failure = Assert.Throws<InvalidOperationException>(services.ValidateBackupProviders);
+
+        Assert.Contains("example/other", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Startup_accepts_a_backup_source_type_with_a_named_resource_group_locator()
+    {
+        var services = ProviderServices([
+            new ResourceGroupLocatorRegistration(
+                typeof(SampleProvider),
+                new ResourceNotFoundProblem("example.not-found", "Not found", "id"),
+                (_, _, _, _) => Task.FromResult<string?>(null),
+                new NamedResourceType("example/other", "example/read", "example/write")),
+        ]);
+
+        services.ValidateBackupProviders();
+    }
+
+    private static ServiceProvider ProviderServices(ResourceGroupLocatorRegistration[] locators) =>
+        new ServiceCollection()
+            .AddSingleton<IBackupProvider>(new SampleProvider())
+            .AddSingleton<BackupProviderCatalog>()
+            .AddSingleton(new ResourceGroupLocators(locators))
+            .BuildServiceProvider();
 
     [Fact]
     public void Destination_prepares_registered_consumer_before_configuring_its_secret_grant()

@@ -11,7 +11,10 @@ public enum TenantScopedOperationKind
     /// <summary>Reads or changes an object of the tenant itself, which no resource group contains.</summary>
     TenantObject,
 
-    /// <summary>Combines data from every group of the tenant, so only a tenant-wide role may see it.</summary>
+    /// <summary>
+    ///     Combines data from every group of the tenant, or administers access across them, so only a tenant-wide role
+    ///     may use it.
+    /// </summary>
     TenantWideView,
 }
 

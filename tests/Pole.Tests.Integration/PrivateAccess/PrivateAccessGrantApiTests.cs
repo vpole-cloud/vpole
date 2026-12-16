@@ -189,7 +189,7 @@ public sealed class PrivateAccessGrantApiTests(
     }
 
     [Fact]
-    public async Task Revoke_records_once_and_names_an_unregistered_resource_by_its_id()
+    public async Task Revoke_records_once_and_names_an_unregistered_resource_by_its_id_in_the_grant_group()
     {
         var grant = Grant(Data.TenantId, "someone-else");
         await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertOneAsync(grant);
@@ -206,8 +206,8 @@ public sealed class PrivateAccessGrantApiTests(
         Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, null),
-                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", null),
+                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, grant.ResourceGroupId),
+                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", grant.ResourceGroupId),
             ],
             record.Subjects);
         Assert.Equal(
