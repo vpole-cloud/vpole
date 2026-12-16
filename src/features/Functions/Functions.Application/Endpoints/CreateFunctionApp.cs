@@ -78,7 +78,7 @@ public sealed record CreateFunctionAppRequest(
     CurrentUser User
 ) : IMediatorRequest<CreateFunctionAppOutcome>, ITenantResourceGroupTarget
 {
-    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
 }
 
 public sealed record CreateFunctionAppRequestBody(

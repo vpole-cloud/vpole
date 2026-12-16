@@ -375,7 +375,7 @@ public sealed record CreateSeaweedFSServiceRequest(
     CurrentUser User
 ) : IMediatorRequest<CreateSeaweedFSServiceOutcome>, ITenantResourceGroupTarget, ITenantMultiResourceOperation
 {
-    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
 
     /// <summary>Existing metadata Postgres claims a database and login on that cluster, which writes the cluster.</summary>
     IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>

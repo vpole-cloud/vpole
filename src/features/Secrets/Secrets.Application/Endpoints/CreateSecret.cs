@@ -40,7 +40,7 @@ public sealed record CreateSecretRequest(
     CurrentUser User
 ) : IMediatorRequest<CreateSecretOutcome>, ITenantResourceGroupTarget
 {
-    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
 }
 
 public sealed class CreateSecretValidator : AbstractValidator<CreateSecretRequest>

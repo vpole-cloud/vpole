@@ -50,7 +50,7 @@ public sealed record CreateBackupDestinationRequest(
     CurrentUser User
 ) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantResourceGroupTarget, ITenantMultiResourceOperation
 {
-    string ITenantResourceGroupTarget.ResourceGroupId => Body?.ResourceGroupId ?? "";
+    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
 
     /// <summary>The destination is granted the credential Secret's keys, which writes that Secret.</summary>
     IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
