@@ -353,7 +353,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         new { expectedRevision = current.GetProperty("revision").GetInt64() },
         ct);
 
-    private async Task SyncLifecycleAsync(string source, CancellationToken ct) => await JsonAsync(
+    private async Task<JsonElement> SyncLifecycleAsync(string source, CancellationToken ct) => await JsonAsync(
         HttpMethod.Post,
         $"{Root}/{source}/sync",
         new { expectedRevision = await RevisionOfAsync(source, ct), idempotencyKey = Guid.NewGuid() },

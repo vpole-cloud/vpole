@@ -27,6 +27,7 @@ using Pole.Features.SourceBuilds.Application;
 using Pole.Features.WebServices.Application;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Events;
+using Pole.Hosting;
 using Pole.Observability;
 using Pole.Platform.Hosting;
 using Pole.Server.Extensions;
@@ -56,8 +57,9 @@ Assembly[] assemblies = [.. PolePlatform.ApplicationAssemblies, .. serviceAssemb
 
 builder.ConfigurePrivateAccessListener();
 builder.AddServiceDefaults();
-builder.AddMongoDBClient("pole-database");
-builder.AddFunctionOrleansHosting();
+var runtimeProfile = configuration.GetPoleRuntimeProfile();
+builder.AddPolePersistence(runtimeProfile);
+builder.AddFunctionOrleansHosting(runtimeProfile);
 builder.AddSecurity();
 
 builder.Services
@@ -77,7 +79,7 @@ builder.Services
     .AddResourceConnectionsFeature()
     .AddPostgresFeature(configuration)
     .AddServiceMigrations()
-    .AddHangfireWithMongo(configuration)
+    .AddPoleScheduling(configuration, runtimeProfile)
     .AddOpenApi();
 builder.Services.AddCors(options =>
 {

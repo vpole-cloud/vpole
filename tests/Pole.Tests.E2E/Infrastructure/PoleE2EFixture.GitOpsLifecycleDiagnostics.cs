@@ -10,7 +10,8 @@ public sealed partial class PoleE2EFixture
         string run,
         CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         var scope = new BsonDocument
         {
             { "TenantId", Alpha.DefaultTenantId }, { "SourceId", source }, { "RunId", run },

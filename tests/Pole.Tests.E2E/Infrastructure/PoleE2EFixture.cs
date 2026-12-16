@@ -74,6 +74,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         _kubernetesNamespacePrefix = $"pole-{Identity.WorktreeId}";
     }
 
+    private readonly string _databaseProfile = ResolveDatabaseProfile();
+    private string? _embeddedDatabasePath;
+
     public string GitHubWebhookSecret { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     public E2eApiClient Api { get; private set; } = null!;
@@ -180,6 +183,10 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         }
 
         await StopLifecycleEvidenceAsync();
+        await AttemptAsync(
+            "verify and remove owned Embedded database",
+            "fixture.e2e.cleanup.embedded-database",
+            CaptureAndRemoveEmbeddedDatabaseAsync);
 
         using var gitOpsCleanupTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         using var gitOpsTiming = _timings.Measure("fixture.e2e.cleanup.gitops");
@@ -251,6 +258,16 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         using var credentialsTiming = _timings.Measure("fixture.e2e.credentials.prepare");
         _scratchDirectory = Path.Combine(Path.GetTempPath(), "pole-e2e", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_scratchDirectory);
+        if (_databaseProfile == "Embedded")
+        {
+            var databaseDirectory = Path.Combine(RepositoryPaths.FindRoot(),
+                "bin", "issue-101-e2e-parity", "databases", Identity.RunId);
+            Directory.CreateDirectory(databaseDirectory);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(databaseDirectory,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            _embeddedDatabasePath = Path.Combine(databaseDirectory, "pole.sqlite");
+        }
         var privateKeyPath = Path.Combine(_scratchDirectory, "github-app-private-key.pem");
         using (var rsa = RSA.Create(2048))
         {
@@ -290,6 +307,11 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             _shutdown.Token);
 
         var api = appHost.CreateResourceBuilder<ProjectResource>("pole-server");
+        appHost.CreateResourceBuilder<ContainerResource>("pole-rabbitmq")
+            .WithEnvironment("RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS", "+S 2:2");
+        appHost.CreateResourceBuilder<ContainerResource>("pole-keycloak")
+            .WithEnvironment("JAVA_OPTS_APPEND", "-XX:ActiveProcessorCount=2")
+            .WithEnvironment("JAVA_OPTS_KC_HEAP", "-Xms64m -Xmx512m");
         var frontend = appHost.CreateResourceBuilder<ViteAppResource>("frontend");
         var harborAdminPassword = appHost.AddParameter("e2e-harbor-admin-password", secret: true);
         ConfigureLabServices(api, harborAdminPassword);
@@ -350,10 +372,10 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             }
 
             var starting = StartApplicationAsync();
-            var mongoExited = _application.ResourceNotifications.WaitForResourceAsync(
-                "pole-mongo",
-                KnownResourceStates.TerminalStates,
-                mongoWatch.Token);
+            var mongoExited = _databaseProfile == "MongoDB"
+                ? _application.ResourceNotifications.WaitForResourceAsync(
+                    "pole-mongo", KnownResourceStates.TerminalStates, mongoWatch.Token)
+                : Task.Delay(Timeout.InfiniteTimeSpan, mongoWatch.Token);
             var serverReady = WaitForServerAsync();
             try
             {
@@ -377,7 +399,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
                 throw new InvalidOperationException(
                     $"Aspire startup failed. {DescribeStartupStates(startupResourceNames)} " +
-                    await GetMongoStartupErrorsAsync(),
+                    (_databaseProfile == "MongoDB" ? await GetMongoStartupErrorsAsync() : "Embedded profile."),
                     exception);
             }
             finally
@@ -513,6 +535,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     public async Task<Uri> StartRealtimeReplicaAsync(CancellationToken cancellationToken)
     {
+        if (_databaseProfile == "Embedded")
+            throw new InvalidOperationException(
+                "The two-process realtime scenario requires MongoDB; Embedded permits exactly one owning Pole process.");
         var application
             = _application ?? throw new InvalidOperationException("The E2E application is not initialized.");
         foreach (var reservation in _realtimeReplicaPortReservations)
@@ -1632,7 +1657,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         await portForward.DisposeAsync();
     }
 
-    private static string[] CreateAppHostArguments(
+    private string[] CreateAppHostArguments(
         string privateKeyPath,
         string envelopeEncryptionKeyPath,
         string githubClientId,
@@ -1647,6 +1672,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     {
         var arguments = new List<string>
         {
+            $"Pole:Profile={_databaseProfile}",
             "E2E:Enabled=true",
             "Realtime:Enabled=true",
             "LocalSourceBuilds:Enabled=false",
@@ -1672,8 +1698,17 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             $"E2E:WorkspaceRoot={Path.Combine(scratchDirectory, "source-workspace")}",
         };
 
+        if (_embeddedDatabasePath is not null)
+            arguments.Add($"Database:FilePath={_embeddedDatabasePath}");
         return arguments.ToArray();
     }
+
+    private static string ResolveDatabaseProfile() => Environment.GetEnvironmentVariable("POLE_E2E_PROFILE") switch
+    {
+        null or "" or "MongoDB" => "MongoDB",
+        "Embedded" => "Embedded",
+        _ => throw new InvalidOperationException("POLE_E2E_PROFILE must be MongoDB or Embedded."),
+    };
 
     private static string SanitizeDiagnosticLine(string line) => Regex.Replace(
         Regex.Replace(

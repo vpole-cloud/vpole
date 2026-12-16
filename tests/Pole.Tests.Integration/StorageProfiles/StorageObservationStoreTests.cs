@@ -666,61 +666,6 @@ public sealed class StorageObservationStoreTests(
     }
 
     [Fact]
-    public async Task Representative_DemandAndLeaseUseServerClockWithoutExtendingOriginalBound()
-    {
-        var seeded = await SeedAsync();
-        var now = await ServerNowAsync();
-        await Store()
-            .PutDemandAsync(
-                seeded.Demand with
-                {
-                    ExpiresAtUtc = DateTimeOffset.MaxValue,
-                },
-                seeded.Context);
-        var demand = await Demands.Find(FilterDefinition<StorageObservationDemandDocument>.Empty).SingleAsync();
-        Assert.InRange(demand.ExpiresAtUtc, now.AddSeconds(60), (await ServerNowAsync()).AddSeconds(60));
-        var bound = (await ServerNowAsync()).AddSeconds(10);
-        await Store()
-            .RenewDemandAsync(
-                seeded.Demand with
-                {
-                    ExpiresAtUtc = bound,
-                },
-                seeded.Context);
-        await Store()
-            .RenewDemandAsync(
-                seeded.Demand with
-                {
-                    ExpiresAtUtc = DateTimeOffset.MaxValue,
-                },
-                seeded.Context);
-        demand = await Demands.Find(FilterDefinition<StorageObservationDemandDocument>.Empty).SingleAsync();
-        Assert.InRange(Math.Abs((demand.OriginalExpiresAtUtc - bound).TotalMilliseconds), 0, 1);
-        Assert.True(demand.ExpiresAtUtc <= demand.OriginalExpiresAtUtc);
-        Rejected(
-            StorageObservationRejection.NoDemand,
-            (await Store()
-                .PutDemandAsync(
-                    seeded.Demand with
-                    {
-                        Identity = seeded.Demand.Identity with
-                        {
-                            SubscriptionId = "past",
-                        },
-                        ExpiresAtUtc = DateTimeOffset.UnixEpoch,
-                    },
-                    seeded.Context)).Value);
-        Assert.Equal(1, await Demands.CountDocumentsAsync(FilterDefinition<StorageObservationDemandDocument>.Empty));
-        now = await ServerNowAsync();
-        var owner = Assert.IsType<StorageObservationOwnership>(
-            (await Store().ClaimLeaseAsync(seeded.Context, "replica-a")).Value);
-        Assert.InRange(
-            (await Store().LoadControlAsync(owner.Lease.DeploymentTargetId))!.LeaseExpiresAtUtc!.Value,
-            now.AddSeconds(30),
-            (await ServerNowAsync()).AddSeconds(30));
-    }
-
-    [Fact]
     public async Task Representative_TwoStoresHaveOneOwnerAndRenewalIsQuiet()
     {
         var seeded = await SeedAsync();

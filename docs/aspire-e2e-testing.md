@@ -1,8 +1,9 @@
 # Aspire E2E testing
 
-`tests/Pole.Tests.E2E` starts an isolated Aspire graph with disposable MongoDB, Keycloak, and
-RabbitMQ containers; real Pole API/frontend processes; and a local GitHub protocol stub. It uses
-the reusable Kubernetes lab for deployment targets, Harbor, and BuildKit.
+`tests/Pole.Tests.E2E` starts real Pole API and frontend processes, disposable Keycloak, Redis and
+RabbitMQ containers, and a local GitHub protocol stub. By default it starts a disposable MongoDB
+replica set. The Embedded profile runs the API on a private Skrynia file. Both profiles use the
+reusable Kubernetes lab for deployment targets, Harbor and BuildKit.
 
 Fixture API requests renew registered users' bearer tokens before expiry, including after host
 suspension. Renewal uses the same Keycloak account and rejects a changed subject or stale token.
@@ -147,9 +148,11 @@ the manual build tests' `main` identity; its SHA also differs from the GitOps ma
 
 The scenario verifies connection environment values and custom ingress rules, repairs
 WebService/Redis/PostgreSQL drift at the same manifest SHA, then removes the accepted hostname
-attachment through the Mongo fixture and checks a `HostnameBinding` update restores it. The final
-Sync reports nineteen no-op operations, preserves business revisions and the delivered digest, and
-creates no additional build job. Native ingress-rule assertions do not prove routed HTTP, public
+attachment through the selected database fixture and checks a `HostnameBinding` update restores it.
+It looks up completed runs in the source's history by commit and generation, including after a
+later poll has changed the current status. The final Sync uses the generation returned by the API.
+That run must report nineteen no-op operations, preserve business revisions and the delivered
+digest, and create no additional build job. Native ingress-rule assertions do not prove routed HTTP, public
 DNS or TLS. Separate routing checks must supply that evidence.
 
 Repository `9004` isolates the lifecycle API journey from active mixed-repository polling. It uses
@@ -229,6 +232,26 @@ installation is required. The fixture discovers `.tmp/kubernetes-lab/state.json`
 `default` target and pinned `buildctl`, and starts a pinned Playwright browser in a disposable
 container. The environment variables `POLE_K8S_LAB_STATE` and `POLE_K8S_LAB_TARGET` remain optional
 overrides.
+
+To compare storage profiles, build once, then run the complete project twice in sequence from the
+repository root. Use a worktree on a [supported local filesystem](embedded-profile.md). Each run
+creates fresh tenants and resources.
+
+```bash
+dotnet build tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj
+POLE_E2E_PROFILE=MongoDB dotnet test tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj \
+  --no-build --no-restore --results-directory bin/e2e/mongo --logger 'trx;LogFileName=all.trx'
+POLE_E2E_PROFILE=Embedded dotnet test tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj \
+  --no-build --no-restore --results-directory bin/e2e/embedded --logger 'trx;LogFileName=all.trx'
+```
+
+The selector applies to the shared Aspire graph. Standalone cases in the test project retain their
+own fixtures. For GitOps checks that inspect or inject database state directly, the Embedded
+fixture stops the API, obtains exclusive access to its file, releases it and restarts the API.
+User-facing operations still go through the running server. The realtime cookie-sharing scenario
+requires two simultaneous Pole.Server processes. The Embedded fixture reports this topology
+conflict when the scenario requests its second process. Keep its outcome visible when comparing
+the full test inventories.
 
 The fixture creates a unique Keycloak bootstrap user, test users, a direct-grant client, temporary
 RSA material, and a dynamic frontend origin. It removes those resources and disposes the AppHost

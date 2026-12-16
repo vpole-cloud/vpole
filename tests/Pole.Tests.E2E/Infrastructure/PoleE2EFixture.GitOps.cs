@@ -10,10 +10,8 @@ public sealed partial class PoleE2EFixture
     // Fault injection belongs only to the disposable test database, never a production endpoint.
     public async Task InjectResourceGroupDriftAsync(string resourceId, CancellationToken ct)
     {
-        var app = _application ?? throw new InvalidOperationException("The E2E graph is not initialized.");
-        var connection = await app.GetConnectionStringAsync("pole-database", ct);
-        var client = new MongoClient(connection);
-        var groups = client.GetDatabase("pole-database").GetCollection<BsonDocument>("ResourceGroups");
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var groups = databaseLease.Database.GetCollection<BsonDocument>("ResourceGroups");
         var result = await groups.UpdateOneAsync(
             new BsonDocument
             {

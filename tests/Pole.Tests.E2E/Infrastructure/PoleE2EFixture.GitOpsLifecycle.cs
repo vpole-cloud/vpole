@@ -18,12 +18,20 @@ public sealed partial class PoleE2EFixture
         CancellationToken ct)
     {
         var namespaces = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var kind in new[] { "WebService", "RedisService", "PostgresCluster", "FunctionApp" })
+        List<BsonDocument> credentials;
+        await using (var databaseLease = await LeaseGitOpsDatabaseAsync(ct))
         {
-            var placement = await GitOpsPlacementAsync(ids[kind], ct);
-            var ns = await GitOpsNamespaceAsync(placement, ct);
-            VerifyOwnedNamespace(await _kubernetes.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
-            namespaces.Add(ns);
+            foreach (var kind in new[] { "WebService", "RedisService", "PostgresCluster", "FunctionApp" })
+                namespaces.Add((await ReadGitOpsNativePlacementAsync(ids[kind], ct)).Namespace);
+            credentials = await databaseLease.Database
+                .GetCollection<BsonDocument>("Secrets")
+                .Find(
+                    new BsonDocument
+                    {
+                        { "TenantId", Alpha.DefaultTenantId }, { "Management.ResourceId", ids["PostgresCluster"] },
+                    })
+                .Project(new BsonDocument("_id", 1))
+                .ToListAsync(ct);
         }
 
         var claims = 0;
@@ -31,6 +39,7 @@ public sealed partial class PoleE2EFixture
         var policies = 0;
         foreach (var ns in namespaces)
         {
+            VerifyOwnedNamespace(await _kubernetes.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
             claims += (await _kubernetes.CoreV1.ListNamespacedPersistentVolumeClaimAsync(ns, cancellationToken: ct))
                 .Items.Count;
             ingresses += (await _kubernetes.NetworkingV1.ListNamespacedIngressAsync(ns, cancellationToken: ct)).Items
@@ -42,15 +51,6 @@ public sealed partial class PoleE2EFixture
         Assert.True(claims >= 2, "The cleanup scenario requires real PostgreSQL and Redis persistent claims.");
         Assert.True(ingresses > 0, "The cleanup scenario requires a live ingress.");
         Assert.True(policies > 0, "The cleanup scenario requires live network policies.");
-        var database = await GitOpsDatabaseAsync(ct);
-        var credentials = await database.GetCollection<BsonDocument>("Secrets")
-            .Find(
-                new BsonDocument
-                {
-                    { "TenantId", Alpha.DefaultTenantId }, { "Management.ResourceId", ids["PostgresCluster"] },
-                })
-            .Project(new BsonDocument("_id", 1))
-            .ToListAsync(ct);
         Assert.Single(credentials);
         return new GitOpsCleanupSnapshot(
             namespaces.Order(StringComparer.Ordinal).ToArray(),
@@ -71,7 +71,8 @@ public sealed partial class PoleE2EFixture
 
         // Namespace absence includes pods, persistent claims, native credentials, ingress and network policies.
         // This checks the isolated native resources; it makes no claim about public DNS or TLS.
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         var deployments = new BsonDocument
         {
             { "TenantId", ObjectId.Parse(Alpha.DefaultTenantId) },

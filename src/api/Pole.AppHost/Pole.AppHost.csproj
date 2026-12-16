@@ -12,6 +12,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="../Hosting/PoleRuntimeProfile.cs" Link="Hosting/PoleRuntimeProfile.cs"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <InternalsVisibleTo Include="Pole.Tests.E2E"/>
         <ProjectReference Include="..\..\examples\Blog\Blog.csproj"/>
         <ProjectReference Include="..\Pole.Server\Pole.Server.csproj"/>

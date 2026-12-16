@@ -1,0 +1,28 @@
+{
+  "skrynia": {
+    "id": "Skrynia",
+    "version": "1.0.0-dev.driver313.20261115.16",
+    "sha256": "561c74a72a8ba3e28c96f013ba196f76fddefb37b6c3ebd3745d2eef3cb0d7dd",
+    "runtimeDllSha256": "1ea12aa6e3d60c2b65de061a2b702219ec3147e33602ae726458da01464c9ed0",
+    "upstream": "https://github.com/lsbV/Skrynia",
+    "baseCommit": "bccd243c0053125d686fd7592f9640917dc227f0",
+    "qualificationSource": {
+      "packedArchiveSha256": "c14c7e1e46fab1605fd99969beb8b4e9c49f4afafffbb1060ac7f0050c80b677",
+      "reviewedArchiveSha256": "772ce39637127212a964a4249d62cb71d36ee92c2071e41b6a6d28d1f37fd0a4",
+      "reviewedDifference": [
+        "docs/driver-compatibility.md"
+      ]
+    },
+    "license": "Apache-2.0",
+    "fileFormat": 10
+  },
+  "pcre": {
+    "id": "PCRE.NET",
+    "version": "1.6.1",
+    "sha256": "6f2e81cf0ff7e477f5335be4ca31bff89754cce96512d8841e4d6c3813e288b2",
+    "upstream": "https://github.com/ltrzesniewski/pcre-net",
+    "commit": "db06ae1c6d63eb52ae598dea107b44aa694afa5a",
+    "source": "https://api.nuget.org/v3-flatcontainer/pcre.net/1.6.1/pcre.net.1.6.1.nupkg",
+    "license": "BSD-3-Clause"
+  }
+}

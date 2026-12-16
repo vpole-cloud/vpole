@@ -10,9 +10,9 @@ public sealed partial class PoleE2EFixture
 {
     public async Task AssertGitOpsAwaitingArtifactIsInertAsync(string webServiceId, CancellationToken ct)
     {
-        var placement = await GitOpsPlacementAsync(webServiceId, ct);
-        var ns = await GitOpsNamespaceAsync(placement, ct);
-        var selector = $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}";
+        var placement = await ReadGitOpsNativePlacementAsync(webServiceId, ct);
+        var ns = placement.Namespace;
+        var selector = $"pole.io/resource-deployment-id={placement.DeploymentId}";
         Assert.Empty(
             (await _kubernetes.AppsV1.ListNamespacedDeploymentAsync(ns, labelSelector: selector, cancellationToken: ct))
             .Items);
@@ -28,7 +28,8 @@ public sealed partial class PoleE2EFixture
 
     public async Task RemoveGitOpsHostnameAttachmentAsync(string bindingId, CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         using var session = await database.Client.StartSessionAsync(cancellationToken: ct);
         await session.WithTransactionAsync(
             async (transaction, token) =>
@@ -67,21 +68,27 @@ public sealed partial class PoleE2EFixture
         string digest,
         CancellationToken ct)
     {
-        var placement = await GitOpsPlacementAsync(ids["WebService"], ct);
-        var ns = await GitOpsNamespaceAsync(placement, ct);
-        var redisPlacement = await GitOpsPlacementAsync(ids["RedisService"], ct);
-        var redisNamespace = await GitOpsNamespaceAsync(redisPlacement, ct);
-        var database = await GitOpsDatabaseAsync(ct);
-        var binding = await database.GetCollection<BsonDocument>("HostnameBindings")
-            .Find(
-                new BsonDocument
-                {
-                    { "_id", ObjectId.Parse(ids["HostnameBinding"]) },
-                    { "TenantId", ObjectId.Parse(Alpha.DefaultTenantId) },
-                })
-            .SingleAsync(ct);
-        var hostname = binding["Hostname"].AsString;
-        var selector = $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}";
+        GitOpsNativePlacement web;
+        GitOpsNativePlacement redis;
+        string hostname;
+        await using (var databaseLease = await LeaseGitOpsDatabaseAsync(ct))
+        {
+            web = await ReadGitOpsNativePlacementAsync(ids["WebService"], ct);
+            redis = await ReadGitOpsNativePlacementAsync(ids["RedisService"], ct);
+            var binding = await databaseLease.Database
+                .GetCollection<BsonDocument>("HostnameBindings")
+                .Find(
+                    new BsonDocument
+                    {
+                        { "_id", ObjectId.Parse(ids["HostnameBinding"]) },
+                        { "TenantId", ObjectId.Parse(Alpha.DefaultTenantId) },
+                    })
+                .SingleAsync(ct);
+            hostname = binding["Hostname"].AsString;
+        }
+
+        var ns = web.Namespace;
+        var selector = $"pole.io/resource-deployment-id={web.DeploymentId}";
         await TestWait.UntilAsync(
             async token =>
             {
@@ -99,7 +106,7 @@ public sealed partial class PoleE2EFixture
                 Assert.Contains(
                     container.Env,
                     item => item.Name == "CACHE_HOST" &&
-                        item.Value == $"mixed-redis-svc.{redisNamespace}.svc.cluster.local");
+                        item.Value == $"mixed-redis-svc.{redis.Namespace}.svc.cluster.local");
                 Assert.Contains(container.Env, item => item.Name == "CACHE_PORT" && item.Value == "6379");
                 var ingresses = await _kubernetes.NetworkingV1.ListNamespacedIngressAsync(
                     ns,

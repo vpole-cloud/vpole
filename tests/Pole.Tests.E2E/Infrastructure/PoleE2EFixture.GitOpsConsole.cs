@@ -9,7 +9,8 @@ public sealed partial class PoleE2EFixture
     {
         // Only the disposable tenant-owned owner document changes. Source/inventory stamps stay untouched,
         // so the browser must send confirmation and observe the server's dependency-version rejection.
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         var result = await database.GetCollection<BsonDocument>("Secrets")
             .UpdateOneAsync(
                 new BsonDocument { { "_id", secretId }, { "TenantId", Alpha.DefaultTenantId } },

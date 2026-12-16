@@ -31,7 +31,8 @@ public sealed partial class PoleE2EFixture
     // These mutations target this fixture's disposable Mongo database and the authenticated test tenant.
     public async Task InjectMixedGitOpsDriftAsync(IReadOnlyDictionary<string, string> ids, CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         using var session = await database.Client.StartSessionAsync(cancellationToken: ct);
         await session.WithTransactionAsync(
             async (transaction, token) =>
@@ -79,7 +80,8 @@ public sealed partial class PoleE2EFixture
         IReadOnlyDictionary<string, string> ids,
         CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         var versions = new List<string>();
         foreach (var (kind, collection, field) in new[]
                  {
@@ -108,7 +110,8 @@ public sealed partial class PoleE2EFixture
         IReadOnlyDictionary<string, string> ids,
         CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         foreach (var (kind, collection) in new[]
                  {
                      ("WebService", "WebServices"),
@@ -134,13 +137,21 @@ public sealed partial class PoleE2EFixture
         }
     }
 
+    public async Task<GitOpsNativePlacement> ReadGitOpsNativePlacementAsync(string resourceId, CancellationToken ct)
+    {
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var placement = await GitOpsPlacementAsync(resourceId, ct);
+        var ns = await GitOpsNamespaceAsync(placement, ct);
+        return new GitOpsNativePlacement(placement["_id"].AsObjectId.ToString(), ns);
+    }
+
     public async Task VerifyGitOpsPostgresBootstrapAsync(
         string clusterId,
         string expectedPassword,
+        GitOpsNativePlacement placement,
         CancellationToken ct)
     {
-        var placement = await GitOpsPlacementAsync(clusterId, ct);
-        var ns = await GitOpsNamespaceAsync(placement, ct);
+        var ns = placement.Namespace;
         VerifyOwnedNamespace(await _kubernetes.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct));
         var name = $"pg-{clusterId}";
         string? secretName = null;
@@ -165,7 +176,7 @@ public sealed partial class PoleE2EFixture
                         return false;
                     var pods = await _kubernetes.CoreV1.ListNamespacedPodAsync(
                         ns,
-                        labelSelector: $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}",
+                        labelSelector: $"pole.io/resource-deployment-id={placement.DeploymentId}",
                         cancellationToken: phase);
                     var pod = pods.Items.SingleOrDefault(item => item.Metadata.Name == primary.GetString());
                     if (pod?.Status?.Phase != "Running" || string.IsNullOrWhiteSpace(pod.Status.PodIP))
@@ -251,16 +262,10 @@ public sealed partial class PoleE2EFixture
         }
     }
 
-    private async Task<IMongoDatabase> GitOpsDatabaseAsync(CancellationToken ct)
-    {
-        var app = _application ?? throw new InvalidOperationException("The E2E graph is not initialized.");
-        var connection = await app.GetConnectionStringAsync("pole-database", ct);
-        return new MongoClient(connection).GetDatabase("pole-database");
-    }
-
     private async Task<BsonDocument> GitOpsPlacementAsync(string resourceId, CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         var filter = new BsonDocument
         {
             { "ResourceId", ObjectId.Parse(resourceId) },
@@ -271,7 +276,8 @@ public sealed partial class PoleE2EFixture
 
     private async Task<string> GitOpsNamespaceAsync(BsonDocument placement, CancellationToken ct)
     {
-        var database = await GitOpsDatabaseAsync(ct);
+        await using var databaseLease = await LeaseGitOpsDatabaseAsync(ct);
+        var database = databaseLease.Database;
         var filter = new BsonDocument
         {
             { "_id", placement["RuntimeCellId"] },
@@ -343,3 +349,8 @@ public sealed partial class PoleE2EFixture
 
     private enum PostgresLoginResult { Authenticated, PasswordRejected, Unavailable }
 }
+
+public sealed record GitOpsNativePlacement(
+    string DeploymentId,
+    string Namespace
+);

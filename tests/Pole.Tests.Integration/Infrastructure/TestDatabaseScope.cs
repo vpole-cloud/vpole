@@ -8,7 +8,8 @@ namespace Pole.Tests.Integration.Infrastructure;
 
 public sealed class TestDatabaseScope(
     IMongoDatabase database,
-    IntegrationSchemaProfile schemaProfile = IntegrationSchemaProfile.Full
+    IntegrationSchemaProfile schemaProfile = IntegrationSchemaProfile.Full,
+    bool dropDatabaseOnDispose = true
 ) : IAsyncDisposable
 {
     private readonly ServiceProvider _outbox = new ServiceCollection()
@@ -37,6 +38,8 @@ public sealed class TestDatabaseScope(
             return;
         _disposed = true;
         await _outbox.DisposeAsync();
+        if (!dropDatabaseOnDispose)
+            return;
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var timing = new TestTimings(GetType(), fixture: true).Measure("fixture.database.drop");
         await Client.DropDatabaseAsync(Database.DatabaseNamespace.DatabaseName, cleanup.Token);

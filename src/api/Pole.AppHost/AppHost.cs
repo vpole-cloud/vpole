@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Pole.AppHost.MongoDb;
+using Pole.Hosting;
 using Pole.AppHost.Realtime;
 using Projects;
 
@@ -8,42 +9,11 @@ var e2eEnabled = builder.Configuration.GetValue("E2E:Enabled", false);
 var realtimeEnabled = builder.Configuration.GetValue("Realtime:Enabled", false);
 var e2eBuildKitPort = e2eEnabled ? builder.Configuration.GetValue<int?>("E2E:BuildKitPort") : null;
 var e2eKeycloakPort = e2eEnabled ? builder.Configuration.GetValue<int?>("E2E:KeycloakPort") : null;
-var mongoEntrypointPath = Path.Combine(builder.AppHostDirectory, "MongoDb", "mongo-entrypoint.sh");
-var mongoEntrypointScript = File.ReadAllText(mongoEntrypointPath);
-
-var mongoUsername = builder.AddParameter("mongo-username");
-var mongoPassword = builder.AddParameter("mongo-password", secret: true);
-#pragma warning disable ASPIRECERTIFICATES001 // Aspire's documented local TLS opt-out is experimental.
-var mongoServer = builder.AddMongoDB("pole-mongo", userName: mongoUsername, password: mongoPassword)
-    .WithImageTag("7.0")
-    // The local replica-set bootstrap and Mongo Express use plaintext connections.
-    .WithoutHttpsCertificate()
-    // Avoid executing a host bind mount, which rootless SELinux runtimes can deny.
-    .WithEntrypoint("/bin/bash")
-    .WithArgs("-c", mongoEntrypointScript, "mongo-entrypoint")
-    .WithMongoExpress(options =>
-    {
-        if (!e2eEnabled)
-            options.WithLifetime(ContainerLifetime.Persistent);
-    })
-    .WithReplicaSet();
-#pragma warning restore ASPIRECERTIFICATES001
-if (!e2eEnabled)
-    mongoServer.WithEndpoint(
-            "tcp",
-            endpoint =>
-            {
-                endpoint.Port = 27017;
-                endpoint.TargetPort = 27017;
-                endpoint.IsProxied = false;
-            },
-            createIfNotExists: true)
-        .WithDataVolume("pole-mongo-data")
-        .WithLifetime(ContainerLifetime.Persistent);
-else
-    mongoServer.WithLifetime(ContainerLifetime.Session);
-
-var mongoReplicaSet = builder.AddMongoReplicaSet("pole-database", mongoServer.Resource);
+var profile = builder.Configuration.GetPoleRuntimeProfile();
+var embeddedDatabasePath = profile == PoleRuntimeProfile.Embedded
+    ? builder.Configuration.GetEmbeddedDatabasePath()
+    : null;
+var mongo = profile == PoleRuntimeProfile.MongoDB ? builder.AddPoleMongoResources(e2eEnabled) : null;
 
 var keycloakUsername = builder.AddParameter("keycloak-username");
 var keycloakPassword = builder.AddParameter("keycloak-password", secret: true);
@@ -51,6 +21,14 @@ var keycloak = builder.AddKeycloak("pole-keycloak", e2eEnabled ? null : 8080, ke
     .WithRealmImport("../../../infrastructure/keycloak/realms/pole.control-plane.realm.json")
     .WithEnvironment("KC_HTTP_MANAGEMENT_SCHEME", "http")
     .WithEndpoint("management", endpoint => endpoint.UriScheme = "http");
+// Aspire's certificate hook also changes management to HTTPS at startup. Keep its
+// health-check URI aligned with KC_HTTP_MANAGEMENT_SCHEME after that SDK hook.
+#pragma warning disable ASPIRECERTIFICATES001 // Preserve HTTP management when the browser endpoint gains TLS.
+keycloak.SubscribeHttpsEndpointsUpdate(_ => keycloak.WithEndpoint(
+    "management",
+    endpoint => endpoint.UriScheme = "http"));
+#pragma warning restore ASPIRECERTIFICATES001
+
 if (!e2eEnabled)
 {
     keycloak.WithDataVolume("pole-keycloak-data").WithLifetime(ContainerLifetime.Persistent);
@@ -99,6 +77,7 @@ var api = builder.AddProject<Pole_Server>("pole-server")
     .WithHttpEndpoint(targetPort: 8081, name: "functions-public")
     .WithHttpEndpoint(targetPort: 8082, name: "functions-internal")
     .WithEnvironment("Functions__Gateway__ControlPort", "5224")
+    .WithEnvironment("Pole__Profile", profile.ToString())
     .WithEnvironment("EnvelopeEncryption__ActiveProviderId", "local-key-file")
     .WithEnvironment("EnvelopeEncryption__LocalKeyFile__ActiveKeyId", envelopeEncryptionActiveKeyId)
     .WithEnvironment("EnvelopeEncryption__LocalKeyFile__ActiveKeyVersion", envelopeEncryptionActiveKeyVersion)
@@ -106,9 +85,12 @@ var api = builder.AddProject<Pole_Server>("pole-server")
     .WithEnvironment("EnvelopeEncryption__LocalKeyFile__Keys__0__Version", envelopeEncryptionActiveKeyVersion)
     .WithEnvironment("EnvelopeEncryption__LocalKeyFile__Keys__0__Path", envelopeEncryptionActiveKeyPath)
     .WithReference(keycloak)
-    .WithReference(mongoServer)
-    .WithReference(mongoReplicaSet)
     .WithReference(rabbitMq);
+if (mongo is not null)
+    api.WithReference(mongo.Server).WithReference(mongo.ReplicaSet);
+if (embeddedDatabasePath is { } filePath)
+    api.WithEnvironment("Database__FilePath", filePath);
+
 if (retainedEnvelopeKeyParametersPresent == retainedEnvelopeKeyParameterNames.Length)
 {
     var retainedKeyId = builder.AddParameter("envelope-encryption-retained-key-id");
@@ -123,7 +105,6 @@ if (e2eEnabled)
     api.WithEndpoint("http", endpoint => endpoint.Port = null)
         .WithEndpoint("functions-public", endpoint => endpoint.Port = null)
         .WithEndpoint("functions-internal", endpoint => endpoint.Port = null)
-        .WaitFor(mongoReplicaSet)
         .WaitFor(rabbitMq);
 else
     api
@@ -132,9 +113,14 @@ else
         .WithEndpoint("functions-public", endpoint => endpoint.IsProxied = false)
         .WithEndpoint("functions-internal", endpoint => endpoint.IsProxied = false)
         .WaitFor(keycloak)
-        .WaitFor(mongoServer)
-        .WaitFor(mongoReplicaSet)
         .WaitFor(rabbitMq);
+
+if (mongo is not null)
+{
+    if (!e2eEnabled)
+        api.WaitFor(mongo.Server);
+    api.WaitFor(mongo.ReplicaSet);
+}
 
 api.WithHttpHealthCheck("/health", endpointName: "http");
 

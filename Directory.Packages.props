@@ -60,5 +60,9 @@
     <PackageVersion Include="Testcontainers" Version="4.16.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="Skrynia" Version="[1.0.0-dev.driver313.20261115.16]" />
+    <!-- The standalone compatibility runner can replay an older, hash-verified package. -->
+    <PackageVersion Update="Skrynia" Condition="'$(SkryniaHarnessPackageVersion)' != ''"
+                    Version="[$(SkryniaHarnessPackageVersion)]" />
   </ItemGroup>
 </Project>

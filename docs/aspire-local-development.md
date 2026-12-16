@@ -14,7 +14,7 @@ Use the Aspire AppHost when a change must be verified against Pole's real local 
 - A Kubernetes context is configured when the workflow exercises reconciliation. The default
   deployment-target bootstrap and the core Aspire E2E resource-group flow both require one.
 
-The AppHost is `src/api/Pole.AppHost/Pole.AppHost.csproj`. It starts MongoDB 7.0 (pinned to match
+The AppHost is `src/api/Pole.AppHost/Pole.AppHost.csproj`. By default it starts MongoDB 7.0 (pinned to match
 the integration-test fixture), Keycloak, RabbitMQ, the Pole API, and the Vite frontend. The sample
 `blog` project requires an explicit start.
 
@@ -34,7 +34,9 @@ Source builds add two optional, explicit-start resources:
 
 They are excluded from the default graph because Harbor requires at least 4 GB of memory and several containers. See [GitHub source build E2E](github-source-build-e2e.md) for the one-time Harbor preparation and AppHost configuration.
 
-Keycloak's management interface uses HTTP locally for Aspire readiness checks. The browser-facing Keycloak endpoint still supports HTTPS; keeping management health on HTTP avoids Windows SChannel failures against the generated development certificate.
+Keycloak's management interface uses HTTP locally for Aspire readiness checks. The AppHost restores
+that management scheme in the certificate startup callback because Aspire 13.6 otherwise changes
+it to HTTPS after graph construction ([pinned Aspire implementation](https://raw.githubusercontent.com/microsoft/aspire/c89352703f78ae46de90fbf751ed8b52b77b89bf/src/Aspire.Hosting.Keycloak/KeycloakResourceBuilderExtensions.cs)). The browser-facing Keycloak endpoint still supports HTTPS; keeping management health on HTTP avoids Windows SChannel failures against the generated development certificate.
 
 ## Start And Inspect
 
@@ -108,3 +110,48 @@ Investigate startup failures from the lowest dependency upward:
 7. Kubernetes reconciliation and namespace state.
 
 After a fix, restart only the affected resource when possible, rerun the focused test, then run the complete non-Kubernetes integration suite.
+
+## Embedded database profile
+
+Set `Pole:Profile=Embedded` on the AppHost and provide an absolute `Database:FilePath` on supported,
+durable local storage (for example Btrfs or ext4; not tmpfs or network storage):
+
+```bash
+Pole__Profile=Embedded Database__FilePath=/absolute/local/path/pole.sqlite \
+  aspire start --apphost src/api/Pole.AppHost/Pole.AppHost.csproj
+```
+
+The AppHost forwards the selected profile and canonical absolute path to `pole-server`. Embedded
+omits MongoDB, Mongo Express, replica-set resources, Mongo credentials, connection strings and
+Mongo waits. Keycloak, RabbitMQ, encryption-key parameters, the API and frontend remain normal
+AppHost resources. MongoDB is the default when `Pole:Profile` is absent; explicitly selecting
+`MongoDB` retains its existing replica-set graph, persistent local data and session-scoped E2E
+containers. Unknown profiles and missing, relative or directory-only Embedded file paths fail
+before the graph creates resources. Skrynia additionally validates filesystem support when opened.
+
+One Pole process owns the file. Stop the owning AppHost before another server or diagnostic client
+opens the same file, and keep the path stable across AppHost restarts. DCP stop notifications may
+precede the server process releasing its ownership lease; the focused test waits at most 30 seconds
+for that actual release and never removes the lock marker to force ownership. Resetting Mongo volumes does
+not reset Embedded data. Use the provider's coordinated backup API for a running store; do not copy
+its live SQLite files or delete retained data as part of a smoke test.
+
+Focused profile checks use the actual AppHost entrypoint via Aspire's testing builder:
+
+```bash
+dotnet restore tests/Pole.Tests.AppHost.Integration/Pole.Tests.AppHost.Integration.csproj --disable-build-servers --nologo -nodeReuse:false
+dotnet build tests/Pole.Tests.AppHost.Integration/Pole.Tests.AppHost.Integration.csproj -c Release --no-restore --disable-build-servers --nologo -nodeReuse:false
+dotnet test tests/Pole.Tests.AppHost.Integration/Pole.Tests.AppHost.Integration.csproj -c Release --no-build --no-restore --nologo
+```
+
+The graph cases construct both local-development and isolated E2E models without starting their
+resources, and verify default/explicit MongoDB, Embedded forwarding, absent Mongo dependencies and
+invalid configuration. The focused startup smoke starts both backends sequentially with session-owned Keycloak/RabbitMQ,
+the real Pole.Server resource and a TLS Kubernetes bootstrap fixture. MongoDB uses its real replica
+set; Embedded uses a unique local SQLite file and verifies reopening its 48-migration ledger. Both
+use the same production Keycloak health annotations and local-style API readiness dependency. It does
+not exercise browser login or Kubernetes workload operation. It never uses persistent local
+volumes, shared cluster resources, user secrets or existing Pole data.
+
+The [background recovery tests](embedded-profile.md#background-recovery) exercise SourceBuilds,
+Secrets and GitOps on data from two tenants and check the persisted outcome on both providers.

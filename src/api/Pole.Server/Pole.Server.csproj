@@ -9,6 +9,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="../Hosting/PoleRuntimeProfile.cs" Link="Hosting/PoleRuntimeProfile.cs"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Aspire.Keycloak.Authentication"/>
         <PackageReference Include="Aspire.MongoDB.Driver"/>
         <PackageReference Include="Aspire.RabbitMQ.Client"/>
@@ -19,6 +23,7 @@
         <PackageReference Include="Microsoft.Orleans.Hosting.Kubernetes"/>
         <PackageReference Include="Newtonsoft.Json"/>
         <PackageReference Include="Orleans.Providers.MongoDB"/>
+        <PackageReference Include="Skrynia"/>
     </ItemGroup>
 
     <ItemGroup>

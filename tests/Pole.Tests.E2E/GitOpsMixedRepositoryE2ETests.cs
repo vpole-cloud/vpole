@@ -85,9 +85,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 values = new Dictionary<string, string> { ["password"] = value },
             },
             ct);
-        var applied = await AppliedAsync(source, commit, ct);
+        var appliedRun = await WaitMixedRunAsync(
+            source,
+            commit,
+            blocked.GetProperty("latestRun").GetProperty("generation").GetInt64() + 1,
+            run => run.GetProperty("status").GetString() == "ConfigurationApplied",
+            ct);
+        var applied = await JsonAsync(HttpMethod.Get, $"{Root}/{source}", null, ct);
+        Assert.Equal(commit, applied.GetProperty("synchronization").GetProperty("fullyAppliedCommit").GetString());
         Assert.Equal(15, applied.GetProperty("inventory").GetProperty("owned").GetInt64());
-        Assert.NotEqual(blockedRun, LatestRunId(applied));
+        Assert.NotEqual(blockedRun, appliedRun.GetProperty("id").GetString());
         using (_timings.Measure("e2e.gitops.namespace.ready"))
         {
             await fixture.WaitForNamespaceCreationAsync(ids["ResourceGroup"], ct);
@@ -101,12 +108,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var releases = await JsonAsync(HttpMethod.Get, $"/api/v1/web-services/{ids["WebService"]}/releases", null, ct);
         Assert.Empty(releases.GetProperty("releases").GetProperty("items").EnumerateArray());
 
+        // Resolve the private metadata checkpoint before parallel live work. Embedded stops
+        // its sole owner for that checkpoint; SQL/native probing and BuildKit then remain independent.
+        var postgresPlacement = await fixture.ReadGitOpsNativePlacementAsync(ids["PostgresCluster"], ct);
+
         // Inertness was verified above. SQL bootstrap and first artifact delivery are independent.
         async Task VerifyPostgresAsync()
         {
             using (_timings.Measure("e2e.gitops.postgres.ready"))
             {
-                await fixture.VerifyGitOpsPostgresBootstrapAsync(ids["PostgresCluster"], value, ct);
+                await fixture.VerifyGitOpsPostgresBootstrapAsync(ids["PostgresCluster"], value, postgresPlacement, ct);
             }
         }
 
@@ -147,27 +158,30 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         // A controlled database fixture is the only writer bypassing the production ownership guards.
         await fixture.InjectMixedGitOpsDriftAsync(ids, ct);
         await LifecycleActivityAsync(source, "resume", pausedForDrift, ct);
-        var repaired = await WaitMixedAsync(
+        var repaired = await WaitMixedRunAsync(
             source,
-            item => LatestRunId(item) != LatestRunId(applied) &&
-                item.GetProperty("status").GetString() == "ConfigurationApplied" && item.GetProperty("latestRun")
-                    .GetProperty("operations")
-                    .GetProperty("update")
-                    .GetInt32() >= 3,
+            commit,
+            appliedRun.GetProperty("generation").GetInt64() + 1,
+            run => run.GetProperty("status").GetString() == "ConfigurationApplied" &&
+                run.GetProperty("operations").GetProperty("update").GetInt32() >= 3,
             ct);
-        Assert.Equal(commit, repaired.GetProperty("synchronization").GetProperty("fullyAppliedCommit").GetString());
-        operations = await OperationsAsync(source, LatestRunId(repaired), ct);
+        var repairedSource = await JsonAsync(HttpMethod.Get, $"{Root}/{source}", null, ct);
+        Assert.Equal(
+            commit,
+            repairedSource.GetProperty("synchronization").GetProperty("fullyAppliedCommit").GetString());
+        operations = await OperationsAsync(source, repaired.GetProperty("id").GetString()!, ct);
         Assert.All(
             operations.GetProperty("items").EnumerateArray(),
             operation => Assert.Equal("Succeeded", operation.GetProperty("status").GetString()));
         Assert.False(operations.GetRawText().Contains(value, StringComparison.Ordinal), "API leaked Secret content.");
         await fixture.RemoveGitOpsHostnameAttachmentAsync(ids["HostnameBinding"], ct);
-        var attachmentRepair = await WaitMixedAsync(
+        var attachmentRepair = await WaitMixedRunAsync(
             source,
-            item => LatestRunId(item) != LatestRunId(repaired) &&
-                item.GetProperty("status").GetString() == "ConfigurationApplied",
+            commit,
+            repaired.GetProperty("generation").GetInt64() + 1,
+            run => run.GetProperty("status").GetString() == "ConfigurationApplied",
             ct);
-        var attachmentOperations = await OperationsAsync(source, LatestRunId(attachmentRepair), ct);
+        var attachmentOperations = await OperationsAsync(source, attachmentRepair.GetProperty("id").GetString()!, ct);
         Assert.Contains(
             attachmentOperations.GetProperty("items").EnumerateArray(),
             item => item.GetProperty("kind").GetString() == "HostnameBinding" &&
@@ -176,13 +190,15 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await fixture.AssertGitOpsDeliveryWiringAsync(ids, digest, ct);
         var stable = await fixture.ReadMixedGitOpsBusinessVersionsAsync(ids, ct);
 
-        await SyncLifecycleAsync(source, ct);
-        var unchanged = await WaitMixedAsync(
+        var sync = await SyncLifecycleAsync(source, ct);
+        var manualGeneration = sync.GetProperty("generation").GetInt64();
+        var unchanged = await WaitMixedRunAsync(
             source,
-            item => LatestRunId(item) != LatestRunId(attachmentRepair) &&
-                item.GetProperty("status").GetString() == "AlreadyCurrent",
+            commit,
+            manualGeneration,
+            run => run.GetProperty("status").GetString() == "AlreadyCurrent",
             ct);
-        var summary = unchanged.GetProperty("latestRun").GetProperty("operations");
+        var summary = unchanged.GetProperty("operations");
         Assert.Equal(19, summary.GetProperty("noOp").GetInt32());
         Assert.Equal(0, summary.GetProperty("update").GetInt32());
         Assert.Equal(0, summary.GetProperty("create").GetInt32());
@@ -210,7 +226,8 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 StringComparison.Ordinal));
 
         var native = await fixture.CaptureGitOpsCleanupAsync(ids, ct);
-        await LifecycleActivityAsync(source, "pause", unchanged, ct);
+        var beforePause = await JsonAsync(HttpMethod.Get, $"{Root}/{source}", null, ct);
+        await LifecycleActivityAsync(source, "pause", beforePause, ct);
         await JsonAsync(
             HttpMethod.Put,
             $"{Root}/{source}",
@@ -330,6 +347,42 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
 
     private static string LatestRunId(JsonElement source) =>
         source.GetProperty("synchronization").GetProperty("latestRunId").GetString()!;
+
+    // A dependency run can finish just before a poll supersedes the source's latest status.
+    // Match the committed history so every phase checks the run that actually did the work.
+    private async Task<JsonElement> WaitMixedRunAsync(
+        string source,
+        string commit,
+        long minimumGeneration,
+        Func<JsonElement, bool> matches,
+        CancellationToken ct)
+    {
+        using var timing = _timings.Measure("e2e.gitops.wait");
+        while (true)
+        {
+            for (var page = 1;; page++)
+            {
+                var history = await JsonAsync(
+                    HttpMethod.Get,
+                    $"{Root}/{source}/runs?page={page}&pageSize=50",
+                    null,
+                    ct);
+                var items = history.GetProperty("items").EnumerateArray().ToArray();
+                foreach (var run in items.Where(run => run.GetProperty("generation").GetInt64() >= minimumGeneration))
+                {
+                    Assert.NotEqual("Failed", run.GetProperty("status").GetString());
+                    if (run.GetProperty("commit").GetString() == commit && matches(run))
+                        return run;
+                }
+
+                if (!history.GetProperty("hasMore").GetBoolean() ||
+                    items[^1].GetProperty("generation").GetInt64() <= minimumGeneration)
+                    break;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+    }
 
     private Task<JsonElement> OperationsAsync(
         string source,

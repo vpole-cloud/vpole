@@ -14,6 +14,7 @@
         <PackageReference Include="Microsoft.Playwright"/>
         <PackageReference Include="Microsoft.AspNetCore.SignalR.Client"/>
         <PackageReference Include="Testcontainers"/>
+        <PackageReference Include="Skrynia"/>
         <PackageReference Include="xunit"/>
         <PackageReference Include="xunit.runner.visualstudio">
             <PrivateAssets>all</PrivateAssets>

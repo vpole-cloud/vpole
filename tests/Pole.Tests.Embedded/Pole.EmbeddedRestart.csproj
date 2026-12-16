@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <OutputType>Library</OutputType>
+    <GenerateDependencyFile>true</GenerateDependencyFile>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <PoleArchitectureRole>TestSupport</PoleArchitectureRole>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Skrynia" />
+    <ProjectReference Include="../../src/api/Pole.Server/Pole.Server.csproj" />
+  </ItemGroup>
+</Project>

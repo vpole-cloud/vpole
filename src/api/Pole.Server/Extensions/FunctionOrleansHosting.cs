@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using Pole.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Orleans.Configuration;
@@ -12,16 +13,28 @@ namespace Pole.Server.Extensions;
 
 public static class FunctionOrleansHosting
 {
-    public static IHostApplicationBuilder AddFunctionOrleansHosting(this IHostApplicationBuilder builder)
+    public static IHostApplicationBuilder AddFunctionOrleansHosting(this IHostApplicationBuilder builder) =>
+        builder.AddFunctionOrleansHosting(builder.Configuration.GetPoleRuntimeProfile());
+
+    internal static IHostApplicationBuilder AddFunctionOrleansHosting(
+        this IHostApplicationBuilder builder,
+        PoleRuntimeProfile profile)
     {
         var section = builder.Configuration.GetSection(FunctionOrleansOptions.SectionName);
         var options = section.Get<FunctionOrleansOptions>() ?? new FunctionOrleansOptions();
+        var embedded = profile == PoleRuntimeProfile.Embedded;
+        ConfigureProfile(options, embedded);
 
         builder.Services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<FunctionOrleansOptions>, FunctionOrleansOptionsValidator>());
-        builder.Services.AddOptions<FunctionOrleansOptions>().Bind(section).ValidateDataAnnotations().ValidateOnStart();
+        builder.Services
+            .AddOptions<FunctionOrleansOptions>()
+            .Bind(section)
+            .Configure(configured => { ConfigureProfile(configured, embedded); })
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
-        // The Aspire resource already owns the MongoClient and its connection lifecycle.
+        // The selected persistence profile owns the client and its connection lifecycle.
         // The Orleans provider factory only adapts that same client to its named-client contract.
         builder.Services.TryAddSingleton<IMongoClientFactory, DefaultMongoClientFactory>();
         builder.Services.AddKeyedSingleton<IGrainStateSerializer, BinaryGrainStateSerializer>(
@@ -48,7 +61,7 @@ public static class FunctionOrleansHosting
                     advertisedAddress,
                     options.SiloPort,
                     options.GatewayPort,
-                    listenOnAnyHostAddress: true);
+                    listenOnAnyHostAddress: !embedded);
             }
 
             // Apply these after Kubernetes hosting so Functions:Orleans remains the stable
@@ -65,7 +78,9 @@ public static class FunctionOrleansHosting
             {
                 mongoOptions.DatabaseName = options.DatabaseName;
                 mongoOptions.CollectionPrefix = options.CollectionPrefix;
-                mongoOptions.Strategy = MongoDBMembershipStrategy.Multiple;
+                mongoOptions.Strategy = embedded
+                    ? MongoDBMembershipStrategy.SingleDocument
+                    : MongoDBMembershipStrategy.Multiple;
             });
             siloBuilder.AddMongoDBGrainStorage(
                 FunctionCoordinationStorage.ProviderName,
@@ -81,6 +96,14 @@ public static class FunctionOrleansHosting
         });
 
         return builder;
+    }
+
+    private static void ConfigureProfile(FunctionOrleansOptions options, bool embedded)
+    {
+        if (!embedded)
+            return;
+        options.UseKubernetesHosting = false;
+        options.AdvertisedAddress = IPAddress.Loopback.ToString();
     }
 }
 
