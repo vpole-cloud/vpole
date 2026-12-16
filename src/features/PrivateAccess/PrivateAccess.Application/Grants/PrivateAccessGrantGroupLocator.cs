@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
-using Pole.Database;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.PrivateAccess.Application.Mongo;
 using Pole.Features.PrivateAccess.Domain;
 
 namespace Pole.Features.PrivateAccess.Application.Grants;
@@ -25,9 +25,7 @@ internal sealed class PrivateAccessGrantGroupLocator(
         TenantReadScope scope,
         string resourceId,
         CancellationToken cancellationToken) => grants
-        .Find(
-            Builders<PrivateAccessGrant>.Filter.ForReadScope(scope) &
-            Builders<PrivateAccessGrant>.Filter.Eq(grant => grant.Id, resourceId))
+        .Find(PrivateAccessFilters.VisibleGrant(scope, resourceId))
         .Project(grant => (string?)grant.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 }

@@ -64,6 +64,12 @@ internal static class PrivateAccessFilters
             Builders<PrivateAccessGrant>.Filter.ForTenant(tenantId),
             Builders<PrivateAccessGrant>.Filter.Eq(item => item.Id, grantId));
 
+    /// <summary>A grant the caller can see: in the scope's tenant and one of its groups.</summary>
+    public static FilterDefinition<PrivateAccessGrant> VisibleGrant(TenantReadScope scope, string grantId) =>
+        Builders<PrivateAccessGrant>.Filter.And(
+            Builders<PrivateAccessGrant>.Filter.ForReadScope(scope),
+            Builders<PrivateAccessGrant>.Filter.Eq(item => item.Id, grantId));
+
     public static FilterDefinition<PrivateAccessGrant> GrantsForTenant(string tenantId) =>
         Builders<PrivateAccessGrant>.Filter.ForTenant(tenantId);
 
