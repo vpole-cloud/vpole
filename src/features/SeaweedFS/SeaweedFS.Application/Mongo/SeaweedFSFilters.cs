@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.SeaweedFS.Domain;
 
 namespace Pole.Features.SeaweedFS.Application.Mongo;
@@ -73,20 +74,22 @@ internal static class SeaweedFSFilters
         Buckets(tenant, serviceId) & Builders<SeaweedFSBucket>.Filter.Not(
             Builders<SeaweedFSBucket>.Filter.OfType<SeaweedFSLifecycle, DeletedSeaweedFSLifecycle>(x => x.Lifecycle));
 
+    /// <summary>An instance the caller can see: within the read scope's tenant and groups.</summary>
+    public static FilterDefinition<SeaweedFSService> VisibleById(TenantReadScope scope, string id) =>
+        Builders<SeaweedFSService>.Filter.ForReadScope(scope) & Builders<SeaweedFSService>.Filter.Eq(x => x.Id, id);
+
+    /// <summary>The user-facing list: instances that reserve their name, in the read scope's tenant and groups.</summary>
     public static FilterDefinition<SeaweedFSService> PublicList(
-        string tenant,
-        string? search,
-        string? group)
+        TenantReadScope scope,
+        string? search)
     {
         var f = Builders<SeaweedFSService>.Filter;
-        var filter = f.ForTenant(tenant) & f.Eq(x => x.ReservesName, true);
+        var filter = f.ForReadScope(scope) & f.Eq(x => x.ReservesName, true);
         if (!string.IsNullOrWhiteSpace(search))
             filter &= f.Regex(
                 x => x.Name,
                 new MongoDB.Bson.BsonRegularExpression(
                     "^" + System.Text.RegularExpressions.Regex.Escape(search.Trim().ToLowerInvariant())));
-        if (group is not null)
-            filter &= f.Eq(x => x.ResourceGroupId, group);
         return filter;
     }
 

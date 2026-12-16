@@ -33,7 +33,7 @@ public sealed record ListSeaweedFSRequest(
     [FromQuery] string? ResourceGroupId = null,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 20
-) : IMediatorRequest<ListSeaweedFSOutcome>, ITenantOperation;
+) : IMediatorRequest<ListSeaweedFSOutcome>, ITenantReadScopedOperation;
 
 public sealed class ListSeaweedFSValidator : AbstractValidator<ListSeaweedFSRequest>
 {
@@ -49,7 +49,8 @@ public sealed class ListSeaweedFSValidator : AbstractValidator<ListSeaweedFSRequ
 public sealed class ListSeaweedFSHandler(
     SeaweedFSQueries query,
     LoadResourceDeployments deployments,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListSeaweedFSRequest, ListSeaweedFSOutcome>
 {
     public async Task<ListSeaweedFSOutcome> HandleAsync(
@@ -57,9 +58,8 @@ public sealed class ListSeaweedFSHandler(
         CancellationToken cancellationToken = default)
     {
         var page = await query.PageAsync(
-            request.TenantId,
+            permissions.ReadScopeFor(request).Narrow(request.ResourceGroupId),
             request.Search,
-            request.ResourceGroupId,
             request.PageNumber,
             request.PageSize,
             cancellationToken);

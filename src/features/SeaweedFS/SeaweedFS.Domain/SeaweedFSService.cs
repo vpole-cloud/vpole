@@ -103,7 +103,7 @@ public sealed record SeaweedFSService(
     SeaweedFSLifecycle Lifecycle,
     SeaweedFSQuotaCharge QuotaCharge,
     bool ReservesName
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public bool IsActive => Lifecycle is ActiveSeaweedFSLifecycle;
 

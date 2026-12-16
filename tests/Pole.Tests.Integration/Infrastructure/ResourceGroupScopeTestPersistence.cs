@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Microsoft.FSharp.Core;
@@ -11,6 +12,7 @@ using Pole.Features.ResourceDeployments.Domain;
 using Pole.Tests.Integration.ResourceDeployments;
 using Pole.Workloads;
 using Pole.Features.RedisServices.Domain;
+using Pole.Features.SeaweedFS.Domain;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
@@ -154,5 +156,35 @@ public static class ResourceGroupScopeTestPersistence
                 "secret-key"));
         await store.Database.BackupDestinations().InsertOneAsync(destination);
         return destination;
+    }
+
+    public static IMongoCollection<SeaweedFSService> SeaweedFSServices(this IMongoDatabase database) =>
+        database.GetCollection<SeaweedFSService>("SeaweedFS");
+
+    public static IMongoCollection<SeaweedFSBucket> SeaweedFSBuckets(this IMongoDatabase database) =>
+        database.GetCollection<SeaweedFSBucket>("SeaweedFSBuckets");
+
+    /// <summary>An active single-node instance and one active bucket, without placement or credentials.</summary>
+    public static async Task<(SeaweedFSService Service, SeaweedFSBucket Bucket)> InsertSeaweedFSAsync(
+        this IMongoDatabase database,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var service = SeaweedFSFactory.Create(
+            tenantId,
+            name,
+            resourceGroupId,
+            new SeaweedFSSpec(
+                SeaweedFSMode.SingleNode,
+                new SeaweedFSStorage(10, ObjectId.GenerateNewId().ToString()),
+                new EmbeddedSeaweedFSMetadata()),
+            ImmutableHashSet<string>.Empty,
+            ObjectId.GenerateNewId().ToString(),
+            new SeaweedFSQuotaCharge(100, 128, 4, 12));
+        var bucket = SeaweedFSBucket.Create(tenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+        await database.SeaweedFSServices().InsertOneAsync(service);
+        await database.SeaweedFSBuckets().InsertOneAsync(bucket);
+        return (service, bucket);
     }
 }

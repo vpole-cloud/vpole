@@ -29,7 +29,7 @@ public sealed record GetSeaweedFSBucketCredentialsRequest(
     [FromRoute] string BucketId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<GetSeaweedFSBucketCredentialsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSeaweedFSBucketCredentialsOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
 
 public sealed class GetSeaweedFSBucketCredentialsValidator : AbstractValidator<GetSeaweedFSBucketCredentialsRequest>
 {

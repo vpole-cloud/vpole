@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.SeaweedFS.Application.Mongo;
 using Pole.Features.SeaweedFS.Domain;
 
@@ -12,19 +13,20 @@ public sealed class SeaweedFSQueries(
     IMongoCollection<SeaweedFSService> services
 )
 {
+    /// <summary>A user-facing page: <paramref name="scope" /> is the tenant and the groups the caller may list.</summary>
     public async Task<(IReadOnlyList<SeaweedFSService> Items, long Count)> PageAsync(
-        string tenant,
+        TenantReadScope scope,
         string? search,
-        string? group,
         int page,
         int size,
         CancellationToken ct)
     {
-        var filter = SeaweedFSFilters.PublicList(tenant, search, group);
+        var filter = SeaweedFSFilters.PublicList(scope, search);
         var count = await services.CountDocumentsAsync(filter, cancellationToken: ct);
         var items = await services.Find(filter)
+            // Listed instances reserve their name, which is unique per tenant, so the partial tenant/name index
+            // orders every page without an in-memory sort.
             .SortBy(x => x.Name)
-            .ThenBy(x => x.Id)
             .Skip(checked((page - 1) * size))
             .Limit(size)
             .ToListAsync(ct);

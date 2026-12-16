@@ -26,7 +26,7 @@ public union GetSeaweedFSServiceOutcome(SeaweedFSServiceDto, SeaweedFSNotFound);
 public sealed record GetSeaweedFSServiceRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSeaweedFSServiceOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSeaweedFSServiceOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
 
 public sealed class GetSeaweedFSServiceValidator : AbstractValidator<GetSeaweedFSServiceRequest>
 {

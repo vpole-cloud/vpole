@@ -28,7 +28,7 @@ public union ListSeaweedFSBucketsOutcome(SeaweedFSBucketList, SeaweedFSNotFound)
 public sealed record ListSeaweedFSBucketsRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListSeaweedFSBucketsOutcome>, ITenantOperation;
+) : IMediatorRequest<ListSeaweedFSBucketsOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
 
 public sealed class ListSeaweedFSBucketsValidator : AbstractValidator<ListSeaweedFSBucketsRequest>
 {

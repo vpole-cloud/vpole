@@ -6,13 +6,14 @@ namespace Pole.Features.Postgres.Application.Common
 open System.Collections.Immutable
 open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.Core.Kubernetes
+open Pole.Features.Postgres.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.StorageProfiles.Contracts
 open Pole.Workloads
 
 [<AbstractClass; Sealed>]
 type PostgresResourceDeployment =
-    static member ResourceType = ResourceTypeId.Create("pole/postgresql")
+    static member ResourceType = PostgresResourceType.Id
 
 [<RequireQualifiedAccess>]
 module PostgresResourceDeploymentMappings =

@@ -18,19 +18,19 @@ public sealed class SeaweedFSRoleMatrixTests(
         new GuardedAction(
             "reveal service administrator credentials",
             "GET",
-            $"/api/v1/seaweedfs/{GuardedAction.NewId()}/credentials",
+            $"/api/v1/seaweedfs/{ServicePlaceholder}/credentials",
             SeaweedFSPermissions.CredentialsRead,
             TenantRole.Admin),
         new GuardedAction(
             "reveal bucket credentials",
             "GET",
-            $"/api/v1/seaweedfs/{GuardedAction.NewId()}/buckets/{GuardedAction.NewId()}/credentials",
+            $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/credentials",
             SeaweedFSPermissions.CredentialsRead,
             TenantRole.Admin),
         new GuardedAction(
             "rotate bucket credentials",
             "POST",
-            $"/api/v1/seaweedfs/{GuardedAction.NewId()}/buckets/{GuardedAction.NewId()}/rotate-credentials",
+            $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/rotate-credentials",
             SeaweedFSPermissions.CredentialsRotate,
             TenantRole.Admin,
             new { expectedRevision = 1 }),
@@ -41,14 +41,49 @@ public sealed class SeaweedFSRoleMatrixTests(
             SeaweedFSPermissions.Read,
             TenantRole.Viewer),
         new GuardedAction(
+            "estimate capacity",
+            "GET",
+            "/api/v1/seaweedfs/capacity?mode=SingleNode&sizeGb=10",
+            SeaweedFSPermissions.Read,
+            TenantRole.Viewer),
+        new GuardedAction(
+            "list buckets",
+            "GET",
+            $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets",
+            SeaweedFSPermissions.Read,
+            TenantRole.Viewer),
+        new GuardedAction(
+            "update service tags",
+            "PUT",
+            $"/api/v1/seaweedfs/{ServicePlaceholder}",
+            SeaweedFSPermissions.Write,
+            TenantRole.Member,
+            new { expectedRevision = 99, tags = new[] { "role-matrix" } }),
+        new GuardedAction(
             "delete service",
             "DELETE",
-            $"/api/v1/seaweedfs/{GuardedAction.NewId()}?expectedRevision=1",
+            $"/api/v1/seaweedfs/{ServicePlaceholder}?expectedRevision=1",
             SeaweedFSPermissions.Delete,
             TenantRole.Member),
     };
 
+    private const string ServicePlaceholder = "{service}";
+    private const string BucketPlaceholder = "{bucket}";
+
     [Theory]
     [MemberData(nameof(Actions))]
     public Task Built_in_roles_receive_their_permissions(GuardedAction action) => AssertRoleMatrixAsync(action);
+
+    // The pipeline answers 404 for an unknown instance before the permission check, so routes target a seeded one.
+    protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
+        var (service, bucket) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, group.Id, "role-matrix");
+        return action with
+        {
+            Route = action.Route
+                .Replace(ServicePlaceholder, service.Id, StringComparison.Ordinal)
+                .Replace(BucketPlaceholder, bucket.Id, StringComparison.Ordinal),
+        };
+    }
 }
