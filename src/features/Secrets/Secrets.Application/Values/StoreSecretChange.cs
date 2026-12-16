@@ -29,6 +29,7 @@ internal sealed class OutboxStoreSecretChange(
             OutboxWrite.Create(
                 new SecretChangedEvent(
                     secret.Id,
+                    secret.ResourceGroupId,
                     secret.CurrentVersion,
                     secret.Revision,
                     change,

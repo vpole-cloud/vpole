@@ -10,6 +10,7 @@ namespace Pole.Features.WebServices.Events;
 public sealed record WebServiceDeploymentCompletedEvent(
     string ReleaseId,
     string WebServiceId,
+    string? ResourceGroupId,
     string ResourceDeploymentId,
     long ResourceRevision,
     long DeploymentGeneration,

@@ -15,6 +15,7 @@ public sealed class RuntimeCellLifecycleEventTests
 {
     private const string TenantId = "507f1f77bcf86cd799439011";
     private const string RuntimeCellId = "507f1f77bcf86cd799439012";
+    private const string ResourceGroupId = "507f1f77bcf86cd799439013";
     private const long Generation = 7;
 
     private static readonly EventCore Core = EventCore.Create(TenantId) with
@@ -29,28 +30,28 @@ public sealed class RuntimeCellLifecycleEventTests
         {
             {
                 typeof(RuntimeCellReconciliationRequestedEvent),
-                new RuntimeCellReconciliationRequestedEvent(RuntimeCellId, Generation) { EventCore = Core },
+                new RuntimeCellReconciliationRequestedEvent(RuntimeCellId, ResourceGroupId, Generation) { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-reconciliation-requested"
             },
             {
                 typeof(RuntimeCellReadyEvent),
-                new RuntimeCellReadyEvent(RuntimeCellId, Generation) { EventCore = Core },
+                new RuntimeCellReadyEvent(RuntimeCellId, ResourceGroupId, Generation) { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-ready"
             },
             {
                 typeof(RuntimeCellReconciliationFailedEvent),
-                new RuntimeCellReconciliationFailedEvent(RuntimeCellId, Generation, "NamespaceOwnershipConflict")
+                new RuntimeCellReconciliationFailedEvent(RuntimeCellId, ResourceGroupId, Generation, "NamespaceOwnershipConflict")
                     { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-reconciliation-failed"
             },
             {
                 typeof(RuntimeCellDeletionRequestedEvent),
-                new RuntimeCellDeletionRequestedEvent(RuntimeCellId, Generation, null, 0) { EventCore = Core },
+                new RuntimeCellDeletionRequestedEvent(RuntimeCellId, ResourceGroupId, Generation, null, 0) { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-deletion-requested"
             },
             {
                 typeof(RuntimeCellDeletedEvent),
-                new RuntimeCellDeletedEvent(RuntimeCellId, Generation) { EventCore = Core },
+                new RuntimeCellDeletedEvent(RuntimeCellId, ResourceGroupId, Generation) { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-deleted"
             },
         };
@@ -71,6 +72,7 @@ public sealed class RuntimeCellLifecycleEventTests
         var root = payload.RootElement;
 
         Assert.Equal(RuntimeCellId, root.GetProperty("runtimeCellId").GetString());
+        Assert.Equal(ResourceGroupId, root.GetProperty("resourceGroupId").GetString());
         Assert.Equal(Generation, root.GetProperty("generation").GetInt64());
         Assert.Equal(TenantId, root.GetProperty("eventCore").GetProperty("tenantId").GetString());
         Assert.Equal(Core.TraceId, root.GetProperty("eventCore").GetProperty("traceId").GetString());
@@ -88,7 +90,7 @@ public sealed class RuntimeCellLifecycleEventTests
     [Fact]
     public void ReconciliationFailure_ContainsOnlyTheSafeFailureCode()
     {
-        var @event = new RuntimeCellReconciliationFailedEvent(RuntimeCellId, Generation, "NamespaceOwnershipConflict")
+        var @event = new RuntimeCellReconciliationFailedEvent(RuntimeCellId, ResourceGroupId, Generation, "NamespaceOwnershipConflict")
         {
             EventCore = Core,
         };
@@ -98,7 +100,7 @@ public sealed class RuntimeCellLifecycleEventTests
         var root = payload.RootElement;
 
         Assert.Equal("NamespaceOwnershipConflict", root.GetProperty("failureCode").GetString());
-        Assert.Equal(4, root.EnumerateObject().Count());
+        Assert.Equal(5, root.EnumerateObject().Count());
     }
 
     [Fact]

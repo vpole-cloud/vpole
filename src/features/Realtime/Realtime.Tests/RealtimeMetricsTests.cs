@@ -280,7 +280,8 @@ public sealed class RealtimeMetricsTests
         (
             request, _,
             _) => throw new InvalidOperationException("Metrics cannot authorize a tenant."),
-        registry);
+        registry,
+        RealtimeAccessFixture.NoResourceGroups);
 
     private static AuthenticationTicket Ticket(Clock clock) => new(
         IdentityFixture.User(),
@@ -326,6 +327,9 @@ public sealed class RealtimeMetricsTests
 
         public Task AccessRevoked(string? tenantId) =>
             throw new InvalidOperationException("Diagnostic reports cannot revoke access.");
+
+        public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription) =>
+            throw new InvalidOperationException("Diagnostic reports cannot revoke subscriptions.");
     }
 
     private sealed class HubContext(

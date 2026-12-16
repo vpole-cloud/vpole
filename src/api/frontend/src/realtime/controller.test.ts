@@ -287,6 +287,76 @@ it('atomically replaces deduplicated subscriptions, resyncs after acknowledgemen
   release()
 })
 
+it('ends only a revoked resource subscription, keeps its tenant and siblings covered, and refetches its reads', async () => {
+  vi.useFakeTimers()
+  const { session, controller, connections, broadcast } = setup()
+  const hidden: RealtimeSubscription = {
+    topic: 'web-services',
+    tenantId: 'alpha',
+    resourceId: 'hidden',
+  }
+  const detailKey = scopedQueryKey(session, ['api', 'alpha'], ['web-services', 'detail', 'hidden'])
+  const siblingKey = scopedQueryKey(session, ['api', 'alpha'], ['source-builds', 'jobs', 'service'])
+  const loads = { detail: 0, sibling: 0 }
+  const observe = (queryKey: readonly unknown[], name: keyof typeof loads) => {
+    session.client.setQueryData(queryKey, 'saved')
+    return new QueryObserver(session.client, {
+      queryKey,
+      queryFn: async () => {
+        loads[name]++
+        if (name === 'detail') throw new ApiError('Not found', 404)
+        return 'current'
+      },
+      staleTime: Infinity,
+      retry: false,
+    }).subscribe(() => {})
+  }
+  const releaseDetail = observe(detailKey, 'detail')
+  const releaseSibling = observe(siblingKey, 'sibling')
+  controller.register(hidden)
+  controller.register(interest)
+  await controller.renew()
+  await vi.advanceTimersByTimeAsync(250)
+  loads.detail = loads.sibling = 0
+  expect(controller.covered(hidden)).toBe(true)
+
+  // A revocation for a subscription this tab never registered, or another tenant's, changes nothing.
+  connections[0].subscriptionRevoked({ ...hidden, resourceId: 'unknown' })
+  connections[0].subscriptionRevoked({ ...hidden, tenantId: 'beta' })
+  connections[0].subscriptionRevoked({ ...hidden, resourceId: undefined })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(loads).toEqual({ detail: 0, sibling: 0 })
+  expect(controller.covered(hidden)).toBe(true)
+
+  connections[0].subscriptionRevoked(hidden)
+  expect(controller.covered(hidden)).toBe(false)
+  expect(controller.covered(interest)).toBe(true)
+  expect(controller.allowed('api', 'alpha')).toBe(true)
+  expect(broadcast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'access-revoked' }))
+  await vi.advanceTimersByTimeAsync(250)
+  // The hidden resource's read refetches and its authoritative 404 removes it; siblings keep their data.
+  expect(loads).toEqual({ detail: 1, sibling: 0 })
+  expect(session.client.getQueryState(detailKey)?.status).toBe('error')
+  expect(session.client.getQueryData(siblingKey)).toBe('current')
+  expect(connections[0].subscribe).toHaveBeenCalledTimes(1)
+
+  // A later replacement acknowledges the still-hidden resource as uncovered; it never regains coverage.
+  connections[0].subscribe.mockImplementation(async (requests: RealtimeSubscription[]) =>
+    requests.map((request, index) => ({
+      ...request,
+      subscriptionId: String(index),
+      covered: request.resourceId !== 'hidden',
+    })),
+  )
+  const other = controller.register({ topic: 'domains', tenantId: 'alpha' })
+  await settle()
+  expect(controller.covered(hidden)).toBe(false)
+  expect(controller.covered(interest)).toBe(true)
+  other()
+  releaseDetail()
+  releaseSibling()
+})
+
 it('ignores late acknowledgements and events from a rotated connection and restores coverage only from a current acknowledgement', async () => {
   const { controller, connections } = setup()
   controller.register(interest)

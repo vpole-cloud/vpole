@@ -708,7 +708,8 @@ public sealed class RealtimeHeartbeatTests
                 (
                     request, _,
                     _) => Task.FromResult(scenario.Membership(request.TenantId, request.UserId)),
-                registry);
+                registry,
+            RealtimeAccessFixture.NoResourceGroups);
             scenario.Hub = new RealtimeHub(
                 scenario.Subscriptions,
                 scenario.Tickets,
@@ -800,6 +801,8 @@ public sealed class RealtimeHeartbeatTests
 
         public List<string?> AccessRevocations { get; } = [];
 
+        public List<RealtimeSubscriptionRequest> SubscriptionRevocations { get; } = [];
+
         public int SessionRevocations { get; private set; }
 
         public Task Changed(RealtimeChange change)
@@ -817,6 +820,12 @@ public sealed class RealtimeHeartbeatTests
         public Task AccessRevoked(string? tenantId)
         {
             AccessRevocations.Add(tenantId);
+            return Task.CompletedTask;
+        }
+
+        public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription)
+        {
+            SubscriptionRevocations.Add(subscription);
             return Task.CompletedTask;
         }
     }

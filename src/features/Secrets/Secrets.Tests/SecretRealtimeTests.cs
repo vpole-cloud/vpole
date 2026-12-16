@@ -7,6 +7,7 @@ using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Realtime;
+using Pole.Features.Secrets.Domain;
 using Pole.Features.Secrets.Events;
 using Xunit;
 
@@ -25,6 +26,7 @@ public sealed class SecretRealtimeTests
         });
         var deleted = new SecretChangedEvent(
             "secret",
+            "group",
             4,
             7,
             new SecretDeletedChange(),
@@ -39,17 +41,19 @@ public sealed class SecretRealtimeTests
             });
         Assert.Equal(
             [
-                new RealtimeChange("secrets", "tenant", "secret", Revision: 7),
+                new RealtimeChange("secrets", "tenant", "secret", "group", 7),
                 new RealtimeChange("secrets", "tenant", "secret", "group", 7, ObservationVersion: 12),
             ],
             changes);
     }
 
     [Fact]
-    public void SecretsRegistersOneTenantTopicWithoutResolvingRuntimeProviders()
+    public void SecretsRegistersOneGroupTopicWithoutResolvingRuntimeProviders()
     {
         var services = new ServiceCollection().AddSecretsFeature();
         var topic = Assert.Single(services, item => item.ServiceType == typeof(RealtimeTopic));
-        Assert.Equal(new RealtimeTopic("secrets", RealtimeScope.Tenant), topic.ImplementationInstance);
+        Assert.Equal(
+            RealtimeTopic.GroupScoped<Secret>("secrets", SecretsPermissions.Read),
+            topic.ImplementationInstance);
     }
 }

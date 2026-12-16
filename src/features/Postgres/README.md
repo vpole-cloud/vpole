@@ -27,8 +27,9 @@ replacement that moves it.
   `PostgresClusterGroupLocator` answers 404 `postgres.not-found` outside the scope; a role without the
   permission in the cluster's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
 - `AddPostgresAuthorization` registers the permission set and the locator, also under the resource type
-  `pole/postgresql` so other features can target a cluster by type. Reconciliation, backups, GitOps,
-  search and realtime paths stay tenant-scoped.
+  `pole/postgresql` so other features can target a cluster by type. Reconciliation, backups, GitOps
+  and search paths stay tenant-scoped. The `postgres` realtime topic is group-scoped: subscribers
+  need the read permission in the cluster's group, and hints carry the cluster's group.
 
 The pages use `UX_Postgres_Tenant_Name`. No group index was added: measured with 20 tenants of 1,000
 clusters in 20 groups, an all-groups page reads 40 keys and 20 documents and its count is a covered count

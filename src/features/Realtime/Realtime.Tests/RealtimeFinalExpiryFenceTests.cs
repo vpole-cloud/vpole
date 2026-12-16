@@ -606,7 +606,8 @@ public sealed class RealtimeFinalExpiryFenceTests
                         ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                         : new TenantMemberMissing(request.TenantId, request.UserId);
                 },
-                registry);
+                registry,
+            RealtimeAccessFixture.NoResourceGroups);
             var clients = new RecordingClients(value.Client);
             value.Hub = new RealtimeHub(value.Subscriptions, value.Tickets, access, [value.Owner], value.Clock)
             {
@@ -798,6 +799,8 @@ public sealed class RealtimeFinalExpiryFenceTests
 
         public List<string?> AccessRevocations { get; } = [];
 
+        public List<RealtimeSubscriptionRequest> SubscriptionRevocations { get; } = [];
+
         public Task Changed(RealtimeChange change)
         {
             Notices.Add("connection");
@@ -816,6 +819,12 @@ public sealed class RealtimeFinalExpiryFenceTests
             return Task.CompletedTask;
         }
 
+        public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription)
+        {
+            SubscriptionRevocations.Add(subscription);
+            return Task.CompletedTask;
+        }
+
         public IRealtimeClient For(IEnumerable<string> connections) => new Receiver(this, connections.ToArray());
 
         private sealed class Receiver(
@@ -831,6 +840,9 @@ public sealed class RealtimeFinalExpiryFenceTests
 
             public Task SessionRevoked() => parent.SessionRevoked();
             public Task AccessRevoked(string? tenant) => parent.AccessRevoked(tenant);
+
+            public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription) =>
+                parent.SubscriptionRevoked(subscription);
         }
     }
 

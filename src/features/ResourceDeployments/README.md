@@ -122,7 +122,10 @@ source/sampling lifecycle, timing and the Mongo demand/lease/snapshot protocol. 
 its provider catalog, tenant/placement/context fences, sanitized workload BSON mapping and events.
 StorageProfiles uses the same execution/storage mechanisms through its own target-scoped adapters.
 
-Realtime interest creates expiring durable demand for a tenant-owned physical deployment.
+Realtime interest creates expiring durable demand for a group-owned physical deployment. The
+`operations` and `runtime-observations` topics are group-scoped by `pole/resource-deployments.read`;
+an observation subscription is accepted only for a deployment in a readable group, and every hint
+carries the deployment's group.
 Registered provider change sources establish bounded native LIST/WATCH ownership before the
 server acknowledges coverage. An opaque controller binding, source-control version, deployment
 revision/generation, target connection version and owner epoch fence every snapshot. Kubernetes

@@ -37,6 +37,7 @@ public sealed class WebServiceDeploymentConsumer(
             deploymentEvent.ResourceId,
             new WebServiceDeploymentCompletion(
                 deploymentEvent.ResourceDeploymentId,
+                deploymentEvent.ResourceGroupId,
                 deploymentEvent.ResourceRevision,
                 deploymentEvent.Generation,
                 WebServiceReleaseDeploymentOperation.Apply,
@@ -66,6 +67,7 @@ public sealed class WebServiceDeploymentConsumer(
             deploymentEvent.ResourceId,
             new WebServiceDeploymentCompletion(
                 deploymentEvent.ResourceDeploymentId,
+                deploymentEvent.ResourceGroupId,
                 deploymentEvent.ResourceRevision,
                 deploymentEvent.Generation,
                 operation,
@@ -91,6 +93,7 @@ public sealed class WebServiceDeploymentConsumer(
             deploymentEvent.ResourceId,
             new WebServiceDeploymentCompletion(
                 deploymentEvent.ResourceDeploymentId,
+                deploymentEvent.ResourceGroupId,
                 deploymentEvent.ResourceRevision,
                 deploymentEvent.Generation,
                 WebServiceReleaseDeploymentOperation.Delete,

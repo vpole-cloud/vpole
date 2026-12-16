@@ -40,6 +40,31 @@ loads the current ticket and rechecks permission. Tenant-topic indices use disti
 tenant. Atomic Lua updates maintain connection/topic/session indices together; logout removes all
 session interests and fences concurrent late subscriptions for the maximum session lifetime.
 
+## Resource-group scope
+
+Topics are classified as Platform, User, Tenant or ResourceGroup. A ResourceGroup topic names its
+group-scoped read permission and, for per-resource subscriptions, a resource type whose locator is
+registered; `RealtimeTopicStartupValidation` fails startup otherwise. Subscribe and Heartbeat
+evaluate the caller's live membership with the HTTP permission catalog and resource-group resolver:
+
+- A per-resource subscription whose resource is hidden or missing is acknowledged `covered:false`
+  and registers no interest. Both cases look the same to the client.
+- A topic-wide subscription needs at least one group that grants the permission. A topic registered
+  with `GroupScopedWithUngroupedChanges`, whose changes carry no group yet, is covered only for
+  callers who read every group; others stay uncovered and keep their normal polling.
+- A change with a group is delivered only when the recipient holds the permission in that group.
+  A change without a group is delivered only to recipients who read every group.
+- When a resource becomes hidden during a connection, delivery or the next heartbeat removes only
+  that subscription and sends `SubscriptionRevoked(subscription)`. If that happens while a delivery
+  is being dispatched, sibling subscriptions of the connection that are still granted keep the send.
+  Losing the membership or the session still removes every tenant subscription and sends
+  `AccessRevoked(tenantId)`.
+
+Every check runs in the publishing replica against shared Redis subscriptions and current access,
+so a revocation takes effect on the next delivery from any replica without reconnecting. Delivery
+authorizes each recipient twice, before and again while dispatching, so a per-resource subscription
+costs two locator reads (one indexed query each) per delivered change.
+
 `Realtime:AllowedOrigins` must contain exact HTTP(S) origins, with no path, trailing slash, query
 or wildcard. Credentialed CORS and the origin guard protect cookie changes, negotiation and
 WebSocket upgrades. A safe transport GET without Origin is accepted only with

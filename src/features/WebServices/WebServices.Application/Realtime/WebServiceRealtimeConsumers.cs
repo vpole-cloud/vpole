@@ -6,14 +6,12 @@ using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.WebServices.Application.Common;
-using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Events;
 
 namespace Pole.Features.WebServices.Application.Realtime;
 
 public sealed class NotifyWebServiceChangedConsumer(
-    PublishRealtimeChange publish,
-    LoadWebServiceById loadWebService
+    PublishRealtimeChange publish
 ) : IConsumer<WebServiceCreatedEvent>, IConsumer<WebServiceUpdatedEvent>, IConsumer<WebServiceDeletedEvent>,
     IConsumer<WebServiceDeploymentCompletedEvent>, IConsumer<ResourceDeploymentReconciliationRequestedEvent>,
     IConsumer<ResourceDeploymentDeletionRequestedEvent>, IConsumer<ResourceDeploymentReconciliationStartedEvent>,
@@ -77,19 +75,15 @@ public sealed class NotifyWebServiceChangedConsumer(
             message.ResourceRevision),
         ct);
 
-    public async Task HandleAsync(WebServiceDeploymentCompletedEvent message, CancellationToken ct = default)
-    {
-        var service = await loadWebService(message.EventCore.TenantId, message.WebServiceId, ct);
-        await publish(
-            new RealtimeChange(
-                "web-services",
-                message.EventCore.TenantId,
-                message.WebServiceId,
-                service?.ResourceGroupId,
-                message.ResourceRevision,
-                message.DeploymentGeneration),
-            ct);
-    }
+    public Task HandleAsync(WebServiceDeploymentCompletedEvent message, CancellationToken ct = default) => publish(
+        new RealtimeChange(
+            "web-services",
+            message.EventCore.TenantId,
+            message.WebServiceId,
+            message.ResourceGroupId,
+            message.ResourceRevision,
+            message.DeploymentGeneration),
+        ct);
 
     public Task HandleAsync(ResourceDeploymentReconciliationRequestedEvent message, CancellationToken ct = default) =>
         NotifyDeploymentAsync(
@@ -162,7 +156,8 @@ public sealed class NotifyWebServiceChangedConsumer(
     {
         if (resourceType is not null && resourceType != WebServiceResourceDeployment.ResourceType.Value)
             return Task.CompletedTask;
-        // Historical requests have no logical identity; refresh authorized WebService reads in this tenant.
+        // Historical requests have no logical identity; refresh authorized WebService reads in this tenant. Without a
+        // group, only readers of every group receive it.
         return publish(
             new RealtimeChange(
                 "web-services",

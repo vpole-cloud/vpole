@@ -14,8 +14,10 @@ using Pole.Features.WebServices.Events;
 
 namespace Pole.Features.WebServices.Application.Deployments;
 
+/// <summary><paramref name="ResourceGroupId" /> is the deployment's immutable group, the WebService's own.</summary>
 public sealed record WebServiceDeploymentCompletion(
     string ResourceDeploymentId,
+    string? ResourceGroupId,
     long ResourceRevision,
     long DeploymentGeneration,
     WebServiceReleaseDeploymentOperation Operation,
@@ -180,6 +182,7 @@ internal sealed class MongoCompleteWebServiceDeployment(
                             new WebServiceDeploymentCompletedEvent(
                                 release.Id,
                                 release.WebServiceId,
+                                completion.ResourceGroupId,
                                 completion.ResourceDeploymentId,
                                 completion.ResourceRevision,
                                 completion.DeploymentGeneration,

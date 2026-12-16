@@ -18,6 +18,7 @@ using Pole.Features.SourceBuilds.Application.Execution.Queueing;
 using Pole.Features.SourceBuilds.Application.Execution.Workspace;
 using Pole.Features.SourceBuilds.Application.Jobs;
 using Pole.Features.SourceBuilds.Application.Logs;
+using Pole.Features.SourceBuilds.Application.Realtime;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.SourceBuilds.Domain;
 
@@ -37,7 +38,12 @@ public static class SourceBuildApplicationRegistration
             provider.GetRequiredService<DeclarativeSourceBuildConfigurationProvider>());
         services.AddScoped<IDeclarativeLifecycleDependencyProvider>(provider =>
             provider.GetRequiredService<DeclarativeSourceBuildConfigurationProvider>());
-        services.AddSingleton(new RealtimeTopic("source-builds", RealtimeScope.Tenant));
+        // Builds are subscribed by their WebService, whose stable named type locates its group.
+        services.AddSingleton(
+            RealtimeTopic.GroupScoped(
+                SourceBuildRealtime.Topic,
+                SourceBuildsPermissions.Read,
+                SourceBuildRealtime.WebServiceType));
         services.AddSingleton(SourceBuildAudit.Actions);
         services.Configure<SourceBuildExecutionOptions>(
             configuration.GetSection(SourceBuildExecutionOptions.SectionName));

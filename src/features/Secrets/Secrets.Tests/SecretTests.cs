@@ -262,7 +262,7 @@ public sealed class SecretTests
     {
         var metadata = JsonSerializer.Serialize(SecretMetadata.From(NewSecret()));
         var evt = JsonSerializer.Serialize(
-            new SecretChangedEvent("id", 2, 3, new SecretRotated(), "Name", EventCore.Create("tenant")));
+            new SecretChangedEvent("id", "group", 2, 3, new SecretRotated(), "Name", EventCore.Create("tenant")));
         foreach (var json in new[] { metadata, evt })
         {
             Assert.DoesNotContain("Ciphertext", json);
@@ -424,7 +424,7 @@ public sealed class SecretTests
         ];
         foreach (var change in changes)
         {
-            var original = new SecretChangedEvent("secret", 2, 3, change, "database", EventCore.Create("tenant"));
+            var original = new SecretChangedEvent("secret", "group", 2, 3, change, "database", EventCore.Create("tenant"));
             var restored = JsonSerializer.Deserialize<SecretChangedEvent>(
                 JsonSerializer.Serialize(original, EventExtensions.SerializerOptions),
                 EventExtensions.SerializerOptions);
@@ -435,7 +435,7 @@ public sealed class SecretTests
             var json = JsonSerializer.Serialize(original, EventExtensions.SerializerOptions);
             using var payload = JsonDocument.Parse(json);
             Assert.Equal(
-                new[] { "change", "eventCore", "name", "revision", "secretId", "version" },
+                new[] { "change", "eventCore", "name", "resourceGroupId", "revision", "secretId", "version" },
                 payload.RootElement.EnumerateObject().Select(item => item.Name).Order().ToArray());
             Assert.DoesNotContain("ciphertext", json, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("values", json, StringComparison.OrdinalIgnoreCase);

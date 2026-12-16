@@ -93,19 +93,19 @@ public sealed class NotifyResourceGroupChangedConsumer(
         NotifyGroupAsync(message.EventCore, message.ResourceGroupId, null, ct);
 
     public Task HandleAsync(RuntimeCellReconciliationRequestedEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.Generation, ct);
+        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
     public Task HandleAsync(RuntimeCellReadyEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.Generation, ct);
+        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
     public Task HandleAsync(RuntimeCellReconciliationFailedEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.Generation, ct);
+        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
     public Task HandleAsync(RuntimeCellDeletionRequestedEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.Generation, ct);
+        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
     public Task HandleAsync(RuntimeCellDeletedEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.Generation, ct);
+        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
     private async Task NotifyGroupAsync(
         EventCore core,
@@ -120,13 +120,18 @@ public sealed class NotifyResourceGroupChangedConsumer(
 
     private async Task NotifyCellAsync(
         EventCore core,
+        string groupId,
         long generation,
         CancellationToken ct)
     {
-        // Historical cell events identify the cell and scope, rather than a group. Broad
-        // authorized tenant invalidation works after deletion without a stale owner lookup.
-        await publish(new RealtimeChange("resource-groups", core.TenantId, Generation: generation), ct);
-        await publish(new RealtimeChange("workspace-inventory", core.TenantId, Generation: generation), ct);
+        // A cell belongs to its group for life; the event's group keeps delivery within readers of that group,
+        // even after deletion, without an owner lookup. The cell itself is not a subscribable identity.
+        await publish(
+            new RealtimeChange("resource-groups", core.TenantId, ResourceGroupId: groupId, Generation: generation),
+            ct);
+        await publish(
+            new RealtimeChange("workspace-inventory", core.TenantId, ResourceGroupId: groupId, Generation: generation),
+            ct);
     }
 
     private async Task NotifyRegistrationAsync(

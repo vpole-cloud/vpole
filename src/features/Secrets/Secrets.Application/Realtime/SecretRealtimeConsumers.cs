@@ -18,7 +18,12 @@ public sealed class NotifySecretChangedConsumer(
         HandleAsync(context.Message, context.CancellationToken);
 
     public Task HandleAsync(SecretChangedEvent message, CancellationToken ct = default) => publish(
-        new RealtimeChange("secrets", message.EventCore.TenantId, message.SecretId, Revision: message.Revision),
+        new RealtimeChange(
+            "secrets",
+            message.EventCore.TenantId,
+            message.SecretId,
+            message.ResourceGroupId,
+            message.Revision),
         ct);
 
     public Task HandleAsync(SecretProjectionChangedEvent message, CancellationToken ct = default) => publish(

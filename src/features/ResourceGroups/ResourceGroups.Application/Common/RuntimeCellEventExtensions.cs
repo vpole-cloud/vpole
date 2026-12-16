@@ -12,7 +12,7 @@ internal static class RuntimeCellEventExtensions
     public static RuntimeCellReconciliationRequestedEvent ToReconciliationRequestedEvent(this RuntimeCell cell)
     {
         var state = RequiredState<ProvisioningRuntimeCellState>(cell);
-        return new RuntimeCellReconciliationRequestedEvent(cell.Id, state.Generation)
+        return new RuntimeCellReconciliationRequestedEvent(cell.Id, cell.ResourceGroupId, state.Generation)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };
@@ -21,7 +21,7 @@ internal static class RuntimeCellEventExtensions
     public static RuntimeCellReadyEvent ToReadyEvent(this RuntimeCell cell)
     {
         var state = RequiredState<ReadyRuntimeCellState>(cell);
-        return new RuntimeCellReadyEvent(cell.Id, state.Generation)
+        return new RuntimeCellReadyEvent(cell.Id, cell.ResourceGroupId, state.Generation)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };
@@ -34,7 +34,7 @@ internal static class RuntimeCellEventExtensions
             throw new InvalidOperationException(
                 "Only reconciliation failures can produce a runtime-cell reconciliation-failed event.");
 
-        return new RuntimeCellReconciliationFailedEvent(cell.Id, state.Generation, state.FailureCode)
+        return new RuntimeCellReconciliationFailedEvent(cell.Id, cell.ResourceGroupId, state.Generation, state.FailureCode)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };
@@ -45,6 +45,7 @@ internal static class RuntimeCellEventExtensions
         var state = RequiredState<DeletingRuntimeCellState>(cell);
         return new RuntimeCellDeletionRequestedEvent(
             cell.Id,
+            cell.ResourceGroupId,
             state.Generation,
             state.NextCheckAtUtc,
             state.CheckSequence)
@@ -56,7 +57,7 @@ internal static class RuntimeCellEventExtensions
     public static RuntimeCellDeletedEvent ToDeletedEvent(this RuntimeCell cell)
     {
         var state = RequiredState<DeletedRuntimeCellState>(cell);
-        return new RuntimeCellDeletedEvent(cell.Id, state.Generation)
+        return new RuntimeCellDeletedEvent(cell.Id, cell.ResourceGroupId, state.Generation)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };

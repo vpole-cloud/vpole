@@ -15,6 +15,7 @@ export class FakeConnection implements RealtimeConnection {
   changed: (change: RealtimeChange) => void = () => {}
   sessionRevoked: () => void = () => {}
   accessRevoked: (tenantId?: string) => void = () => {}
+  subscriptionRevoked: (subscription: RealtimeSubscription) => void = () => {}
   reconnecting: () => void = () => {}
   reconnected: () => void = () => {}
   close: () => void = () => {}
@@ -49,6 +50,9 @@ export class FakeConnection implements RealtimeConnection {
   }
   onAccessRevoked(callback: typeof this.accessRevoked) {
     this.accessRevoked = callback
+  }
+  onSubscriptionRevoked(callback: typeof this.subscriptionRevoked) {
+    this.subscriptionRevoked = callback
   }
   onReconnecting(callback: typeof this.reconnecting) {
     this.reconnecting = callback

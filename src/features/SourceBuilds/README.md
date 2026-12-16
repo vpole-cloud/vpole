@@ -11,6 +11,10 @@ Configurations and builds follow the WebService they build for. Reading configur
 requires `pole/source-builds.read` and reading build logs `pole/source-builds.logs.read` (Viewer and
 above). Creating or changing a configuration and starting a build require `pole/source-builds.write`;
 deleting a configuration requires `pole/source-builds.delete` (Member and above).
+The `source-builds` realtime topic is group-scoped by `pole/source-builds.read` and subscribed per
+WebService through its `pole/web-service` locator. Until builds store their group (#139), each hint
+takes the WebService's immutable group from its inventory registration; a removed WebService's hint
+has no group and reaches only readers of every group.
 
 Configurations have immutable tenant-unique technical names. Recipe updates require the expected
 revision. A no-op creates no revision or event, and GitOps reconciliation never schedules a build.

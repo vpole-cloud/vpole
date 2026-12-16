@@ -239,7 +239,7 @@ public sealed class OutboxDispatchConcurrencyTests(
     private OutboxMessage CreateMessage()
     {
         var now = DateTime.UtcNow.AddSeconds(-1);
-        var @event = new RuntimeCellReconciliationRequestedEvent(ObjectId.GenerateNewId().ToString(), 1)
+        var @event = new RuntimeCellReconciliationRequestedEvent(ObjectId.GenerateNewId().ToString(), "group", 1)
         {
             EventCore = new EventCore { TenantId = Data.TenantId, OccurredOn = now },
         };

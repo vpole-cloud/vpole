@@ -19,6 +19,7 @@ export interface UiTestRealtimeHub {
   close(): void
   revokeSession(): void
   revokeAccess(tenantId?: string): void
+  revokeSubscription(subscription: RealtimeSubscription): void
 }
 
 declare global {
@@ -34,6 +35,7 @@ export function createRealtimeConnection(): RealtimeConnection {
     changed: [] as ((change: RealtimeChange) => void)[],
     sessionRevoked: [] as (() => void)[],
     accessRevoked: [] as ((tenantId?: string) => void)[],
+    subscriptionRevoked: [] as ((subscription: RealtimeSubscription) => void)[],
     reconnecting: [] as (() => void)[],
     reconnected: [] as (() => void)[],
     close: [] as (() => void)[],
@@ -58,6 +60,8 @@ export function createRealtimeConnection(): RealtimeConnection {
     },
     revokeSession: () => listeners.sessionRevoked.forEach((listener) => listener()),
     revokeAccess: (tenantId) => listeners.accessRevoked.forEach((listener) => listener(tenantId)),
+    revokeSubscription: (subscription) =>
+      listeners.subscriptionRevoked.forEach((listener) => listener(subscription)),
   }
   window.__POLE_UI_TEST_REALTIME__ = hub
   return {
@@ -79,6 +83,7 @@ export function createRealtimeConnection(): RealtimeConnection {
     onChanged: (callback) => listeners.changed.push(callback),
     onSessionRevoked: (callback) => listeners.sessionRevoked.push(callback),
     onAccessRevoked: (callback) => listeners.accessRevoked.push(callback),
+    onSubscriptionRevoked: (callback) => listeners.subscriptionRevoked.push(callback),
     onReconnecting: (callback) => listeners.reconnecting.push(callback),
     onReconnected: (callback) => listeners.reconnected.push(callback),
     onClose: (callback) => listeners.close.push(callback),

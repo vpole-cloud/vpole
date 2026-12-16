@@ -148,11 +148,7 @@ public sealed class ResourceDeploymentRealtimePersistenceTests(
         }
 
         var operations = new NotifyResourceDeploymentChangedConsumer(Publish);
-        var webServices = new NotifyWebServiceChangedConsumer(
-            Publish,
-            (
-                _, _,
-                _) => throw new InvalidOperationException("Deletion must use the event snapshot."));
+        var webServices = new NotifyWebServiceChangedConsumer(Publish);
         await operations.HandleAsync(message);
         await webServices.HandleAsync(message);
         await operations.HandleAsync(message);

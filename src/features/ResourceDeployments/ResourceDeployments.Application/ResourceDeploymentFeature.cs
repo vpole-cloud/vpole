@@ -39,8 +39,10 @@ public static class ResourceDeploymentFeature
     {
         services.AddResourceDeploymentsAuthorization();
         services.AddSingleton(ResourceDeploymentAudit.Actions);
-        services.AddSingleton(new RealtimeTopic("operations", RealtimeScope.Tenant));
-        services.AddSingleton(new RealtimeTopic("runtime-observations", RealtimeScope.Tenant));
+        // Operation resource IDs are logical workloads of any type: they filter hints like the operations list.
+        services.AddSingleton(RealtimeTopic.GroupScoped("operations", ResourceDeploymentsPermissions.Read));
+        services.AddSingleton(
+            RealtimeTopic.GroupScoped<ResourceDeployment>("runtime-observations", ResourceDeploymentsPermissions.Read));
         services.AddHttpProblemMappings(ResourceDeploymentContractHttpMappings.All);
 
         services.TryAddEnumerable(

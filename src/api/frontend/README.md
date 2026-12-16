@@ -364,6 +364,12 @@ then refetches active authoritative HTTP queries. Hints only invalidate metadata
 observation fences; they never insert resource DTOs or grant permissions. Bursts coalesce for 250 ms,
 keep slow reads alive and schedule one trailing read. Healthy heartbeats do not create HTTP churn.
 
+A resource subscription the server acknowledges `covered:false` keeps its fallback polling. When
+the server ends one subscription with `SubscriptionRevoked` because its resource left the caller's
+resource groups, the controller drops only that coverage, advances its observation fences and
+refetches its reads, whose 404 removes the resource; the tenant, its caches and sibling
+subscriptions stay. Tenant-wide `AccessRevoked` still fences the whole tenant.
+
 Covered metadata retains a 60-second safety refresh; disabled or unhealthy transport restores each
 screen's existing fallback interval. WebService, Redis and PostgreSQL runtime health/diagnostics
 use 30-second covered validation and 20-second uncovered reads. Health evidence becomes stale

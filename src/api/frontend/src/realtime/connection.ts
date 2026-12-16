@@ -12,8 +12,10 @@ import {
   boundedLifecycleCount,
   normalizeChange,
   normalizeCoverage,
+  normalizeSubscription,
   type RealtimeWireChange,
   type RealtimeWireCoverage,
+  type RealtimeWireSubscription,
 } from './types'
 export interface RealtimeConnection {
   start(): Promise<void>
@@ -25,6 +27,8 @@ export interface RealtimeConnection {
   onChanged(callback: (change: RealtimeChange) => void): void
   onSessionRevoked(callback: () => void): void
   onAccessRevoked(callback: (tenantId?: string) => void): void
+  /** One subscription lost its resource or group; the tenant and other subscriptions stay. */
+  onSubscriptionRevoked(callback: (subscription: RealtimeSubscription) => void): void
   onReconnecting(callback: () => void): void
   onReconnected(callback: () => void): void
   onClose(callback: () => void): void
@@ -64,6 +68,10 @@ export function createRealtimeConnection(baseUrl: string): RealtimeConnection {
     onSessionRevoked: (callback) => hub.on('SessionRevoked', callback),
     onAccessRevoked: (callback) =>
       hub.on('AccessRevoked', (tenantId: string | null) => callback(tenantId ?? undefined)),
+    onSubscriptionRevoked: (callback) =>
+      hub.on('SubscriptionRevoked', (value: RealtimeWireSubscription) =>
+        callback(normalizeSubscription(value)),
+      ),
     onReconnecting: (callback) => hub.onreconnecting(callback),
     onReconnected: (callback) => hub.onreconnected(callback),
     onClose: (callback) => hub.onclose(callback),

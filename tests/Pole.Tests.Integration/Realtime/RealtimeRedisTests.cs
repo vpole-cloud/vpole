@@ -23,6 +23,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Realtime.Application;
 using Pole.Features.Realtime.Application.Endpoints;
 using Pole.Features.Realtime.Application.Redis;
@@ -30,6 +32,7 @@ using Pole.Features.Realtime.Contracts;
 using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 using Pole.Testing;
+using Pole.Tests.Integration.Infrastructure;
 using StackExchange.Redis;
 using Xunit;
 
@@ -533,11 +536,108 @@ public sealed class RealtimeRedisTests(
                 null)).StatusCode);
     }
 
+    [Fact]
+    public async Task ReplicasAuthorizeGroupDeliveryAgainstSharedCurrentAccessAndRevokeOnlyTheHiddenSubscription()
+    {
+        var topic = "groups-" + Guid.NewGuid().ToString("N");
+        const string tenant = "65a000000000000000000001";
+        const string visible = "65a0000000000000000000a1";
+        const string groupA = "65a0000000000000000000ga";
+        const string groupB = "65a0000000000000000000gb";
+        var access = new TestResourceGroupAccess();
+        var permissions = new TenantPermissionSet(
+            "test/replica",
+            [new TenantPermission("test/replica.read", TenantPermissionScope.ResourceGroup, TenantRole.Viewer)]);
+        var locator = new ResourceGroupLocatorRegistration(
+            typeof(ReplicaResource),
+            new ResourceNotFoundProblem("replica.not-found", "Not found", "replicaId"),
+            (_, scope, id, _) => Task.FromResult(id == visible && scope.Includes(groupA) ? groupA : null));
+        void Configure(IServiceCollection services)
+        {
+            services.AddSingleton(RealtimeTopic.GroupScoped<ReplicaResource>(topic, "test/replica.read"));
+            services.AddTenantPermissions(permissions);
+            services.AddSingleton(locator);
+            access.ReplaceIn(services);
+            services.AddScoped<LoadTenantMember>(_ => (request, _, _) => Task.FromResult<LoadTenantMemberOutcome>(
+                request.TenantId == tenant
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    : new TenantMemberMissing(request.TenantId, request.UserId)));
+        }
+
+        await using var first = await StartServerAsync(topic, groupTopic: Configure);
+        await using var second = await StartServerAsync(topic, groupTopic: Configure);
+        var cookies = new CookieContainer();
+        using var browser = new HttpClient(new HttpClientHandler { CookieContainer = cookies });
+        browser.DefaultRequestHeaders.Add("Origin", "https://frontend.test");
+        browser.DefaultRequestHeaders.Authorization
+            = new AuthenticationHeaderValue("Bearer", "realtime-test-credential");
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await browser.PostAsync(Address(first) + RealtimeFeature.Route + "/session", null)).StatusCode);
+        await using var client = Client(Address(first), cookies);
+        var changes = new ConcurrentQueue<RealtimeChange>();
+        var revocations = new ConcurrentQueue<RealtimeSubscriptionRequest>();
+        var accessRevocations = new ConcurrentQueue<string?>();
+        client.On<RealtimeChange>("Changed", changes.Enqueue);
+        client.On<RealtimeSubscriptionRequest>("SubscriptionRevoked", revocations.Enqueue);
+        client.On<string?>("AccessRevoked", accessRevocations.Enqueue);
+        await client.StartAsync();
+
+        access.Select(tenant, groupA);
+        var resource = new RealtimeSubscriptionRequest(topic, tenant, visible);
+        var listing = new RealtimeSubscriptionRequest(topic, tenant);
+        var hidden = new RealtimeSubscriptionRequest(topic, tenant, "65a0000000000000000000b2");
+        Assert.Equal(
+            [true, true, false],
+            (await client.InvokeCoreAsync<RealtimeSubscriptionAcknowledgement[]>(
+                "Subscribe",
+                [new[] { resource, listing, hidden }])).Select(value => value.Covered));
+
+        async Task PublishAsync(RealtimeChange change)
+        {
+            using var scope = second.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<PublishRealtimeChange>()(change);
+        }
+
+        // Hidden and ungrouped changes never reach a selected-group reader; the visible one arrives once per connection.
+        await PublishAsync(new RealtimeChange(topic, tenant, visible, groupB, 1));
+        await PublishAsync(new RealtimeChange(topic, tenant, Revision: 2));
+        await PublishAsync(new RealtimeChange(topic, tenant, visible, groupA, 3));
+        await EventuallyAsync(() =>
+        {
+            Assert.Equal([3L], changes.Select(change => change.Revision!.Value));
+            return Task.CompletedTask;
+        });
+
+        // Group access changes on the shared resolver: the other replica revokes only the per-resource subscription.
+        access.Select(tenant, groupB);
+        await PublishAsync(new RealtimeChange(topic, tenant, visible, groupA, 4));
+        await PublishAsync(new RealtimeChange(topic, tenant, "65a0000000000000000000c3", groupB, 5));
+        await EventuallyAsync(async () =>
+        {
+            Assert.Equal([resource], revocations);
+            Assert.Equal([3L, 5L], changes.Select(change => change.Revision!.Value));
+            var registered = await second.Services.GetRequiredService<IRealtimeSubscriptions>()
+                .FindAsync(topic, tenant, CancellationToken.None);
+            Assert.Equal([listing], registered.Select(value => value.Request));
+        });
+        Assert.Empty(accessRevocations);
+        Assert.Equal(
+            [false, true],
+            (await client.InvokeCoreAsync<RealtimeSubscriptionAcknowledgement[]>(
+                "Subscribe",
+                [new[] { resource, listing }])).Select(value => value.Covered));
+        access.Reset(tenant);
+    }
+
+    private sealed record ReplicaResource;
+
     private async Task<WebApplication> StartServerAsync(
         string topic,
         string? disabledTopic = null,
         RealtimeScope scope = RealtimeScope.Platform,
-        bool gateDisconnect = false)
+        bool gateDisconnect = false,
+        Action<IServiceCollection>? groupTopic = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
@@ -559,12 +659,14 @@ public sealed class RealtimeRedisTests(
                 provider.GetRequiredService<GatedDisconnectSubscriptions>());
         }
 
-        builder.Services.AddRealtimeTopic(topic, scope);
+        if (groupTopic is null)
+            builder.Services.AddRealtimeTopic(topic, scope);
         if (disabledTopic is not null)
             builder.Services.AddRealtimeTopic(disabledTopic, RealtimeScope.Platform);
         builder.Services.AddScoped<LoadTenantMember>(_ => (
             request, _,
             _) => Task.FromResult<LoadTenantMemberOutcome>(new TenantMemberMissing(request.TenantId, request.UserId)));
+        groupTopic?.Invoke(builder.Services);
         builder.Services.AddScoped<IMediator, Mediator.Mediator>();
         builder.Services
             .AddScoped<IMediatorOutcomeHandler<CreateRealtimeSessionRequest, CreateRealtimeSessionOutcome>,

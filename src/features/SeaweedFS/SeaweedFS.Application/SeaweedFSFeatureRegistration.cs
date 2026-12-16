@@ -72,7 +72,7 @@ public static class SeaweedFSFeatureRegistration
                 "SeaweedFS native cleanup timeout must be positive.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton(new RealtimeTopic(SeaweedFSRealtime.Topic, RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.GroupScoped<SeaweedFSService>(SeaweedFSRealtime.Topic, SeaweedFSPermissions.Read));
         services.AddSingleton(SeaweedFSAudit.Actions);
         services.AddSingleton(SeaweedFSAudit.BucketActions);
         services.AddSeaweedFSDeclarations();

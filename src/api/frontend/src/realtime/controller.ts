@@ -538,6 +538,9 @@ export class RealtimeController {
         if (tenantId) this.revokeAccess(tenantId)
         else this.revokePlatformAccess()
       })
+      connection.onSubscriptionRevoked((subscription) => {
+        if (valid()) this.revokeSubscription(subscription)
+      })
       connection.onReconnecting(() => {
         if (valid()) {
           this.advanceLifecycleEpoch()
@@ -822,6 +825,23 @@ export class RealtimeController {
       this.session.client.removeQueries({ predicate })
       void this.disconnect()
     }
+  }
+  /**
+   * A hidden or removed resource ends only its own subscription: the tenant stays usable. Coverage
+   * is dropped so its reads poll again, and they refetch now; an authoritative 404 or 403 then
+   * removes the resource from view. The interest stays registered and its next Subscribe is
+   * acknowledged as uncovered while the resource stays hidden.
+   */
+  private revokeSubscription(subscription: RealtimeSubscription) {
+    const key = subscriptionKey(subscription)
+    if (!this.interests.has(key) || !this.allowed(this.baseUrl, subscription.tenantId)) return
+    const observed = observationTopic(subscription.topic)
+      ? this.advanceObservationReads([subscription])
+      : false
+    if (this.coverage.delete(key) || observed) this.publish()
+    this.scheduler.invalidate((queryKey, meta) =>
+      this.matchesChange(queryKey, { version: 1, ...subscription }, meta),
+    )
   }
   private revokePlatformAccess(broadcast = true) {
     this.membershipEpoch++
