@@ -73,7 +73,7 @@ public sealed class RealtimeResourceGroupAccess(
 public sealed class RealtimeAccess(
     LoadTenantMember loadMember,
     RealtimeTopicRegistry registry,
-    RealtimeResourceGroupAccess? resourceGroups = null
+    RealtimeResourceGroupAccess resourceGroups
 )
 {
     public RealtimeTopic? FindTopic(string name) => registry.Find(name);
@@ -131,18 +131,17 @@ public sealed class RealtimeAccess(
         if (topic.Scope != RealtimeScope.ResourceGroup)
             return (RealtimeAccessDecision.Granted, null, topic);
 
-        var groups = resourceGroups ?? throw new InvalidOperationException(
-            "Resource-group realtime topics require the tenant permission catalog and resource-group locators.");
         // Platform administration grants nothing here: the role comes from the live membership only.
-        var evaluator = groups.For(new TenantContext(tenantId.ToString(), string.Empty, Role(member.Role)));
+        var evaluator = resourceGroups.For(new TenantContext(tenantId.ToString(), string.Empty, Role(member.Role)));
         var scope = evaluator.ReadScopeFor(topic.ReadPermission!);
-        if (scope.IsEmpty)
+        // A topic whose changes carry no group delivers nothing to a caller with selected groups: leave it uncovered.
+        if (scope.IsEmpty || (topic.UngroupedChanges && scope.Groups is not AllResourceGroups))
             return (RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
         if (!topic.LocatesResources || request.ResourceId is null)
             return (RealtimeAccessDecision.Granted, evaluator, topic);
         // The client names only the resource; its group comes from the owner's locator within the read scope.
         var located = ObjectId.TryParse(request.ResourceId, out var resourceId)
-            ? await groups.LocateAsync(topic, scope, resourceId.ToString(), cancellationToken)
+            ? await resourceGroups.LocateAsync(topic, scope, resourceId.ToString(), cancellationToken)
             : null;
         return (located is null ? RealtimeAccessDecision.SubscriptionDenied : RealtimeAccessDecision.Granted,
             evaluator, topic);

@@ -155,6 +155,78 @@ public sealed class RealtimeResourceGroupTests
     }
 
     [Fact]
+    public async Task TopicWithUngroupedChangesCoversOnlyReadersOfEveryGroupSoOthersKeepPolling()
+    {
+        var scenario = await Scenario.CreateAsync();
+        scenario.Access.Limit(TenantRole.Viewer, GroupA, GroupB);
+        var viewer = scenario.Connect("viewer");
+        var owner = scenario.Connect("owner");
+        var connections = new RealtimeSubscriptionRequest("connections", Tenant);
+
+        // Every hint of this topic is hidden from selected groups (D1), so coverage would be a false promise.
+        Assert.False(Assert.Single(await viewer.Hub.Subscribe([connections])).Covered);
+        Assert.True(Assert.Single(await owner.Hub.Subscribe([connections])).Covered);
+        Assert.Empty(scenario.Subscriptions.Connections["viewer"]);
+        await scenario.Publisher().PublishAsync(new RealtimeChange("connections", Tenant, Revision: 1));
+
+        Assert.Empty(scenario.Hub.Changes("viewer"));
+        Assert.Equal([1L], scenario.Hub.Changes("owner").Select(value => value.Revision!.Value));
+        Assert.Empty(scenario.Hub.AccessRevocations);
+        Assert.Empty(scenario.Hub.SubscriptionRevocations);
+
+        // Losing access to every group later ends the owner's coverage alone, without a tenant revocation.
+        scenario.Access.Limit(TenantRole.Owner, GroupA);
+        Assert.Empty(await owner.Hub.Heartbeat());
+        Assert.Equal([connections], owner.Client.SubscriptionRevocations);
+        Assert.Empty(owner.Client.AccessRevocations);
+    }
+
+    [Fact]
+    public async Task ResourceRemovedWhileDispatchingRevokesOnlyItsSubscriptionAndStillDeliversToGrantedSiblings()
+    {
+        var scenario = await Scenario.CreateAsync();
+        scenario.Access.Limit(TenantRole.Viewer, GroupA);
+        var viewer = scenario.Connect("viewer");
+        var listing = new RealtimeSubscriptionRequest("resources", Tenant);
+        await viewer.Hub.Subscribe([Resource(Visible), listing]);
+        var publisher = scenario.Publisher();
+        var loads = scenario.MemberLoads;
+        // The first pass authorizes both subscriptions; the resource is deleted before the dispatch pass rechecks them.
+        scenario.OnMemberLoad = count =>
+        {
+            if (count == loads + 3)
+                scenario.Resources.Remove(Visible);
+        };
+
+        await publisher.PublishAsync(new RealtimeChange("resources", Tenant, Visible, GroupA, 1));
+
+        Assert.Equal(loads + 4, scenario.MemberLoads);
+        // The granted topic-wide sibling still receives the hint, once for the connection.
+        Assert.Equal([1L], scenario.Hub.Changes("viewer").Select(value => value.Revision!.Value));
+        Assert.Equal([("viewer", Resource(Visible))], scenario.Hub.SubscriptionRevocations);
+        Assert.Empty(scenario.Hub.AccessRevocations);
+        Assert.Equal([listing], scenario.Subscriptions.Connections["viewer"].Select(value => value.Request));
+
+        // When the hidden subscription was the connection's only recipient, nothing is sent and nothing else ends.
+        var alone = scenario.Connect("viewer", "alone");
+        scenario.Resources[Visible] = GroupA;
+        await alone.Hub.Subscribe([Resource(Visible)]);
+        await viewer.Hub.Subscribe([new RealtimeSubscriptionRequest("tenant-wide", Tenant)]);
+        loads = scenario.MemberLoads;
+        scenario.OnMemberLoad = count =>
+        {
+            if (count == loads + 2)
+                scenario.Resources.Remove(Visible);
+        };
+        await publisher.PublishAsync(new RealtimeChange("resources", Tenant, Visible, GroupA, 2));
+
+        Assert.Empty(scenario.Hub.Changes("alone"));
+        Assert.Equal([("viewer", Resource(Visible)), ("alone", Resource(Visible))], scenario.Hub.SubscriptionRevocations);
+        Assert.Empty(scenario.Subscriptions.Connections["alone"]);
+        Assert.Empty(scenario.Hub.AccessRevocations);
+    }
+
+    [Fact]
     public async Task MembershipRemovalFencesGroupTopicsButOwnUserDiscoveryStillArrives()
     {
         var scenario = await Scenario.CreateAsync();
@@ -185,6 +257,10 @@ public sealed class RealtimeResourceGroupTests
         Assert.Throws<InvalidOperationException>(() => Registry(new RealtimeTopic("t", (RealtimeScope)42)));
         Assert.Throws<InvalidOperationException>(() =>
             Registry(new RealtimeTopic("t", RealtimeScope.ResourceGroup, Read, typeof(FakeResource), "pole/fake")));
+        Assert.Throws<InvalidOperationException>(() =>
+            Registry(new RealtimeTopic("t", RealtimeScope.ResourceGroup, Read, typeof(FakeResource), UngroupedChanges: true)));
+        Assert.Throws<InvalidOperationException>(() =>
+            Registry(new RealtimeTopic("t", RealtimeScope.Tenant, UngroupedChanges: true)));
 
         var (catalog, locators) = (Catalog(), Locators(new Dictionary<string, string>()));
         Assert.Empty(Registry(RealtimeTopic.GroupScoped<FakeResource>("ok", Read)).Validate(catalog, locators));
@@ -281,6 +357,18 @@ public sealed class RealtimeResourceGroupTests
 
         public RealtimeAccess RealtimeAccess { get; private set; } = null!;
 
+        /// <summary>The located resources and their groups; removing one deletes the resource.</summary>
+        public Dictionary<string, string> Resources { get; } = new()
+        {
+            [Visible] = GroupA,
+            [Hidden] = GroupB,
+        };
+
+        /// <summary>Runs before each membership load with its count, to change state while a caller awaits.</summary>
+        public Action<int>? OnMemberLoad { get; set; }
+
+        public int MemberLoads { get; private set; }
+
         public static async Task<Scenario> CreateAsync()
         {
             var scenario = new Scenario();
@@ -295,23 +383,23 @@ public sealed class RealtimeResourceGroupTests
                     RealtimeTopic.GroupScoped<FakeResource>("resources", Read),
                     RealtimeTopic.GroupScoped("listing", Read),
                     RealtimeTopic.GroupScoped("admin", AdminRead),
+                    RealtimeTopic.GroupScopedWithUngroupedChanges("connections", Read),
                     new RealtimeTopic("tenant-wide", RealtimeScope.Tenant),
                     new RealtimeTopic("user-discovery", RealtimeScope.User),
                 ],
                 new RealtimeOptions());
             var catalog = Catalog();
-            var locators = Locators(
-                new Dictionary<string, string>
-                {
-                    [Visible] = GroupA,
-                    [Hidden] = GroupB,
-                });
+            var locators = Locators(scenario.Resources);
             Assert.Empty(scenario.Registry.Validate(catalog, locators));
             scenario.RealtimeAccess = new RealtimeAccess(
-                (request, _, _) => Task.FromResult<LoadTenantMemberOutcome>(
-                    request.TenantId == Tenant && scenario.Members.TryGetValue(request.UserId, out var role)
-                        ? new TenantMemberSnapshot(request.TenantId, request.UserId, role)
-                        : new TenantMemberMissing(request.TenantId, request.UserId)),
+                (request, _, _) =>
+                {
+                    scenario.OnMemberLoad?.Invoke(++scenario.MemberLoads);
+                    return Task.FromResult<LoadTenantMemberOutcome>(
+                        request.TenantId == Tenant && scenario.Members.TryGetValue(request.UserId, out var role)
+                            ? new TenantMemberSnapshot(request.TenantId, request.UserId, role)
+                            : new TenantMemberMissing(request.TenantId, request.UserId));
+                },
                 scenario.Registry,
                 new RealtimeResourceGroupAccess(
                     new TenantPermissionEvaluatorFactory(catalog, scenario.Access),

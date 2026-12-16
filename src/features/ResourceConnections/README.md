@@ -64,7 +64,9 @@ and actual placements are resolved from provider-owned contracts rather than cli
 
 The `resource-connections` realtime topic is group-scoped by `pole/resource-connections.read`. A
 connection joins two groups and does not store them yet (#139), so its hints carry no group and
-reach only readers of every group; a caller with selected groups keeps its 60-second safety reads.
+reach only readers of every group. The topic is registered with `GroupScopedWithUngroupedChanges`,
+so only those readers are acknowledged as covered; a caller with selected groups stays uncovered and
+keeps its normal polling. #139 removes the flag once connections store their groups.
 
 ## API
 

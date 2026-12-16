@@ -280,7 +280,8 @@ public sealed class RealtimeMetricsTests
         (
             request, _,
             _) => throw new InvalidOperationException("Metrics cannot authorize a tenant."),
-        registry);
+        registry,
+        RealtimeAccessFixture.NoResourceGroups);
 
     private static AuthenticationTicket Ticket(Clock clock) => new(
         IdentityFixture.User(),

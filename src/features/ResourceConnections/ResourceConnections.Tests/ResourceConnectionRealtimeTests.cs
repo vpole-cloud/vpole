@@ -60,7 +60,7 @@ public sealed class ResourceConnectionRealtimeTests
     {
         var services = new ServiceCollection().AddResourceConnectionsFeature();
         Assert.Equal(
-            RealtimeTopic.GroupScoped("resource-connections", ResourceConnectionsPermissions.Read),
+            RealtimeTopic.GroupScopedWithUngroupedChanges("resource-connections", ResourceConnectionsPermissions.Read),
             Assert.Single(services, item => item.ServiceType == typeof(RealtimeTopic)).ImplementationInstance);
     }
 }

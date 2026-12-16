@@ -4,6 +4,8 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.DependencyInjection;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Realtime.Application;
 using Pole.Features.Realtime.Contracts;
 
@@ -146,6 +148,12 @@ internal static class IdentityFixture
 
 internal static class RealtimeAccessFixture
 {
+    /// <summary>Resource-group services for registries without resource-group topics.</summary>
+    public static RealtimeResourceGroupAccess NoResourceGroups { get; } = new(
+        new TenantPermissionEvaluatorFactory(new TenantPermissionCatalog([]), new TenantWideResourceGroupAccessResolver()),
+        new ResourceGroupLocators([]),
+        new ServiceCollection().BuildServiceProvider());
+
     public static async Task<bool> AllowsAsync(
         this RealtimeAccess access,
         ClaimsPrincipal principal,

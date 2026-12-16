@@ -50,6 +50,12 @@ public sealed class RealtimeTopicArchitectureTests
     /// <summary>Group topics whose resource IDs are list filters over several resource types, not one located resource.</summary>
     private static readonly string[] FilterTopics = ["operations", "resource-connections", "workspace-inventory"];
 
+    /// <summary>
+    ///     Group topics whose changes carry no group yet, so only readers of every group are covered. Shrink-only:
+    ///     #139 removes resource-connections once connections store their groups.
+    /// </summary>
+    private static readonly string[] UngroupedChangeTopics = ["resource-connections"];
+
     private static IReadOnlyList<RealtimeTopic> Topics { get; } = ProductionFeatures.ProductionRegistrations
         .Where(descriptor => descriptor.ServiceType == typeof(RealtimeTopic))
         .Select(descriptor => descriptor.ImplementationInstance)
@@ -78,5 +84,8 @@ public sealed class RealtimeTopicArchitectureTests
             Topics.Where(topic => topic.Scope == RealtimeScope.ResourceGroup && !topic.LocatesResources)
                 .Select(topic => topic.Name)
                 .Order(StringComparer.Ordinal));
+        Assert.Equal(
+            UngroupedChangeTopics,
+            Topics.Where(topic => topic.UngroupedChanges).Select(topic => topic.Name).Order(StringComparer.Ordinal));
     }
 }

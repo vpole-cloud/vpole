@@ -36,7 +36,8 @@ public sealed class RealtimePublisherTests
                         ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                         : new TenantMemberMissing(request.TenantId, request.UserId));
             },
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
         var tickets = new MemoryTickets();
         await tickets.StoreAsync(
@@ -97,7 +98,8 @@ public sealed class RealtimePublisherTests
             (
                 request, _,
                 _) => throw new InvalidOperationException("Not a tenant scope."),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var tickets = new MemoryTickets();
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
         await tickets.StoreAsync(
@@ -153,7 +155,8 @@ public sealed class RealtimePublisherTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var subscriptions = new MemorySubscriptions();
         await subscriptions.ReplaceAsync(
             "connection",
@@ -189,7 +192,8 @@ public sealed class RealtimePublisherTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var tickets = new MemoryTickets();
         await tickets.StoreAsync(
             new AuthenticationTicket(
@@ -234,7 +238,8 @@ public sealed class RealtimePublisherTests
                 ++checks == 1
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
         var tickets = new MemoryTickets();
         await tickets.StoreAsync(
@@ -285,7 +290,8 @@ public sealed class RealtimePublisherTests
                 allowed
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var tickets = new MemoryTickets();
         var expiry = DateTimeOffset.UtcNow.AddMinutes(1);
         await tickets.StoreAsync(

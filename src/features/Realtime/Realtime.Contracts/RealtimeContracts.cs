@@ -26,15 +26,26 @@ public enum RealtimeScope
 ///     <see cref="ResourceType" /> for a type the feature owns or <see cref="ResourceTypeName" /> for another feature's
 ///     named type. Without a resource type, a subscription's resource ID only filters hints, like the query parameter of
 ///     the HTTP list it mirrors. Create group topics with <see cref="GroupScoped(string, string)" /> and its overloads.
+///     <see cref="UngroupedChanges" /> marks a group topic whose owner cannot yet name a change's group, so only
+///     callers who read every group are covered by it.
 /// </summary>
 public sealed record RealtimeTopic(
     string Name,
     RealtimeScope Scope,
     string? ReadPermission = null,
     Type? ResourceType = null,
-    string? ResourceTypeName = null
+    string? ResourceTypeName = null,
+    bool UngroupedChanges = false
 )
 {
+    /// <summary>
+    ///     A group topic whose changes carry no group yet, such as resource connections until they store their groups
+    ///     (#139). Every hint reaches only callers who read every group, so only they are acknowledged as covered;
+    ///     callers with selected groups stay uncovered and keep their normal polling.
+    /// </summary>
+    public static RealtimeTopic GroupScopedWithUngroupedChanges(string name, string readPermission) =>
+        new(name, RealtimeScope.ResourceGroup, readPermission, UngroupedChanges: true);
+
     /// <summary>A group topic whose resource IDs filter list hints; subscriptions need the permission in some group.</summary>
     public static RealtimeTopic GroupScoped(string name, string readPermission) =>
         new(name, RealtimeScope.ResourceGroup, readPermission);

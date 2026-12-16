@@ -25,7 +25,8 @@ public sealed class RealtimeAccessTests
             (
                 request, _,
                 _) => throw new InvalidOperationException("User discovery must not require tenant membership."),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var principal = IdentityFixture.User(admin: admin);
         Assert.True(
             await access.AllowsAsync(
@@ -58,7 +59,8 @@ public sealed class RealtimeAccessTests
                 request.TenantId == Alpha && request.UserId == "viewer"
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         Assert.True(
             await access.AllowsAsync(
                 IdentityFixture.User(),
@@ -97,7 +99,8 @@ public sealed class RealtimeAccessTests
                 request.TenantId == Alpha && request.UserId == "admin-member"
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         var outsider = IdentityFixture.User("admin-outsider", admin: true);
         var member = IdentityFixture.User("admin-member", admin: true);
 
@@ -143,7 +146,8 @@ public sealed class RealtimeAccessTests
                 request.TenantId == Alpha
                     ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
-            registry);
+            registry,
+            RealtimeAccessFixture.NoResourceGroups);
         Assert.True(
             await access.AllowsAsync(
                 IdentityFixture.User(),

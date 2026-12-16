@@ -307,7 +307,9 @@ The hub builds the caller's evaluator from the live membership with the same cat
 `IResourceGroupAccessResolver` as the HTTP pipeline. A subscription with a resource ID locates the
 resource within `ReadScopeFor(permission)`; a hidden, missing or malformed ID is acknowledged
 `covered:false` with no interest, so the client cannot tell them apart and falls back to polling.
-A topic-wide subscription needs a non-empty `ReadScopeFor(permission)`. The client never supplies a
+A topic-wide subscription needs a non-empty `ReadScopeFor(permission)`; a topic whose changes carry
+no group yet (`GroupScopedWithUngroupedChanges`, today only `resource-connections`) is covered only
+when that scope is every group, so other callers keep polling. The client never supplies a
 group. `operations`, `workspace-inventory` and `resource-connections` take resource IDs only as list
 filters over several resource types, so they accept any ID like the HTTP list endpoints.
 

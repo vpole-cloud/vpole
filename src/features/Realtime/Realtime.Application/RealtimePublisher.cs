@@ -140,7 +140,7 @@ public sealed class RealtimePublisher(
                     .Where(value => value.ConnectionId == connectionId && deadlines.ContainsKey(value.Id))
                     .ToArray();
                 var valid = true;
-                var removeCandidates = true;
+                var hidden = new HashSet<string>(StringComparer.Ordinal);
                 ClaimsPrincipal? authority = null;
                 foreach (var subscription in candidates)
                 {
@@ -194,24 +194,19 @@ public sealed class RealtimePublisher(
                         break;
                     }
 
+                    authority = after.Principal;
                     if (decision != RealtimeAccessDecision.Granted)
                     {
-                        // Access narrowed during dispatch: skip this send, ending only a hidden subscription.
+                        // Group access narrowed during dispatch: this subscription no longer qualifies, and a hidden
+                        // resource ends it alone. Siblings still granted under the same authority keep the send.
                         if (decision == RealtimeAccessDecision.SubscriptionDenied)
                             await RevokeSubscriptionAsync(subscription, cancellationToken);
-                        valid = false;
-                        removeCandidates = false;
-                        break;
+                        hidden.Add(subscription.Id);
                     }
-
-                    authority = after.Principal;
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                if (candidates.Any(value => deadlines[value.Id] <= clock.GetUtcNow()))
-                    (valid, removeCandidates) = (false, true);
-                if (!valid && !removeCandidates)
-                    continue;
+                valid &= candidates.All(value => deadlines[value.Id] > clock.GetUtcNow());
                 if (!valid)
                 {
                     await subscriptions.RemoveAsync(
@@ -220,6 +215,9 @@ public sealed class RealtimePublisher(
                         cancellationToken);
                     continue;
                 }
+
+                if (candidates.All(value => hidden.Contains(value.Id)))
+                    continue;
 
                 // This fences completed slow work; it cannot make a network send atomic with a concurrent authority write.
                 recipientCount++;
