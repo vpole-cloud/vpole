@@ -12,6 +12,7 @@ import type { BackupPolicy } from './types'
 const policy: BackupPolicy = {
   id: 'policy',
   archiveId: 'archive',
+  resourceGroupId: 'group',
   revision: 1,
   appliedRevision: 1,
   name: 'nightly',

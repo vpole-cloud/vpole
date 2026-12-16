@@ -10181,13 +10181,17 @@
             "type": "string"
           },
           "id": {
-            "type": "string"
+            "type": ["null", "string"]
           },
           "name": {
-            "type": "string"
+            "type": ["null", "string"]
           },
           "resourceGroupId": {
             "type": ["null", "string"]
+          },
+          "hidden": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -10312,6 +10316,7 @@
       "BackupArchiveDto": {
         "required": [
           "id",
+          "resourceGroupId",
           "resourceType",
           "resourceId",
           "resourceName",
@@ -10325,6 +10330,9 @@
         "type": "object",
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "resourceGroupId": {
             "type": "string"
           },
           "resourceType": {
@@ -10438,6 +10446,7 @@
       "BackupOperationDto": {
         "required": [
           "id",
+          "resourceGroupId",
           "policyId",
           "archiveId",
           "kind",
@@ -10452,6 +10461,9 @@
         "type": "object",
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "resourceGroupId": {
             "type": "string"
           },
           "policyId": {
@@ -10508,6 +10520,7 @@
         "required": [
           "id",
           "name",
+          "resourceGroupId",
           "resourceType",
           "resourceId",
           "destinationId",
@@ -10529,6 +10542,9 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
             "type": "string"
           },
           "resourceType": {

@@ -12,6 +12,7 @@ import { BackupsView } from './BackupsView'
 import { WithTenantAccess } from '../../test/tenantAccess'
 import { isAccessRequest } from '../../test/tenantAccessFetch'
 import { accessFor, canFor } from '../../test/permissionCatalog'
+import { accessAllows } from '../../shell/permissions'
 
 const requests = strictFetch()
 let app: ReturnType<typeof createTestApp>
@@ -117,6 +118,7 @@ beforeEach(() => {
           {
             id: 'policy',
             archiveId: 'archive',
+            resourceGroupId: 'orders-group',
             name: 'nightly',
             revision: policyRevision,
             appliedRevision: policyRevision,
@@ -155,6 +157,7 @@ beforeEach(() => {
         Response.json([
           {
             id: 'archive',
+            resourceGroupId: 'orders-group',
             resourceName: 'orders',
             serverName: 'pg-orders',
             active: !retired,
@@ -319,6 +322,51 @@ it('offers restore and archive forgetting to an Admin and not to a Member', asyn
   await selectArchive()
   expect(app.container.textContent).toContain('Restore to chosen time')
   expect(labels()).toContain('Forget retired archive')
+})
+
+it('offers row actions from the role in the row resource group', async () => {
+  retired = true
+  const inGroup = (group: string): AppServices => {
+    const viewer = accessFor('alpha', 'Viewer')
+    const admin = accessFor('alpha', 'Admin')
+    const access = {
+      ...viewer,
+      resourceGroups: {
+        all: viewer.resourceGroups.all,
+        groups: { [group]: admin.resourceGroups.all },
+      },
+    }
+    return {
+      ...services('alpha', 'Member'),
+      tenant: {
+        active: { id: 'alpha', name: 'alpha', role: 'Member', isDefault: false },
+        can: (permission, context) => accessAllows(access, permission, context),
+      },
+    }
+  }
+  const labels = () => [...app.container.querySelectorAll('button')].map((item) => item.textContent)
+  const show = async (value: AppServices) => {
+    await act(async () =>
+      app.root.render(
+        <AppContext.Provider value={value}>
+          <BackupsView />
+        </AppContext.Provider>,
+      ),
+    )
+    await selectArchive()
+  }
+
+  await show(inGroup('another-group'))
+  expect(labels()).not.toContain('Edit')
+  expect(labels()).not.toContain('Forget retired archive')
+  expect(app.container.textContent).not.toContain('Restore to chosen time')
+
+  await show(inGroup('orders-group'))
+  expect(labels()).toContain('Edit')
+  expect(labels()).toContain('Forget retired archive')
+  expect(app.container.textContent).toContain('Restore to chosen time')
+  // Creating stays tenant-wide: this member has no role in every group.
+  expect(labels()).not.toContain('Add policy')
 })
 
 it('shows a catalog access failure and disables restoring a previously loaded copy', async () => {

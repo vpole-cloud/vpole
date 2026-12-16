@@ -30,28 +30,36 @@ import type {
 
 type BackupEditor = { kind: 'destination' } | { kind: 'policy'; policyId: string | null } | null
 
+const actionPermissions = {
+  write: backupPermissions.write,
+  delete: backupPermissions.delete,
+  restore: backupPermissions.restore,
+  forget: backupPermissions.archivesForget,
+}
+
+type BackupAction = keyof typeof actionPermissions
+
+/** Whether an action is offered: in a row's resource group, or in every group without one. */
+type BackupAccess = (action: BackupAction, resourceGroupId?: string) => boolean
+
 export function BackupsView() {
   const { api, tenant } = useAppServices()
-  const permissions = {
-    write: tenant.can(backupPermissions.write),
-    delete: tenant.can(backupPermissions.delete),
-    restore: tenant.can(backupPermissions.restore),
-    forget: tenant.can(backupPermissions.archivesForget),
-  }
-  // A permission change starts a new workspace, so no editor or confirmation outlives it.
+  const can: BackupAccess = (action, resourceGroupId) =>
+    tenant.can(actionPermissions[action], { resourceGroupId })
+  const tenantWide = Object.fromEntries(
+    Object.keys(actionPermissions).map((action) => [action, can(action as BackupAction)]),
+  )
+  // A tenant-wide permission change starts a new workspace, so no editor or confirmation outlives
+  // it. Row actions check their group on every render, and a confirmation re-checks before running.
   return (
     <BackupWorkspace
-      key={`${api.baseUrl}:${api.tenantId}:${JSON.stringify(permissions)}`}
-      can={permissions}
+      key={`${api.baseUrl}:${api.tenantId}:${JSON.stringify(tenantWide)}`}
+      can={can}
     />
   )
 }
 
-function BackupWorkspace({
-  can,
-}: {
-  can: { write: boolean; delete: boolean; restore: boolean; forget: boolean }
-}) {
+function BackupWorkspace({ can }: { can: BackupAccess }) {
   const { api, notifications, navigation } = useAppServices()
   const origin = useApiScope(api)
   const client = backupApi(api.baseUrl, origin.credential, api.tenantId)
@@ -152,9 +160,9 @@ function BackupWorkspace({
     confirmation &&
     origin.isCurrent() &&
     canConfirmBackup(confirmation, {
-      canDelete: can.delete,
-      canRestore: can.restore,
-      canForget: can.forget,
+      canDelete: can('delete', confirmationGroup(confirmation)),
+      canRestore: can('restore', confirmationGroup(confirmation)),
+      canForget: can('forget', confirmationGroup(confirmation)),
       archiveId,
       destinations: hasHealthyCurrentQueryData(destinations) ? destinations.resource : null,
       policies: hasHealthyCurrentQueryData(policies) ? policies.resource : null,
@@ -206,7 +214,7 @@ function BackupWorkspace({
         ))}
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
       <h2>Destinations</h2>
-      {can.write && (
+      {can('write') && (
         <Button
           onClick={() => {
             requestEditor(editor?.kind === 'destination' ? null : { kind: 'destination' })
@@ -243,7 +251,7 @@ function BackupWorkspace({
             id: 'actions',
             label: 'Actions',
             render: (item) =>
-              can.delete && (
+              can('delete', item.resourceGroupId) && (
                 <div className="row-actions">
                   <Button
                     disabled={
@@ -266,7 +274,7 @@ function BackupWorkspace({
         ]}
       />
       <h2>Policies</h2>
-      {can.write && (
+      {can('write') && (
         <Button
           onClick={() => {
             requestEditor(
@@ -335,9 +343,9 @@ function BackupWorkspace({
             id: 'actions',
             label: 'Actions',
             render: (item) =>
-              (can.write || can.delete) && (
+              (can('write', item.resourceGroupId) || can('delete', item.resourceGroupId)) && (
                 <div className="row-actions">
-                  {can.write && (
+                  {can('write', item.resourceGroupId) && (
                     <>
                       <Button
                         disabled={
@@ -393,7 +401,7 @@ function BackupWorkspace({
                       </Button>
                     </>
                   )}
-                  {can.delete && (
+                  {can('delete', item.resourceGroupId) && (
                     <Button
                       disabled={
                         mutation.busy ||
@@ -440,7 +448,7 @@ function BackupWorkspace({
       </Field>
       {archive && (
         <>
-          {can.forget && !archive.active && (
+          {can('forget', archive.resourceGroupId) && !archive.active && (
             <Button
               disabled={mutation.busy}
               onClick={() =>
@@ -459,7 +467,7 @@ function BackupWorkspace({
           {catalog.status === 'success' && catalog.resource?.length === 0 && (
             <p>No completed backups in this archive.</p>
           )}
-          {can.restore && (
+          {can('restore', archive.resourceGroupId) && (
             <Field label="New cluster name">
               <input
                 className="field__control"
@@ -469,7 +477,7 @@ function BackupWorkspace({
               />
             </Field>
           )}
-          {can.restore && (
+          {can('restore', archive.resourceGroupId) && (
             <Field label="Storage per instance (GiB, optional)">
               <input
                 className="field__control"
@@ -497,7 +505,7 @@ function BackupWorkspace({
                 id: 'restore',
                 label: 'Actions',
                 render: (item) =>
-                  can.restore && (
+                  can('restore', archive.resourceGroupId) && (
                     <Button
                       disabled={
                         mutation.busy ||
@@ -513,7 +521,7 @@ function BackupWorkspace({
               },
             ]}
           />
-          {can.restore && archive.supportsPointInTimeRecovery && (
+          {can('restore', archive.resourceGroupId) && archive.supportsPointInTimeRecovery && (
             <form
               onSubmit={(event) => {
                 event.preventDefault()
@@ -626,6 +634,20 @@ function BackupWorkspace({
       )}
     </section>
   )
+}
+
+/** The group whose permission a confirmation needs: its destination's, policy's or archive's. */
+function confirmationGroup(confirmation: BackupConfirmation) {
+  switch (confirmation.kind) {
+    case 'disconnect':
+      return confirmation.destination.resourceGroupId
+    case 'deletePolicy':
+      return confirmation.policy.resourceGroupId
+    case 'forgetArchive':
+    case 'restoreCopy':
+    case 'restoreTime':
+      return confirmation.archive.resourceGroupId
+  }
 }
 
 function DestinationForm({
