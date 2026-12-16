@@ -488,6 +488,7 @@ public sealed class GrantPersistenceTests(
         var grant = await CreateGrantAsync();
         var second = PrivateAccessGrantFactory.Create(
             TenantId,
+            grant.ResourceGroupId,
             ActorId,
             ResourceType.Value,
             ResourceId,

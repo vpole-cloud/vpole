@@ -32,6 +32,7 @@ public sealed class PrivateAccessGatewayStatusApiTests(
         var unrelatedTenant = ObjectId.GenerateNewId().ToString();
         var unrelatedGrant = PrivateAccessGrantFactory.Create(
                 unrelatedTenant,
+                ObjectId.GenerateNewId().ToString(),
                 Data.UserId,
                 "pole/redis",
                 ObjectId.GenerateNewId().ToString(),
@@ -80,6 +81,7 @@ public sealed class PrivateAccessGatewayStatusApiTests(
         await Fixture.DbContext.ResourceDeployments.InsertOneAsync(AppliedDeployment(resource.Id, deploymentId));
         var grant = PrivateAccessGrantFactory.Create(
             Data.TenantId,
+            resource.ResourceGroupId,
             Data.UserId,
             "pole/redis",
             resource.Id,

@@ -7,11 +7,16 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.PrivateAccess.Domain;
 
+/// <summary>
+///     A member's access to one endpoint of a resource deployment. <see cref="ResourceGroupId" /> is the resource's
+///     group when the grant was created; it never changes and authorizes reading the grant and opening sessions.
+/// </summary>
 public sealed record PrivateAccessGrant(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
     string Id,
     string TenantId,
+    string ResourceGroupId,
     string SubjectUserId,
     string ResourceType,
     string ResourceId,
@@ -23,7 +28,7 @@ public sealed record PrivateAccessGrant(
     long Revision,
     long ReferenceFence,
     PrivateAccessGrantState State
-) : ITenantOwned
+) : IResourceGroupOwned
 {
     public bool IsActive(DateTime nowUtc) => State is ActivePrivateAccessGrant && ExpiresAtUtc > nowUtc;
 
@@ -53,6 +58,7 @@ public static class PrivateAccessGrantFactory
 {
     public static PrivateAccessGrant Create(
         string tenantId,
+        string resourceGroupId,
         string subjectUserId,
         string resourceType,
         string resourceId,
@@ -64,9 +70,11 @@ public static class PrivateAccessGrantFactory
     {
         if (expiresAtUtc <= nowUtc)
             throw new ArgumentOutOfRangeException(nameof(expiresAtUtc));
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceGroupId);
         return new PrivateAccessGrant(
             ObjectId.GenerateNewId().ToString(),
             tenantId,
+            resourceGroupId,
             subjectUserId,
             resourceType,
             resourceId,

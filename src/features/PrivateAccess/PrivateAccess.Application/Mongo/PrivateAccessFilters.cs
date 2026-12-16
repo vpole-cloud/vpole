@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Domain;
 
@@ -76,22 +77,22 @@ internal static class PrivateAccessFilters
         Builders<PrivateAccessGrant>.Filter.And(GrantsForTenant(tenantId), ActiveGrants(nowUtc));
 
     public static FilterDefinition<PrivateAccessGrant> OwnActiveGrants(
-        string tenantId,
+        TenantReadScope scope,
         string subjectUserId,
         DateTime nowUtc) => Builders<PrivateAccessGrant>.Filter.And(
-        GrantsForTenant(tenantId),
+        Builders<PrivateAccessGrant>.Filter.ForReadScope(scope),
         Builders<PrivateAccessGrant>.Filter.Eq(item => item.SubjectUserId, subjectUserId),
         Builders<PrivateAccessGrant>.Filter.Gt(item => item.ExpiresAtUtc, nowUtc),
         Builders<PrivateAccessGrant>.Filter
             .OfType<PrivateAccessGrantState, ActivePrivateAccessGrant>(item => item.State));
 
     public static FilterDefinition<PrivateAccessGrant> OwnActiveResourceGrants(
-        string tenantId,
+        TenantReadScope scope,
         string subjectUserId,
         string resourceType,
         string resourceId,
         DateTime nowUtc) => Builders<PrivateAccessGrant>.Filter.And(
-        OwnActiveGrants(tenantId, subjectUserId, nowUtc),
+        OwnActiveGrants(scope, subjectUserId, nowUtc),
         Builders<PrivateAccessGrant>.Filter.Eq(item => item.ResourceType, resourceType),
         Builders<PrivateAccessGrant>.Filter.Eq(item => item.ResourceId, resourceId));
 

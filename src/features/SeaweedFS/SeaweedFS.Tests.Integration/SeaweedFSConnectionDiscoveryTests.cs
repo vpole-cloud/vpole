@@ -42,6 +42,7 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
 
         var grant = PrivateAccessGrantFactory.Create(
             Case.TenantId,
+            ObjectId.GenerateNewId().ToString(),
             Case.UserId,
             "pole/seaweedfs",
             id,

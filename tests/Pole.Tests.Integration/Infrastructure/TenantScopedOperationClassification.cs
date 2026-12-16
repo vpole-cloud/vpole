@@ -71,7 +71,12 @@ public static class TenantScopedOperationClassification
             [F + "GitProviders.Application.Endpoints.Repositories.LinkProviderRepositoryRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.SourceRepositories.DeleteSourceRepositoryRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.SourceRepositories.GetSourceRepositoriesRequest"] = TenantObject,
-            [F + "GitProviders.Application.Endpoints.SourceRepositories.ReanalyzeSourceRepositoryRequest"] = TenantObject,
+            [F + "GitProviders.Application.Endpoints.SourceRepositories.ReanalyzeSourceRepositoryRequest"] =
+                TenantObject,
+            // Administration of every member's access in every group: grants change who reaches a resource.
+            [F + "PrivateAccess.Application.Endpoints.CreatePrivateAccessGrantRequest"] = TenantWideView,
+            [F + "PrivateAccess.Application.Endpoints.ManagePrivateAccessGrantsRequest"] = TenantWideView,
+            [F + "PrivateAccess.Application.Endpoints.RevokePrivateAccessGrantRequest"] = TenantWideView,
             // Aggregates over every group.
             [F + "Quotas.Application.Endpoints.GetTenantQuotaUsageRequest"] = TenantWideView,
             // Results are also filtered by each type's resource-group read scope.

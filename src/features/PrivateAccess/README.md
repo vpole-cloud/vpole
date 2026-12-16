@@ -8,7 +8,19 @@ server-owned endpoint IDs and service names through `IResourceConnectionDestinat
 
 Tenant routes require an authenticated user, `X-Pole-Tenant-ID` and the listed permission in
 that tenant. `grants.read` and `sessions.create` belong to every role; `grants.manage` belongs to
-Admin and Owner. Platform administrators have no tenant access without a membership. The platform
+Admin and Owner. Platform administrators have no tenant access without a membership.
+
+A grant stores its resource's group (`ResourceGroupId`), read from the resource registration in the
+creation transaction; it never changes. `grants.read` and `sessions.create` are resource-group
+permissions checked in that group (see the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope)): the caller's
+own list filters by `ReadScopeFor(request)`, reading a grant and issuing a session go through
+`PrivateAccessGrantGroupLocator`, and a grant in a hidden group is the same `private-access.grant-missing`
+404 as a missing one, with no session or session audit row written. Resource grant options for a
+resource in a hidden group are empty, as for a missing resource. The subject checks stay: only the
+subject opens a session, and another member's grant also needs `grants.manage`. `grants.manage` is
+Tenant-scoped: creating, revoking and listing every grant administers members' access in every group,
+so only a tenant-wide Admin or Owner holds it, never a group role. The platform
 status route requires a platform administrator and takes the tenant ID from its path; it does not
 require an active tenant or tenant header.
 

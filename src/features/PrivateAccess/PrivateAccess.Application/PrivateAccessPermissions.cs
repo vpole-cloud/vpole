@@ -10,13 +10,16 @@ public static class PrivateAccessPermissions
 {
     public const string Namespace = "pole/private-access";
 
-    /// <summary>The caller's own grants and their metadata.</summary>
+    /// <summary>The caller's own grants and their metadata, in each grant's resource group.</summary>
     public const string GrantsRead = Namespace + ".grants.read";
 
-    /// <summary>Issue a session ticket for one of the caller's own grants.</summary>
+    /// <summary>Issue a session ticket for one of the caller's own grants, in the grant's resource group.</summary>
     public const string SessionsCreate = Namespace + ".sessions.create";
 
-    /// <summary>Create, revoke and list every grant of the tenant.</summary>
+    /// <summary>
+    ///     Create, revoke and list every grant of the tenant. Tenant-wide: managing grants is administration of the
+    ///     tenant's members, so a group role does not grant it.
+    /// </summary>
     public const string GrantsManage = Namespace + ".grants.manage";
 
     public static TenantPermissionSet Set { get; } = new(
@@ -24,7 +27,7 @@ public static class PrivateAccessPermissions
         [
             new TenantPermission(GrantsRead, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
             new TenantPermission(SessionsCreate, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
-            new TenantPermission(GrantsManage, TenantPermissionScope.ResourceGroup, TenantRole.Admin),
+            new TenantPermission(GrantsManage, TenantPermissionScope.Tenant, TenantRole.Admin),
         ]);
 
     /// <summary>For fences and row rules that re-check the live membership instead of the request's context.</summary>

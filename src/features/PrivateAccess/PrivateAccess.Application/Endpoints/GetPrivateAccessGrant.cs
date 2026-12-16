@@ -11,18 +11,23 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
+using Pole.Features.PrivateAccess.Domain;
 using Pole.Features.Tenants.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+/// <summary>
+///     Authorized in the grant's group. The handler re-checks the live membership: another member's grant also needs
+///     the tenant-wide <see cref="PrivateAccessPermissions.GrantsManage" />.
+/// </summary>
 [RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record GetPrivateAccessGrantRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue ActorUserId
-) : IMediatorRequest<GetPrivateAccessGrantOutcome>, ITenantOperation;
+) : IMediatorRequest<GetPrivateAccessGrantOutcome>, ITenantResourceByIdOperation<PrivateAccessGrant>;
 
 public union GetPrivateAccessGrantOutcome(
     PrivateAccessGrantDto,

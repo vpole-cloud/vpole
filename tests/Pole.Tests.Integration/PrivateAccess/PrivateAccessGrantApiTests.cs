@@ -48,6 +48,7 @@ public sealed class PrivateAccessGrantApiTests(
 
         var own = PrivateAccessGrantFactory.Create(
             Data.TenantId,
+            ownResource.ResourceGroupId,
             Data.UserId,
             "pole/redis",
             ownResource.Id,
@@ -58,6 +59,7 @@ public sealed class PrivateAccessGrantApiTests(
             DateTime.UtcNow.AddHours(1));
         var anotherTenant = PrivateAccessGrantFactory.Create(
             otherTenantId,
+            otherResource.ResourceGroupId,
             Data.UserId,
             "pole/redis",
             otherResource.Id,
@@ -246,6 +248,7 @@ public sealed class PrivateAccessGrantApiTests(
         string deploymentId,
         string endpointId) => PrivateAccessGrantFactory.Create(
         Data.TenantId,
+        ObjectId.GenerateNewId().ToString(),
         Data.UserId,
         "pole/redis",
         resourceId,
@@ -289,6 +292,7 @@ public sealed class PrivateAccessGrantApiTests(
 
     private PrivateAccessGrant Grant(string tenantId, string subject) => PrivateAccessGrantFactory.Create(
         tenantId,
+        ObjectId.GenerateNewId().ToString(),
         subject,
         "pole/redis",
         ObjectId.GenerateNewId().ToString(),
