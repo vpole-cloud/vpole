@@ -1,14 +1,18 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Core.Multitenancy;
+
 namespace Pole.Features.Audit.Application.Reads;
 
 /// <summary>
 ///     One page of a tenant's audit records, newest first. Records restricted to administrators are
-///     included only when <paramref name="IncludeAdministratorRecords" /> is set.
+///     included only when <paramref name="IncludeAdministratorRecords" /> is set. <paramref name="Scope" /> is the
+///     tenant and the groups the reader may see: a resource timeline needs its subject in them, and every returned
+///     subject outside them is hidden.
 /// </summary>
 public sealed record AuditRecordPageQuery(
-    string TenantId,
+    TenantReadScope Scope,
     AuditRecordSelection Selection,
     bool IncludeAdministratorRecords,
     AuditRecordCursor? After,

@@ -13,7 +13,10 @@ using Pole.Mediator;
 
 namespace Pole.Features.Audit.Application.Endpoints;
 
-/// <summary>The tenant's audit history. <c>to</c> is exclusive; an actor ID needs an actor type.</summary>
+/// <summary>
+///     The tenant's audit history. <c>to</c> is exclusive; an actor ID needs an actor type. A tenant-wide view: its
+///     Tenant-scoped permission is held only by tenant-wide roles, which see every group.
+/// </summary>
 [RequiresTenantPermission(AuditPermissions.TenantRead)]
 public sealed record ListTenantAuditRecordsRequest(
     [FromTenantHeader] string TenantId,
@@ -64,13 +67,13 @@ public sealed class ListTenantAuditRecordsHandler(
             request.SubjectType);
         var page = await loadPage.LoadAsync(
             new AuditRecordPageQuery(
-                request.TenantId,
+                TenantReadScope.AllGroups(request.TenantId),
                 selection,
                 administrator,
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page, administrator);
+        return AuditRecordViews.Page(page, administrator, AllResourceGroups.Instance);
     }
 }
 

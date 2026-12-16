@@ -21,6 +21,7 @@ import type {
   AuditPageResult,
   AuditRecord,
   AuditRequestContext,
+  AuditSubject,
   PlatformAuditRecord,
 } from './types'
 
@@ -132,12 +133,12 @@ function AuditRecordItem({ record }: { record: ListedRecord }) {
           <>
             {' '}
             on {resourceTypeLabel(subject.type, resourceTypes)}{' '}
-            <span className="audit-record__name">{subject.name}</span>
+            <span className="audit-record__name">{subjectName(subject)}</span>
           </>
         )}
-        {related.map((item) => (
-          <span key={`${item.type}:${item.id}`}>
-            , {resourceTypeLabel(item.type, resourceTypes)} {item.name}
+        {related.map((item, index) => (
+          <span key={`${item.type}:${item.id ?? `hidden-${index}`}`}>
+            , {resourceTypeLabel(item.type, resourceTypes)} {subjectName(item)}
           </span>
         ))}
         {record.visibility === 'Administrators' && (
@@ -154,6 +155,11 @@ function AuditRecordItem({ record }: { record: ListedRecord }) {
       {record.requestContext && <RequestContextDetail context={record.requestContext} />}
     </li>
   )
+}
+
+/** A subject in a group the reader cannot see is named only as hidden. */
+function subjectName(subject: AuditSubject) {
+  return subject.hidden ? 'in a hidden resource group' : subject.name
 }
 
 /** The request's origin, shown to tenant administrators and platform admins, with source credits. */

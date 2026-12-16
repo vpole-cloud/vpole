@@ -3,6 +3,8 @@
 
 using System.Linq.Expressions;
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Audit.Application.Reads;
 
 namespace Pole.Features.Audit.Application.Mongo;
@@ -35,7 +37,7 @@ internal static class AuditFilters
     {
         var filters = new List<FilterDefinition<TenantAuditRecord>>
         {
-            Filter.Eq(record => record.TenantId, query.TenantId),
+            Filter.Eq(record => record.TenantId, query.Scope.TenantId),
             Records.Unexpired(nowUtc),
         };
         if (!query.IncludeAdministratorRecords)
@@ -43,7 +45,8 @@ internal static class AuditFilters
 
         IEnumerable<FilterDefinition<TenantAuditRecord>> selection = query.Selection switch
         {
-            ResourceTimelineSelection resource => [Records.Subject(resource.Type, resource.Id)],
+            ResourceTimelineSelection resource =>
+                [Records.Subject(resource.Type, resource.Id, query.Scope.Groups)],
             HistorySelection history => Records.History(history),
         };
         filters.AddRange(selection);
@@ -93,9 +96,20 @@ internal static class AuditFilters
             Filter.Lt(occurredAtUtc, after.OccurredAtUtc),
             Filter.And(Filter.Eq(occurredAtUtc, after.OccurredAtUtc), Filter.Lt(id, after.Id)));
 
-        /// <summary>Type and ID must match on the same subject.</summary>
-        public FilterDefinition<TRecord> Subject(string type, string subjectId) =>
-            Filter.ElemMatch(subjects, subject => subject.Type == type && subject.Id == subjectId);
+        /// <summary>
+        ///     Type, ID and a visible group must match on the same subject. The group is the one recorded with the
+        ///     subject, so a deleted resource keeps its timeline; a subject without a group is visible only to readers
+        ///     of every group.
+        /// </summary>
+        public FilterDefinition<TRecord> Subject(string type, string subjectId, ResourceGroupSelection groups)
+        {
+            var subject = Builders<AuditSubjectRecord>.Filter;
+            return Filter.ElemMatch(
+                subjects,
+                subject.Eq(item => item.Type, type) &
+                subject.Eq(item => item.Id, subjectId) &
+                subject.InResourceGroups(item => item.ResourceGroupId!, groups));
+        }
 
         public IEnumerable<FilterDefinition<TRecord>> History(HistorySelection history)
         {

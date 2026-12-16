@@ -21,11 +21,16 @@ export type AuditActor =
 
 export type AuditActorKind = AuditActor['kind']
 
+/**
+ * A resource the record describes. A subject in a group the reader cannot see is `hidden`: it keeps its
+ * type and has no ID, name or group.
+ */
 export interface AuditSubject {
   type: string
-  id: string
-  name: string
+  id: string | null
+  name: string | null
   resourceGroupId: string | null
+  hidden?: boolean
 }
 
 export interface AuditChange {

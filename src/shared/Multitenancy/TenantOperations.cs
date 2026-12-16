@@ -101,7 +101,6 @@ public static class OperationAccess
     /// </summary>
     public static IReadOnlySet<string> ResourceGroupTargetsPending { get; } = new[]
     {
-        "Pole.Features.Audit.Application",
         "Pole.Features.ResourceConnections.Application",
         "Pole.Features.SourceBuilds.Application",
     }.ToFrozenSet(StringComparer.Ordinal);

@@ -140,6 +140,23 @@ it('shows accepted changes with their actor, subject and changed fields', async 
   )
 })
 
+it('names a subject in a hidden resource group without its ID or name', async () => {
+  pages['active:first'] = {
+    items: [
+      record('r1', {
+        subjects: [
+          { type: 'pole/web-service', id: 'svc-1', name: 'orders', resourceGroupId: 'g1' },
+          { type: 'pole/web-service', id: null, name: null, resourceGroupId: null, hidden: true },
+        ],
+      }),
+    ],
+    nextCursor: null,
+  }
+  await render()
+  expect(text()).toContain('on Web service orders, Web service in a hidden resource group')
+  expect(text()).not.toContain('null')
+})
+
 it('shows where a request came from and credits the network data sources', async () => {
   pages['active:first'] = {
     items: [

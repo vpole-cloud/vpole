@@ -279,8 +279,30 @@ checked against records in time order, so a rare actor over a long retention rea
 tenant's index than a page shows. The order is
 for display: record times come from each server replica's clock and do not prove commit order.
 
-Resource group scoping (#139) will narrow timelines to visible groups before group roles (#141)
-are enabled. Until then every member reads every resource timeline of the tenant.
+A resource timeline follows the
+[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope): it is an
+`ITenantReadScopedOperation`, and the subject `$elemMatch` requires type, ID and a group in
+`ReadScopeFor(request)` on the same subject. The group is the one each record stored with the
+subject when the change was accepted, so a timeline needs no resource document and outlives the
+resource. A resource in a group the caller cannot read returns the same empty page as an unknown
+one, and a subject recorded without a group (a tenant object such as a domain zone or a GitOps
+source) has a timeline only for readers of every group. Every returned record hides its other
+subjects in groups the caller cannot read: such a subject keeps its type, has no ID, name or group,
+and is marked `hidden`; subjects without a group stay. The tenant history is a tenant-wide view:
+`pole/audit.tenant.read` is Tenant-scoped, so only tenant-wide Admins and Owners read it, and it
+never hides a subject.
+
+`IX_TenantAuditRecords_Tenant_Subject_Time` still serves the scoped timeline, and the group is
+checked on the fetched record. `AuditTimelineReadScopeIndexTests` measures `explain` on 2,000
+records (ten resources in ten groups, 200 records each, every record also naming the next
+resource), pages of 50 (each query reads one more to find the next page): every group and
+selected groups that include the resource read 51 keys and documents for 51 returned, on the first
+and a later page, without an in-memory sort. A resource in a hidden group returns nothing after
+reading that resource's 400 records. A candidate index with `Subjects.ResourceGroupId` between the
+subject ID and the time read 0 keys there and was not used for visible timelines, but each record
+stores one group per subject, so it would only speed up requests for resources the caller cannot
+see, at the cost of another multikey index entry per subject on every audit write. It is not
+added.
 
 The console shows the tenant history in the Activity view, hidden from Viewers and Members, and a
 resource's timeline in its Activity tab for WebServices, Redis and PostgreSQL. Function Apps have
