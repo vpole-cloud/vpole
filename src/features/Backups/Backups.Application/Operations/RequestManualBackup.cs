@@ -63,6 +63,7 @@ public sealed class RequestManualBackup(
         var operation = BackupOperation.RequestCopy(
             ObjectId.GenerateNewId().ToString(),
             command.TenantId,
+            archive.Placement.ResourceGroupId,
             BackupOperationKeys.Command(command.Key),
             policy.Id,
             archive.Id,

@@ -438,6 +438,7 @@ public sealed class PostgresBackupReconciliationTests
     [InlineData("origin", typeof(BackupRestoreIdentityConflict))]
     [InlineData("placement", typeof(BackupRestorePlacementChanged))]
     [InlineData("ownership", typeof(BackupRestoreIdentityConflict))]
+    [InlineData("group", typeof(BackupRestoreIdentityConflict))]
     [InlineData("target", typeof(BackupRestoreTargetMismatch))]
     [InlineData("identity", typeof(BackupNativeIdentityUnavailable))]
     public async Task Recovery_observation_rejects_mismatched_authority_before_reporting_success(
@@ -559,10 +560,11 @@ public sealed class PostgresBackupReconciliationTests
             Archive.Location.ArchiveId,
             Archive.Location.ServerName,
             persistedTarget);
+        // A restore lands in its archive's group, the group that authorized it: a cluster elsewhere is not its result.
         var created = PostgresCluster.Create(
             "tenant",
             "restored",
-            "group",
+            fault == "group" ? "another-group" : Archive.Placement.ResourceGroupId,
             17,
             "storage",
             new CreatePostgresClusterOptions(

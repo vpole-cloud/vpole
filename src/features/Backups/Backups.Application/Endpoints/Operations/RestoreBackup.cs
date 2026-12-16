@@ -31,13 +31,17 @@ public sealed record RestoreBackupBody(
     int? StorageGiB
 );
 
+/// <summary>
+///     Authorized in the archive's group, which is also the group of the new resource: a restore always creates it
+///     in its archive's group, so the request names no group.
+/// </summary>
 [RequiresTenantPermission(BackupsPermissions.Restore)]
 public sealed record RestoreBackupRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id,
     [FromBody] RestoreBackupBody Body,
     CurrentUser User
-) : IMediatorRequest<RestoreBackupOutcome>, ITenantOperation;
+) : IMediatorRequest<RestoreBackupOutcome>, ITenantResourceByIdOperation<BackupArchive>;
 
 public union RestoreBackupOutcome(
     BackupOperationDto,

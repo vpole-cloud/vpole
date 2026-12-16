@@ -75,6 +75,7 @@ public sealed class BackupOperationTests
         var observed = BackupOperation.ObserveScheduled(
             "id",
             "tenant",
+            "group",
             "key",
             "policy",
             "archive",
@@ -95,6 +96,7 @@ public sealed class BackupOperationTests
     private static BackupOperation Copy() => BackupOperation.RequestCopy(
         "id",
         "tenant",
+        "group",
         "key",
         "policy",
         "archive",
@@ -104,6 +106,7 @@ public sealed class BackupOperationTests
     private static BackupOperation Restore() => BackupOperation.RequestRestore(
         "id",
         "tenant",
+        "group",
         "key",
         "policy",
         "archive",

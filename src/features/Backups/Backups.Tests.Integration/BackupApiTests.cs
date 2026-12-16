@@ -174,6 +174,7 @@ public sealed class BackupApiTests(
             .Select(index => BackupOperation.RequestCopy(
                 ObjectId.GenerateNewId().ToString(),
                 TestPlatformDefaults.TenantId,
+                ObjectId.GenerateNewId().ToString(),
                 "recovery-" + index,
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
@@ -184,6 +185,7 @@ public sealed class BackupApiTests(
         var future = BackupOperation.RequestCopy(
             ObjectId.GenerateNewId().ToString(),
             TestPlatformDefaults.TenantId,
+            pending[0].ResourceGroupId,
             "future",
             pending[0].PolicyId,
             pending[0].ArchiveId,
@@ -193,6 +195,7 @@ public sealed class BackupApiTests(
             .RequestCopy(
                 ObjectId.GenerateNewId().ToString(),
                 TestPlatformDefaults.TenantId,
+                pending[0].ResourceGroupId,
                 "leased",
                 pending[0].PolicyId,
                 pending[0].ArchiveId,
@@ -297,6 +300,7 @@ public sealed class BackupApiTests(
             .Select(index => BackupOperation.RequestCopy(
                 ObjectId.GenerateNewId().ToString(),
                 TestPlatformDefaults.TenantId,
+                ObjectId.GenerateNewId().ToString(),
                 $"history-{index}",
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
@@ -308,6 +312,7 @@ public sealed class BackupApiTests(
         var foreign = BackupOperation.RequestCopy(
             ObjectId.GenerateNewId().ToString(),
             otherTenant,
+            ObjectId.GenerateNewId().ToString(),
             "foreign",
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
@@ -323,6 +328,7 @@ public sealed class BackupApiTests(
         var newer = BackupOperation.RequestCopy(
             ObjectId.GenerateNewId().ToString(),
             TestPlatformDefaults.TenantId,
+            rows[0].ResourceGroupId,
             "newer",
             rows[0].PolicyId,
             rows[0].ArchiveId,
@@ -508,7 +514,31 @@ public sealed class BackupApiTests(
         using var client = host.GetClient();
         client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, member);
         client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, tenant);
-        var archive = Route + "/archives/" + ObjectId.GenerateNewId();
+        // Authorization locates the archive first: a missing one is a 404 for every role.
+        var stored = BackupArchive.Create(
+            ObjectId.GenerateNewId().ToString(),
+            tenant,
+            ObjectId.GenerateNewId().ToString(),
+            ObjectId.GenerateNewId().ToString(),
+            new(TestBackupSource.Type, ObjectId.GenerateNewId().ToString(), "Source", 1, "17", 10, 1),
+            new("https://s3.example", "bucket", "", ObjectId.GenerateNewId().ToString(), "id", "key"),
+            new(
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                "target",
+                ObjectId.GenerateNewId().ToString(),
+                "namespace",
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                1,
+                ObjectId.GenerateNewId().ToString(),
+                1),
+            new("scan", new BackupExecutionOrigin("trace", "correlation")),
+            DateTime.UtcNow);
+        await mongo.Database.GetCollection<BackupArchive>("BackupArchives").InsertOneAsync(stored);
+        var archive = Route + "/archives/" + stored.Id;
+        var missing = Route + "/archives/" + ObjectId.GenerateNewId();
         var body = new { name = "restored", idempotencyKey = "key", backupId = "backup", confirmed = true };
         using var restore = await client.PostAsJsonAsync(archive + "/restores", body);
         using var forget = await client.DeleteAsync(archive + "?confirmed=true");
@@ -523,8 +553,8 @@ public sealed class BackupApiTests(
         Assert.Equal(HttpStatusCode.Forbidden, platform.StatusCode);
 
         await SetRoleAsync(TenantRole.Admin);
-        using var admin = await client.PostAsJsonAsync(archive + "/restores", body);
-        using var adminForget = await client.DeleteAsync(archive + "?confirmed=true");
+        using var admin = await client.PostAsJsonAsync(missing + "/restores", body);
+        using var adminForget = await client.DeleteAsync(missing + "?confirmed=true");
         Assert.Equal(HttpStatusCode.NotFound, admin.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, adminForget.StatusCode);
 

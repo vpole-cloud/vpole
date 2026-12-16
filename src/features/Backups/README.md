@@ -49,11 +49,40 @@ the list filters by `ReadScopeFor(request)`, reads, updates and deletes target t
 in its group), and creation is authorized in the requested group plus `pole/secrets.write` on the
 credential Secret it is granted. The locator is also registered as the named type
 `pole/backup-destination` for Secret bindings. A destination's group is part of its immutable identity.
-Policies, archives, restores and operations still use the tenant-level check: a policy is owned by its
-source resource and destination rather than a group of its own, and archives, restores and operations
-follow from it. They migrate in #139: a policy is authorized in its source resource's group, with the
-destination as an additional target. Until then `Pole.Features.Backups.Application` stays on the pending
-list.
+Policies, archives and operations each store the group that authorizes them, and it never changes. A
+policy is created in its source resource's group: the body names the source by type and ID, so the
+request is authorized through the named primary target (`ITenantNamedResourceOperation`; the source's
+own 404 when it is hidden or missing, 400 for a type no feature registered) with `pole/backups.write`
+on the destination as an additional target. The source must be registered in the destination's group,
+so the policy's group is both. Updating a policy also needs write access to the destination it names.
+An archive's group is its placement's (`Placement.ResourceGroupId`), copied from the source when the
+policy first created it, and an operation stores its archive's group in the same transaction. Lists of
+policies, archives and operations filter by `ReadScopeFor(request)`; reading, changing, stopping and
+running a policy go through `BackupPolicyGroupLocator`, catalog reads, restores and forgetting go
+through `BackupArchiveGroupLocator`, and a single operation through `BackupOperationGroupLocator`. A
+hidden policy, archive or operation is the same `backups.not-found` 404 as a missing one. Because the
+group is stored, a retired archive and the history of a stopped policy stay visible to the same
+callers after the policy or source is gone. A restore creates the new resource in its archive's group,
+the group the restore was authorized in, and the PostgreSQL provider rejects a recovered cluster
+elsewhere as an identity conflict.
+
+`IX_BackupOperations_Tenant_Group_Created` (`TenantId`, `ResourceGroupId`, `CreatedAt` desc, `_id`
+desc) serves operation history for callers who see only some groups; callers who see every group keep
+`IX_BackupOperations_Tenant_Created`. `BackupOperationReadScopeIndexTests` measures `explain` on 4,000
+operations (four tenants, ten groups, 100 per group and tenant), pages of 50 (each query reads one more
+to find the next page):
+
+| Scope      | First page: returned / keys / docs | Next page: returned / keys / docs |
+| ---------- | ---------------------------------: | --------------------------------: |
+| All groups |                       51 / 51 / 51 |                      51 / 52 / 52 |
+| Two groups |                       51 / 52 / 51 |                      51 / 53 / 52 |
+| One group  |                       51 / 51 / 51 |                      50 / 51 / 51 |
+
+Before the group index a selected-groups page scanned the tenant's operations newest first and fetched
+each until the page filled (one group of ten: 500 keys and documents for 50 results); before the
+redundant `CreatedAt` upper bound in the cursor filter, every later page rescanned from the newest
+operation (101 for the second page of all groups). Policy and archive lists are unpaged per-tenant
+lists filtered by group after the tenant prefix and need no group index.
 
 | Method           | Route                             | Result                                                                                                           |
 | ---------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

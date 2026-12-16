@@ -32,6 +32,7 @@ public sealed class BackupBoundaryTests
         var policy = BackupPolicyFactory.Create(
                 "p",
                 "t",
+                "group",
                 "daily",
                 "pole/postgres",
                 "s",
@@ -82,6 +83,7 @@ public sealed class BackupBoundaryTests
         var op = BackupOperation.RequestRestore(
             "o",
             "t",
+            "group",
             "key",
             "p",
             "a",

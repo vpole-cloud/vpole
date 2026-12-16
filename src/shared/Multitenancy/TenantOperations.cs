@@ -102,7 +102,6 @@ public static class OperationAccess
     public static IReadOnlySet<string> ResourceGroupTargetsPending { get; } = new[]
     {
         "Pole.Features.Audit.Application",
-        "Pole.Features.Backups.Application",
         "Pole.Features.PrivateAccess.Application",
         "Pole.Features.ResourceConnections.Application",
         "Pole.Features.SourceBuilds.Application",

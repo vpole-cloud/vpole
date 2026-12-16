@@ -18,14 +18,14 @@ public sealed class BackupsRoleMatrixTests(
         new GuardedAction(
             "restore backup",
             "POST",
-            $"/api/v1/backups/archives/{GuardedAction.NewId()}/restores",
+            $"/api/v1/backups/archives/{ArchivePlaceholder}/restores",
             BackupsPermissions.Restore,
             TenantRole.Admin,
             new { idempotencyKey = "restore", name = "restored", backupId = "backup", confirmed = true }),
         new GuardedAction(
             "forget archive",
             "DELETE",
-            $"/api/v1/backups/archives/{GuardedAction.NewId()}?confirmed=true",
+            $"/api/v1/backups/archives/{ArchivePlaceholder}?confirmed=true",
             BackupsPermissions.ArchivesForget,
             TenantRole.Admin),
         new GuardedAction(
@@ -40,9 +40,30 @@ public sealed class BackupsRoleMatrixTests(
             $"/api/v1/backups/destinations/{DestinationPlaceholder}?expectedRevision=1",
             BackupsPermissions.Delete,
             TenantRole.Member),
+        new GuardedAction(
+            "list policies",
+            "GET",
+            "/api/v1/backups/policies",
+            BackupsPermissions.Read,
+            TenantRole.Viewer),
+        new GuardedAction(
+            "stop policy",
+            "DELETE",
+            $"/api/v1/backups/policies/{PolicyPlaceholder}?expectedRevision=999",
+            BackupsPermissions.Delete,
+            TenantRole.Member),
+        new GuardedAction(
+            "read operation",
+            "GET",
+            $"/api/v1/backups/operations/{OperationPlaceholder}",
+            BackupsPermissions.Read,
+            TenantRole.Viewer),
     };
 
     private const string DestinationPlaceholder = "{destination}";
+    private const string PolicyPlaceholder = "{policy}";
+    private const string ArchivePlaceholder = "{archive}";
+    private const string OperationPlaceholder = "{operation}";
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -50,13 +71,22 @@ public sealed class BackupsRoleMatrixTests(
 
     protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
     {
-        if (!action.Route.Contains(DestinationPlaceholder, StringComparison.Ordinal))
+        if (!action.Route.Contains('{', StringComparison.Ordinal))
             return action;
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
         var destination = await Fixture.DbContext.InsertBackupDestinationAsync(Data.TenantId, group.Id, "role-matrix");
+        var (policy, archive, operation) = await Fixture.Database.InsertBackupHistoryAsync(
+            Data.TenantId,
+            group.Id,
+            "role-matrix",
+            DateTime.UtcNow);
         return action with
         {
-            Route = action.Route.Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal),
+            Route = action.Route
+                .Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal)
+                .Replace(PolicyPlaceholder, policy.Id, StringComparison.Ordinal)
+                .Replace(ArchivePlaceholder, archive.Id, StringComparison.Ordinal)
+                .Replace(OperationPlaceholder, operation.Id, StringComparison.Ordinal),
         };
     }
 }

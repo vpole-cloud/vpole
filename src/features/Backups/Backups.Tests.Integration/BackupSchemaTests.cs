@@ -25,8 +25,10 @@ public sealed class BackupSchemaTests(
     [Theory]
     [InlineData("BackupDestinations", "Storage")]
     [InlineData("BackupPolicies", "TenantId")]
+    [InlineData("BackupPolicies", "ResourceGroupId")]
     [InlineData("BackupArchives", "History")]
     [InlineData("BackupOperations", "Work")]
+    [InlineData("BackupOperations", "ResourceGroupId")]
     public async Task Every_collection_installs_strict_validation_and_rejects_an_incomplete_document(
         string name,
         string field)
@@ -75,6 +77,7 @@ public sealed class BackupSchemaTests(
         var restore = BackupOperation.RequestRestore(
             Id(),
             TestPlatformDefaults.TenantId,
+            Id(),
             "restore",
             "policy",
             "archive",
@@ -99,6 +102,7 @@ public sealed class BackupSchemaTests(
                 BackupOperation.ObserveScheduled(
                     Id(),
                     TestPlatformDefaults.TenantId,
+                    Id(),
                     Id(),
                     "policy",
                     "archive",
@@ -159,6 +163,7 @@ public sealed class BackupSchemaTests(
                 Id(),
                 TestPlatformDefaults.TenantId,
                 Id(),
+                Id(),
                 "policy",
                 "archive",
                 new BackupCopySelection("copy"),
@@ -200,6 +205,7 @@ public sealed class BackupSchemaTests(
         var operation = BackupOperation.RequestRestore(
             Id(),
             TestPlatformDefaults.TenantId,
+            Id(),
             "precise",
             "policy",
             "archive",
@@ -284,6 +290,7 @@ public sealed class BackupSchemaTests(
     private static BackupPolicy Policy() => BackupPolicyFactory.Create(
         Id(),
         TestPlatformDefaults.TenantId,
+        Id(),
         "daily",
         "pole/test-backup-database",
         "source",
@@ -298,6 +305,7 @@ public sealed class BackupSchemaTests(
     private static BackupOperation Copy() => BackupOperation.RequestCopy(
         Id(),
         TestPlatformDefaults.TenantId,
+        Id(),
         Id(),
         "policy",
         "archive",

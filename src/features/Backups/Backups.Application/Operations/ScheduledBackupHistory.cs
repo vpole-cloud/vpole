@@ -51,6 +51,7 @@ public sealed class ScheduledBackupHistory(
             var operation = BackupOperation.ObserveScheduled(
                 previous?.Id ?? ObjectId.GenerateNewId().ToString(),
                 archive.TenantId,
+                previous?.ResourceGroupId ?? archive.Placement.ResourceGroupId,
                 key,
                 archive.PolicyId,
                 archive.Id,

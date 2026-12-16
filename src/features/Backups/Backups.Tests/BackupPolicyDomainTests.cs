@@ -16,6 +16,7 @@ public sealed class BackupPolicyDomainTests
     private static BackupPolicy Policy() => BackupPolicyFactory.Create(
         "policy",
         "tenant",
+        "group",
         "daily",
         "pole/postgresql",
         "source",

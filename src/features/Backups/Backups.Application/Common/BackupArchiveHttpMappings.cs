@@ -9,10 +9,11 @@ namespace Pole.Features.Backups.Application.Common;
 
 public static class BackupArchiveHttpMappings
 {
+    /// <summary>The same code and title the Mediator returns for an archive outside the caller's read scope.</summary>
     public static HttpProblem MapArchiveMissing(BackupArchiveMissing _) => Problem(
         404,
-        "backups.not-found",
-        "Backup archive not found");
+        BackupArchiveGroupLocator.NotFound.Code,
+        BackupArchiveGroupLocator.NotFound.Title);
 
     public static HttpProblem MapArchiveInUse(BackupArchiveInUse _) => Problem(
         409,

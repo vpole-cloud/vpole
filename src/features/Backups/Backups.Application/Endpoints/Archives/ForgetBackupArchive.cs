@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Archives;
 using Pole.Features.Backups.Application.Common;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 using Pole.Validation;
@@ -22,7 +23,7 @@ public sealed record ForgetBackupArchiveRequest(
     [FromRoute] string Id,
     [FromQuery] bool Confirmed,
     CurrentUser User
-) : IMediatorRequest<ForgetBackupArchiveOutcome>, ITenantOperation;
+) : IMediatorRequest<ForgetBackupArchiveOutcome>, ITenantResourceByIdOperation<BackupArchive>;
 
 public union ForgetBackupArchiveOutcome(
     BackupArchiveForgotten,

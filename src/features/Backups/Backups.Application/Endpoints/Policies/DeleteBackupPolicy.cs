@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Policies;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 using Pole.Validation;
@@ -21,7 +22,7 @@ public sealed record DeleteBackupPolicyRequest(
     [FromRoute] string Id,
     [FromQuery] long ExpectedRevision,
     CurrentUser User
-) : IMediatorRequest<DeleteBackupPolicyOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteBackupPolicyOutcome>, ITenantResourceByIdOperation<BackupPolicy>;
 
 public union DeleteBackupPolicyOutcome(
     BackupPolicyDeletionRequested,

@@ -4,7 +4,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Database;
 using Pole.Features.Backups.Contracts;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Multitenancy.Primitives;
 using Pole.Observability;
 using Pole.Workloads;
 using Xunit;
@@ -15,7 +17,7 @@ internal sealed class TestBackupProvider(
     IServiceScopeFactory scopes
 ) : IBackupProvider
 {
-    public string ResourceType => "pole/test-backup-database";
+    public string ResourceType => TestBackupSource.Type;
     public string DeclarationKind => "TestDatabase";
     public bool SupportsPointInTimeRecovery => true;
 
@@ -168,5 +170,35 @@ internal sealed class TestBackupProvider(
             },
             ct);
         return new BackupRestoreCompleted(request.Resource.Id);
+    }
+}
+
+/// <summary>A backup source of the test provider's type, authorized in the group the resource registry stores.</summary>
+internal sealed record TestBackupSource(
+    string Id,
+    string TenantId
+) : ITenantOwned
+{
+    public const string Type = "pole/test-backup-database";
+
+    public static ResourceNotFoundProblem NotFound { get; } = new(
+        "test-backup-database.not-found",
+        "Test backup database not found",
+        "resourceId");
+}
+
+internal sealed class TestBackupSourceLocator(
+    LoadRegisteredResource load
+) : IResourceGroupLocator<TestBackupSource>
+{
+    public async Task<string?> LocateAsync(
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken)
+    {
+        var resource = await load(
+            new(scope.TenantId, ResourceTypeId.Create(TestBackupSource.Type), resourceId),
+            cancellationToken);
+        return resource is not null && scope.Includes(resource.ResourceGroupId) ? resource.ResourceGroupId : null;
     }
 }

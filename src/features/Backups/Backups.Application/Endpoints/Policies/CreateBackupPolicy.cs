@@ -42,12 +42,27 @@ public sealed record CreateBackupPolicyBody(
         RetentionDays);
 }
 
+/// <summary>
+///     Authorized in the source resource's group, which the body names by type and ID, and with write access to the
+///     destination. The source must be registered in the destination's group, so the policy has one group.
+/// </summary>
 [RequiresTenantPermission(BackupsPermissions.Write)]
 public sealed record CreateBackupPolicyRequest(
     [FromTenantHeader] string TenantId,
     [FromBody] CreateBackupPolicyBody Body,
     CurrentUser User
-) : IMediatorRequest<CreateBackupPolicyOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateBackupPolicyOutcome>, ITenantNamedResourceOperation, ITenantMultiResourceOperation
+{
+    string ITenantNamedResourceOperation.ResourceType => Body.ResourceType;
+
+    string ITenantNamedResourceOperation.ResourceId => Body.ResourceId;
+
+    string ITenantNamedResourceOperation.ResourceTypeField =>
+        $"{nameof(Body)}.{nameof(CreateBackupPolicyBody.ResourceType)}";
+
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+        [ResourceTarget.Of<BackupDestination>(Body.DestinationId, BackupsPermissions.Write)];
+}
 
 public union CreateBackupPolicyOutcome(
     BackupPolicyDto,

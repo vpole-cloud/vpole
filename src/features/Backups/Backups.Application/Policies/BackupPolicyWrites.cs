@@ -176,9 +176,11 @@ public sealed class BackupPolicyWrites(
 
         async Task<CreateBackupPolicyWriteOutcome> PersistAsync(BackupArchive archive)
         {
+            // The archive verified that the source is registered in the destination's group.
             var policy = BackupPolicyFactory.Create(
                 command.Id,
                 command.TenantId,
+                destination.ResourceGroupId,
                 input.Name,
                 input.ResourceType,
                 input.ResourceId,

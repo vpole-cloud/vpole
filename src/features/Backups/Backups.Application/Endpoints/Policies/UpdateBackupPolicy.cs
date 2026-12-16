@@ -48,7 +48,13 @@ public sealed record UpdateBackupPolicyRequest(
     [FromRoute] string Id,
     [FromBody] UpdateBackupPolicyBody Body,
     CurrentUser User
-) : IMediatorRequest<UpdateBackupPolicyOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateBackupPolicyOutcome>, ITenantResourceByIdOperation<BackupPolicy>,
+    ITenantMultiResourceOperation
+{
+    /// <summary>The policy references its destination, whose reference fence and placement the change writes.</summary>
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+        [ResourceTarget.Of<BackupDestination>(Body.DestinationId, BackupsPermissions.Write)];
+}
 
 public union UpdateBackupPolicyOutcome(
     BackupPolicyDto,

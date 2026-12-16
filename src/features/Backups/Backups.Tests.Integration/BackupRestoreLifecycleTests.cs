@@ -107,6 +107,7 @@ public sealed class BackupRestoreLifecycleTests(
     private static BackupOperation Operation(BackupArchive archive) => BackupOperation.RequestRestore(
         Id(),
         archive.TenantId,
+        archive.Placement.ResourceGroupId,
         "key",
         archive.PolicyId,
         archive.Id,
