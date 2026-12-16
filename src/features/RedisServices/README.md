@@ -54,7 +54,8 @@ replacement that moves it.
 - Reads, updates and deletes by ID declare `ITenantResourceByIdOperation<Redis>`. `RedisGroupLocator`
   answers 404 `redis-services.not-found` outside the scope; a role without the permission in the
   service's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
-- `AddRedisServicesAuthorization` registers the permission set and the locator together.
+- `AddRedisServicesAuthorization` registers the permission set and the locator together, also under the
+  resource type `pole/redis`, so a Secret binding can target the service as its consumer.
   Reconciliation, GitOps, search and realtime paths stay tenant-scoped.
 
 The pages use `UX_RedisServices_Tenant_Name`. No group index was added: measured with 20 tenants of
@@ -95,7 +96,7 @@ The current capability surface is:
 | Capability              | Responsibility                                                  | Mongo dependencies                                              |
 | ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
 | `LoadRedisById`         | Tenant-scoped lookup by resource ID                             | Redis collection                                                |
-| `LoadRedisPage`         | Tenant-scoped filtering and pagination                          | Redis collection                                                |
+| `LoadRedisPage`         | Read-scope filtering and pagination                             | Redis collection                                                |
 | `PersistCreatedRedis`   | Insert resource and enqueue its created event                   | Redis collection, outbox writer                                 |
 | `PersistUpdatedRedis`   | Revision-fenced replacement and updated event                   | Redis collection, outbox writer                                 |
 | `BeginRedisDeletion`    | Revision-fenced transition to deleting                          | Redis collection                                                |

@@ -33,10 +33,15 @@ internal sealed class BindSecretTargets(
 /// <summary>
 ///     Detaching a binding changes its consumer, so it requires that consumer's write permission in its group. The
 ///     route names only the binding; its consumer comes from the stored Secret. An unknown binding has no target,
-///     and the handler reports it.
+///     and the handler reports it. A consumer that no longer exists (its cleanup is asynchronous) is not a target
+///     either: bindings are admitted only within the Secret's group and groups never change, so the Secret's own
+///     write permission, already checked, covers the stale binding. A stored consumer type without a named locator
+///     is a server error, never a validation problem: every registrable resource type registers one.
 /// </summary>
 internal sealed class DetachSecretBindingTargets(
-    IMongoCollection<Secret> secrets
+    IMongoCollection<Secret> secrets,
+    ResourceGroupLocators locators,
+    IServiceProvider services
 ) : IStoredResourceTargets<DetachSecretBindingRequest>
 {
     public async Task<IReadOnlyList<ResourceTarget>> ResolveAsync(
@@ -47,12 +52,23 @@ internal sealed class DetachSecretBindingTargets(
             .Find(SecretFilters.Identity(operation.TenantId, operation.Id))
             .FirstOrDefaultAsync(cancellationToken);
         var bindingId = SecretIdentity.ObjectId(operation.BindingId);
-        return secret?.Bindings.FirstOrDefault(binding => binding.Id == bindingId) is { } binding
+        if (secret?.Bindings.FirstOrDefault(binding => binding.Id == bindingId) is not { } binding)
+            return [];
+
+        var consumer = binding.Consumer;
+        var locator = locators.FindNamed(consumer.ResourceType) ?? throw new InvalidOperationException(
+            $"Secret binding consumer type '{consumer.ResourceType}' has no named resource-group locator.");
+        var exists = await locator.Locate(
+            services,
+            TenantReadScope.AllGroups(operation.TenantId),
+            consumer.ResourceId,
+            cancellationToken) is not null;
+        return exists
             ?
             [
                 ResourceTarget.Named(
-                    binding.Consumer.ResourceType,
-                    binding.Consumer.ResourceId,
+                    consumer.ResourceType,
+                    consumer.ResourceId,
                     ResourceAccess.Write,
                     nameof(DetachSecretBindingRequest.BindingId)),
             ]

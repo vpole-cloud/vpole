@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.SeaweedFS.Application;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Domain;
 using Pole.Features.WebServices.Application;
@@ -224,6 +226,117 @@ public sealed class SecretsReadScopeContractTests(
         Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{response.StatusCode} {body}");
         Assert.Contains("Body.ConsumerType", body);
     }
+
+    [Fact]
+    public async Task Detaching_needs_write_access_to_the_stored_consumer()
+    {
+        GroupAccess.Grant(
+            Data.TenantId,
+            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
+        var (consumer, _) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, VisibleC.Id, "detach-viewer");
+        var secret = IdsIn(VisibleA.Id)[0];
+        var binding = await AddBindingAsync(secret, "pole/seaweedfs", consumer.Id);
+        var before = await StoredStateAsync(Data.TenantId, secret);
+
+        await AssertForbiddenAsync(Detach(secret, binding) with { Permission = SeaweedFSPermissions.Write });
+
+        Assert.Equal(before, await StoredStateAsync(Data.TenantId, secret));
+    }
+
+    /// <summary>
+    ///     A consumer's cleanup is asynchronous, so its binding may outlive it. Detaching it needs only the Secret's
+    ///     write permission, and the Secret can then be deleted.
+    /// </summary>
+    [Fact]
+    public async Task A_binding_whose_consumer_is_gone_detaches_and_the_secret_can_then_be_deleted()
+    {
+        var created = await Client.PostAsJsonAsync(
+            Route,
+            new
+            {
+                resourceGroupId = VisibleA.Id,
+                isolationScopeId = VisibleA.DefaultIsolationScopeId,
+                name = "orphaned-binding",
+                purpose = "tests",
+                values = new Dictionary<string, string> { ["token"] = "synthetic" },
+            });
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var secret = (await created.Content.ReadFromJsonAsync<SecretMetadata>())!.Id;
+        var binding = await AddBindingAsync(secret, "pole/redis", ObjectId.GenerateNewId().ToString());
+
+        using (var refused = await Client.DeleteAsync($"{Route}/{secret}"))
+            Assert.True(
+                refused.StatusCode == HttpStatusCode.Conflict,
+                $"{refused.StatusCode} {await refused.Content.ReadAsStringAsync()}");
+        using (var detached = await Client.DeleteAsync($"{Route}/{secret}/bindings/{binding}"))
+            Assert.True(
+                detached.StatusCode == HttpStatusCode.OK,
+                $"{detached.StatusCode} {await detached.Content.ReadAsStringAsync()}");
+        using (var deleted = await Client.DeleteAsync($"{Route}/{secret}"))
+            Assert.True(
+                deleted.StatusCode == HttpStatusCode.NoContent,
+                $"{deleted.StatusCode} {await deleted.Content.ReadAsStringAsync()}");
+    }
+
+    /// <summary>The owner binding of a SeaweedFS credential changes only through the instance, as before targets.</summary>
+    [Fact]
+    public async Task The_owner_binding_of_a_seaweedfs_credential_is_managed_by_its_provider()
+    {
+        var (owner, _) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, VisibleA.Id, "credential-owner");
+        var bindingId = ObjectId.GenerateNewId().ToString();
+        var managed = SecretFactory.Create(
+                ObjectId.GenerateNewId().ToString(),
+                Data.TenantId,
+                VisibleA.Id,
+                ObjectId.GenerateNewId().ToString(),
+                "seaweedfs-admin",
+                "tests",
+                ["accessKey"],
+                DateTime.UtcNow) with
+            {
+                Management = new ProviderManagedSecret(
+                    "pole/seaweedfs",
+                    owner.Id,
+                    "admin",
+                    bindingId,
+                    KubernetesSecretType.Opaque,
+                    ManagedSecretSharing.Shareable),
+            };
+        await Secrets.InsertOneAsync(managed);
+        await AddBindingAsync(managed.Id, "pole/seaweedfs", owner.Id, bindingId);
+
+        using var response = await Client.DeleteAsync($"{Route}/{managed.Id}/bindings/{bindingId}");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{response.StatusCode} {body}");
+        Assert.Contains("secrets.managed-by-provider", body);
+        Assert.Single((await Secrets.Find(item => item.Id == managed.Id).SingleAsync()).Bindings);
+    }
+
+    private async Task<string> AddBindingAsync(
+        string secretId,
+        string consumerType,
+        string consumerId,
+        string? bindingId = null)
+    {
+        var binding = SecretBinding.Create(
+            bindingId ?? ObjectId.GenerateNewId().ToString(),
+            consumerType,
+            consumerId,
+            new AllSecretDeployments(),
+            []);
+        await Secrets.UpdateOneAsync(
+            item => item.Id == secretId,
+            Builders<Secret>.Update.Push(item => item.Bindings, binding));
+        return binding.Id;
+    }
+
+    private static GuardedAction Detach(string secretId, string bindingId) => new(
+        "detach",
+        "DELETE",
+        $"{Route}/{secretId}/bindings/{bindingId}",
+        SecretsPermissions.Write,
+        TenantRole.Member);
 
     private IMongoCollection<Secret> Secrets => Fixture.Database.GetCollection<Secret>("Secrets");
 

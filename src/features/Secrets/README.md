@@ -63,8 +63,12 @@ Every permission applies in a resource group, following the
 - Binding declares the consumer as an additional target: the write permission its type registers (for
   example `pole/web-services.write`) in the consumer's group, found through the named locator of
   `consumerType`. A hidden consumer is that resource's 404, and an unregistered type is a 400
-  validation problem on `Body.ConsumerType`. Detaching resolves the binding's consumer from the stored
-  Secret (`DetachSecretBindingTargets`) and requires the same.
+  validation problem on `Body.ConsumerType`. Every resource type the console can offer as a consumer
+  registers a named locator (an architecture test checks each declared resource type). Detaching
+  resolves the binding's consumer from the stored Secret (`DetachSecretBindingTargets`) and requires the
+  same; a consumer that no longer exists, because its cleanup is asynchronous, adds no target, so
+  `pole/secrets.write` alone detaches its binding and the Secret can then be deleted. A stored consumer
+  type without a named locator is a server error rather than a validation problem.
   `BindSecretTargets` adds `pole/secrets.managed-bindings.write` in the Secret's group for a
   provider-managed Secret; a Secret never becomes provider-managed after creation, so the handler
   does no authorization.
