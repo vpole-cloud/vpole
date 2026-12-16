@@ -9,7 +9,11 @@ namespace Pole.Features.RedisServices.Application.Search;
 
 public static class RedisServiceSearchProjection
 {
-    public static SearchSourceType SourceType { get; } = new(ResourceTypeId.Create("pole/redis"), "RedisService", 2);
+    public static SearchSourceType SourceType { get; } = new(
+        ResourceTypeId.Create("pole/redis"),
+        "RedisService",
+        2,
+        RedisServicesPermissions.Read);
 
     public static SearchProjectionSnapshot Snapshot(
         string tenantId,

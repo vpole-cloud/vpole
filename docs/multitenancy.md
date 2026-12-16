@@ -254,7 +254,9 @@ through the concrete property mapping, so string, ObjectId and `BsonElement`-ali
 representation; an empty selection renders `{ "$in": [] }`. Lists and their totals use the same
 filter, so every page agrees with `TotalCount`. A document shape that identifies its group in another
 field, such as `ResourceGroup` by its own `Id`, uses `InReadScope(field, scope)`; it is the single
-implementation of the all/selected decision. User-facing list query types take a `TenantReadScope`
+implementation of the all/selected decision for persisted resources. Search is the one exception: its documents
+store the group as an F# option, so `SearchProjectionFilters.readScope` applies the same decision per searchable
+type, with the read scope of that type's owning read permission (see [search](search.md#read-scope)). User-facing list query types take a `TenantReadScope`
 instead of a tenant ID. Worker, reconciliation and consumer queries stay tenant-scoped and never
 take a read scope: they do not act for a user.
 
@@ -291,7 +293,7 @@ operation without exactly one target, a target on a tenant-scoped permission, an
 type without a registered locator. Features not migrated yet are listed in
 `OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. Any other
 group-scoped operation without a target fails closed at runtime with 500
-`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks: #137 migrates the remaining group-owned resources, #138 search and #139 connections,
+`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks: #137 migrates the remaining group-owned resources and #139 connections,
 builds, backup history, domains and tenant-wide views. A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.

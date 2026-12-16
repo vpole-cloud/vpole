@@ -26,12 +26,19 @@ type SearchHitDto =
       ResourceGroupName: string option
       OperationalStatus: SearchOperationalStatusDto option }
 
+/// What the caller may see of one searchable type: the groups whose role grants the type's read permission.
+type SearchTypeScope =
+    { SourceType: SearchSourceType
+      Scope: Pole.Features.Core.Multitenancy.TenantReadScope }
+
+/// A user-facing search. <c>Types</c> lists every type the search covers, once, each with its own read scope in
+/// <c>TenantId</c>: the requested types, or every registered type when none is requested.
 type SearchQuery =
     { Query: string
       TenantId: string
       PageNumber: int
       PageSize: int
-      Types: SearchSourceType list option }
+      Types: SearchTypeScope list }
 
 type SearchFacetCount =
     { [<BsonElement("value")>]
@@ -104,15 +111,32 @@ type GetSearchRequestValidator(sourceTypes: SearchSourceTypeRegistry) =
 
 [<RequireQualifiedAccess>]
 module SearchQuery =
+    /// <summary>
+    ///     The search a request asks for, in the read scope <paramref name="readScopeFor" /> gives each covered type.
+    ///     The filter rejects a scope of another tenant and a type listed twice.
+    /// </summary>
     [<CompiledName("FromRequest")>]
-    let ofRequest (sourceTypes: SearchSourceTypeRegistry) (request: GetSearchRequest) =
-        let parsedTypes =
-            request.Types
+    let ofRequest
+        (sourceTypes: SearchSourceTypeRegistry)
+        (readScopeFor: SearchSourceType -> Pole.Features.Core.Multitenancy.TenantReadScope)
+        (request: GetSearchRequest)
+        =
+        let requested =
+            (if isNull request.Types then [||] else request.Types)
             |> Array.toList
             |> List.choose (fun value -> sourceTypes.ResolveApiName(value))
+            |> List.distinct
+
+        let covered = if List.isEmpty requested then sourceTypes.All else requested
+
+        let types =
+            covered
+            |> List.map (fun sourceType ->
+                { SourceType = sourceType
+                  Scope = readScopeFor sourceType })
 
         { Query = request.Query
           TenantId = request.TenantId
           PageNumber = request.PageNumber
           PageSize = request.PageSize
-          Types = if List.isEmpty parsedTypes then None else Some parsedTypes }
+          Types = types }

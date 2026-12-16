@@ -9,17 +9,30 @@ open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
+open Pole.Features.Core.Multitenancy
 open Pole.Features.Request
 open Pole.Features.Search.Application.Common
 open Pole.Features.Search.Application.Queries
 open Pole.Mediator
 
-type GetSearchHandler(sourceTypes: SearchSourceTypeRegistry, searchIndexedDocuments: SearchIndexedDocuments) =
+/// Searches only what the caller may read: each type in the groups whose role grants that type's read permission,
+/// resolved for every request, so a role change applies to the next search without reindexing.
+type GetSearchHandler
+    (
+        sourceTypes: SearchSourceTypeRegistry,
+        searchIndexedDocuments: SearchIndexedDocuments,
+        permissions: ITenantPermissionEvaluator
+    ) =
     interface IMediatorOutcomeHandler<GetSearchRequest, GetSearchOutcome> with
         member _.HandleAsync(request, cancellationToken) =
             task {
-                let! response =
-                    searchIndexedDocuments.Invoke(SearchQuery.ofRequest sourceTypes request, cancellationToken)
+                let query =
+                    SearchQuery.ofRequest
+                        sourceTypes
+                        (fun sourceType -> permissions.ReadScopeFor(sourceType.ReadPermission))
+                        request
+
+                let! response = searchIndexedDocuments.Invoke(query, cancellationToken)
 
                 return SearchPage response
             }

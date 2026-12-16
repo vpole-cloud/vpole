@@ -168,7 +168,7 @@ public static class TestServiceProviderFactory
             typeof(ResourceConnectionIndexesMigration).Assembly,
             typeof(BackupsIndexesMigration).Assembly,
         ]);
-        services.AddSingleton(new SearchSourceType(ResourceTypeId.Create("third-party/widget"), "Widget", 3));
+        services.AddTestWidgetSearchSource();
         services.AddSearchFeature();
         services.AddSingleton<TestSourceBuildJobDispatcher>();
         services.AddSingleton<DispatchSourceBuildJob>(provider =>

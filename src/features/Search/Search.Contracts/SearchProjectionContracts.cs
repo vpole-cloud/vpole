@@ -5,10 +5,16 @@ using Pole.Workloads;
 
 namespace Pole.Features.Search.Contracts;
 
+/// <summary>
+///     A searchable resource type a provider registers. <paramref name="ReadPermission" /> is the provider's own
+///     resource-group-scoped read permission: a caller sees a document of this type only in the groups whose role
+///     grants it, and a document without a group only when it is granted in every group.
+/// </summary>
 public sealed record SearchSourceType(
     ResourceTypeId ResourceTypeId,
     string ApiName,
-    int SortOrder
+    int SortOrder,
+    string ReadPermission
 );
 
 public sealed record SearchProjectionIdentity(
