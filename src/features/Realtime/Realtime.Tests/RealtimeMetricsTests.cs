@@ -326,6 +326,9 @@ public sealed class RealtimeMetricsTests
 
         public Task AccessRevoked(string? tenantId) =>
             throw new InvalidOperationException("Diagnostic reports cannot revoke access.");
+
+        public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription) =>
+            throw new InvalidOperationException("Diagnostic reports cannot revoke subscriptions.");
     }
 
     private sealed class HubContext(

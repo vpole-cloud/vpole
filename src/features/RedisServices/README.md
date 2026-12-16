@@ -56,7 +56,8 @@ replacement that moves it.
   service's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
 - `AddRedisServicesAuthorization` registers the permission set and the locator together, also under the
   resource type `pole/redis`, so a Secret binding can target the service as its consumer.
-  Reconciliation, GitOps, search and realtime paths stay tenant-scoped.
+  Reconciliation, GitOps and search paths stay tenant-scoped. The `redis` realtime topic is
+  group-scoped: subscribers need the read permission in the service's group, and hints carry it.
 
 The pages use `UX_RedisServices_Tenant_Name`. No group index was added: measured with 20 tenants of
 1,000 services in 20 groups, an all-groups page reads 40 keys and 20 documents and its count is a

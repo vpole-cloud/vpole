@@ -91,6 +91,7 @@ public sealed class WebServiceIntegrationTests(
             created.WebServiceId,
             new WebServiceDeploymentCompletion(
                 deployment.DeploymentId,
+                group.Id,
                 privateUpdate.ResourceRevision,
                 deployment.DesiredGeneration,
                 WebServiceReleaseDeploymentOperation.Apply,
@@ -139,6 +140,7 @@ public sealed class WebServiceIntegrationTests(
             created.WebServiceId,
             new WebServiceDeploymentCompletion(
                 stalePrivateDeployment.DeploymentId,
+                group.Id,
                 privateUpdate.ResourceRevision,
                 stalePrivateDeployment.DesiredGeneration,
                 WebServiceReleaseDeploymentOperation.Apply,
@@ -423,6 +425,7 @@ public sealed class WebServiceIntegrationTests(
             created.WebServiceId,
             new WebServiceDeploymentCompletion(
                 removed.DeploymentId,
+                group.Id,
                 deleting.ResourceRevision,
                 deleting.DesiredGeneration,
                 WebServiceReleaseDeploymentOperation.Delete,
@@ -549,6 +552,7 @@ public sealed class WebServiceIntegrationTests(
             created.WebServiceId,
             new WebServiceDeploymentCompletion(
                 deployment.Id,
+                group.Id,
                 retried.ResourceRevision,
                 retried.DesiredGeneration,
                 WebServiceReleaseDeploymentOperation.Apply,

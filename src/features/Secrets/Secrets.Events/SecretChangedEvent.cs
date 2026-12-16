@@ -10,6 +10,7 @@ namespace Pole.Features.Secrets.Events;
 [EntityName("pole.secrets/v1/secret-changed")]
 public sealed record SecretChangedEvent(
     string SecretId,
+    string ResourceGroupId,
     long Version,
     long Revision,
     SecretChange Change,

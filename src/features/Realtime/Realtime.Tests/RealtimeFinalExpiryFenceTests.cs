@@ -798,6 +798,8 @@ public sealed class RealtimeFinalExpiryFenceTests
 
         public List<string?> AccessRevocations { get; } = [];
 
+        public List<RealtimeSubscriptionRequest> SubscriptionRevocations { get; } = [];
+
         public Task Changed(RealtimeChange change)
         {
             Notices.Add("connection");
@@ -816,6 +818,12 @@ public sealed class RealtimeFinalExpiryFenceTests
             return Task.CompletedTask;
         }
 
+        public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription)
+        {
+            SubscriptionRevocations.Add(subscription);
+            return Task.CompletedTask;
+        }
+
         public IRealtimeClient For(IEnumerable<string> connections) => new Receiver(this, connections.ToArray());
 
         private sealed class Receiver(
@@ -831,6 +839,9 @@ public sealed class RealtimeFinalExpiryFenceTests
 
             public Task SessionRevoked() => parent.SessionRevoked();
             public Task AccessRevoked(string? tenant) => parent.AccessRevoked(tenant);
+
+            public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription) =>
+                parent.SubscriptionRevoked(subscription);
         }
     }
 

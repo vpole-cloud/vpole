@@ -15,6 +15,12 @@ public interface IRealtimeClient
     Task Changed(RealtimeChange change);
     Task SessionRevoked();
     Task AccessRevoked(string? tenantId);
+
+    /// <summary>
+    ///     One subscription ended because its resource or group is no longer visible; the tenant and every other
+    ///     subscription stay. The client resynchronizes the subscription's reads over HTTP.
+    /// </summary>
+    Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription);
 }
 
 [Authorize(AuthenticationSchemes = RealtimeFeature.CookieScheme)]
@@ -106,7 +112,7 @@ public sealed class RealtimeHub(
         foreach (var request in requests)
             if (access.FindTopic(request.Topic) is { } topic && topic.Scope switch
                 {
-                    RealtimeScope.Tenant => !ObjectId.TryParse(request.TenantId, out _),
+                    RealtimeScope.Tenant or RealtimeScope.ResourceGroup => !ObjectId.TryParse(request.TenantId, out _),
                     RealtimeScope.Platform => request.TenantId is not null,
                     RealtimeScope.User => request.TenantId is not null || string.IsNullOrWhiteSpace(request.ResourceId),
                     _ => true,
@@ -117,11 +123,11 @@ public sealed class RealtimeHub(
             var sessionId = Context.User?.FindFirst(RealtimeFeature.SessionClaim)?.Value;
             var ticket = await ReadLiveSessionAsync();
             var expiry = ticket.Properties.ExpiresUtc!.Value;
-            var deniedScopes = await FindDeniedScopesAsync(requests, ticket.Principal);
+            var denials = await FindDenialsAsync(requests, ticket.Principal);
             await RequireUnchangedAuthorityAsync(ticket.Principal);
-            if (deniedScopes.Count > 0)
+            if (denials.Scopes.Count > 0)
             {
-                await RetainInterestsAsync(GetOwnedSubscriptions(), deniedScopes);
+                await RetainInterestsAsync(GetOwnedSubscriptions(), denials);
                 throw new HubException("This realtime subscription is unavailable.");
             }
 
@@ -129,21 +135,26 @@ public sealed class RealtimeHub(
             // acknowledged old coverage in the distributed registry.
             await subscriptions.RemoveAsync(Context.ConnectionId, null, Context.ConnectionAborted);
             await ReleaseInterestsAsync();
-            var owned = requests.Select(request => new RealtimeSubscription(
+            var requested = requests.Select(request => new RealtimeSubscription(
                     Guid.NewGuid().ToString("N"),
                     Context.ConnectionId,
                     sessionId!,
                     request,
                     expiry))
                 .ToArray();
+            // A hidden or missing resource is acknowledged as uncovered, without an interest; its siblings and the
+            // tenant stay covered. The acknowledgement cannot tell the two apart.
+            var owned = requested.Where(subscription => !denials.Subscriptions.Contains(subscription.Request))
+                .ToArray();
+            var uncovered = requested.Except(owned).Select(subscription => subscription.Id).ToHashSet(StringComparer.Ordinal);
             var acknowledgements = new List<RealtimeSubscriptionAcknowledgement>();
             Context.Items[OwnedSubscriptions] = owned;
             try
             {
-                foreach (var subscription in owned)
+                foreach (var subscription in requested)
                 {
                     var covered = false;
-                    if (access.IsAvailable(subscription.Request.Topic))
+                    if (!uncovered.Contains(subscription.Id) && access.IsAvailable(subscription.Request.Topic))
                     {
                         var lifecycle
                             = lifecycles.SingleOrDefault(candidate => candidate.Topic == subscription.Request.Topic);
@@ -165,7 +176,8 @@ public sealed class RealtimeHub(
                 await ReplaceAvailableInterestsAsync(owned);
                 owned = await FenceAcknowledgementsAsync(owned);
                 var retainedIds = owned.Select(value => value.Id).ToHashSet(StringComparer.Ordinal);
-                acknowledgements.RemoveAll(value => !retainedIds.Contains(value.SubscriptionId));
+                acknowledgements.RemoveAll(value =>
+                    !retainedIds.Contains(value.SubscriptionId) && !uncovered.Contains(value.SubscriptionId));
                 Context.Items[OwnedSubscriptions] = owned;
                 foreach (var subscription in owned)
                     metrics?.RecordSubscription(access.FindTopic(subscription.Request.Topic), true);
@@ -289,7 +301,7 @@ public sealed class RealtimeHub(
     private async Task<RealtimeSubscription[]> FenceAcknowledgementsAsync(RealtimeSubscription[] owned)
     {
         var ticket = await ReadLiveSessionAsync();
-        var denied = await FindDeniedScopesAsync(owned.Select(value => value.Request), ticket.Principal);
+        var denied = await FindDenialsAsync(owned.Select(value => value.Request), ticket.Principal);
         await RequireUnchangedAuthorityAsync(ticket.Principal);
         owned = await RetainInterestsAsync(owned, denied);
         // Removing denied/expired interests may itself await provider or registry work.
@@ -338,33 +350,51 @@ public sealed class RealtimeHub(
         RealtimeSubscription[] owned,
         ClaimsPrincipal principal)
     {
-        var deniedScopes = await FindDeniedScopesAsync(owned.Select(subscription => subscription.Request), principal);
+        var denials = await FindDenialsAsync(owned.Select(subscription => subscription.Request), principal);
         await RequireUnchangedAuthorityAsync(principal);
-        return await RetainInterestsAsync(owned, deniedScopes);
+        return await RetainInterestsAsync(owned, denials);
     }
 
-    private async Task<HashSet<DeniedScope>> FindDeniedScopesAsync(
+    private async Task<Denials> FindDenialsAsync(
         IEnumerable<RealtimeSubscriptionRequest> requests,
         ClaimsPrincipal principal)
     {
-        var deniedScopes = new HashSet<DeniedScope>();
+        var denials = new Denials();
         foreach (var request in requests)
-            if (access.FindTopic(request.Topic) is { } topic &&
-                !await access.AllowsAsync(principal, request, Context.ConnectionAborted))
-                deniedScopes.Add(new DeniedScope(topic.Scope, request.TenantId));
-        return deniedScopes;
+            if (access.FindTopic(request.Topic) is { } topic)
+                switch (await access.AuthorizeAsync(principal, request, Context.ConnectionAborted))
+                {
+                    case RealtimeAccessDecision.ScopeDenied:
+                        // Membership is the scope of tenant and resource-group topics alike.
+                        denials.Scopes.Add(
+                            new DeniedScope(
+                                topic.Scope == RealtimeScope.ResourceGroup ? RealtimeScope.Tenant : topic.Scope,
+                                request.TenantId));
+                        break;
+                    case RealtimeAccessDecision.SubscriptionDenied:
+                        denials.Subscriptions.Add(request);
+                        break;
+                }
+
+        return denials;
     }
 
     private async Task<RealtimeSubscription[]> RetainInterestsAsync(
         RealtimeSubscription[] owned,
-        HashSet<DeniedScope> deniedScopes)
+        Denials denials)
     {
-        // A denial on one request fences every owned interest in that tenant, including earlier checks.
-        var removed = owned.Where(subscription => deniedScopes.Any(scope => scope.Scope == RealtimeScope.Tenant
+        var deniedScopes = denials.Scopes;
+        // A scope denial on one request fences every owned interest in that tenant, including earlier checks.
+        var fenced = owned.Where(subscription => deniedScopes.Any(scope => scope.Scope == RealtimeScope.Tenant
                     ? subscription.Request.TenantId == scope.TenantId
                     : access.FindTopic(subscription.Request.Topic)?.Scope == scope.Scope) ||
                 subscription.ExpiresAtUtc <= clock.GetUtcNow())
             .ToArray();
+        // A hidden resource or group ends only its own subscription.
+        var hidden = owned.Except(fenced)
+            .Where(subscription => denials.Subscriptions.Contains(subscription.Request))
+            .ToArray();
+        var removed = fenced.Concat(hidden).ToArray();
         var removedIds = removed.Select(subscription => subscription.Id).ToHashSet(StringComparer.Ordinal);
         var retained = owned.Where(subscription => !removedIds.Contains(subscription.Id)).ToArray();
         Context.Items[OwnedSubscriptions] = retained;
@@ -383,6 +413,8 @@ public sealed class RealtimeHub(
             {
                 foreach (var scope in deniedScopes.Where(scope => scope.Scope != RealtimeScope.User))
                     await Clients.Caller.AccessRevoked(scope.TenantId);
+                foreach (var subscription in hidden)
+                    await Clients.Caller.SubscriptionRevoked(subscription.Request);
             }
         }
 
@@ -500,4 +532,11 @@ public sealed class RealtimeHub(
         RealtimeScope Scope,
         string? TenantId
     );
+
+    private sealed class Denials
+    {
+        public HashSet<DeniedScope> Scopes { get; } = [];
+
+        public HashSet<RealtimeSubscriptionRequest> Subscriptions { get; } = [];
+    }
 }

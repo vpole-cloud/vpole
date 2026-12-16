@@ -53,8 +53,9 @@ public static class ResourceGroupApplicationRegistration
     {
         services.AddResourceGroupsAuthorization();
         services.AddResourceGroupHttpMappings();
-        services.AddSingleton(new RealtimeTopic("resource-groups", RealtimeScope.Tenant));
-        services.AddSingleton(new RealtimeTopic("workspace-inventory", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.GroupScoped<ResourceGroup>("resource-groups", ResourceGroupsPermissions.Read));
+        // Inventory resource IDs are logical workloads of any type: they filter hints like the inventory list.
+        services.AddSingleton(RealtimeTopic.GroupScoped("workspace-inventory", ResourceGroupsPermissions.Read));
         services.AddSingleton<SearchSourceType>(ResourceGroupSearchProjection.SourceType);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<KubernetesOptions>, RuntimeCellNamespaceOptionsValidator>());

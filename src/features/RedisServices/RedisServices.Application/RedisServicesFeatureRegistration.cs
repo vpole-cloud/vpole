@@ -39,7 +39,7 @@ public static class RedisServicesFeatureRegistration
     {
         services.AddRedisServicesAuthorization();
         services.AddSingleton(RedisAudit.Actions);
-        services.AddSingleton(new RealtimeTopic("redis", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.GroupScoped<Redis>("redis", RedisServicesPermissions.Read));
         services.AddSingleton<SearchSourceType>(RedisServiceSearchProjection.SourceType);
         services.AddRedisPersistence();
         services.AddSingleton(

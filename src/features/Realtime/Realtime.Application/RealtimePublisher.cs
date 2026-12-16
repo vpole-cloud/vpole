@@ -50,7 +50,7 @@ public sealed class RealtimePublisher(
                 return;
             }
 
-            if ((topic.Scope == RealtimeScope.Tenant && change.TenantId is null) ||
+            if ((topic.Scope is RealtimeScope.Tenant or RealtimeScope.ResourceGroup && change.TenantId is null) ||
                 (topic.Scope == RealtimeScope.Platform && change.TenantId is not null) ||
                 (topic.Scope == RealtimeScope.User &&
                     (change.TenantId is not null || string.IsNullOrWhiteSpace(change.ResourceId))))
@@ -86,7 +86,11 @@ public sealed class RealtimePublisher(
                 }
 
                 var deadline = expiry < subscription.ExpiresAtUtc ? expiry : subscription.ExpiresAtUtc;
-                var allowed = await access.AllowsAsync(ticket.Principal, subscription.Request, cancellationToken);
+                var decision = await access.AuthorizeDeliveryAsync(
+                    ticket.Principal,
+                    subscription.Request,
+                    change,
+                    cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 var live = await LiveTicketAsync(subscription, deadline, ticket.Principal, cancellationToken);
                 if (live is null)
@@ -97,7 +101,7 @@ public sealed class RealtimePublisher(
                     continue;
                 }
 
-                if (!allowed)
+                if (decision == RealtimeAccessDecision.ScopeDenied)
                 {
                     revoked.Add(subscription.ConnectionId);
                     authorized.Remove(subscription.ConnectionId);
@@ -108,6 +112,17 @@ public sealed class RealtimePublisher(
                             .AccessRevoked(subscription.Request.TenantId);
                     continue;
                 }
+
+                if (decision == RealtimeAccessDecision.SubscriptionDenied)
+                {
+                    // Only this subscription's resource or group became hidden; the tenant and siblings stay.
+                    await RevokeSubscriptionAsync(subscription, cancellationToken);
+                    continue;
+                }
+
+                // A change in a group this recipient cannot see is neither sent nor treated as a revocation.
+                if (decision == RealtimeAccessDecision.ChangeHidden)
+                    continue;
 
                 if (!revoked.Contains(subscription.ConnectionId))
                 {
@@ -125,6 +140,7 @@ public sealed class RealtimePublisher(
                     .Where(value => value.ConnectionId == connectionId && deadlines.ContainsKey(value.Id))
                     .ToArray();
                 var valid = true;
+                var removeCandidates = true;
                 ClaimsPrincipal? authority = null;
                 foreach (var subscription in candidates)
                 {
@@ -143,7 +159,11 @@ public sealed class RealtimePublisher(
                     deadlines[subscription.Id] = Earlier(
                         deadlines[subscription.Id],
                         before.Properties.ExpiresUtc!.Value);
-                    var allowed = await access.AllowsAsync(before.Principal, subscription.Request, cancellationToken);
+                    var decision = await access.AuthorizeDeliveryAsync(
+                        before.Principal,
+                        subscription.Request,
+                        change,
+                        cancellationToken);
                     var after = await LiveTicketAsync(
                         subscription,
                         deadlines[subscription.Id],
@@ -166,7 +186,7 @@ public sealed class RealtimePublisher(
                         break;
                     } // A changed ticket needs a fresh authorization pass, never the old result.
 
-                    if (!allowed)
+                    if (decision == RealtimeAccessDecision.ScopeDenied)
                     {
                         if (topic.Scope != RealtimeScope.User)
                             await hub.Clients.Client(connectionId).AccessRevoked(subscription.Request.TenantId);
@@ -174,11 +194,24 @@ public sealed class RealtimePublisher(
                         break;
                     }
 
+                    if (decision != RealtimeAccessDecision.Granted)
+                    {
+                        // Access narrowed during dispatch: skip this send, ending only a hidden subscription.
+                        if (decision == RealtimeAccessDecision.SubscriptionDenied)
+                            await RevokeSubscriptionAsync(subscription, cancellationToken);
+                        valid = false;
+                        removeCandidates = false;
+                        break;
+                    }
+
                     authority = after.Principal;
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                valid &= candidates.All(value => deadlines[value.Id] > clock.GetUtcNow());
+                if (candidates.Any(value => deadlines[value.Id] <= clock.GetUtcNow()))
+                    (valid, removeCandidates) = (false, true);
+                if (!valid && !removeCandidates)
+                    continue;
                 if (!valid)
                 {
                     await subscriptions.RemoveAsync(
@@ -222,6 +255,12 @@ public sealed class RealtimePublisher(
             ticket.Principal.FindFirst(RealtimeFeature.SessionClaim)?.Value == subscription.SessionId
                 ? ticket
                 : null;
+    }
+
+    private async Task RevokeSubscriptionAsync(RealtimeSubscription subscription, CancellationToken ct)
+    {
+        await subscriptions.RemoveAsync(subscription.ConnectionId, [subscription.Id], ct);
+        await hub.Clients.Client(subscription.ConnectionId).SubscriptionRevoked(subscription.Request);
     }
 
     private async Task DropSessionAsync(RealtimeSubscription subscription, CancellationToken ct)

@@ -62,6 +62,10 @@ This registration write closes the race between a new connection and a placement
 when the connection did not exist when the other transaction began. Namespace, workload labels,
 and actual placements are resolved from provider-owned contracts rather than client input.
 
+The `resource-connections` realtime topic is group-scoped by `pole/resource-connections.read`. A
+connection joins two groups and does not store them yet (#139), so its hints carry no group and
+reach only readers of every group; a caller with selected groups keeps its 60-second safety reads.
+
 ## API
 
 All routes are under `/api/v1/resource-connections` and require the active tenant header

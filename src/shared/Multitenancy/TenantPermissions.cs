@@ -205,3 +205,26 @@ public sealed class TenantPermissionEvaluator(
         TenantPermissionDeclarations.Of(operation.GetType()) ?? throw new InvalidOperationException(
             $"Operation '{operation.GetType().FullName}' declares no required permission."));
 }
+
+/// <summary>
+///     Evaluates a verified membership outside an HTTP request, such as a realtime subscription or delivery. It uses the
+///     same catalog and <see cref="IResourceGroupAccessResolver" /> as the request pipeline, so both answer alike. The
+///     caller loads the membership itself, at the moment of the decision; the evaluator never caches it.
+/// </summary>
+public sealed class TenantPermissionEvaluatorFactory(
+    TenantPermissionCatalog catalog,
+    IResourceGroupAccessResolver resourceGroups
+)
+{
+    public ITenantPermissionEvaluator For(TenantContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return new TenantPermissionEvaluator(
+            new TenantContextAccessor
+            {
+                Current = context,
+            },
+            catalog,
+            resourceGroups);
+    }
+}

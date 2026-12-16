@@ -9,6 +9,7 @@ namespace Pole.Features.ResourceGroups.Events;
 [EntityName("pole.resource-groups/v1/runtime-cell-reconciliation-requested")]
 public sealed record RuntimeCellReconciliationRequestedEvent(
     string RuntimeCellId,
+    string ResourceGroupId,
     long Generation
 ) : IPoleEvent
 {
@@ -18,6 +19,7 @@ public sealed record RuntimeCellReconciliationRequestedEvent(
 [EntityName("pole.resource-groups/v1/runtime-cell-ready")]
 public sealed record RuntimeCellReadyEvent(
     string RuntimeCellId,
+    string ResourceGroupId,
     long Generation
 ) : IPoleEvent
 {
@@ -27,6 +29,7 @@ public sealed record RuntimeCellReadyEvent(
 [EntityName("pole.resource-groups/v1/runtime-cell-reconciliation-failed")]
 public sealed record RuntimeCellReconciliationFailedEvent(
     string RuntimeCellId,
+    string ResourceGroupId,
     long Generation,
     string FailureCode
 ) : IPoleEvent
@@ -37,6 +40,7 @@ public sealed record RuntimeCellReconciliationFailedEvent(
 [EntityName("pole.resource-groups/v1/runtime-cell-deletion-requested")]
 public sealed record RuntimeCellDeletionRequestedEvent(
     string RuntimeCellId,
+    string ResourceGroupId,
     long Generation,
     DateTime? NotBeforeUtc,
     long CheckSequence
@@ -48,6 +52,7 @@ public sealed record RuntimeCellDeletionRequestedEvent(
 [EntityName("pole.resource-groups/v1/runtime-cell-deleted")]
 public sealed record RuntimeCellDeletedEvent(
     string RuntimeCellId,
+    string ResourceGroupId,
     long Generation
 ) : IPoleEvent
 {

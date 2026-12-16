@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Realtime;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.Postgres.Events;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceDeployments.Events;
@@ -177,12 +178,12 @@ public sealed class PostgresRealtimeTests
     }
 
     [Fact]
-    public void RegistersItsTenantTopicOnce()
+    public void RegistersItsResourceGroupTopicOnce()
     {
         var services = new ServiceCollection();
         services.AddPostgresFeature(new ConfigurationBuilder().Build());
         Assert.Equal(
-            new RealtimeTopic("postgres", RealtimeScope.Tenant),
+            RealtimeTopic.GroupScoped<PostgresCluster>("postgres", PostgresPermissions.Read),
             Assert.Single(
                 services.Where(descriptor => descriptor.ServiceType == typeof(RealtimeTopic))
                     .Select(descriptor => descriptor.ImplementationInstance)));

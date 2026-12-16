@@ -44,7 +44,7 @@ public static class SecretFeature
     public static IServiceCollection AddSecretsFeature(this IServiceCollection services)
     {
         services.AddSecretsAuthorization();
-        services.AddSingleton(new RealtimeTopic("secrets", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.GroupScoped<Secret>("secrets", SecretsPermissions.Read));
         services.AddSingleton(SecretAudit.Actions);
         services.AddSecretPersistence();
         services.AddScoped<ConsumerSecretReferenceAdmission>();

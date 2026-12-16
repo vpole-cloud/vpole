@@ -36,6 +36,15 @@ export interface RealtimeSubscription {
   tenantId?: string
   resourceId?: string
 }
+export type RealtimeWireSubscription = Omit<RealtimeSubscription, 'tenantId' | 'resourceId'> & {
+  tenantId?: string | null
+  resourceId?: string | null
+}
+export const normalizeSubscription = (value: RealtimeWireSubscription): RealtimeSubscription => ({
+  topic: value.topic,
+  tenantId: value.tenantId ?? undefined,
+  resourceId: value.resourceId ?? undefined,
+})
 export interface RealtimeCoverage extends RealtimeSubscription {
   subscriptionId: string
   covered: boolean

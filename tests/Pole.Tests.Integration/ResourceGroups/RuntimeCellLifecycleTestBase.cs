@@ -74,13 +74,13 @@ public abstract class RuntimeCellLifecycleTestBase(
         Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged());
 
     private protected static RuntimeCellReconciliationRequestedEvent ReconciliationEvent(RuntimeCell cell) =>
-        new(cell.Id, cell.DesiredGeneration)
+        new(cell.Id, cell.ResourceGroupId, cell.DesiredGeneration)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };
 
     private protected static RuntimeCellDeletionRequestedEvent DeletionEvent(RuntimeCell cell) =>
-        new(cell.Id, cell.DesiredGeneration, null, 0)
+        new(cell.Id, cell.ResourceGroupId, cell.DesiredGeneration, null, 0)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };

@@ -12,6 +12,7 @@ using Pole.Features.ResourceDeployments.Application.Realtime;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Application;
 using Pole.Features.ResourceGroups.Application.Realtime;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.ResourceGroups.Events;
 using Xunit;
 
@@ -41,7 +42,7 @@ public sealed class ResourceProviderRealtimeTests
         Assert.All(notices, notice => Assert.Equal("group", notice.ResourceGroupId));
         notices.Clear();
         await consumer.HandleAsync(
-            new RuntimeCellReconciliationFailedEvent("cell", 7, "private-failure-detail")
+            new RuntimeCellReconciliationFailedEvent("cell", "group", 7, "private-failure-detail")
             {
                 EventCore = core,
             });
@@ -53,7 +54,7 @@ public sealed class ResourceProviderRealtimeTests
                 Assert.Equal(core.TenantId, notice.TenantId);
                 Assert.Equal(7, notice.Generation);
                 Assert.Null(notice.ResourceId);
-                Assert.Null(notice.ResourceGroupId);
+                Assert.Equal("group", notice.ResourceGroupId);
             });
     }
 
@@ -248,7 +249,7 @@ public sealed class ResourceProviderRealtimeTests
     }
 
     [Fact]
-    public void ResourceGroupsRegistersItsTwoTenantTopicsOnce()
+    public void ResourceGroupsRegistersItsTwoResourceGroupTopicsOnce()
     {
         var services = new ServiceCollection();
         services.AddGitOpsFeature();
@@ -256,7 +257,11 @@ public sealed class ResourceProviderRealtimeTests
         var topics = services.Where(descriptor => descriptor.ServiceType == typeof(RealtimeTopic))
             .Select(descriptor => Assert.IsType<RealtimeTopic>(descriptor.ImplementationInstance))
             .ToArray();
-        Assert.Equal(["resource-groups", "workspace-inventory"], topics.Select(topic => topic.Name));
-        Assert.All(topics, topic => Assert.Equal(RealtimeScope.Tenant, topic.Scope));
+        Assert.Equal(
+            [
+                RealtimeTopic.GroupScoped<ResourceGroup>("resource-groups", ResourceGroupsPermissions.Read),
+                RealtimeTopic.GroupScoped("workspace-inventory", ResourceGroupsPermissions.Read),
+            ],
+            topics);
     }
 }

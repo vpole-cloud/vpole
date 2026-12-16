@@ -57,7 +57,7 @@ public static class WebServicesFeatureRegistration
                 SecretConsumerProjectionPolicy.RuntimeBindings,
                 SecretConsumerPlacementRequirement.LiveDeployments,
                 SecretConsumerValueAccess.ProjectionOnly));
-        services.AddSingleton(new RealtimeTopic("web-services", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.GroupScoped<WebService>("web-services", WebServicesPermissions.Read));
         services.AddSingleton<SearchSourceType>(WebServiceSearchProjection.SourceType);
         services.AddSingleton(WebServiceAudit.Actions);
         services.AddWebServicePersistence();

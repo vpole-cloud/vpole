@@ -17,6 +17,14 @@ deletion use the dedicated cookie scheme. Handshakes do not consume the active t
 header. Subscriptions and delivery separately verify current tenant membership for every
 caller; the platform administrator role grants only platform topics.
 
+Topics for group-owned resources use `RealtimeTopic.GroupScoped` with their resource-group read
+permission and, for per-resource subscriptions, the located resource type. Subscriptions to a
+hidden or missing resource are acknowledged uncovered; delivery requires the permission in the
+change's group, sends ungrouped changes only to readers of every group, and ends a subscription
+whose resource became hidden with `SubscriptionRevoked` instead of the tenant-wide
+`AccessRevoked`. Publishers take the group from the committed event, never from a client. See
+[multitenancy](../../../docs/multitenancy.md#realtime-subscriptions-and-delivery).
+
 User topics are independent of tenant membership: their tenant is absent and their resource ID
 must exactly match the authenticated subject, including for platform administrators. `tenant-access`
 uses this scope to refresh the caller's membership discovery after its own committed changes.
@@ -53,7 +61,7 @@ validation; real Redis and browser flows are verified by integration/E2E tests.
 
 Coverage is acknowledged per subscription; transport connectivity or an arriving hint never
 proves coverage. Metadata topics use provider-owned committed events and projection adapters.
-`runtime-observations` is tenant-scoped by physical deployment ID; WebServices, Redis and
+`runtime-observations` is group-scoped by physical deployment ID; WebServices, Redis and
 PostgreSQL contribute their native change sources through the observation catalog. PostgreSQL
 supports its selected native StatefulSet or CloudNativePG source. `storage-observations` is
 platform-admin-only and targets one deployment target. A disabled, unavailable or unregistered

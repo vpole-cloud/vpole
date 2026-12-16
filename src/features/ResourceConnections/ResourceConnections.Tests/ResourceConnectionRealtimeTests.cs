@@ -56,11 +56,11 @@ public sealed class ResourceConnectionRealtimeTests
     }
 
     [Fact]
-    public void ConnectionsRegistersOneTenantTopicWithoutRuntimeResolution()
+    public void ConnectionsRegistersOneResourceGroupTopicWithoutRuntimeResolution()
     {
         var services = new ServiceCollection().AddResourceConnectionsFeature();
         Assert.Equal(
-            new RealtimeTopic("resource-connections", RealtimeScope.Tenant),
+            RealtimeTopic.GroupScoped("resource-connections", ResourceConnectionsPermissions.Read),
             Assert.Single(services, item => item.ServiceType == typeof(RealtimeTopic)).ImplementationInstance);
     }
 }

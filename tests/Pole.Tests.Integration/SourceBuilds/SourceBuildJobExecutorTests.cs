@@ -105,6 +105,7 @@ public sealed class SourceBuildJobExecutorTests(
             new WebServiceDeploymentCompletedEvent(
                 "release-1",
                 queued.Job.WebServiceId,
+                null,
                 "507f1f77bcf86cd799439071",
                 ResourceRevision: 2,
                 DeploymentGeneration: 3,
@@ -127,6 +128,7 @@ public sealed class SourceBuildJobExecutorTests(
             new WebServiceDeploymentCompletedEvent(
                 "release-1",
                 queued.Job.WebServiceId,
+                null,
                 "507f1f77bcf86cd799439072",
                 ResourceRevision: 2,
                 DeploymentGeneration: 3,

@@ -25,7 +25,7 @@ public sealed class RuntimeCellDeletionDispatchTests
     public async Task ScheduledMessage_RetainsDueSequenceAndTenant_AndSchedulingFailurePropagates()
     {
         var due = DateTime.UtcNow.AddSeconds(5);
-        var request = new RuntimeCellDeletionRequestedEvent("cell", 7, due, 3)
+        var request = new RuntimeCellDeletionRequestedEvent("cell", "group", 7, due, 3)
             { EventCore = EventCore.Create("tenant") };
         var scheduled = new List<(RuntimeCellDeletionRequestedEvent Request, DateTime Due)>();
         var consumer = new DeleteRuntimeCellOnDeletionRequestedConsumer(
@@ -55,7 +55,7 @@ public sealed class RuntimeCellDeletionDispatchTests
             .BuildServiceProvider();
         var wholeSecond = new DateTime(2026, 11, 9, 12, 0, 0, DateTimeKind.Utc);
         var due = wholeSecond.AddTicks(fractionalTicks);
-        var request = new RuntimeCellDeletionRequestedEvent("cell", 7, due, 3)
+        var request = new RuntimeCellDeletionRequestedEvent("cell", "group", 7, due, 3)
             { EventCore = EventCore.Create("tenant") };
 
         provider.GetRequiredService<ScheduleRuntimeCellDeletionAt>()(request, due);

@@ -11,6 +11,7 @@ using Pole.Features.Audit.Application;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.Realtime.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SourceBuilds.Application;
 using Pole.Features.SourceBuilds.Application.Configurations;
 using Pole.Features.SourceBuilds.Application.Execution;
@@ -204,11 +205,13 @@ public sealed class SourceBuildRealtimePersistenceTests(
         Assert.Equal(next.UpdatedAtUtc, message.UpdatedAtUtc);
         Assert.DoesNotContain("FROM scratch", envelope.PayloadJson, StringComparison.Ordinal);
         var notices = new List<RealtimeChange>();
-        var consumer = new NotifySourceBuildStateChangedConsumer((change, _) =>
-        {
-            notices.Add(change);
-            return Task.CompletedTask;
-        });
+        var consumer = new NotifySourceBuildStateChangedConsumer(
+            (change, _) =>
+            {
+                notices.Add(change);
+                return Task.CompletedTask;
+            },
+            (_, _) => Task.FromResult<RegisteredResource?>(null));
         await consumer.HandleAsync(message);
         await consumer.HandleAsync(message);
         Assert.All(

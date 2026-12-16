@@ -38,7 +38,9 @@ Events assembly.
 Accepted registration, display-name change and final unregistration write ID-only lifecycle events
 in the resource owner's transaction. Repeated no-ops and typed conflicts emit no event. Owning
 realtime consumers translate committed events into group and workspace-inventory invalidations;
-HTTP remains authoritative for names, counts and resource details.
+HTTP remains authoritative for names, counts and resource details. Both topics are group-scoped by
+`pole/resource-groups.read`: each hint carries the group from its event (runtime cell events carry
+their cell's group), and only readers of that group receive it.
 
 Accepted group creation, metadata changes and deletion requests and isolation-scope creation and
 deletion requests, from the API or GitOps, and runtime-cell retries from the API append one

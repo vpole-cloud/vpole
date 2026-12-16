@@ -9,6 +9,7 @@ using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.SeaweedFS.Application;
 using Pole.Features.SeaweedFS.Application.Realtime;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Events;
 using Pole.Features.SeaweedFS.Tests.Infrastructure;
 using Xunit;
@@ -92,13 +93,13 @@ public sealed class SeaweedFSRealtimeTests
     }
 
     [Fact]
-    public void Registers_its_tenant_topic_once()
+    public void Registers_its_resource_group_topic_once()
     {
         var services = new ServiceCollection();
         services.AddSeaweedFSFeature();
 
         Assert.Equal(
-            new RealtimeTopic(SeaweedFSRealtime.Topic, RealtimeScope.Tenant),
+            RealtimeTopic.GroupScoped<SeaweedFSService>(SeaweedFSRealtime.Topic, SeaweedFSPermissions.Read),
             Assert.Single(
                 services.Where(descriptor => descriptor.ServiceType == typeof(RealtimeTopic))
                     .Select(descriptor => descriptor.ImplementationInstance)));

@@ -349,6 +349,8 @@ public sealed class RealtimePublisherTests
 
         public int Revocations { get; private set; }
 
+        public List<RealtimeSubscriptionRequest> SubscriptionRevocations { get; } = [];
+
         public Task Changed(RealtimeChange change)
         {
             Notices.Add(change);
@@ -364,6 +366,12 @@ public sealed class RealtimePublisherTests
         public Task AccessRevoked(string? tenantId)
         {
             Revocations++;
+            return Task.CompletedTask;
+        }
+
+        public Task SubscriptionRevoked(RealtimeSubscriptionRequest subscription)
+        {
+            SubscriptionRevocations.Add(subscription);
             return Task.CompletedTask;
         }
     }

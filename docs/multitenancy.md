@@ -293,6 +293,34 @@ feature registers with its locator through `AddResourceGroupLocator<TResource, T
 its permission set. A locator is one small query: `ForReadScope` plus the ID, projecting
 `ResourceGroupId`. Handlers then load by tenant and ID as before.
 
+#### Realtime subscriptions and delivery
+
+Realtime hints follow the same read scope as the HTTP reads they refresh. A topic for group-owned
+resources is registered with `RealtimeTopic.GroupScoped`, naming its `ResourceGroup`-scoped read
+permission and, when clients subscribe per resource, the resource type (or stable named type) whose
+locator finds the group. Startup and `RealtimeTopicArchitectureTests` reject a group topic whose
+permission is not group-scoped or whose type has no locator, and every production topic must be
+classified there. Tenant topics remain for tenant-wide data (members, domains, git, search,
+eligibility); `tenant-access` is a User topic and stays available after the final membership ends.
+
+The hub builds the caller's evaluator from the live membership with the same catalog and
+`IResourceGroupAccessResolver` as the HTTP pipeline. A subscription with a resource ID locates the
+resource within `ReadScopeFor(permission)`; a hidden, missing or malformed ID is acknowledged
+`covered:false` with no interest, so the client cannot tell them apart and falls back to polling.
+A topic-wide subscription needs a non-empty `ReadScopeFor(permission)`. The client never supplies a
+group. `operations`, `workspace-inventory` and `resource-connections` take resource IDs only as list
+filters over several resource types, so they accept any ID like the HTTP list endpoints.
+
+Each change carries the group read from its committed event (or, for source builds until #139, the
+WebService's inventory registration); it is immutable, never client input. Delivery rechecks every
+recipient against current access: a change in a group requires `Has(permission, group)`, and a
+change without a group (resource connections until #139, a removed WebService's builds) reaches
+only recipients whose read scope is every group. When a per-resource subscription's resource leaves
+the caller's scope, delivery or the next heartbeat removes only that subscription and sends
+`SubscriptionRevoked(subscription)`; the tenant's `AccessRevoked` fence is reserved for losing the
+membership. The console then drops that subscription's coverage and refetches its reads, whose 404
+removes the resource. See [realtime hosting](realtime-hosting.md#resource-group-scope).
+
 #### Multi-resource operations
 
 An operation that changes or reads more than one group-owned resource keeps one primary target and
@@ -508,7 +536,8 @@ For a new tenant-owned feature:
    implement `IResourceGroupOwned`, register its locator with the permission set, declare a target on
    every group-scoped operation, filter user-facing lists with `ForReadScope`, and extend
    `ResourceGroupReadScopeContractTestBase` in `tests/Pole.Tests.Integration/Authorization/` for its
-   API.
+   API. Register its realtime topic with `RealtimeTopic.GroupScoped` and publish changes with the
+   resource's immutable group from the event.
 7. Include `TenantId` in search projections, outbox messages, and any denormalized read model.
 8. Add tests for same-id or same-name resources in two tenants, cross-tenant reference rejection, and missing or invalid tenant headers.
 

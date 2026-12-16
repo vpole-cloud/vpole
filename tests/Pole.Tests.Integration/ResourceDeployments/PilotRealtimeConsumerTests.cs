@@ -8,6 +8,7 @@ using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceDeployments.Application;
 using Pole.Features.ResourceDeployments.Application.Realtime;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.SourceBuilds.Application;
 using Pole.Features.WebServices.Application;
@@ -38,7 +39,11 @@ public sealed class PilotRealtimeConsumerTests
         Assert.Equal(
             ["operations", "runtime-observations", "source-builds", "web-services"],
             topics.Select(topic => topic.Name).Order());
-        Assert.All(topics, topic => Assert.Equal(RealtimeScope.Tenant, topic.Scope));
+        Assert.All(topics, topic => Assert.Equal(RealtimeScope.ResourceGroup, topic.Scope));
+        Assert.Equal(
+            [null, typeof(ResourceDeployment), null, typeof(WebService)],
+            topics.OrderBy(topic => topic.Name, StringComparer.Ordinal).Select(topic => topic.ResourceType));
+        Assert.Equal("pole/web-service", Assert.Single(topics, topic => topic.Name == "source-builds").ResourceTypeName);
     }
 
     [Fact]
@@ -75,11 +80,7 @@ public sealed class PilotRealtimeConsumerTests
         }
 
         var operations = new NotifyResourceDeploymentChangedConsumer(Publish);
-        var webServices = new NotifyWebServiceChangedConsumer(
-            Publish,
-            (
-                _, _,
-                _) => throw new InvalidOperationException("Historical hints must not use foreign collection reads."));
+        var webServices = new NotifyWebServiceChangedConsumer(Publish);
         await operations.HandleAsync(apply);
         await operations.HandleAsync(delete);
         await webServices.HandleAsync(apply);
@@ -107,11 +108,7 @@ public sealed class PilotRealtimeConsumerTests
         }
 
         var operations = new NotifyResourceDeploymentChangedConsumer(Publish);
-        var webServices = new NotifyWebServiceChangedConsumer(
-            Publish,
-            (
-                _, _,
-                _) => throw new InvalidOperationException("Immutable identity is sufficient."));
+        var webServices = new NotifyWebServiceChangedConsumer(Publish);
         var core = EventCore.Create(TenantId);
         var requested = new ResourceDeploymentReconciliationRequestedEvent("physical-pilot", "cell-pilot", 3, 2)
         {
@@ -222,23 +219,14 @@ public sealed class PilotRealtimeConsumerTests
     }
 
     [Fact]
-    public async Task WebServiceUpdateAndReleaseCompletion_NotifyOwnTopicAndUseTenantScopedGroupLookup()
+    public async Task WebServiceUpdateAndReleaseCompletion_NotifyOwnTopicWithTheEventsImmutableGroup()
     {
         var notices = new List<RealtimeChange>();
-        var lookups = new List<(string Tenant, string Resource)>();
-        var consumer = new NotifyWebServiceChangedConsumer(
-            (change, _) =>
-            {
-                notices.Add(change);
-                return Task.CompletedTask;
-            },
-            (
-                tenant, resource,
-                _) =>
-            {
-                lookups.Add((tenant, resource));
-                return Task.FromResult<WebService?>(null);
-            });
+        var consumer = new NotifyWebServiceChangedConsumer((change, _) =>
+        {
+            notices.Add(change);
+            return Task.CompletedTask;
+        });
         var core = EventCore.Create(TenantId);
         await consumer.HandleAsync(
             new WebServiceUpdatedEvent(
@@ -259,6 +247,7 @@ public sealed class PilotRealtimeConsumerTests
             new WebServiceDeploymentCompletedEvent(
                 "release-pilot",
                 ResourceId,
+                GroupId,
                 "physical-pilot",
                 2,
                 3,
@@ -272,7 +261,6 @@ public sealed class PilotRealtimeConsumerTests
             {
                 EventCore = core,
             });
-        Assert.Equal([(TenantId, ResourceId)], lookups);
         Assert.Equal(2, notices.Count);
         Assert.All(
             notices,
@@ -282,7 +270,7 @@ public sealed class PilotRealtimeConsumerTests
                 Assert.Equal(TenantId, notice.TenantId);
                 Assert.Equal(ResourceId, notice.ResourceId);
             });
-        Assert.Equal(GroupId, notices[0].ResourceGroupId);
+        Assert.All(notices, notice => Assert.Equal(GroupId, notice.ResourceGroupId));
         Assert.DoesNotContain("sensitive failure detail", JsonSerializer.Serialize(notices), StringComparison.Ordinal);
     }
 }

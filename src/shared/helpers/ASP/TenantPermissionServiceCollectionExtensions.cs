@@ -81,6 +81,7 @@ public static class TenantPermissionServiceCollectionExtensions
                 provider.GetServices<StoredResourceTargetsRegistration>()));
             services.TryAddScoped<ResourceGroupAuthorizer>();
             services.TryAddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
+            services.TryAddSingleton<TenantPermissionEvaluatorFactory>();
             if (services.All(descriptor => descriptor.ImplementationType != typeof(TenantPermissionStartupValidation)))
                 services.AddHostedService<TenantPermissionStartupValidation>();
             return services;

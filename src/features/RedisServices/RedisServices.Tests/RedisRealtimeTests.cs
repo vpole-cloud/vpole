@@ -8,6 +8,7 @@ using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.RedisServices.Application;
 using Pole.Features.RedisServices.Application.Realtime;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Events;
 using Pole.Features.ResourceDeployments.Events;
 using Xunit;
@@ -175,12 +176,12 @@ public sealed class RedisRealtimeTests
     }
 
     [Fact]
-    public void RegistersItsTenantTopicOnce()
+    public void RegistersItsResourceGroupTopicOnce()
     {
         var services = new ServiceCollection();
         services.AddRedisServicesFeature();
         Assert.Equal(
-            new RealtimeTopic("redis", RealtimeScope.Tenant),
+            RealtimeTopic.GroupScoped<Redis>("redis", RedisServicesPermissions.Read),
             Assert.Single(
                 services.Where(descriptor => descriptor.ServiceType == typeof(RealtimeTopic))
                     .Select(descriptor => descriptor.ImplementationInstance)));

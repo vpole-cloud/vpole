@@ -82,7 +82,11 @@ public static class RealtimeFeature
                 });
         services.AddOptions<CookieAuthenticationOptions>(CookieScheme)
             .Configure<IRealtimeTicketStore>((options, tickets) => options.SessionStore = tickets);
+        // Resource-group topics use the same catalog, access resolver and group locators as the HTTP pipeline.
+        services.AddTenantPermissionCatalog();
+        services.AddScoped<RealtimeResourceGroupAccess>();
         services.AddScoped<RealtimeAccess>();
+        services.AddHostedService<RealtimeTopicStartupValidation>();
         services.AddScoped<RealtimePublisher>();
         services.AddScoped<PublishRealtimeChange>(provider =>
             provider.GetRequiredService<RealtimePublisher>().PublishAsync);

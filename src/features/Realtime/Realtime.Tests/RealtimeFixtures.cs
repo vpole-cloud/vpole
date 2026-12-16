@@ -143,3 +143,13 @@ internal static class IdentityFixture
             }.Concat(admin ? [new Claim("roles", "pole-platform-admin")] : []),
             RealtimeFeature.CookieScheme));
 }
+
+internal static class RealtimeAccessFixture
+{
+    public static async Task<bool> AllowsAsync(
+        this RealtimeAccess access,
+        ClaimsPrincipal principal,
+        RealtimeSubscriptionRequest request,
+        CancellationToken cancellationToken) =>
+        await access.AuthorizeAsync(principal, request, cancellationToken) == RealtimeAccessDecision.Granted;
+}

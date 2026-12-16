@@ -33,7 +33,8 @@ public static class ResourceConnectionsFeature
     public static IServiceCollection AddResourceConnectionsFeature(this IServiceCollection services)
     {
         services.AddTenantPermissions(ResourceConnectionsPermissions.Set);
-        services.AddSingleton(new RealtimeTopic("resource-connections", RealtimeScope.Tenant));
+        // A connection joins two groups and carries no group yet (#139): its hints reach only all-group readers.
+        services.AddSingleton(RealtimeTopic.GroupScoped("resource-connections", ResourceConnectionsPermissions.Read));
         services.AddSingleton(ResourceConnectionAudit.Actions);
         services.TryAddSingleton(provider => provider
             .GetRequiredService<IMongoDatabase>()

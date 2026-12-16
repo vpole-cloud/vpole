@@ -62,6 +62,17 @@ it('uses cookie-only hub credentials and normalizes nullable Subscribe and Heart
   ) => void
   handler(null)
   expect(revoked).toHaveBeenCalledWith(undefined)
+  const subscriptionRevoked = vi.fn()
+  connection.onSubscriptionRevoked(subscriptionRevoked)
+  const revocation = hub.on.mock.calls.find(([name]) => name === 'SubscriptionRevoked')![1] as (
+    subscription: unknown,
+  ) => void
+  revocation({ topic: 'web-services', tenantId: 'alpha', resourceId: null })
+  expect(subscriptionRevoked).toHaveBeenCalledWith({
+    topic: 'web-services',
+    tenantId: 'alpha',
+    resourceId: undefined,
+  })
 })
 
 it.each([true, false, 'true', undefined, null, 1])(

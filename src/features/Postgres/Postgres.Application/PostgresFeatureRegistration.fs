@@ -47,7 +47,8 @@ type PostgresFeatureRegistration =
     static member AddPostgresFeature(services: IServiceCollection, configuration: IConfiguration) =
         PostgresFeatureRegistration.AddPostgresAuthorization(services) |> ignore
         services.AddSingleton(PostgresAudit.Actions) |> ignore
-        services.AddSingleton(RealtimeTopic("postgres", RealtimeScope.Tenant)) |> ignore
+        services.AddSingleton(RealtimeTopic.GroupScoped<PostgresCluster>("postgres", PostgresPermissions.Read))
+        |> ignore
 
         services.AddSingleton<SearchSourceType>(PostgresSearchProjection.SourceType)
         |> ignore
