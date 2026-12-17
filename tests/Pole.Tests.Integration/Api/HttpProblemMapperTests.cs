@@ -28,6 +28,7 @@ using Pole.Features.Users.Application;
 using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Mediator;
@@ -181,6 +182,24 @@ public sealed class HttpProblemMapperTests
         Assert.Equal((int)HttpStatusCode.NotFound, problem.StatusCode);
         Assert.Equal("compute-profiles.not-found", problem.Code);
         Assert.Equal("compute-1", problem.Extensions["computeProfileId"]);
+    }
+
+    [Fact]
+    public void Connection_conflicts_do_not_identify_the_connection()
+    {
+        // The connection may join a group the caller cannot read.
+        HttpProblem[] problems =
+        [
+            WebServiceHttpMappings.MapError(new WebServiceConnectionConflict("service-1", "connection-1")),
+            ResourceDeploymentContractHttpMappings.MapConnectionConflict(
+                new ResourceDeploymentConnectionConflict("service-1", "connection-1")),
+        ];
+
+        foreach (var problem in problems)
+        {
+            Assert.Equal((int)HttpStatusCode.Conflict, problem.StatusCode);
+            Assert.Equal("service-1", Assert.Single(problem.Extensions).Value);
+        }
     }
 
     [Fact]
@@ -530,7 +549,8 @@ public sealed class HttpProblemMapperTests
         Assert.Equal("CpuMillis", problem.Extensions["quota"]);
         Assert.Equal(8_000L, problem.Extensions["limit"]);
         Assert.Equal(2_000L, problem.Extensions["requested"]);
-        Assert.Equal(7_000L, problem.Extensions["current"]);
+        // Usage covers every group of the tenant, so a member of some groups must not read it from an error.
+        Assert.False(problem.Extensions.ContainsKey("current"));
     }
 
     [Fact]

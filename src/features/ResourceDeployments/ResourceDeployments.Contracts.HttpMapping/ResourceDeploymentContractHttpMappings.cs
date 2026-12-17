@@ -127,12 +127,12 @@ public static class ResourceDeploymentContractHttpMappings
             ("computeProfileIds", changed.ComputeProfileIds)),
     };
 
+    // The connection may join a group the caller cannot read, so the answer does not identify it.
     public static HttpProblem MapConnectionConflict(ResourceDeploymentConnectionConflict error) => Problem(
         HttpStatusCode.Conflict,
         "resource-deployments.connection-conflict",
         "Placement change would break a resource connection",
-        ("resourceId", error.ResourceId),
-        ("connectionId", error.ConnectionId));
+        ("resourceId", error.ResourceId));
 
     public static HttpProblem MapComputeError(LoadCurrentResourceDeploymentComputeError error) => error switch
     {

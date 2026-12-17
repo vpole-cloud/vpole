@@ -16,6 +16,7 @@ using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Primitives;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Connections;
 using Pole.Features.WebServices.Application.Deployments;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Deployments;
@@ -35,7 +36,8 @@ public static class WebServicesFeatureRegistration
 {
     /// <summary>
     ///     The feature's permissions and how the Mediator finds the group of a targeted web service, also by its
-    ///     resource type for a Secret binding that names the service as its consumer.
+    ///     resource type for a Secret binding that names the service as its consumer, and which connections an update
+    ///     or a rollback starts to use.
     /// </summary>
     public static IServiceCollection AddWebServicesAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(WebServicesPermissions.Set)
@@ -44,7 +46,9 @@ public static class WebServicesFeatureRegistration
             new NamedResourceType(
                 WebServiceResourceDeployment.ResourceType.Value,
                 WebServicesPermissions.Read,
-                WebServicesPermissions.Write));
+                WebServicesPermissions.Write))
+        .AddStoredResourceTargets<UpdateWebServiceRequest, UpdateWebServiceTargets>()
+        .AddStoredResourceTargets<RollbackWebServiceRequest, RollbackWebServiceTargets>();
 
     public static IServiceCollection AddWebServicesFeature(this IServiceCollection services)
     {

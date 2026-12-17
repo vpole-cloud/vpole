@@ -76,6 +76,9 @@ every operation, and handlers load by tenant and ID:
 - Reading and deleting go through `ResourceConnectionGroupLocator`, a two-group locator: a connection with
   either group hidden is the same `resource-connections.not-found` as a missing one, and an action needs
   its permission in both groups (403 otherwise).
+- `pole/resource-connection` is a named resource type (read and write), so another feature can require read
+  access to a connection it references, as a WebService update and rollback do.
+- Conflict problems do not name the connection: the caller may not be able to read it.
 - Lists and totals are read-scoped over both group fields, so they count only connections whose two
   groups are readable; the optional source filter narrows that scope.
 - Endpoint discovery reads the destination (primary) and, when named, the source (additional) in their
