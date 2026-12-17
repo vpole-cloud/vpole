@@ -3,14 +3,16 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Request;
 using Pole.Features.SourceBuilds.Application.Mongo;
 using Pole.Features.SourceBuilds.Domain;
 
 namespace Pole.Features.SourceBuilds.Application.Execution;
 
+/// <summary>A page of the jobs a caller may read: <see cref="Scope" /> is the read scope of the list permission.</summary>
 public sealed record SourceBuildJobListQuery(
-    string TenantId,
+    TenantReadScope Scope,
     string? ConfigurationId,
     string? WebServiceId,
     int PageNumber,

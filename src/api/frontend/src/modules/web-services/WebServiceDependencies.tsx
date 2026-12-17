@@ -50,6 +50,7 @@ import {
 import { postgresPermissions } from '../postgres/permissions'
 import { redisPermissions } from '../redis/permissions'
 import { seaweedFSPermissions } from '../seaweedfs/permissions'
+import { resourceConnectionPermissions } from './permissions'
 
 const sourceType = 'pole/web-service'
 const discoveryReasons: Record<string, string> = {
@@ -265,7 +266,16 @@ export function WebServiceDependencies({
       connection.destinationResourceId === destination?.resourceId &&
       connection.endpointId === endpointId,
   )
+  // A connection belongs to its source's and its destination's groups: every action needs both.
+  const canInBoth = (
+    permission: typeof resourceConnectionPermissions.write,
+    source: string | undefined,
+    destination: string | undefined,
+  ) =>
+    tenant.can(permission, { resourceGroupId: source }) &&
+    tenant.can(permission, { resourceGroupId: destination })
   const canCreate =
+    canInBoth(resourceConnectionPermissions.write, service.resourceGroupId, groupId) &&
     inventory.status === 'success' &&
     groups.status === 'success' &&
     discovery.status === 'success' &&
@@ -402,11 +412,18 @@ export function WebServiceDependencies({
                   },
                 ]}
               />
-              {can.disconnect && !connection.gitOps && connection.status !== 'Deleting' && (
-                <Button variant="danger" onClick={() => setDisconnecting(connection)}>
-                  Disconnect network access
-                </Button>
-              )}
+              {can.disconnect &&
+                canInBoth(
+                  resourceConnectionPermissions.delete,
+                  connection.sourceResourceGroupId,
+                  connection.destinationResourceGroupId,
+                ) &&
+                !connection.gitOps &&
+                connection.status !== 'Deleting' && (
+                  <Button variant="danger" onClick={() => setDisconnecting(connection)}>
+                    Disconnect network access
+                  </Button>
+                )}
             </article>
           ))
         )}

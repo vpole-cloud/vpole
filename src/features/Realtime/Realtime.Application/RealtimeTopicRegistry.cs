@@ -63,9 +63,8 @@ public sealed class RealtimeTopicRegistry
         (topic.Scope == RealtimeScope.ResourceGroup
             ? !string.IsNullOrWhiteSpace(topic.ReadPermission) &&
             !(topic.ResourceType is not null && topic.ResourceTypeName is not null) &&
-            (topic.ResourceTypeName is null || !string.IsNullOrWhiteSpace(topic.ResourceTypeName)) &&
-            !(topic.UngroupedChanges && topic.LocatesResources)
-            : topic is { ReadPermission: null, ResourceType: null, ResourceTypeName: null, UngroupedChanges: false });
+            (topic.ResourceTypeName is null || !string.IsNullOrWhiteSpace(topic.ResourceTypeName))
+            : topic is { ReadPermission: null, ResourceType: null, ResourceTypeName: null });
 }
 
 /// <summary>Prevents enabled realtime startup with a resource-group topic that multitenancy cannot authorize.</summary>

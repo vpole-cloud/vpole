@@ -262,6 +262,22 @@ public interface IResourceGroupLocator<TResource>
 }
 
 /// <summary>
+///     Finds the groups of a resource that belongs to several groups at once, such as a connection from a resource in
+///     one group to a resource in another. The resource is visible only when every one of its groups lies in the read
+///     scope, and an operation on it needs its permission in every group. Like <see cref="IResourceGroupLocator{TResource}" />,
+///     locate by tenant and ID only and never filter by lifecycle.
+/// </summary>
+public interface IMultiGroupResourceLocator<TResource>
+    where TResource : ITenantOwned
+{
+    /// <summary>
+    ///     The resource's groups, primary first, or null when it does not exist in the scope's tenant or any of its groups
+    ///     lies outside the scope.
+    /// </summary>
+    Task<IReadOnlyList<string>?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken);
+}
+
+/// <summary>
 ///     The feature's own 404 for a missing or hidden resource, such as <c>web-services.not-found</c> with the
 ///     resource ID in the <paramref name="ResourceIdName" /> extension.
 /// </summary>
@@ -273,14 +289,32 @@ public sealed record ResourceNotFoundProblem(
 
 /// <summary>
 ///     A feature's locator for one resource type, registered with its permission set. <see cref="Named" /> also
-///     registers the type under a stable name, for targets whose type the request names.
+///     registers the type under a stable name, for targets whose type the request names. <see cref="LocateAll" /> is
+///     set for a resource that belongs to several groups (<see cref="IMultiGroupResourceLocator{TResource}" />); then
+///     <see cref="Locate" /> answers with its primary group, and authorization needs the permission in every group.
 /// </summary>
 public sealed record ResourceGroupLocatorRegistration(
     Type ResourceType,
     ResourceNotFoundProblem NotFound,
     Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<string?>> Locate,
-    NamedResourceType? Named = null
-);
+    NamedResourceType? Named = null,
+    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<IReadOnlyList<string>?>>? LocateAll = null
+)
+{
+    /// <summary>Every group of the resource, primary first, or null when it is missing or any group is hidden.</summary>
+    public async Task<IReadOnlyList<string>?> LocateGroupsAsync(
+        IServiceProvider services,
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken)
+    {
+        if (LocateAll is not null)
+            return await LocateAll(services, scope, resourceId, cancellationToken) is { Count: > 0 } groups
+                ? groups
+                : null;
+        return await Locate(services, scope, resourceId, cancellationToken) is { } group ? [group] : null;
+    }
+}
 
 /// <summary>
 ///     The registered locators by resource type and by stable name, and the stored-target resolvers by operation type.
@@ -351,7 +385,10 @@ public sealed class ResourceGroupLocators
         .ToArray();
 }
 
-/// <summary>The caller may act: <see cref="ResourceGroupId" /> is the group that granted the permission.</summary>
+/// <summary>
+///     The caller may act: <see cref="ResourceGroupId" /> is the group that granted the permission, the primary group
+///     of a resource that belongs to several groups.
+/// </summary>
 public sealed record ResourceGroupAccessGranted(
     string ResourceGroupId
 );
@@ -450,13 +487,14 @@ public sealed class ResourceGroupAuthorizer(
         string permission,
         CancellationToken cancellationToken)
     {
-        var group = string.IsNullOrWhiteSpace(resourceId)
+        var groups = string.IsNullOrWhiteSpace(resourceId)
             ? null
-            : await locator.Locate(services, permissions.ReadScope, resourceId, cancellationToken);
-        if (group is null)
+            : await locator.LocateGroupsAsync(services, permissions.ReadScope, resourceId, cancellationToken);
+        if (groups is null)
             return new ResourceGroupResourceNotFound(resourceId, locator.NotFound);
-        return permissions.Has(permission, group)
-            ? new ResourceGroupAccessGranted(group)
+        // A resource of several groups needs the permission in each of them.
+        return groups.All(group => permissions.Has(permission, group))
+            ? new ResourceGroupAccessGranted(groups[0])
             : new ResourceGroupPermissionRequired(permission);
     }
 

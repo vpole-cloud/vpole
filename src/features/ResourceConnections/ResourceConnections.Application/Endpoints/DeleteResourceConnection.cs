@@ -23,7 +23,7 @@ public sealed record DeleteResourceConnectionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteResourceConnectionOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteResourceConnectionOutcome>, ITenantResourceByIdOperation<ResourceConnection>;
 
 public sealed record DeleteResourceConnectionResponse(
     string Id,

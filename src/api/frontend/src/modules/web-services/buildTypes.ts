@@ -35,6 +35,8 @@ export interface SourceBuildConfiguration {
   gitOps?: import('../../data/gitOps').GitOpsStatus | null
   sourceRepositoryId: string
   webServiceId: string
+  /** The WebService's group, stored when the configuration was created; it never changes. */
+  resourceGroupId: string
   recipe: SourceBuildRecipe
   createdByUserId: string | null
   createdAtUtc: string
@@ -66,6 +68,8 @@ export interface SourceBuildJob {
   configurationId: string
   sourceRepositoryId: string
   webServiceId: string
+  /** The configuration's group, kept after the WebService is deleted. */
+  resourceGroupId: string
   branch: string
   commitSha: string
   recipe: SourceBuildRecipe

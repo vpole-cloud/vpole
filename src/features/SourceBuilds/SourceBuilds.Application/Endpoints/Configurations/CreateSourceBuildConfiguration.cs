@@ -26,7 +26,16 @@ public sealed record CreateSourceBuildConfigurationRequest(
     [FromBody] CreateSourceBuildConfigurationBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateSourceBuildConfigurationOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateSourceBuildConfigurationOutcome>, ITenantNamedResourceOperation
+{
+    // The configuration is created in its WebService's group: the WebService is the primary target, by its stable
+    // named type because SourceBuilds does not reference WebServices.
+    string ITenantNamedResourceOperation.ResourceType => SourceBuildFeature.WebServiceType;
+
+    string ITenantNamedResourceOperation.ResourceId => Body?.WebServiceId ?? "";
+
+    string ITenantNamedResourceOperation.ResourceTypeField => "webServiceId";
+}
 
 public sealed record CreateSourceBuildConfigurationBody(
     string TechnicalName,
@@ -76,15 +85,15 @@ public sealed class CreateSourceBuildConfigurationHandler(
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var configuration = SourceBuildConfigurationFactory.Create(
+        var configuration = new NewSourceBuildConfiguration(
+            ObjectId.GenerateNewId().ToString(),
             request.TenantId,
             request.Body.TechnicalName,
             sourceRepository.Id,
             request.Body.WebServiceId,
             request.Body.Recipe.ToDomain(),
             new ManualSourceBuildConfigurationOrigin(request.User.UserId),
-            new SourceBuildConfigurationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
+            timeProvider.GetUtcNow().UtcDateTime);
         var created = await createSourceBuildConfiguration(
             new CreateSourceBuildConfigurationCommand(
                 configuration,

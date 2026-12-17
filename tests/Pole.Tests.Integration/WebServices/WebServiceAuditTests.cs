@@ -43,7 +43,7 @@ public sealed class WebServiceAuditTests(
         Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
         Assert.Equal(
-            [new AuditSubjectRecord("pole/web-service", created.WebServiceId, "orders", group.Id)],
+            [new AuditSubjectRecord("pole/web-service", created.WebServiceId, "orders", group.Id, null)],
             record.Subjects);
         Assert.Empty(record.Changes);
     }
@@ -94,7 +94,7 @@ public sealed class WebServiceAuditTests(
                 "pole/web-service.deployment-removed",
             ],
             records.Select(record => record.ActionId));
-        var subject = new AuditSubjectRecord("pole/resource-deployment", deployment.DeploymentId, secondTargetId, group.Id);
+        var subject = new AuditSubjectRecord("pole/resource-deployment", deployment.DeploymentId, secondTargetId, group.Id, null);
         Assert.All(records, record => Assert.Equal(subject, record.Subjects[1]));
         Assert.Contains(new AuditChangeRecord("replicas", new AuditChangeValuesRecord(null, "3")), records[0].Changes);
         Assert.Equal(

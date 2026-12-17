@@ -52,7 +52,8 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
                 },
             },
         };
-        await Fixture.Database.GetCollection<WebService>("WebServices").InsertOneAsync(sourceWeb);
+        await Fixture.Database.GetCollection<WebService>("WebServices")
+            .ReplaceOneAsync(item => item.Id == sourceWeb.Id, sourceWeb);
         var target = Id();
         await PlaceAsync(destination, DestinationType, target);
         await PlaceAsync(source, SourceType, target);
@@ -85,7 +86,7 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
     }
 
     [Fact]
-    public async Task Foreign_destination_and_foreign_source_have_the_same_safe_missing_response()
+    public async Task Foreign_destination_and_foreign_source_have_the_same_safe_missing_response_as_missing_ones()
     {
         var destination = await SeedAsync(DestinationType);
         var source = await SeedAsync(SourceType);
@@ -97,13 +98,22 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         Assert.Equal(HttpStatusCode.NotFound, sourceResponse.StatusCode);
         var first = await destinationResponse.Content.ReadAsStringAsync();
         var second = await sourceResponse.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("redis", first);
+        Assert.DoesNotContain(foreignDestination.Group.Id, first);
+        Assert.DoesNotContain(foreignSource.Group.Id, second);
         Assert.DoesNotContain("private", second);
-        using var firstJson = JsonDocument.Parse(first);
-        using var secondJson = JsonDocument.Parse(second);
-        Assert.Equal(
-            firstJson.RootElement.GetProperty("code").GetString(),
-            secondJson.RootElement.GetProperty("code").GetString());
+        // Each foreign resource is its owner's 404, exactly like a resource of that type that does not exist.
+        using var missingDestination = await Client.GetAsync(UriFor(Id(), source.Id));
+        using var missingSource = await Client.GetAsync(UriFor(destination.Id, Id()));
+        Assert.Equal("redis-services.not-found", Code(first));
+        Assert.Equal("web-services.not-found", Code(second));
+        Assert.Equal(Code(await missingDestination.Content.ReadAsStringAsync()), Code(first));
+        Assert.Equal(Code(await missingSource.Content.ReadAsStringAsync()), Code(second));
+    }
+
+    private static string? Code(string body)
+    {
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.GetProperty("code").GetString();
     }
 
     [Fact]
@@ -119,10 +129,16 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         {
             Spec = emptyWeb.Spec with { Config = emptyWeb.Spec.Config with { PortMappings = [] } },
         };
-        await Fixture.Database.GetCollection<WebService>("WebServices").InsertOneAsync(emptyWeb);
-        var unsupportedResult = await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(
-            $"/api/v1/resource-connections/endpoints?resourceType=example%2Funsupported&resourceId={unsupported.Id}");
-        Assert.Equal("Unsupported", unsupportedResult!.Availability);
+        await Fixture.Database.GetCollection<WebService>("WebServices")
+            .ReplaceOneAsync(item => item.Id == emptyWeb.Id, emptyWeb);
+        // Discovery is authorized in the resource's group through its owner's named locator: a type without one,
+        // such as a plugin resource, is rejected before any registration lookup.
+        using (var unsupportedResult = await Client.GetAsync(
+                   $"/api/v1/resource-connections/endpoints?resourceType=example%2Funsupported&resourceId={unsupported.Id}"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, unsupportedResult.StatusCode);
+            Assert.Contains("resourceType", await unsupportedResult.Content.ReadAsStringAsync());
+        }
         var emptyResult = await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(
             $"/api/v1/resource-connections/endpoints?resourceType=pole%2Fweb-service&resourceId={empty.Id}");
         Assert.Equal("Supported", emptyResult!.Availability);
@@ -227,6 +243,10 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
                         group.Id,
                         new RedisSpec(new Storage(1, Id())),
                         RedisFactory.DefaultCreateOptions with { Id = id }));
+        // Discovery is authorized in each resource's group through its owner's locator.
+        if (type == SourceType)
+            await Fixture.DbContext.InsertWebServiceAsync(
+                Data.SeedWebService(group.Id, tenant, id: id) with { IsolationScopeId = group.DefaultIsolationScopeId });
         return new Reference(id, group);
     }
 

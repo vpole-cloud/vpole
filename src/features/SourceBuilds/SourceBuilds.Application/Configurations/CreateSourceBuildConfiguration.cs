@@ -11,11 +11,38 @@ using Pole.Features.SourceBuilds.Domain;
 
 namespace Pole.Features.SourceBuilds.Application.Configurations;
 
+/// <summary>
+///     A configuration to create. Persistence builds it once the WebService's admission, in the same transaction, names
+///     the group the configuration belongs to.
+/// </summary>
 public sealed record CreateSourceBuildConfigurationCommand(
-    SourceBuildConfiguration Configuration,
+    NewSourceBuildConfiguration Configuration,
     long RepositoryRevision,
     AuditActor Actor
 );
+
+/// <summary>Everything a new configuration needs except its group, which comes from its WebService.</summary>
+public sealed record NewSourceBuildConfiguration(
+    string Id,
+    string TenantId,
+    string TechnicalName,
+    string SourceRepositoryId,
+    string WebServiceId,
+    SourceBuildRecipe Recipe,
+    SourceBuildConfigurationOrigin Origin,
+    DateTime CreatedAtUtc
+)
+{
+    public SourceBuildConfiguration InGroup(string resourceGroupId) => SourceBuildConfigurationFactory.Create(
+        TenantId,
+        resourceGroupId,
+        TechnicalName,
+        SourceRepositoryId,
+        WebServiceId,
+        Recipe,
+        Origin,
+        new SourceBuildConfigurationFactory.CreateOptions(Id, CreatedAtUtc));
+}
 
 public union PersistCreatedSourceBuildConfigurationOutcome(
     SourceBuildConfiguration,
@@ -53,37 +80,40 @@ internal sealed class MongoCreateSourceBuildConfiguration(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var configuration = command.Configuration;
+        var proposed = command.Configuration;
         if (await fenceRepository(
                 new FenceSourceRepositoryRequest(
-                    configuration.TenantId,
-                    configuration.SourceRepositoryId,
+                    proposed.TenantId,
+                    proposed.SourceRepositoryId,
                     command.RepositoryRevision),
                 session,
                 cancellationToken) is not SourceRepositoryFenced)
-            return new SourceBuildConfigurationRepositoryChanged(configuration.SourceRepositoryId);
+            return new SourceBuildConfigurationRepositoryChanged(proposed.SourceRepositoryId);
 
         if (await configurations.Find(
                     session,
-                    SourceBuildConfigurationFilters.ByName(configuration.TenantId, configuration.TechnicalName))
+                    SourceBuildConfigurationFilters.ByName(proposed.TenantId, proposed.TechnicalName))
                 .AnyAsync(cancellationToken))
-            return new SourceBuildConfigurationNameConflict(configuration.TechnicalName);
+            return new SourceBuildConfigurationNameConflict(proposed.TechnicalName);
 
         if (await configurations.Find(
                     session,
-                    SourceBuildConfigurationFilters.ByWebService(configuration.TenantId, configuration.WebServiceId))
+                    SourceBuildConfigurationFilters.ByWebService(proposed.TenantId, proposed.WebServiceId))
                 .AnyAsync(cancellationToken))
-            return new SourceBuildConfigurationAlreadyExists(configuration.WebServiceId);
+            return new SourceBuildConfigurationAlreadyExists(proposed.WebServiceId);
 
         if (await admitWebService(
                 new AdmitSourceBuildWebServiceRequest(
-                    configuration.TenantId,
-                    configuration.WebServiceId,
-                    configuration.Id,
+                    proposed.TenantId,
+                    proposed.WebServiceId,
+                    proposed.Id,
                     SourceBuildAdmissionPurpose.Configure),
                 session,
-                cancellationToken) is SourceBuildWebServiceNotFound)
-            return new SourceBuildConfigurationWebServiceNotFound(configuration.WebServiceId);
+                cancellationToken) is not SourceBuildWebServiceAdmitted admitted)
+            return new SourceBuildConfigurationWebServiceNotFound(proposed.WebServiceId);
+
+        // The configuration belongs to its WebService's group for good, also after the WebService is deleted.
+        var configuration = proposed.InGroup(admitted.ResourceGroupId);
 
         try
         {

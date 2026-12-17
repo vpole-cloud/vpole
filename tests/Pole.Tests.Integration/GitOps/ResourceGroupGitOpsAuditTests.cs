@@ -56,8 +56,8 @@ public sealed class ResourceGroupGitOpsAuditTests(
         Assert.Equal([new AuditChangeRecord("description", null)], records[2].Changes);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/resource-group", group.Id, "audited-group", group.Id),
-                new AuditSubjectRecord("pole/isolation-scope", scope.Id, "audited-scope", group.Id),
+                new AuditSubjectRecord("pole/resource-group", group.Id, "audited-group", group.Id, null),
+                new AuditSubjectRecord("pole/isolation-scope", scope.Id, "audited-scope", group.Id, null),
             ],
             records[3].Subjects);
     }

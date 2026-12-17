@@ -198,12 +198,16 @@ internal static class AuditRecordViews
                                 source.AttributionUrl))
                             .ToArray()));
 
-    /// <summary>A subject without a group belongs to the tenant, which every reader of the record may see.</summary>
+    /// <summary>
+    ///     A subject without a group belongs to the tenant, which every reader of the record may see. A subject of several
+    ///     groups is visible only when every one of them is.
+    /// </summary>
     private static bool Visible(AuditSubjectRecord subject, ResourceGroupSelection groups) =>
         subject.ResourceGroupId is not { } group || groups switch
         {
             AllResourceGroups => true,
-            SelectedResourceGroups selected => selected.Ids.Contains(group),
+            SelectedResourceGroups selected => selected.Ids.Contains(group) &&
+                (subject.AdditionalResourceGroupIds ?? []).All(selected.Ids.Contains),
         };
 
     private static AuditSubjectDto Subject(AuditSubjectRecord subject) =>

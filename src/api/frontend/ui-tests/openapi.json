@@ -16894,8 +16894,10 @@
           "name",
           "sourceResourceType",
           "sourceResourceId",
+          "sourceResourceGroupId",
           "destinationResourceType",
           "destinationResourceId",
+          "destinationResourceGroupId",
           "endpointId",
           "status",
           "generation",
@@ -16916,10 +16918,16 @@
           "sourceResourceId": {
             "type": "string"
           },
+          "sourceResourceGroupId": {
+            "type": "string"
+          },
           "destinationResourceType": {
             "type": "string"
           },
           "destinationResourceId": {
+            "type": "string"
+          },
+          "destinationResourceGroupId": {
             "type": "string"
           },
           "endpointId": {
@@ -18208,6 +18216,7 @@
           "revision",
           "sourceRepositoryId",
           "webServiceId",
+          "resourceGroupId",
           "recipe",
           "createdByUserId",
           "createdAtUtc",
@@ -18231,6 +18240,9 @@
             "type": "string"
           },
           "webServiceId": {
+            "type": "string"
+          },
+          "resourceGroupId": {
             "type": "string"
           },
           "recipe": {
@@ -18265,6 +18277,7 @@
           "configurationId",
           "sourceRepositoryId",
           "webServiceId",
+          "resourceGroupId",
           "branch",
           "commitSha",
           "recipe",
@@ -18284,6 +18297,9 @@
             "type": "string"
           },
           "webServiceId": {
+            "type": "string"
+          },
+          "resourceGroupId": {
             "type": "string"
           },
           "branch": {

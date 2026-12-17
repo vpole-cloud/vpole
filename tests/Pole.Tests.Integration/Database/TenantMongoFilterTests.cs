@@ -205,6 +205,54 @@ public sealed class TenantMongoFilterTests
             TenantReadScope.AllGroups(TenantId)));
     }
 
+    [Fact]
+    public void A_document_of_two_groups_needs_every_group_field_in_the_scope()
+    {
+        FilterDefinition<TwoGroupDocument> Filter(TenantReadScope scope) =>
+            Builders<TwoGroupDocument>.Filter.InReadScope(
+                scope,
+                document => document.SourceResourceGroupId,
+                document => document.DestinationResourceGroupId);
+
+        Assert.Equal(new BsonDocument("TenantId", TenantId), Render(Filter(TenantReadScope.AllGroups(TenantId))));
+        Assert.Equal(
+            new BsonDocument
+            {
+                ["TenantId"] = TenantId,
+                ["source"] = new BsonDocument("$in", new BsonArray()),
+                ["DestinationResourceGroupId"] = new BsonDocument("$in", new BsonArray()),
+            },
+            Render(Filter(TenantReadScope.SelectedGroups(TenantId, []))));
+        Assert.Equal(
+            new BsonDocument
+            {
+                ["TenantId"] = TenantId,
+                ["source"] = new BsonDocument("$in", new BsonArray { GroupA, GroupB }),
+                ["DestinationResourceGroupId"] = new BsonDocument("$in", new BsonArray { GroupA, GroupB }),
+            },
+            Render(Filter(TenantReadScope.SelectedGroups(TenantId, [GroupA, GroupB]))));
+    }
+
+    [Fact]
+    public void A_single_group_field_and_its_own_overload_render_the_same_decision()
+    {
+        var scope = TenantReadScope.SelectedGroups(TenantId, [GroupA]);
+
+        Assert.Equal(
+            RenderScope<OrdinaryGroupDocument>(scope),
+            Render(Builders<OrdinaryGroupDocument>.Filter.InReadScope(scope, document => document.ResourceGroupId)));
+    }
+
+    [Fact]
+    public void A_read_scope_without_a_group_field_is_rejected()
+    {
+        var scope = TenantReadScope.AllGroups(TenantId);
+
+        Assert.Throws<ArgumentException>(() => Builders<TwoGroupDocument>.Filter.InReadScope(scope));
+        Assert.Throws<ArgumentException>(() =>
+            Builders<TwoGroupDocument>.Filter.InReadScope(scope, document => document.SourceResourceGroupId, null!));
+    }
+
     private static BsonDocument Render<TDocument>()
         where TDocument : ITenantOwned => Render(Builders<TDocument>.Filter.ForTenant(TenantId));
 
@@ -229,6 +277,12 @@ public sealed class TenantMongoFilterTests
         [property: BsonElement("owner")]
         [property: BsonRepresentation(BsonType.ObjectId)]
         string TenantId
+    ) : ITenantOwned;
+
+    private sealed record TwoGroupDocument(
+        string TenantId,
+        [property: BsonElement("source")] string SourceResourceGroupId,
+        string DestinationResourceGroupId
     ) : ITenantOwned;
 
     private sealed record OrdinaryGroupDocument(

@@ -231,6 +231,7 @@ public sealed class WebServiceSourceBuildDeploymentTests(
                 new SourceRepositoryFactory.CreateOptions(RepositoryId, now, now)));
         var configuration = SourceBuildConfigurationFactory.Create(
                 Data.TenantId,
+                "resource-group",
                 "application-build",
                 RepositoryId,
                 webService.Id,
@@ -243,6 +244,7 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         await DbContext.SourceBuildConfigurations.InsertOneAsync(configuration);
         var job = SourceBuildJobFactory.CreateManual(
                 Data.TenantId,
+                "resource-group",
                 ConfigurationId,
                 RepositoryId,
                 webService.Id,

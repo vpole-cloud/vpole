@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.SourceBuilds.Application.Mongo;
 using Pole.Features.SourceBuilds.Domain;
 
 namespace Pole.Features.SourceBuilds.Application.Configurations;
 
+/// <summary>The configurations in <paramref name="scope" />: the read scope of the caller's list permission.</summary>
 public delegate Task<IReadOnlyList<SourceBuildConfiguration>> LoadSourceBuildConfigurations(
-    string tenantId,
+    TenantReadScope scope,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoLoadSourceBuildConfigurations(
@@ -16,9 +18,9 @@ internal sealed class MongoLoadSourceBuildConfigurations(
 )
 {
     public async Task<IReadOnlyList<SourceBuildConfiguration>> InvokeAsync(
-        string tenantId,
+        TenantReadScope scope,
         CancellationToken cancellationToken = default) => await configurations
-        .Find(SourceBuildConfigurationFilters.VisibleToTenant(tenantId))
+        .Find(SourceBuildConfigurationFilters.ForList(scope))
         .SortBy(item => item.CreatedAtUtc)
         .ToListAsync(cancellationToken);
 }

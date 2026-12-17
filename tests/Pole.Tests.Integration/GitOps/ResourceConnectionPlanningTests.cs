@@ -62,8 +62,8 @@ public sealed class ResourceConnectionPlanningTests(
             record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/web-service", service.Id, service.Name, service.ResourceGroupId),
-                new AuditSubjectRecord("pole/resource-connection", connection.Id, "api-loopback", null),
+                new AuditSubjectRecord("pole/web-service", service.Id, service.Name, service.ResourceGroupId, null),
+                new AuditSubjectRecord("pole/resource-connection", connection.Id, "api-loopback", service.ResourceGroupId, null),
             ],
             record.Subjects);
         var detail = (await Mediator.Send(new GetResourceConnectionRequest(connection.Id, connection.TenantId)))

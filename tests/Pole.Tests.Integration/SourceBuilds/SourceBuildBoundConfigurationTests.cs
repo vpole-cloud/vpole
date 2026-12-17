@@ -30,6 +30,7 @@ public sealed class SourceBuildBoundConfigurationTests(
     {
         var current = SourceBuildConfigurationFactory.Create(
             ObjectId.GenerateNewId().ToString(),
+            "resource-group",
             "application-build",
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),

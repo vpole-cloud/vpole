@@ -16,20 +16,21 @@ namespace Pole.Features.SourceBuilds.Application.Endpoints.Configurations;
 [RequiresTenantPermission(SourceBuildsPermissions.Read)]
 public sealed record GetSourceBuildConfigurationsRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSourceBuildConfigurationsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSourceBuildConfigurationsOutcome>, ITenantReadScopedOperation;
 
 public union GetSourceBuildConfigurationsOutcome(IReadOnlyList<SourceBuildConfigurationDto>);
 
 public sealed class GetSourceBuildConfigurationsHandler(
     LoadSourceBuildConfigurations loadSourceBuildConfigurations,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetSourceBuildConfigurationsRequest, GetSourceBuildConfigurationsOutcome>
 {
     public async Task<GetSourceBuildConfigurationsOutcome> HandleAsync(
         GetSourceBuildConfigurationsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var configurations = await loadSourceBuildConfigurations(request.TenantId, cancellationToken);
+        var configurations = await loadSourceBuildConfigurations(permissions.ReadScopeFor(request), cancellationToken);
         var ownership = await git.StatusesAsync(
             new LoadGitResourceStatusesRequest(
                 request.TenantId,

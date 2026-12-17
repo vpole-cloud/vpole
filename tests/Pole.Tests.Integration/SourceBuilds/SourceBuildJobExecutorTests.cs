@@ -306,6 +306,7 @@ public sealed class SourceBuildJobExecutorTests(
         var sourceRepositoryId = ObjectId.GenerateNewId().ToString();
         var configuration = SourceBuildConfigurationFactory.Create(
             Data.TenantId,
+            "resource-group",
             "application-build",
             sourceRepositoryId,
             ObjectId.GenerateNewId().ToString(),
@@ -314,6 +315,7 @@ public sealed class SourceBuildJobExecutorTests(
             new SourceBuildConfigurationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
         var job = SourceBuildJobFactory.CreateManual(
             Data.TenantId,
+            "resource-group",
             configuration.Id,
             sourceRepositoryId,
             configuration.WebServiceId,

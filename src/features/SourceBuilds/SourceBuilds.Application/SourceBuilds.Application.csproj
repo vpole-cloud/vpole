@@ -9,6 +9,7 @@
     </PropertyGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Features.SourceBuilds.Tests"/>
+        <InternalsVisibleTo Include="Pole.Tests.Integration"/>
         <FrameworkReference Include="Microsoft.AspNetCore.App"/>
     </ItemGroup>
     <ItemGroup>

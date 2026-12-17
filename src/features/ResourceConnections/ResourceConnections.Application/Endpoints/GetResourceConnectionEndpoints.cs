@@ -28,7 +28,27 @@ public sealed record GetResourceConnectionEndpointsRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? SourceResourceType = null,
     [FromQuery] string? SourceResourceId = null
-) : IMediatorRequest<GetResourceConnectionEndpointsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceConnectionEndpointsOutcome>, ITenantNamedResourceOperation,
+    ITenantMultiResourceOperation
+{
+    // Discovery reads the destination in its group and, when the source is named, the source in its own group.
+    string ITenantNamedResourceOperation.ResourceType => ResourceType ?? "";
+
+    string ITenantNamedResourceOperation.ResourceId => ResourceId ?? "";
+
+    string ITenantNamedResourceOperation.ResourceTypeField => "resourceType";
+
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => SourceResourceType is null
+        ? []
+        :
+        [
+            ResourceTarget.Named(
+                SourceResourceType,
+                SourceResourceId ?? "",
+                ResourceConnectionsPermissions.Read,
+                "sourceResourceType"),
+        ];
+}
 
 public sealed record ConnectionEndpointMetadata(
     string Id,

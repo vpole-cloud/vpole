@@ -107,9 +107,9 @@ public sealed class BackupAuditTests(
         Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
 
         var group = storage.ResourceGroupId;
-        var source = new AuditSubjectRecord(type.Value, sourceId, archive.ResourceName, group);
-        var destinationSubject = new AuditSubjectRecord("pole/backup-destination", destination.Id, "snapshots", group);
-        var policySubject = new AuditSubjectRecord("pole/backup-policy", policy.Id, "daily", group);
+        var source = new AuditSubjectRecord(type.Value, sourceId, archive.ResourceName, group, null);
+        var destinationSubject = new AuditSubjectRecord("pole/backup-destination", destination.Id, "snapshots", group, null);
+        var policySubject = new AuditSubjectRecord("pole/backup-policy", policy.Id, "daily", group, null);
         var records = await RecordsAsync();
         Assert.All(
             records,
@@ -157,7 +157,7 @@ public sealed class BackupAuditTests(
         Assert.Equal([source, policySubject], records[3].Subjects);
         Assert.Empty(records[3].Changes);
         Assert.Equal(
-            [source, new AuditSubjectRecord(type.Value, target.Id, "restored", group), policySubject],
+            [source, new AuditSubjectRecord(type.Value, target.Id, "restored", group, null), policySubject],
             records[4].Subjects);
         Assert.Equal(
             [
@@ -217,7 +217,7 @@ public sealed class BackupAuditTests(
             "pole/backup-destination",
             destination.Id,
             storage.Name,
-            storage.ResourceGroupId);
+            storage.ResourceGroupId, null);
         var records = await RecordsAsync();
         Assert.Equal(
             ["pole/backup-destination.created", "pole/backup-destination.deleted"],

@@ -49,14 +49,14 @@ public sealed class AuditReadScopeContractTests(
             [
                 Record(
                     now,
-                    new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id),
-                    new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id),
-                    new AuditSubjectRecord("pole/domain-zone", ungroupedId, "zone.example", null)),
-                Record(now.AddMinutes(-1), new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id)),
-                Record(now.AddMinutes(-2), new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id)),
+                    new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id, null),
+                    new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id, null),
+                    new AuditSubjectRecord("pole/domain-zone", ungroupedId, "zone.example", null, null)),
+                Record(now.AddMinutes(-1), new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id, null)),
+                Record(now.AddMinutes(-2), new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id, null)),
                 Record(
                     now.AddMinutes(-3),
-                    new AuditSubjectRecord("pole/domain-zone", ungroupedId, "zone.example", null)),
+                    new AuditSubjectRecord("pole/domain-zone", ungroupedId, "zone.example", null, null)),
             ]);
     }
 

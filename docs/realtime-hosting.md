@@ -49,11 +49,13 @@ evaluate the caller's live membership with the HTTP permission catalog and resou
 
 - A per-resource subscription whose resource is hidden or missing is acknowledged `covered:false`
   and registers no interest. Both cases look the same to the client.
-- A topic-wide subscription needs at least one group that grants the permission. A topic registered
-  with `GroupScopedWithUngroupedChanges`, whose changes carry no group yet, is covered only for
-  callers who read every group; others stay uncovered and keep their normal polling.
-- A change with a group is delivered only when the recipient holds the permission in that group.
-  A change without a group is delivered only to recipients who read every group.
+- A topic-wide subscription needs at least one group that grants the permission.
+- A change with a group is delivered only when the recipient holds the permission in that group and
+  in each of its `AdditionalResourceGroupIds`, which a resource of several groups names (a
+  connection change carries its source's group and its destination's). A hidden change is skipped
+  without revoking the subscription. A change without a group is delivered only to recipients who
+  read every group. The publisher rejects additional groups on a change without a primary group or
+  outside a ResourceGroup topic.
 - When a resource becomes hidden during a connection, delivery or the next heartbeat removes only
   that subscription and sends `SubscriptionRevoked(subscription)`. If that happens while a delivery
   is being dispatched, sibling subscriptions of the connection that are still granted keep the send.

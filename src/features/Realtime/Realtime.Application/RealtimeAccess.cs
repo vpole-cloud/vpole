@@ -29,8 +29,8 @@ public enum RealtimeAccessDecision
     SubscriptionDenied,
 
     /// <summary>
-    ///     The subscription stays authorized, but this change is not for this caller: its group is not visible, or it has
-    ///     no group and the caller's access does not cover every group. Nothing is sent or revoked.
+    ///     The subscription stays authorized, but this change is not for this caller: one of its groups is not visible,
+    ///     or it has no group and the caller's access does not cover every group. Nothing is sent or revoked.
     /// </summary>
     ChangeHidden,
 }
@@ -88,7 +88,8 @@ public sealed class RealtimeAccess(
 
     /// <summary>
     ///     Authorizes delivering <paramref name="change" /> to one subscription: the subscription itself, then the
-    ///     change's group. A change without a group reaches only callers whose permission covers every group.
+    ///     change's group and each of its additional groups, all of which must grant the permission. A change without a
+    ///     group reaches only callers whose permission covers every group.
     /// </summary>
     public async Task<RealtimeAccessDecision> AuthorizeDeliveryAsync(
         ClaimsPrincipal principal,
@@ -100,7 +101,8 @@ public sealed class RealtimeAccess(
         if (decision != RealtimeAccessDecision.Granted || topic?.Scope != RealtimeScope.ResourceGroup)
             return decision;
         var visible = change.ResourceGroupId is { } groupId
-            ? evaluator!.Has(topic.ReadPermission!, groupId)
+            ? evaluator!.Has(topic.ReadPermission!, groupId) &&
+            (change.AdditionalResourceGroupIds ?? []).All(group => evaluator.Has(topic.ReadPermission!, group))
             : evaluator!.ReadScopeFor(topic.ReadPermission!).Groups is AllResourceGroups;
         return visible ? RealtimeAccessDecision.Granted : RealtimeAccessDecision.ChangeHidden;
     }
@@ -134,8 +136,7 @@ public sealed class RealtimeAccess(
         // Platform administration grants nothing here: the role comes from the live membership only.
         var evaluator = resourceGroups.For(new TenantContext(tenantId.ToString(), string.Empty, Role(member.Role)));
         var scope = evaluator.ReadScopeFor(topic.ReadPermission!);
-        // A topic whose changes carry no group delivers nothing to a caller with selected groups: leave it uncovered.
-        if (scope.IsEmpty || (topic.UngroupedChanges && scope.Groups is not AllResourceGroups))
+        if (scope.IsEmpty)
             return (RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
         if (!topic.LocatesResources || request.ResourceId is null)
             return (RealtimeAccessDecision.Granted, evaluator, topic);

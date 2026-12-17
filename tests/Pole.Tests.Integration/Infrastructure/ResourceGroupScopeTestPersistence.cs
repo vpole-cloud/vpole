@@ -8,6 +8,7 @@ using Microsoft.FSharp.Core;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Tests.Integration.ResourceDeployments;
 using Pole.Workloads;
@@ -264,5 +265,44 @@ public static class ResourceGroupScopeTestPersistence
         await database.SeaweedFSServices().InsertOneAsync(service);
         await database.SeaweedFSBuckets().InsertOneAsync(bucket);
         return (service, bucket);
+    }
+
+    public static IMongoCollection<ResourceConnection> ResourceConnections(this IMongoDatabase database) =>
+        database.GetCollection<ResourceConnection>("ResourceConnections");
+
+    /// <summary>A web-service-to-Redis connection between two groups, with one placeholder target.</summary>
+    public static async Task<ResourceConnection> InsertResourceConnectionAsync(
+        this IMongoDatabase database,
+        string tenantId,
+        string name,
+        string sourceId,
+        string sourceGroupId,
+        string destinationId,
+        string destinationGroupId)
+    {
+        var connection = ResourceConnectionFactory.Create(
+            ObjectId.GenerateNewId().ToString(),
+            tenantId,
+            name,
+            ResourceTypeId.Create("pole/web-service"),
+            sourceId,
+            sourceGroupId,
+            ResourceTypeId.Create("pole/redis"),
+            destinationId,
+            destinationGroupId,
+            "redis",
+            [
+                ConnectionTargetSnapshot.Create(
+                    "target",
+                    ObjectId.GenerateNewId().ToString(),
+                    "cell",
+                    "namespace",
+                    "service",
+                    6379,
+                    6379,
+                    [new ConnectionSourcePlacement(ObjectId.GenerateNewId().ToString(), "cell", "namespace")]),
+            ]);
+        await database.ResourceConnections().InsertOneAsync(connection);
+        return connection;
     }
 }

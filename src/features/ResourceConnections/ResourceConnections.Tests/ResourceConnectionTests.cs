@@ -329,8 +329,10 @@ public sealed class ResourceConnectionTests
             "cache-link",
             ResourceTypeId.Create("pole/web-service"),
             "source-resource-id",
+            "source-group",
             ResourceTypeId.Create("pole/redis"),
             "destination-resource-id",
+            "destination-group",
             "redis",
             targets);
 

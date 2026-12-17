@@ -348,6 +348,7 @@ public sealed class SourceBuildExecutionRecoveryTests(
         var job = ActiveJob("Pushing", DateTime.UtcNow.AddMinutes(2));
         var configuration = SourceBuildConfigurationFactory.Create(
                 job.TenantId,
+                "resource-group",
                 "application-build",
                 job.SourceRepositoryId,
                 job.WebServiceId,
@@ -414,6 +415,7 @@ public sealed class SourceBuildExecutionRecoveryTests(
 
     private static SourceBuildJob Job() => SourceBuildJobFactory.CreateManual(
         ObjectId.GenerateNewId().ToString(),
+        "resource-group",
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),

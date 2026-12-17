@@ -29,7 +29,10 @@ public sealed record StartManualSourceBuildRequest(
     [FromRoute] string ConfigurationId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<StartManualSourceBuildOutcome>, ITenantOperation;
+) : IMediatorRequest<StartManualSourceBuildOutcome>, ITenantResourceOperation<SourceBuildConfiguration>
+{
+    string ITenantResourceOperation<SourceBuildConfiguration>.ResourceId => ConfigurationId;
+}
 
 public union StartManualSourceBuildOutcome(
     SourceBuildJobDto,
@@ -89,6 +92,7 @@ public sealed class StartManualSourceBuildHandler(
     {
         var build = SourceBuildJobFactory.CreateManual(
             request.TenantId,
+            configuration.ResourceGroupId,
             configuration.Id,
             commit.Repository.Id,
             configuration.WebServiceId,

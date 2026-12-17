@@ -9,8 +9,14 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Domain;
 
-// The endpoint and resource IDs identify the declaration. The resolved placement
-// is server-owned policy authority and remains available after resource deletion.
+/// <summary>
+///     A directed connection from a source resource to an endpoint of a destination resource. The endpoint and resource
+///     IDs identify the declaration. The resolved placement is server-owned policy authority and remains available after
+///     resource deletion. The connection belongs to both
+///     resources' groups: <see cref="SourceResourceGroupId" /> and <see cref="DestinationResourceGroupId" /> are copied
+///     from their registrations in the creation transaction and never change, so the connection is visible only to
+///     callers who can read both groups and authorized only where both grant the permission.
+/// </summary>
 public sealed record ResourceConnection(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -19,8 +25,10 @@ public sealed record ResourceConnection(
     string Name,
     string SourceResourceTypeId,
     string SourceResourceId,
+    string SourceResourceGroupId,
     string DestinationResourceTypeId,
     string DestinationResourceId,
+    string DestinationResourceGroupId,
     string EndpointId,
     long Revision,
     long Generation,
@@ -421,8 +429,10 @@ public static class ResourceConnectionFactory
         string name,
         ResourceTypeId sourceResourceTypeId,
         string sourceResourceId,
+        string sourceResourceGroupId,
         ResourceTypeId destinationResourceTypeId,
         string destinationResourceId,
+        string destinationResourceGroupId,
         string endpointId,
         IEnumerable<ConnectionTargetSnapshot> resolvedTargets)
     {
@@ -442,8 +452,10 @@ public static class ResourceConnectionFactory
             normalizedName,
             ResourceTypeId.Create(sourceResourceTypeId.Value).Value,
             ResourceConnection.RequireValue(sourceResourceId, nameof(sourceResourceId)),
+            ResourceConnection.RequireValue(sourceResourceGroupId, nameof(sourceResourceGroupId)),
             ResourceTypeId.Create(destinationResourceTypeId.Value).Value,
             ResourceConnection.RequireValue(destinationResourceId, nameof(destinationResourceId)),
+            ResourceConnection.RequireValue(destinationResourceGroupId, nameof(destinationResourceGroupId)),
             ResourceConnection.RequireValue(endpointId, nameof(endpointId)),
             Revision: 1,
             Generation: 1,

@@ -3,41 +3,34 @@
 
 using MassTransit;
 using Pole.Features.Realtime.Contracts;
-using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.SourceBuilds.Application.Common;
 using Pole.Features.SourceBuilds.Events;
-using Pole.Workloads;
 
 namespace Pole.Features.SourceBuilds.Application.Realtime;
 
 /// <summary>
-///     Build hints are addressed by the WebService a build belongs to and delivered within that WebService's group.
-///     Builds do not store the group yet (#139); its immutable group comes from the WebService's inventory
-///     registration, never from a client. A removed WebService has no group, so only readers of every group receive it.
+///     Build hints are addressed by the WebService a build belongs to and delivered within the group that the
+///     configuration or job stored when it was created, carried by its committed event, never by a client. The group
+///     outlives the WebService, so a removed WebService's builds reach the same readers as before.
 /// </summary>
 public static class SourceBuildRealtime
 {
     public const string Topic = "source-builds";
 
     /// <summary>The stable named type of a build's WebService, whose locator authorizes per-WebService subscriptions.</summary>
-    public const string WebServiceType = "pole/web-service";
+    public const string WebServiceType = SourceBuildFeature.WebServiceType;
 
-    public static async Task PublishAsync(
+    public static Task PublishAsync(
         PublishRealtimeChange publish,
-        LoadRegisteredResource loadResource,
         string tenantId,
         string webServiceId,
-        CancellationToken cancellationToken)
-    {
-        var owner = await loadResource(
-            new LoadRegisteredResourceRequest(tenantId, ResourceTypeId.Create(WebServiceType), webServiceId),
-            cancellationToken);
-        await publish(new RealtimeChange(Topic, tenantId, webServiceId, owner?.ResourceGroupId), cancellationToken);
-    }
+        string resourceGroupId,
+        CancellationToken cancellationToken) =>
+        publish(new RealtimeChange(Topic, tenantId, webServiceId, resourceGroupId), cancellationToken);
 }
 
 public sealed class NotifySourceBuildStateChangedConsumer(
-    PublishRealtimeChange publish,
-    LoadRegisteredResource loadResource
+    PublishRealtimeChange publish
 ) : IConsumer<SourceBuildJobStateChangedEvent>
 {
     public Task Consume(ConsumeContext<SourceBuildJobStateChangedEvent> context) =>
@@ -46,8 +39,8 @@ public sealed class NotifySourceBuildStateChangedConsumer(
     public Task HandleAsync(SourceBuildJobStateChangedEvent message, CancellationToken cancellationToken = default) =>
         SourceBuildRealtime.PublishAsync(
             publish,
-            loadResource,
             message.EventCore.TenantId,
             message.WebServiceId,
+            message.ResourceGroupId,
             cancellationToken);
 }

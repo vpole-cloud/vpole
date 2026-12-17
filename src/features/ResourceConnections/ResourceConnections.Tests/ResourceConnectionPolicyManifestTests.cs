@@ -29,8 +29,10 @@ public sealed class ResourceConnectionPolicyManifestTests
             "orders-cache",
             ResourceTypeId.Create("pole/web-service"),
             ObjectId.GenerateNewId().ToString(),
+            "source-group",
             ResourceTypeId.Create("pole/web-service"),
             ObjectId.GenerateNewId().ToString(),
+            "destination-group",
             "http",
             [snapshot]);
 

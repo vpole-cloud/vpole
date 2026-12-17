@@ -69,7 +69,7 @@ public sealed class PlatformAuditRecordReadApiTests(
                     DateTime.UtcNow.AddDays(30),
                     "trace",
                     "correlation",
-                    [new AuditSubjectRecord("pole/web-service", ObjectId.GenerateNewId().ToString(), "orders", null)],
+                    [new AuditSubjectRecord("pole/web-service", ObjectId.GenerateNewId().ToString(), "orders", null, null)],
                     new UserAuditActorRecord("user-1", null),
                     AuditRecordVisibility.ResourceReaders,
                     [],
@@ -152,7 +152,7 @@ public sealed class PlatformAuditRecordReadApiTests(
         occurredAtUtc.AddDays(30),
         "trace",
         "correlation",
-        [new AuditSubjectRecord("pole/deployment-target", ObjectId.GenerateNewId().ToString(), "lab", null)],
+        [new AuditSubjectRecord("pole/deployment-target", ObjectId.GenerateNewId().ToString(), "lab", null, null)],
         new UserAuditActorRecord("admin-1", "admin@example.test"),
         ImmutableList<AuditChangeRecord>.Empty,
         requestContext);

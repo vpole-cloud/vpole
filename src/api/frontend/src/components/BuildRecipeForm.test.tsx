@@ -15,6 +15,7 @@ const configuration: SourceBuildConfiguration = {
   revision: 1,
   sourceRepositoryId: 'source',
   webServiceId: 'service',
+  resourceGroupId: 'group',
   createdAtUtc: '',
   updatedAtUtc: '',
   createdByUserId: 'user',

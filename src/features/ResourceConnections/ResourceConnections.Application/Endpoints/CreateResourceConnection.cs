@@ -34,7 +34,25 @@ public sealed record CreateResourceConnectionRequest(
     [FromBody] CreateResourceConnectionBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<CreateResourceConnectionOutcome>, ITenantOperation;
+) : IMediatorRequest<CreateResourceConnectionOutcome>, ITenantNamedResourceOperation, ITenantMultiResourceOperation
+{
+    // A connection joins its source's and its destination's groups, so it needs the write permission in both: the
+    // source is the primary target and the destination an additional one, each by the type the body names.
+    string ITenantNamedResourceOperation.ResourceType => Body?.SourceResourceType ?? "";
+
+    string ITenantNamedResourceOperation.ResourceId => Body?.SourceResourceId ?? "";
+
+    string ITenantNamedResourceOperation.ResourceTypeField => "sourceResourceType";
+
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+    [
+        ResourceTarget.Named(
+            Body?.DestinationResourceType ?? "",
+            Body?.DestinationResourceId ?? "",
+            ResourceConnectionsPermissions.Write,
+            "destinationResourceType"),
+    ];
+}
 
 public sealed record CreateResourceConnectionResponse(
     string Id,

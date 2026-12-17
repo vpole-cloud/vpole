@@ -55,6 +55,12 @@ public sealed class RealtimePublisher(
                 (topic.Scope == RealtimeScope.User &&
                     (change.TenantId is not null || string.IsNullOrWhiteSpace(change.ResourceId))))
                 throw new InvalidOperationException("A realtime change must preserve its registered topic scope.");
+            // Additional groups narrow a group change; they never stand in for its primary group.
+            if (change.AdditionalResourceGroupIds is { Count: > 0 } additional &&
+                (topic.Scope != RealtimeScope.ResourceGroup || change.ResourceGroupId is null ||
+                    additional.Any(string.IsNullOrWhiteSpace)))
+                throw new InvalidOperationException(
+                    "Only a resource-group change with a primary group may name additional groups.");
             var recipients = await subscriptions.FindAsync(change.Topic, change.TenantId, cancellationToken);
             var authorized = new HashSet<string>(StringComparer.Ordinal);
             var revoked = new HashSet<string>(StringComparer.Ordinal);

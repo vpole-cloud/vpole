@@ -211,7 +211,7 @@ public sealed class FunctionDriftTests(
         var bound = records[1];
         Assert.Equal("pole/gitops-source", Assert.IsType<AutomationAuditActorRecord>(bound.Actor).SourceType);
         Assert.Equal(
-            new AuditSubjectRecord("pole/function-app", app.Id, app.Name, app.ResourceGroupId),
+            new AuditSubjectRecord("pole/function-app", app.Id, app.Name, app.ResourceGroupId, null),
             bound.Subjects[1]);
         Assert.Empty(bound.Changes);
     }

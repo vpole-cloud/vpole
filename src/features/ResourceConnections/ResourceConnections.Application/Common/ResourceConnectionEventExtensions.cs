@@ -12,7 +12,9 @@ internal static class ResourceConnectionEventExtensions
     public static ResourceConnectionChangedEvent ToChangedEvent(this ResourceConnection connection) => new(
         connection.Id,
         connection.Revision,
-        connection.Generation)
+        connection.Generation,
+        connection.SourceResourceGroupId,
+        connection.DestinationResourceGroupId)
     {
         EventCore = EventCore.Create(connection.TenantId),
     };

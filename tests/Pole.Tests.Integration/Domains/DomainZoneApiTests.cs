@@ -361,7 +361,7 @@ public sealed class DomainZoneApiTests(
         Assert.All(
             records,
             record => Assert.Equal(
-                [new AuditSubjectRecord("pole/domain-zone", zone.Id, zone.TechnicalName!, null)],
+                [new AuditSubjectRecord("pole/domain-zone", zone.Id, zone.TechnicalName!, null, null)],
                 record.Subjects));
         Assert.Equal(
             [

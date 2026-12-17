@@ -87,8 +87,8 @@ public sealed class SeaweedFSRetentionTests(
         Assert.Equal(new SystemAuditActorRecord("pole/seaweedfs-retention"), purged.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id),
-                new AuditSubjectRecord("pole/seaweedfs", service.SeaweedFSId, "seaweedfs-main", Case.Group.Id),
+                new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id, null),
+                new AuditSubjectRecord("pole/seaweedfs", service.SeaweedFSId, "seaweedfs-main", Case.Group.Id, null),
             ],
             purged.Subjects);
         using var reused = await client.PostAsJsonAsync(bucketRoute, new { name = "assets" }, Json);
@@ -280,7 +280,7 @@ public sealed class SeaweedFSRetentionTests(
             record => record.ActionId == "pole/seaweedfs.purged");
         Assert.Equal(new SystemAuditActorRecord("pole/seaweedfs-retention"), purged.Actor);
         Assert.Equal(
-            [new AuditSubjectRecord("pole/seaweedfs", serviceId, "seaweedfs-main", Case.Group.Id)],
+            [new AuditSubjectRecord("pole/seaweedfs", serviceId, "seaweedfs-main", Case.Group.Id, null)],
             purged.Subjects);
         usage = await Case.Collection<TenantQuotaUsage>("TenantQuotaUsages")
             .Find(x => x.TenantId == Case.TenantId)

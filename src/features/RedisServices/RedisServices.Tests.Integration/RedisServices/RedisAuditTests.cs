@@ -56,7 +56,7 @@ public sealed class RedisAuditTests(
             {
                 Assert.Equal(new UserAuditActorRecord(RedisTestData.User.UserId, RedisTestData.User.Email), record.Actor);
                 Assert.Equal(
-                    new AuditSubjectRecord("pole/redis", created.RedisId, "redis-main", group.Id),
+                    new AuditSubjectRecord("pole/redis", created.RedisId, "redis-main", group.Id, null),
                     Assert.Single(record.Subjects));
             });
         Assert.Equal(

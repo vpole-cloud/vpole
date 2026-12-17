@@ -61,13 +61,13 @@ public sealed class SeaweedFSAuditTests(
                 "pole/seaweedfs.restored",
             ],
             records.Select(record => record.ActionId));
-        var service = new AuditSubjectRecord("pole/seaweedfs", id, "seaweedfs-main", Case.Group.Id);
+        var service = new AuditSubjectRecord("pole/seaweedfs", id, "seaweedfs-main", Case.Group.Id, null);
         Assert.All(records, record =>
         {
             Assert.Equal(new UserAuditActorRecord(Case.User.UserId, Case.User.Email), record.Actor);
             if (record.ActionId.StartsWith("pole/seaweedfs-bucket.", StringComparison.Ordinal))
                 Assert.Equal(
-                    [new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id), service],
+                    [new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id, null), service],
                     record.Subjects);
             else
                 Assert.Equal([service], record.Subjects);

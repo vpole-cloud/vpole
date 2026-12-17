@@ -8,8 +8,12 @@ export interface ResourceConnection {
   name: string
   sourceResourceType: string
   sourceResourceId: string
+  /** The source's group, stored when the connection was created. */
+  sourceResourceGroupId: string
   destinationResourceType: string
   destinationResourceId: string
+  /** The destination's group, stored when the connection was created. */
+  destinationResourceGroupId: string
   endpointId: string
   status: string
   gitOps?: GitOpsStatus | null

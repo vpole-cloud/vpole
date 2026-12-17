@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.GitProviders.Domain;
+using Pole.Features.SourceBuilds.Application.Configurations;
 using Pole.Features.SourceBuilds.Domain;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Tests.Integration.Infrastructure;
@@ -10,6 +11,17 @@ namespace Pole.Tests.Integration.SourceBuilds;
 
 internal static class SourceBuildTestData
 {
+    /// <summary>The creation input of a configuration built in a test; creation takes its group from the WebService.</summary>
+    public static NewSourceBuildConfiguration ToNew(this SourceBuildConfiguration configuration) => new(
+        configuration.Id,
+        configuration.TenantId,
+        configuration.TechnicalName,
+        configuration.SourceRepositoryId,
+        configuration.WebServiceId,
+        configuration.Recipe,
+        configuration.Origin,
+        configuration.CreatedAtUtc);
+
     public static async Task SeedRepositoryAsync(
         MongoTestStore store,
         SourceBuildConfiguration configuration,

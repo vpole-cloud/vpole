@@ -104,7 +104,7 @@ public sealed class HostnameBindingGitOpsGlobalTests(
                         "pole/resource-deployment",
                         binding.ResourceDeploymentId,
                         TestData.DefaultDeploymentTargetId,
-                        service.ResourceGroupId),
+                        service.ResourceGroupId, null),
                     record.Subjects[1]);
             });
 

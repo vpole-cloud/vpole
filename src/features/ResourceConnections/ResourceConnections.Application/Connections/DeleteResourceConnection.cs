@@ -123,7 +123,11 @@ internal sealed class MongoBeginResourceConnectionDeletion(
             session,
             [
                 OutboxWrite.Create(
-                    new ResourceConnectionDeletionRequestedEvent(current.Id, deleting.Generation)
+                    new ResourceConnectionDeletionRequestedEvent(
+                        current.Id,
+                        deleting.Generation,
+                        current.SourceResourceGroupId,
+                        current.DestinationResourceGroupId)
                     {
                         EventCore = EventCore.Create(request.TenantId),
                     }),

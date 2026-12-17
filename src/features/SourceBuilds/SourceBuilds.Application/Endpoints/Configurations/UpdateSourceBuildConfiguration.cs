@@ -23,7 +23,10 @@ public sealed record UpdateSourceBuildConfigurationRequest(
     [FromBody] UpdateSourceBuildConfigurationBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateSourceBuildConfigurationOutcome>, ITenantOperation;
+) : IMediatorRequest<UpdateSourceBuildConfigurationOutcome>, ITenantResourceOperation<SourceBuildConfiguration>
+{
+    string ITenantResourceOperation<SourceBuildConfiguration>.ResourceId => ConfigurationId;
+}
 
 public sealed record UpdateSourceBuildConfigurationBody(
     SourceBuildRecipeDto Recipe,

@@ -192,8 +192,10 @@ public sealed class FunctionLifecycleTests(
             "unreviewed",
             FunctionResourceDeployment.ResourceType,
             current.Id,
+            "source-group",
             ResourceTypeId.Create("pole/redis"),
             ObjectId.GenerateNewId().ToString(),
+            "destination-group",
             "redis",
             [
                 ConnectionTargetSnapshot.Create(

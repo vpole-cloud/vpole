@@ -105,6 +105,7 @@ public sealed class SourceRepositoryReferenceTests(
                 default)).Value);
         var configuration = SourceBuildConfigurationFactory.Create(
             repository.TenantId,
+            "resource-group",
             "application-build",
             repository.Id,
             ObjectId.GenerateNewId().ToString(),

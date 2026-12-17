@@ -107,7 +107,7 @@ internal sealed class MongoAdmitSourceBuildWebService(
             var updatedEvent = next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(changed.Placements));
             var updated = await persist(session, service, next, updatedEvent, cancellationToken);
             return updated is WebServiceUpdateAccepted
-                ? new SourceBuildWebServiceAdmitted()
+                ? new SourceBuildWebServiceAdmitted(service.ResourceGroupId)
                 : new SourceBuildWebServiceNotFound(request.WebServiceId);
         }
 
@@ -120,7 +120,7 @@ internal sealed class MongoAdmitSourceBuildWebService(
             Builders<WebService>.Update.Inc(item => item.PlanningFence, 1),
             cancellationToken: cancellationToken);
         return result.ModifiedCount == 1
-            ? new SourceBuildWebServiceAdmitted()
+            ? new SourceBuildWebServiceAdmitted(service.ResourceGroupId)
             : new SourceBuildWebServiceNotFound(request.WebServiceId);
     }
 }

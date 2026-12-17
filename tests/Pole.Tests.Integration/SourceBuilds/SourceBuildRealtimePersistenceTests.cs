@@ -44,9 +44,11 @@ public sealed class SourceBuildRealtimePersistenceTests(
         var job = Job() with
         {
             WebServiceId = service.WebServiceId,
+            ResourceGroupId = group.Id,
         };
         var configuration = SourceBuildConfigurationFactory.Create(
             job.TenantId,
+            group.Id,
             "application-build",
             job.SourceRepositoryId,
             job.WebServiceId,
@@ -56,7 +58,7 @@ public sealed class SourceBuildRealtimePersistenceTests(
         await SourceBuildTestData.SeedRepositoryAsync(DbContext, configuration, Data.UserId);
         Assert.IsType<SourceBuildConfiguration>(
             (await Services.GetRequiredService<CreateSourceBuildConfiguration>()(
-                new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User))).Value);
+                new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User))).Value);
         var requested = new SourceBuildRequestedEvent(job.Id) { EventCore = EventCore.Create(job.TenantId) };
         Assert.IsType<SourceBuildJob>((await Services.GetRequiredService<QueueSourceBuildJob>()(job, requested, TestAuditActors.User)).Value);
         var claim = Services.GetRequiredService<ClaimQueuedSourceBuildJob>();
@@ -203,20 +205,22 @@ public sealed class SourceBuildRealtimePersistenceTests(
         Assert.Equal(next.WebServiceId, message.WebServiceId);
         Assert.Equal("Analyzing", message.State);
         Assert.Equal(next.UpdatedAtUtc, message.UpdatedAtUtc);
+        Assert.Equal(next.ResourceGroupId, message.ResourceGroupId);
         Assert.DoesNotContain("FROM scratch", envelope.PayloadJson, StringComparison.Ordinal);
         var notices = new List<RealtimeChange>();
-        var consumer = new NotifySourceBuildStateChangedConsumer(
-            (change, _) =>
-            {
-                notices.Add(change);
-                return Task.CompletedTask;
-            },
-            (_, _) => Task.FromResult<RegisteredResource?>(null));
+        var consumer = new NotifySourceBuildStateChangedConsumer((change, _) =>
+        {
+            notices.Add(change);
+            return Task.CompletedTask;
+        });
         await consumer.HandleAsync(message);
         await consumer.HandleAsync(message);
+        // The job's stored group addresses the hint, also after its WebService and registration are gone.
         Assert.All(
             notices,
-            notice => Assert.Equal(new RealtimeChange("source-builds", next.TenantId, next.WebServiceId), notice));
+            notice => Assert.Equal(
+                new RealtimeChange("source-builds", next.TenantId, next.WebServiceId, next.ResourceGroupId),
+                notice));
     }
 
     [Fact]
@@ -262,6 +266,7 @@ public sealed class SourceBuildRealtimePersistenceTests(
 
     private SourceBuildJob Job() => SourceBuildJobFactory.CreateManual(
         Data.TenantId,
+        "resource-group",
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),

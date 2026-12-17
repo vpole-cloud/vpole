@@ -300,7 +300,7 @@ public sealed class AuditRecordReadApiTests(
             occurredAtUtc.AddDays(30),
             "trace",
             "correlation",
-            [new AuditSubjectRecord(ResourceType, ResourceId, "orders", null)],
+            [new AuditSubjectRecord(ResourceType, ResourceId, "orders", null, null)],
             new UserAuditActorRecord("user-1", "user@example.test"),
             visibility,
             ImmutableList<AuditChangeRecord>.Empty,

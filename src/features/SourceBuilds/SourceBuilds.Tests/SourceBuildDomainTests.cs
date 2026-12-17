@@ -99,6 +99,7 @@ public sealed class SourceBuildDomainTests
         var now = new DateTime(2026, 10, 31, 8, 0, 0, DateTimeKind.Utc);
         var configuration = SourceBuildConfigurationFactory.Create(
             "tenant-1",
+            "resource-group",
             "api-build",
             "source-1",
             "service-1",
@@ -120,6 +121,7 @@ public sealed class SourceBuildDomainTests
     {
         Assert.Throws<ArgumentException>(() => SourceBuildConfigurationFactory.Create(
             "tenant-1",
+            "resource-group",
             name,
             "source-1",
             "service-1",
@@ -163,6 +165,7 @@ public sealed class SourceBuildDomainTests
 
     private static SourceBuildJob Job(DateTime now) => SourceBuildJobFactory.CreateManual(
         "tenant-1",
+        "resource-group",
         "configuration-1",
         "source-1",
         "service-1",

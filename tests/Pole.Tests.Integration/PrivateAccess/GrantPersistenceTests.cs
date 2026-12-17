@@ -230,8 +230,8 @@ public sealed class GrantPersistenceTests(
         Assert.Equal(new UserAuditActorRecord(ActorId, "actor@example.com"), record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord(ResourceType.Value, ResourceId, "Redis", GroupId),
-                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", GroupId),
+                new AuditSubjectRecord(ResourceType.Value, ResourceId, "Redis", GroupId, null),
+                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", GroupId, null),
             ],
             record.Subjects);
         Assert.Equal(

@@ -290,7 +290,7 @@ public sealed class LoadAuditRecordPageTests(
             expiresAtUtc ?? Now.AddDays(30),
             "trace",
             "correlation",
-            [new AuditSubjectRecord(subjectType, ResourceId, "orders", resourceGroupId)],
+            [new AuditSubjectRecord(subjectType, ResourceId, "orders", resourceGroupId, null)],
             actor ?? new UserAuditActorRecord("user-1", "user@example.test"),
             visibility,
             ImmutableList<AuditChangeRecord>.Empty,

@@ -49,10 +49,17 @@ public static class ResourceConnectionHttpProblemMappings
         "resource-connections.name-exists",
         "Connection name already exists");
 
-    public static HttpProblem MapNotFound(ResourceConnectionNotFound _) => Problem(
+    /// <summary>
+    ///     The same problem the Mediator answers for a hidden or missing connection
+    ///     (<see cref="ResourceConnectionGroupLocator.NotFound" />), so a connection removed after authorization looks
+    ///     the same.
+    /// </summary>
+    public static HttpProblem MapNotFound(ResourceConnectionNotFound error) => new(
         404,
-        "resource-connections.not-found",
-        "Connection not found");
+        PoleProblemTypeId.FromCode(ResourceConnectionGroupLocator.NotFound.Code),
+        ResourceConnectionGroupLocator.NotFound.Title,
+        ResourceConnectionGroupLocator.NotFound.Code,
+        extensions: new Dictionary<string, object> { [ResourceConnectionGroupLocator.NotFound.ResourceIdName] = error.Id });
 
     public static HttpProblem MapDeletionConflict(ResourceConnectionDeletionConflict _) => Problem(
         409,

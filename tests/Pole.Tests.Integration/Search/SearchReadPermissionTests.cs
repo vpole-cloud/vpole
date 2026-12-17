@@ -60,7 +60,6 @@ public sealed class SearchReadPermissionTests
         Assert.Equal(TenantPermissionScope.Tenant, Catalog.ScopeOf(SearchPermissions.Read));
         Assert.Equal([OperationAccessKind.Tenant], OperationAccess.Of(typeof(GetSearchRequest)));
         Assert.Empty(ResourceGroupDeclarations.Of(typeof(GetSearchRequest)));
-        Assert.False(OperationAccess.IsResourceGroupTargetPending(typeof(GetSearchRequest)));
     }
 
     [Theory]

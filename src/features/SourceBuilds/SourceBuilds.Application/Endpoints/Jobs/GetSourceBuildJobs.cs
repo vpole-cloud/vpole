@@ -23,12 +23,13 @@ public sealed record GetSourceBuildJobsRequest(
     [FromQuery] string? WebServiceId = null,
     [FromQuery] int PageNumber = 1,
     [FromQuery] int PageSize = 20
-) : IMediatorRequest<GetSourceBuildJobsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSourceBuildJobsOutcome>, ITenantReadScopedOperation;
 
 public union GetSourceBuildJobsOutcome(PaginatedResponse<SourceBuildJobDto>);
 
 public sealed class GetSourceBuildJobsHandler(
-    LoadSourceBuildJobPage loadSourceBuildJobPage
+    LoadSourceBuildJobPage loadSourceBuildJobPage,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetSourceBuildJobsRequest, GetSourceBuildJobsOutcome>
 {
     public async Task<GetSourceBuildJobsOutcome> HandleAsync(
@@ -37,7 +38,7 @@ public sealed class GetSourceBuildJobsHandler(
     {
         var page = await loadSourceBuildJobPage(
             new SourceBuildJobListQuery(
-                request.TenantId,
+                permissions.ReadScopeFor(request),
                 request.ConfigurationId,
                 request.WebServiceId,
                 request.PageNumber,

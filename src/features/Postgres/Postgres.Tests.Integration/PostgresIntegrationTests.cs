@@ -708,7 +708,7 @@ public sealed class PostgresIntegrationTests(
                     new UserAuditActorRecord(PostgresTestData.User.UserId, PostgresTestData.User.Email),
                     record.Actor);
                 Assert.Equal(
-                    new AuditSubjectRecord("pole/postgresql", cluster.Id, cluster.Name, cluster.ResourceGroupId),
+                    new AuditSubjectRecord("pole/postgresql", cluster.Id, cluster.Name, cluster.ResourceGroupId, null),
                     Assert.Single(record.Subjects));
             });
         Assert.Contains(new AuditChangeRecord("instances", new AuditChangeValuesRecord(null, "1")), records[0].Changes);

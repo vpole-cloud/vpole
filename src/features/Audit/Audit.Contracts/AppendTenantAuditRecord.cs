@@ -25,12 +25,17 @@ public sealed record AppendTenantAuditRecordRequest(
     IReadOnlyList<AuditChange> Changes
 );
 
-/// <summary>A resource the record describes, with its current name and optional resource group.</summary>
+/// <summary>
+///     A resource the record describes, with its current name and optional resource group. A resource that belongs to
+///     several groups, such as a connection between resources of two groups, names its other groups in
+///     <see cref="AdditionalResourceGroupIds" />: a reader sees the subject only when every one of its groups is visible.
+/// </summary>
 public sealed record AuditSubject(
     string Type,
     string Id,
     string Name,
-    string? ResourceGroupId
+    string? ResourceGroupId,
+    IReadOnlyList<string>? AdditionalResourceGroupIds = null
 );
 
 /// <summary>
