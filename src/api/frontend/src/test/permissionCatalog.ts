@@ -102,6 +102,30 @@ export function accessFor(tenantId: string, role: TenantRole): TenantAccess {
   }
 }
 
+/**
+ * The effective access of a member with roles only in named groups. The role name is a placeholder
+ * until the API returns members without a tenant role (#141); it authorizes nothing.
+ */
+export function groupAccessFor(
+  tenantId: string,
+  roles: Readonly<Record<string, TenantRole>>,
+): TenantAccess {
+  return {
+    tenantId,
+    role: 'Viewer',
+    tenant: [],
+    resourceGroups: {
+      all: [],
+      groups: Object.fromEntries(
+        Object.entries(roles).map(([id, role]) => [
+          id,
+          accessFor(tenantId, role).resourceGroups.all,
+        ]),
+      ),
+    },
+  }
+}
+
 /** A `tenant.can` for test app services that grants what a built-in role receives. */
 export const canFor =
   (role: TenantRole | null) => (permission: Permission, context?: PermissionContext) =>

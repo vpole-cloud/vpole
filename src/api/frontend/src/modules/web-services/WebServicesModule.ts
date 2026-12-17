@@ -3,6 +3,7 @@
 
 import type { AppModule, AppCommand, AppServices } from '../../shell/contracts'
 import { lazy } from 'react'
+import { inAnyGroup } from '../../shell/permissions'
 import { webServicePermissions } from './permissions'
 const WebServicesView = lazy(() =>
   import('./WebServicesView').then((module) => ({ default: module.WebServicesView })),
@@ -20,7 +21,7 @@ export const webServicesModule: AppModule = {
       label: 'Create web service',
       viewId: 'web-services',
       surface: 'palette',
-      available: ({ tenant }) => tenant.can(webServicePermissions.write),
+      available: ({ tenant }) => tenant.can(webServicePermissions.write, inAnyGroup),
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: 'pole/web-service', resourceId: 'create' }),
     },
@@ -34,7 +35,7 @@ export const webServicesModule: AppModule = {
         return (
           location.viewId === 'web-services' &&
           Boolean(id && !['catalog', 'create'].includes(id)) &&
-          (section !== 'configuration' || tenant.can(webServicePermissions.write))
+          (section !== 'configuration' || tenant.can(webServicePermissions.write, inAnyGroup))
         )
       },
       run: ({ navigation }: AppServices) =>

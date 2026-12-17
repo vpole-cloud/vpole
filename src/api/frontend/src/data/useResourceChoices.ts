@@ -12,6 +12,8 @@ import { useApiScope } from './useApiScope'
 import { useScopedQuery } from './useScopedQuery'
 import { useResourceGroupChoices } from '../hooks/useResourceGroupChoices'
 import { groupInterests } from '../realtime/resourceInterests'
+import { useAppServices } from '../shell/AppContext'
+import type { Permission } from '../shell/permissions'
 
 interface Selection {
   groupId?: string
@@ -21,12 +23,15 @@ interface Selection {
   storageProfileId?: string
 }
 
+/** The choices for creating a resource, only in groups that grant `permission`. */
 export function useResourceChoices(
   api: { baseUrl: string; tenantId?: string; token?: string },
   resourceType: string,
+  permission: Permission,
   selection: Selection,
   active = true,
 ) {
+  const { tenant } = useAppServices()
   const origin = useApiScope(api)
   const scope = [api.baseUrl, api.tenantId]
   const groups = useResourceGroupChoices({
@@ -35,6 +40,7 @@ export function useResourceChoices(
     token: api.token,
     enabled: Boolean(api.tenantId),
     active,
+    permits: (resourceGroupId) => tenant.can(permission, { resourceGroupId }),
   })
   const group = selection.groupId || groups.items[0]?.id || ''
   const interest = {

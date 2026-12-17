@@ -10,6 +10,7 @@ import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorks
 import { NewSecretView } from './SecretCreate'
 import { SecretResourceView } from './SecretResourceView'
 import { secretSections, type SecretSection } from './workspaceState'
+import { inAnyGroup } from '../../shell/permissions'
 import { secretPermissions } from './permissions'
 
 export function SecretsView() {
@@ -58,7 +59,7 @@ function SecretCatalog({
           <Button onClick={() => void list.refresh()} disabled={list.status === 'loading'}>
             Refresh Secrets
           </Button>
-          {tenant.can(secretPermissions.write) && (
+          {tenant.can(secretPermissions.write, inAnyGroup) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               New Secret
             </Button>

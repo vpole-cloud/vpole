@@ -5,5 +5,6 @@ import { tenantPermission } from '../../shell/permissions'
 
 // Mirrors the backend GitOpsPermissions IDs; see shell/permissions.ts.
 export const gitOpsPermissions = {
+  read: tenantPermission('pole/gitops.read'),
   manage: tenantPermission('pole/gitops.manage'),
 }

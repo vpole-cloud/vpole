@@ -10,6 +10,8 @@ import { useApiScope } from '../../data/useApiScope'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
+import { inAnyGroup } from '../../shell/permissions'
+import { secretPermissions } from '../secrets/permissions'
 import { backupPermissions } from './permissions'
 import { Button, DataTable, Field, Notice, ConfirmationDialog } from '../../ui/components'
 import { backupApi, fetchBackupCredentialChoices, fetchBackupClusterChoices } from './api'
@@ -39,23 +41,21 @@ const actionPermissions = {
 
 type BackupAction = keyof typeof actionPermissions
 
-/** Whether an action is offered: in a row's resource group, or in every group without one. */
+/** Whether an action is offered in a row's resource group, or in at least one group without one. */
 type BackupAccess = (action: BackupAction, resourceGroupId?: string) => boolean
 
 export function BackupsView() {
   const { api, tenant } = useAppServices()
   const can: BackupAccess = (action, resourceGroupId) =>
-    tenant.can(actionPermissions[action], { resourceGroupId })
-  const tenantWide = Object.fromEntries(
+    tenant.can(actionPermissions[action], resourceGroupId ? { resourceGroupId } : inAnyGroup)
+  const offered = Object.fromEntries(
     Object.keys(actionPermissions).map((action) => [action, can(action as BackupAction)]),
   )
-  // A tenant-wide permission change starts a new workspace, so no editor or confirmation outlives
-  // it. Row actions check their group on every render, and a confirmation re-checks before running.
+  // Gaining an action's first group or losing its last starts a new workspace, so no editor or
+  // confirmation outlives it. Row actions check their group on every render, and a confirmation
+  // re-checks before running.
   return (
-    <BackupWorkspace
-      key={`${api.baseUrl}:${api.tenantId}:${JSON.stringify(tenantWide)}`}
-      can={can}
-    />
+    <BackupWorkspace key={`${api.baseUrl}:${api.tenantId}:${JSON.stringify(offered)}`} can={can} />
   )
 }
 
@@ -225,6 +225,7 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
       )}
       {editor?.kind === 'destination' && (
         <DestinationForm
+          can={can}
           busy={mutation.busy}
           onDirtyChange={editorDirty}
           onSave={(input) =>
@@ -289,14 +290,17 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
       )}
       {editor?.kind === 'policy' && (
         <PolicyForm
+          can={can}
           key={editor.policyId ?? 'new'}
           current={editingPolicy}
           busy={mutation.busy}
           onDirtyChange={editorDirty}
-          destinations={(destinations.resource ?? []).map((item) => ({
-            id: item.id,
-            name: item.name,
-          }))}
+          destinations={(destinations.resource ?? [])
+            .filter(
+              (item) =>
+                item.id === editingPolicy?.destinationId || can('write', item.resourceGroupId),
+            )
+            .map((item) => ({ id: item.id, name: item.name }))}
           onSave={(input, baseline) =>
             run(
               (signal) => client.savePolicy(input, signal, baseline),
@@ -654,7 +658,9 @@ function DestinationForm({
   busy,
   onDirtyChange,
   onSave,
+  can,
 }: {
+  can: BackupAccess
   busy: boolean
   onSave: (input: BackupDestinationInput) => void
   onDirtyChange: (dirty: boolean) => void
@@ -677,7 +683,7 @@ function DestinationForm({
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
   }, [dirty, onDirtyChange])
-  const { api } = useAppServices()
+  const { api, tenant } = useAppServices()
   const origin = useApiScope(api)
   const credentials = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
@@ -719,7 +725,13 @@ function DestinationForm({
           >
             <option value="">Select a Secret</option>
             {credentials.resource
-              ?.filter((item) => !item.managedBy)
+              ?.filter(
+                (item) =>
+                  !item.managedBy &&
+                  can('write', item.resourceGroupId) &&
+                  // Pole binds the Secret to the destination, which changes the Secret.
+                  tenant.can(secretPermissions.write, { resourceGroupId: item.resourceGroupId }),
+              )
               .map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -750,7 +762,9 @@ function PolicyForm({
   onDirtyChange,
   destinations,
   onSave,
+  can,
 }: {
+  can: BackupAccess
   busy: boolean
   destinations: { id: string; name: string }[]
   onSave: (input: BackupPolicyInput, baseline?: BackupConfigurationVersion) => void
@@ -826,7 +840,11 @@ function PolicyForm({
           >
             <option value="">Select a cluster</option>
             {clusters.resource
-              ?.filter((item) => item.lifecycle === 'Active')
+              ?.filter(
+                (item) =>
+                  item.id === current?.resourceId ||
+                  (item.lifecycle === 'Active' && can('write', item.resourceGroupId)),
+              )
               .map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}

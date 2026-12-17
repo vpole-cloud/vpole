@@ -24,31 +24,35 @@ import {
   type CreationPhase,
   type SourceBuildCreation,
 } from './creationWorkflow'
+import { inAnyGroup } from '../../shell/permissions'
 import { sourceBuildPermissions, webServicePermissions } from './permissions'
 
 export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 'git') => void) {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
-  // The create view mounts only with the write permission; a change fences the workflow.
-  const permissions = JSON.stringify([
-    tenant.can(webServicePermissions.write),
-    tenant.can(sourceBuildPermissions.write),
-  ])
-  const mutation = useScopedMutation(`${scope.identity}:${permissions}`)
   const [state, dispatch] = useReducer(creationReducer, { kind: 'editing' })
+  // The create view mounts only with the write permission in some group. Once submitted, losing what
+  // the command needs in its group fences the workflow; until then `execute` checks the chosen group.
+  const canCreate = (command: CreationCommand) => {
+    const inGroup = { resourceGroupId: command.input.resourceGroupId }
+    // Git creation is a compound action: the service, its build configuration and the first build.
+    return (
+      tenant.can(webServicePermissions.write, inGroup) &&
+      (command.mode !== 'git' || tenant.can(sourceBuildPermissions.write, inGroup))
+    )
+  }
+  const permitted =
+    'command' in state
+      ? canCreate(state.command)
+      : tenant.can(webServicePermissions.write, inAnyGroup)
+  const mutation = useScopedMutation(`${scope.identity}:${permitted}`)
   const busy = mutation.busy
   const error =
     state.kind === 'editing' || state.kind === 'recoverable-failure' ? state.error : null
   const accepted = 'accepted' in state ? state.accepted : {}
 
   const execute = async (command: CreationCommand, prior: AcceptedCreation, recover: boolean) => {
-    const inGroup = { resourceGroupId: command.input.resourceGroupId }
-    // Git creation is a compound action: the service, its build configuration and the first build.
-    if (
-      !tenant.can(webServicePermissions.write, inGroup) ||
-      (command.mode === 'git' && !tenant.can(sourceBuildPermissions.write, inGroup))
-    )
-      throw new Error('Your access does not allow creating this service.')
+    if (!canCreate(command)) throw new Error('Your access does not allow creating this service.')
     let phase: CreationPhase = prior.serviceId ? 'configuring' : 'creating'
     const accepted: AcceptedCreation = { ...prior }
     return mutation.run(async (signal) => {

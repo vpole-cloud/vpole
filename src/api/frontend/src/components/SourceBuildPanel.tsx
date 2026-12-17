@@ -11,6 +11,8 @@ import { SourceBuildLogViewer } from './SourceBuildLogViewer'
 import type { SourceBuildsManager } from '../modules/web-services/useSourceBuilds'
 import type { SourceBuildJob, SourceRepository, WebService } from '../types'
 import { sourceBuildPermissions } from '../modules/web-services/permissions'
+import { gitProviderPermissions } from '../modules/platform/permissions'
+import { accessDenied } from '../shell/permissions'
 
 interface SourceBuildPanelProps {
   webService: WebService
@@ -46,7 +48,9 @@ export function SourceBuildPanel({
   onDirtyChange,
   active = true,
 }: SourceBuildPanelProps) {
-  const { navigation } = useAppServices()
+  const { navigation, tenant } = useAppServices()
+  // Linked repositories belong to the whole tenant; builds of this service do not need them.
+  const sourcesDenied = accessDenied(tenant, gitProviderPermissions.read)
   const deploymentResource = {
     resourceTypeId: 'pole/web-service',
     resourceId: webService.id,
@@ -115,6 +119,13 @@ export function SourceBuildPanel({
         </div>
       )}
 
+      {sourcesDenied && (
+        <p className="field__hint">
+          Repositories belong to the whole tenant and your access does not include them. Builds of
+          this service remain available.
+        </p>
+      )}
+
       {manager.status === 'loading' && !configuration ? (
         <div className="integration-compact-state">Loading source configuration...</div>
       ) : configuration ? (
@@ -163,7 +174,7 @@ export function SourceBuildPanel({
         </p>
       ) : (
         <div className="source-build-setup">
-          {canWrite ? (
+          {canWrite && !sourcesDenied ? (
             <>
               <GitSourcePicker
                 source={selectedSource}
@@ -197,7 +208,14 @@ export function SourceBuildPanel({
           )}
           <button
             className="button button--primary"
-            disabled={!canWrite || busy || !selectedSource || !technicalName || !dockerfile.trim()}
+            disabled={
+              !canWrite ||
+              sourcesDenied ||
+              busy ||
+              !selectedSource ||
+              !technicalName ||
+              !dockerfile.trim()
+            }
             onClick={() =>
               void manager
                 .create(selectedSource!.id, webService.id, technicalName, { dockerfile })

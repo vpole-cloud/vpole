@@ -17,6 +17,9 @@ import { Button, EmptyState, Notice } from '../../ui/components'
 import { GitSourcePicker } from './GitSourcePicker'
 import { createId } from './workspaceState'
 import type { ServiceSection } from './workspaceState'
+import { accessDenied } from '../../shell/permissions'
+import { gitProviderPermissions } from '../platform/permissions'
+import { resourceGroupPermissions } from '../resource-groups/permissions'
 import { sourceBuildPermissions } from './permissions'
 
 export function NewWebServiceView({
@@ -41,7 +44,10 @@ export function NewWebServiceView({
   const [selectedGroup, setSelectedGroup] = useState('')
   const groupId = selectedGroup || groups[0]?.id || ''
   // Git creation also writes a build configuration and starts a build in the chosen group.
-  const canBuildFromGit = tenant.can(sourceBuildPermissions.write, { resourceGroupId: groupId })
+  // Choosing a repository reads the tenant's Git providers.
+  const canBuildFromGit =
+    tenant.can(sourceBuildPermissions.write, { resourceGroupId: groupId }) &&
+    !accessDenied(tenant, gitProviderPermissions.read)
   const scopesQuery = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: eligibilityKeys.scopes(groupId),
@@ -232,6 +238,10 @@ export function NewWebServiceView({
             }
             error={groupsStatus === 'error'}
           />
+        ) : groups.length === 0 && !tenant.can(resourceGroupPermissions.write) ? (
+          <EmptyState title="No resource group is available to you.">
+            Ask a tenant administrator for access to a group where you can create services.
+          </EmptyState>
         ) : groups.length === 0 ? (
           <EmptyState title="Create a resource group first.">
             <p>A group provides the isolation and placement defaults for this service.</p>

@@ -106,5 +106,7 @@ export function useTenantAccess(
       accessAllows(access, permission, context),
     [access],
   )
-  return { access, status: query.status, error: query.error, can }
+  // A refusal is an answer; a read that is loading, overtaken or failed is not.
+  const unknown = access === null && !(answered && read.access === null)
+  return { access, unknown, status: query.status, error: query.error, can }
 }

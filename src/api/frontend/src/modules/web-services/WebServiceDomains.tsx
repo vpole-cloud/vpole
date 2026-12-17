@@ -34,6 +34,7 @@ import {
 } from '../../ui/components'
 import { domainZoneHref } from '../domains/navigation'
 import { domainInterests } from '../domains/realtime'
+import { accessDenied } from '../../shell/permissions'
 import { webServicePermissions } from './permissions'
 import { domainPermissions } from '../domains/permissions'
 
@@ -54,10 +55,11 @@ export function WebServiceDomains({
   })
   const { identity, credential } = useApiScope(api)
   const scope = `${identity}:${service.id}`
+  const zonesDenied = accessDenied(tenant, domainPermissions.read)
   const zones = useWebServiceQuery(
     ['domains', 'zones'],
     (signal) => fetchDomainZones(api.baseUrl, credential(), api.tenantId, signal),
-    { active, realtime: domainInterests(api.tenantId) },
+    { active, enabled: !zonesDenied, realtime: domainInterests(api.tenantId) },
   )
   const targets = useWebServiceQuery(
     eligibilityKeys.targets('pole/web-service', service.isolationScopeId, false),
@@ -102,9 +104,11 @@ export function WebServiceDomains({
             <h2>Domains and hostnames</h2>
             <p>Every hostname belongs to one deployment target. Targets reconcile independently.</p>
           </div>
-          <a className="button" href={domainZoneHref('catalog', api.tenantId)}>
-            Browse domain zones
-          </a>
+          {!zonesDenied && (
+            <a className="button" href={domainZoneHref('catalog', api.tenantId)}>
+              Browse domain zones
+            </a>
+          )}
         </header>
         <p>
           {Object.entries(counts)
@@ -127,6 +131,12 @@ export function WebServiceDomains({
           </Notice>
         )}
         {!canWrite && <Notice>Your access does not allow changing this.</Notice>}
+        {zonesDenied && (
+          <Notice>
+            Domain zones belong to the whole tenant and your access does not include them. Hostnames
+            already attached to this service are shown below.
+          </Notice>
+        )}
         {[zones.error, targets.error].filter(Boolean).map((error, index) => (
           <Notice key={index} tone="error">
             {error}

@@ -4,13 +4,22 @@
 import { lazy } from 'react'
 import type { AppModule } from '../../shell/contracts'
 import { gitOpsSourceResourceType } from '../../data/gitOps'
+import { accessDenied } from '../../shell/permissions'
 import { gitOpsPermissions } from './permissions'
 const GitOpsView = lazy(() =>
   import('./GitOpsView').then((module) => ({ default: module.GitOpsView })),
 )
 export const gitOpsModule: AppModule = {
   id: 'gitops',
-  views: [{ id: 'gitops', label: 'GitOps', component: GitOpsView, access: 'tenant' }],
+  views: [
+    {
+      id: 'gitops',
+      label: 'GitOps',
+      component: GitOpsView,
+      access: 'tenant',
+      available: ({ tenant }) => !accessDenied(tenant, gitOpsPermissions.read),
+    },
+  ],
   resourceTypes: [{ id: gitOpsSourceResourceType, label: 'GitOps source', viewId: 'gitops' }],
   commands: [
     {

@@ -63,3 +63,40 @@ it('uses the current credential on each page while preserving one authenticated 
     vi.unstubAllGlobals()
   }
 })
+
+it('offers only the groups the action is allowed in', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const { root, container } = createTestApp()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      jsonResponse({
+        items: [resourceGroup({ id: 'apps' }), resourceGroup({ id: 'billing' })],
+        totalCount: 2,
+        pageNumber: 1,
+        pageSize: 200,
+      }),
+    ),
+  )
+  let items: string[] = []
+  function Probe() {
+    const value = useResourceGroupChoices({
+      apiBaseUrl: 'http://localhost',
+      tenantId: 'tenant',
+      enabled: true,
+      permits: (id) => id === 'billing',
+    })
+    useLayoutEffect(() => {
+      items = value.items.map((item) => item.id)
+    })
+    return null
+  }
+  try {
+    await act(async () => root.render(<Probe />))
+    expect(items).toEqual(['billing'])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})

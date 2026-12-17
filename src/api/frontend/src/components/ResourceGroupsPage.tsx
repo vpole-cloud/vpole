@@ -16,6 +16,7 @@ export function ResourceGroupsPage({
   pageNumber,
   pageSize,
   search,
+  canCreate,
   canWrite,
   canDelete,
   deletingId,
@@ -36,8 +37,10 @@ export function ResourceGroupsPage({
   pageNumber: number
   pageSize: number
   search: string
-  canWrite: boolean
-  canDelete: boolean
+  canCreate: boolean
+  /** Whether the reader may change or delete this one, in its own group. */
+  canWrite: (item: ResourceGroup) => boolean
+  canDelete: (item: ResourceGroup) => boolean
   deletingId: string | null
   deleteError: string
   onRefresh: () => void
@@ -62,7 +65,7 @@ export function ResourceGroupsPage({
           <Button aria-label="Refresh resource groups" onClick={onRefresh}>
             Refresh
           </Button>
-          <Button variant="primary" disabled={!canWrite} onClick={onCreate}>
+          <Button variant="primary" disabled={!canCreate} onClick={onCreate}>
             New group
           </Button>
         </div>
@@ -112,16 +115,18 @@ export function ResourceGroupsPage({
                   <div className="row-actions">
                     <Button
                       onClick={() =>
-                        onOpen(group.id, canEditDesiredConfiguration(canWrite, group.gitOps))
+                        onOpen(group.id, canEditDesiredConfiguration(canWrite(group), group.gitOps))
                       }
                     >
-                      {canEditDesiredConfiguration(canWrite, group.gitOps) ? 'Edit' : 'Inspect'}
+                      {canEditDesiredConfiguration(canWrite(group), group.gitOps)
+                        ? 'Edit'
+                        : 'Inspect'}
                     </Button>
                     <Button
                       variant="danger"
                       disabled={
                         status !== 'success' ||
-                        !canEditDesiredConfiguration(canDelete, group.gitOps) ||
+                        !canEditDesiredConfiguration(canDelete(group), group.gitOps) ||
                         deletingId === group.id
                       }
                       aria-label={`Delete ${group.name}`}
@@ -152,7 +157,8 @@ export function ResourceGroupsPage({
           confirmDisabled={
             status !== 'success' ||
             !items.some(
-              (row) => row.id === deleting.id && canEditDesiredConfiguration(canDelete, row.gitOps),
+              (row) =>
+                row.id === deleting.id && canEditDesiredConfiguration(canDelete(row), row.gitOps),
             )
           }
           onCancel={() => setDeleting(null)}
@@ -161,7 +167,7 @@ export function ResourceGroupsPage({
               status !== 'success' ||
               !items.some(
                 (row) =>
-                  row.id === deleting.id && canEditDesiredConfiguration(canDelete, row.gitOps),
+                  row.id === deleting.id && canEditDesiredConfiguration(canDelete(row), row.gitOps),
               )
             )
               return

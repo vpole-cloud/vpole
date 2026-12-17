@@ -11,6 +11,7 @@ import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice } from '../../ui/components'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
+import { secretPermissions } from './permissions'
 import { SecretValues } from './SecretValues'
 import { useClearOnLeave, useWriteOnlyValues, validateValues } from './useWriteOnlyValues'
 import type { SecretSection } from './workspaceState'
@@ -26,13 +27,14 @@ export function NewSecretView({
 }
 
 function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection> }) {
-  const { api } = useAppServices()
+  const { api, tenant } = useAppServices()
   const origin = useSecretScope()
   const groups = useResourceGroupChoices({
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
     enabled: Boolean(api.tenantId),
+    permits: (resourceGroupId) => tenant.can(secretPermissions.write, { resourceGroupId }),
   })
   const [name, setName] = useState('')
   const [purpose, setPurpose] = useState('')
@@ -146,7 +148,11 @@ function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection
                   setScopeId('')
                 }}
               >
-                <option value="">Select a group</option>
+                <option value="">
+                  {groups.items.length || groups.status !== 'success'
+                    ? 'Select a group'
+                    : 'No available groups'}
+                </option>
                 {groups.items.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}

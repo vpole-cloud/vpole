@@ -81,7 +81,11 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     activeTenant?.role ?? null,
   )
   // Permissions come only from the API's effective access; a role name never authorizes an action.
-  const tenantContext = { active: activeTenant, can: access.can }
+  const tenantContext = {
+    active: activeTenant,
+    can: access.can,
+    accessUnknown: access.unknown,
+  }
   const scopeKey = `${auth.authenticated ? auth.userId : 'guest'}:${activeTenant?.id ?? 'no-tenant'}`
   useLayoutEffect(() => {
     return () => {

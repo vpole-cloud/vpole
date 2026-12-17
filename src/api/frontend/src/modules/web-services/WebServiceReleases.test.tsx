@@ -43,6 +43,7 @@ let root: Root
 let container: HTMLDivElement
 let failRead: boolean
 let conflict: boolean
+let connectionMissing = false
 let oldRead: Promise<Response> | undefined
 let heldHistory: Promise<Response> | undefined
 const requests = strictFetch()
@@ -94,6 +95,7 @@ function release(revision: number): WebServiceRelease {
   }
 }
 beforeEach(() => {
+  connectionMissing = false
   requests.reset()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
@@ -178,6 +180,16 @@ beforeEach(() => {
       })
     }
     if (url.pathname.endsWith('/redeploy') || url.pathname.endsWith('/rollback')) {
+      if (connectionMissing)
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: 'resource-connections.not-found',
+              detail: 'raw-server-canary',
+            }),
+            { status: 404 },
+          ),
+        )
       if (conflict) {
         service = { ...service, activeRevision: 15 }
         return Promise.resolve(new Response('raw-server-canary', { status: 409 }))
@@ -313,6 +325,17 @@ it('confirms one recovery with the captured revision and retains context through
   })
   expect(container.querySelector('dialog')).toBeNull()
   expect(text()).toContain('Current desired revision 16')
+})
+
+it('explains a rollback refused because the release uses a connection the user cannot use', async () => {
+  await render()
+  await click('Rollback to revision 11')
+  connectionMissing = true
+  await click('Confirm rollback')
+  expect(container.querySelector('dialog')?.textContent).toContain(
+    'The selected release uses a connection that was removed or that you cannot access.',
+  )
+  expect(text()).not.toContain('raw-server-canary')
 })
 
 it('redeploys without a source rebuild, restores Pending on reload, and polls the saved terminal release', async () => {

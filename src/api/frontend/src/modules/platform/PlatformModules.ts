@@ -4,7 +4,10 @@
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { ResourceTree } from '../resource-groups/ResourceTree'
+import { accessDenied } from '../../shell/permissions'
+import { domainPermissions } from '../domains/permissions'
 import { resourceGroupPermissions } from '../resource-groups/permissions'
+import { gitProviderPermissions } from './permissions'
 const OverviewView = lazy(() =>
   import('./PlatformViews').then((module) => ({ default: module.OverviewView })),
 )
@@ -55,12 +58,26 @@ export const resourceGroupsModule: AppModule = {
 }
 export const domainsModule: AppModule = {
   id: 'domains',
-  views: [{ id: 'domains', label: 'Domains', component: DomainsView, access: 'tenant' }],
+  views: [
+    {
+      id: 'domains',
+      label: 'Domains',
+      component: DomainsView,
+      access: 'tenant',
+      available: ({ tenant }) => !accessDenied(tenant, domainPermissions.read),
+    },
+  ],
 }
 export const integrationsModule: AppModule = {
   id: 'integrations',
   views: [
-    { id: 'integrations', label: 'Integrations', component: IntegrationsView, access: 'tenant' },
+    {
+      id: 'integrations',
+      label: 'Integrations',
+      component: IntegrationsView,
+      access: 'tenant',
+      available: ({ tenant }) => !accessDenied(tenant, gitProviderPermissions.read),
+    },
   ],
 }
 export const storageModule: AppModule = {

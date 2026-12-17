@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ResourceOperations } from '../../ui/ResourceOperations'
+import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import { useEffect, useState } from 'react'
 import { OverviewPage } from '../../components/OverviewPage'
 import { IntegrationsPage } from '../../components/IntegrationsPage'
@@ -58,6 +59,14 @@ export function OverviewView() {
 }
 
 export function IntegrationsView() {
+  return (
+    <TenantAccessGate title="Integrations" permission={gitProviderPermissions.read}>
+      <TenantIntegrations />
+    </TenantAccessGate>
+  )
+}
+
+function TenantIntegrations() {
   const {
     tenant,
     navigation: { search, setSearch },

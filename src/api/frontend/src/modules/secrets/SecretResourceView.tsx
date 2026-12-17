@@ -41,14 +41,14 @@ export function SecretResourceView({
   actions: WorkspaceActions<SecretSection>
 }) {
   const { api, tenant, navigation, resourceTypes } = useAppServices()
-  const origin = useSecretScope()
-  const scope = `${origin.writeIdentity}:${id}`
   const details = useSecretQuery(
     ['secrets', 'detail', id],
     (token, signal) => fetchSecret(api.baseUrl, id, token, api.tenantId, signal),
     { active, interval: section === 'projections' ? 5000 : false },
   )
   const secret = details.resource
+  const origin = useSecretScope(secret?.resourceGroupId)
+  const scope = `${origin.writeIdentity}:${id}`
   const group = useSecretQuery(
     ['resource-groups', 'detail', secret?.resourceGroupId],
     (token, signal) =>
@@ -290,7 +290,7 @@ function SecretRotation({
   onRefresh: () => Promise<SecretMetadata | null>
 }) {
   const { api, notifications } = useAppServices()
-  const origin = useSecretScope()
+  const origin = useSecretScope(secret.resourceGroupId)
   const values = useWriteOnlyValues(secret.keyNames)
   const [expectedVersion, setExpectedVersion] = useState(secret.currentVersion)
   const [validation, setValidation] = useState('')

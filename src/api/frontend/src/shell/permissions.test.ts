@@ -4,7 +4,13 @@
 import { expect, it } from 'vitest'
 import { accessFor } from '../test/permissionCatalog'
 import type { TenantAccess } from '../types'
-import { accessAllows, groupPermission, tenantPermission } from './permissions'
+import {
+  accessAllows,
+  accessDenied,
+  groupPermission,
+  inAnyGroup,
+  tenantPermission,
+} from './permissions'
 
 const membersManage = tenantPermission('pole/tenants.members.manage')
 const redisWrite = groupPermission('pole/redis.write')
@@ -49,4 +55,21 @@ it('never reads authorization from the role name', () => {
   expect(
     accessAllows(accessFor('alpha', 'Owner'), tenantPermission('pole/tenants.owners.manage')),
   ).toBe(true)
+})
+
+it('offers an entry point when at least one group grants the permission', () => {
+  expect(accessAllows(scoped, credentialsRead, inAnyGroup)).toBe(true)
+  expect(accessAllows(scoped, redisWrite, inAnyGroup)).toBe(true)
+  expect(accessAllows(scoped, groupPermission('pole/secrets.write'), inAnyGroup)).toBe(false)
+  expect(accessAllows(null, credentialsRead, inAnyGroup)).toBe(false)
+  // A tenant permission never comes from a group.
+  expect(accessAllows(scoped, tenantPermission('pole/redis.write'), inAnyGroup)).toBe(false)
+})
+
+it('denies a view only once the API has answered', () => {
+  const can = (access: TenantAccess | null) => (permission: typeof membersManage) =>
+    accessAllows(access, permission)
+  expect(accessDenied({ can: can(null), accessUnknown: true }, membersManage)).toBe(false)
+  expect(accessDenied({ can: can(null), accessUnknown: false }, membersManage)).toBe(true)
+  expect(accessDenied({ can: can(scoped) }, membersManage)).toBe(false)
 })

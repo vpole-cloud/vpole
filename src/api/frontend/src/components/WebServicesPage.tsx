@@ -23,6 +23,7 @@ export function WebServicesPage({
   onSearch,
   deletingId,
   deleteError,
+  canCreate,
   canWrite,
   canDelete,
   onRefresh,
@@ -44,13 +45,15 @@ export function WebServicesPage({
   onPageSize: (pageSize: number) => void
   onSearch: (search: string) => void
   deleteError?: string
-  canWrite: boolean
-  canDelete: boolean
+  canCreate: boolean
+  /** Whether the reader may change or delete this one, in its own group. */
+  canWrite: (item: WebService) => boolean
+  canDelete: (item: WebService) => boolean
   onRefresh: () => void
   onCreate: () => void
   onOpen: (id: string, edit?: boolean) => void
   resourceHref: (id: string) => string
-  onDelete: (id: string) => Promise<void>
+  onDelete: (item: WebService) => Promise<void>
 }) {
   const [deleteCandidate, setDeleteCandidate] = useState<WebService | null>(null)
 
@@ -65,7 +68,7 @@ export function WebServicesPage({
           <Button aria-label="Refresh web services" onClick={onRefresh}>
             Refresh
           </Button>
-          <Button variant="primary" disabled={!canWrite} onClick={onCreate}>
+          <Button variant="primary" disabled={!canCreate} onClick={onCreate}>
             New service
           </Button>
         </div>
@@ -143,17 +146,19 @@ export function WebServicesPage({
                   <div className="row-actions">
                     <Button
                       onClick={() =>
-                        onOpen(item.id, canEditDesiredConfiguration(canWrite, item.gitOps))
+                        onOpen(item.id, canEditDesiredConfiguration(canWrite(item), item.gitOps))
                       }
                     >
-                      {canEditDesiredConfiguration(canWrite, item.gitOps) ? 'Edit' : 'Inspect'}
+                      {canEditDesiredConfiguration(canWrite(item), item.gitOps)
+                        ? 'Edit'
+                        : 'Inspect'}
                     </Button>
                     <Button
                       variant="danger"
                       disabled={
                         status !== 'success' ||
                         deletingId === item.id ||
-                        !canEditDesiredConfiguration(canDelete, item.gitOps)
+                        !canEditDesiredConfiguration(canDelete(item), item.gitOps)
                       }
                       aria-label={`Delete ${item.name}`}
                       onClick={() => setDeleteCandidate(item)}
@@ -184,7 +189,8 @@ export function WebServicesPage({
             status !== 'success' ||
             !items.some(
               (row) =>
-                row.id === deleteCandidate.id && canEditDesiredConfiguration(canDelete, row.gitOps),
+                row.id === deleteCandidate.id &&
+                canEditDesiredConfiguration(canDelete(row), row.gitOps),
             )
           }
           onCancel={() => setDeleteCandidate(null)}
@@ -194,12 +200,12 @@ export function WebServicesPage({
               !items.some(
                 (row) =>
                   row.id === deleteCandidate.id &&
-                  canEditDesiredConfiguration(canDelete, row.gitOps),
+                  canEditDesiredConfiguration(canDelete(row), row.gitOps),
               )
             )
               return
             try {
-              await onDelete(deleteCandidate.id)
+              await onDelete(deleteCandidate)
               setDeleteCandidate(null)
             } catch {
               /* The manager exposes the API failure below. */

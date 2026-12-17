@@ -4,7 +4,7 @@
 import { useWorkspaceController } from '../shell/useWorkspaceController'
 import type { ComponentType } from 'react'
 import { useAppServices } from '../shell/AppContext'
-import type { Permission } from '../shell/permissions'
+import { inAnyGroup, type Permission } from '../shell/permissions'
 import { catalogId, createId } from '../shell/workspaceState'
 import { Button, ConfirmationDialog, EmptyState } from './components'
 import { Tabs, TabPanel } from './Tabs'
@@ -43,7 +43,7 @@ export function ResourceWorkspace<S extends string>({
     onSection: (section: S) => void
     actions: WorkspaceActions<S>
   }>
-  /** The permission the create tab needs; without it the tab explains that access is read-only. */
+  /** The permission the create tab needs, for a group-owned resource in at least one group. */
   createPermission: Permission
 }) {
   const { tenant } = useAppServices()
@@ -129,7 +129,7 @@ export function ResourceWorkspace<S extends string>({
       </TabPanel>
       {creating && (
         <TabPanel id={workspaceId} tabId={createId} activeId={activeId}>
-          {tenant.can(createPermission) ? (
+          {tenant.can(createPermission, inAnyGroup) ? (
             <Create actions={actions} active={activeId === createId} />
           ) : (
             <EmptyState title="Your tenant access cannot create this resource." />

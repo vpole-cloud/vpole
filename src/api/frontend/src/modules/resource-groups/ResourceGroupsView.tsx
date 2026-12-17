@@ -14,6 +14,7 @@ import { TabPanel, Tabs } from '../../ui/Tabs'
 import type { ResourceGroup } from '../../types'
 import { GroupResourceView, NewGroupView } from './GroupResourceView'
 import { groupSections, type GroupWorkspace } from './workspaceState'
+import { inAnyGroup } from '../../shell/permissions'
 import { resourceGroupPermissions } from './permissions'
 
 const workspaceId = 'resource-groups-workspace'
@@ -57,8 +58,8 @@ export function ResourceGroupsView() {
   })
   const origin = useProviderInvalidation(api)
   // Creating a group, like any permission without a resource group, needs it in every group.
-  const canWrite = tenant.can(resourceGroupPermissions.write)
-  const canDelete = tenant.can(resourceGroupPermissions.delete)
+  const canCreate = tenant.can(resourceGroupPermissions.write)
+  const canDelete = tenant.can(resourceGroupPermissions.delete, inAnyGroup)
   const inventory = useResourceGroupInventory(
     api,
     route.pageNumber,
@@ -71,7 +72,7 @@ export function ResourceGroupsView() {
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
-    canWrite,
+    canWrite: canCreate,
     canDelete,
     loadInventory: false,
   })
@@ -161,8 +162,13 @@ export function ResourceGroupsView() {
           onPage={(pageNumber) => setInventory({ pageNumber })}
           onPageSize={(pageSize) => setInventory({ pageSize, pageNumber: 1 })}
           onSearch={(search) => setInventory({ search, pageNumber: 1 })}
-          canWrite={canWrite}
-          canDelete={canDelete}
+          canCreate={canCreate}
+          canWrite={(group) =>
+            tenant.can(resourceGroupPermissions.write, { resourceGroupId: group.id })
+          }
+          canDelete={(group) =>
+            tenant.can(resourceGroupPermissions.delete, { resourceGroupId: group.id })
+          }
           deletingId={manager.deletingId}
           deleteError={manager.submitError}
           onRefresh={() => {
@@ -191,7 +197,7 @@ export function ResourceGroupsView() {
       </TabPanel>
       {creating && (
         <TabPanel id={workspaceId} tabId={createId} activeId={activeId}>
-          {canWrite ? (
+          {canCreate ? (
             <NewGroupView
               onDirtyChange={onDirtyChange}
               onCreated={(group, shouldOpen) => {

@@ -31,6 +31,8 @@ export interface AppServices {
      * stale. It only shapes the console; the API authorizes every request.
      */
     can: (permission: Permission, context?: PermissionContext) => boolean
+    /** True until the API answers what the user may do here; `can` grants nothing meanwhile. */
+    accessUnknown?: boolean
   }
   api: { baseUrl: string; token?: string; tenantId?: string }
   navigation: {

@@ -5,6 +5,7 @@ import { tenantPermission } from '../../shell/permissions'
 
 // Mirrors the backend DomainsPermissions IDs; see shell/permissions.ts.
 export const domainPermissions = {
+  read: tenantPermission('pole/domains.read'),
   write: tenantPermission('pole/domains.write'),
   delete: tenantPermission('pole/domains.delete'),
 }
