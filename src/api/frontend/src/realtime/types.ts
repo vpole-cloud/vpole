@@ -64,26 +64,17 @@ export interface RealtimeChange {
   tenantId?: string
   resourceId?: string
   resourceGroupId?: string
-  /** The other groups of a resource that belongs to several, such as a connection's destination group. */
-  additionalResourceGroupIds?: string[]
   revision?: number
   generation?: number
   observationVersion?: number
 }
 export type RealtimeWireChange = Omit<
   RealtimeChange,
-  | 'tenantId'
-  | 'resourceId'
-  | 'resourceGroupId'
-  | 'additionalResourceGroupIds'
-  | 'revision'
-  | 'generation'
-  | 'observationVersion'
+  'tenantId' | 'resourceId' | 'resourceGroupId' | 'revision' | 'generation' | 'observationVersion'
 > & {
   tenantId?: string | null
   resourceId?: string | null
   resourceGroupId?: string | null
-  additionalResourceGroupIds?: string[] | null
   revision?: number | null
   generation?: number | null
   observationVersion?: number | null
@@ -93,7 +84,6 @@ export const normalizeChange = (value: RealtimeWireChange): RealtimeChange => ({
   tenantId: value.tenantId ?? undefined,
   resourceId: value.resourceId ?? undefined,
   resourceGroupId: value.resourceGroupId ?? undefined,
-  additionalResourceGroupIds: value.additionalResourceGroupIds ?? undefined,
   revision: value.revision ?? undefined,
   generation: value.generation ?? undefined,
   observationVersion: value.observationVersion ?? undefined,

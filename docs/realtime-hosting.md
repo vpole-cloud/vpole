@@ -55,7 +55,7 @@ evaluate the caller's live membership with the HTTP permission catalog and resou
   connection change carries its source's group and its destination's). A hidden change is skipped
   without revoking the subscription. A change without a group is delivered only to recipients who
   read every group. The publisher rejects additional groups on a change without a primary group or
-  outside a ResourceGroup topic.
+  outside a ResourceGroup topic, and additional groups never leave the server.
 - When a resource becomes hidden during a connection, delivery or the next heartbeat removes only
   that subscription and sends `SubscriptionRevoked(subscription)`. If that happens while a delivery
   is being dispatched, sibling subscriptions of the connection that are still granted keep the send.

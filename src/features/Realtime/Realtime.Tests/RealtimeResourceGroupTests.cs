@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
@@ -192,6 +193,21 @@ public sealed class RealtimeResourceGroupTests
             new RealtimeChange("connections", Tenant, Visible, GroupA, AdditionalResourceGroupIds: [" "])));
         await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.PublishAsync(
             new RealtimeChange("tenant-wide", Tenant, AdditionalResourceGroupIds: [GroupA])));
+    }
+
+    [Fact]
+    public void ChangeWireShapeCarriesNoServerOnlyGroups()
+    {
+        var json = JsonSerializer.SerializeToElement(
+            new RealtimeChange("connections", Tenant, Visible, GroupA, 1, AdditionalResourceGroupIds: [GroupB]),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.Equal(
+            [
+                "generation", "observationVersion", "resourceGroupId", "resourceId", "revision", "tenantId", "topic",
+                "version",
+            ],
+            json.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]

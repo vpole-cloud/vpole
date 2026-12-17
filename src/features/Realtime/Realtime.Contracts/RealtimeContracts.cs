@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
+
 namespace Pole.Features.Realtime.Contracts;
 
 public enum RealtimeScope
@@ -57,7 +59,7 @@ public sealed record RealtimeTopic(
 ///     only recipients whose read permission covers every group of the tenant. A resource that belongs to several
 ///     groups, such as a connection between resources of two groups, also names its other groups in
 ///     <see cref="AdditionalResourceGroupIds" />: the change reaches only recipients who hold the permission in every
-///     one of them.
+///     one of them. They only authorize delivery on the server and are never sent to clients.
 /// </summary>
 public sealed record RealtimeChange(
     string Topic,
@@ -67,7 +69,7 @@ public sealed record RealtimeChange(
     long? Revision = null,
     long? Generation = null,
     long? ObservationVersion = null,
-    IReadOnlyList<string>? AdditionalResourceGroupIds = null
+    [property: JsonIgnore] IReadOnlyList<string>? AdditionalResourceGroupIds = null
 )
 {
     public int Version => 1;
