@@ -72,9 +72,9 @@ public sealed class TenantOwnershipBoundaryTests
 
         Assert.Equal(
             [
-                "Backups.Domain", "Functions.Domain", "Postgres.Domain", "RedisServices.Domain",
-                "ResourceDeployments.Domain", "ResourceGroups.Domain", "SeaweedFS.Domain", "Secrets.Domain",
-                "WebServices.Domain",
+                "Backups.Domain", "Functions.Domain", "Postgres.Domain", "PrivateAccess.Domain",
+                "RedisServices.Domain", "ResourceDeployments.Domain", "ResourceGroups.Domain", "SeaweedFS.Domain",
+                "Secrets.Domain", "WebServices.Domain",
             ],
             projects.Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
 

@@ -125,6 +125,7 @@ internal sealed class MongoCreatePrivateAccessGrant(
                     new CreatePrivateAccessGrantPersistenceOutcome(new PrivateAccessGrantExpiryInvalid()));
             var grant = PrivateAccessGrantFactory.Create(
                 command.TenantId,
+                registered.ResourceGroupId,
                 command.SubjectUserId,
                 command.ResourceType.Value,
                 command.ResourceId,

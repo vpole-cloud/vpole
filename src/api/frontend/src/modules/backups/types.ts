@@ -34,6 +34,8 @@ export interface BackupPolicyInput {
 export interface BackupPolicy extends BackupPolicyInput {
   gitOps?: GitOpsStatus | null
   id: string
+  /** The source's group, which authorizes every action on the policy. */
+  resourceGroupId: string
   archiveId: string
   revision: number
   appliedRevision: number
@@ -46,6 +48,8 @@ export interface BackupPolicy extends BackupPolicyInput {
 
 export interface BackupArchive {
   id: string
+  /** The source's group when the archive was created, which authorizes its catalog, restores and forgetting. */
+  resourceGroupId: string
   resourceType: string
   resourceId: string
   resourceName: string
@@ -64,6 +68,7 @@ export interface BackupCatalogEntry {
 
 export interface BackupOperation {
   id: string
+  resourceGroupId: string
   policyId: string
   archiveId: string
   kind: 'Backup' | 'Restore' | 'ScheduledBackup'

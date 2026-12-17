@@ -109,12 +109,17 @@ public interface IResourceGroupAccessResolver
     ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies);
 }
 
+/// <summary>
+///     Every group with the tenant-wide role. A membership without a tenant-wide role covers no group here; group-only
+///     memberships get their own resolver with #141.
+/// </summary>
 public sealed class TenantWideResourceGroupAccessResolver : IResourceGroupAccessResolver
 {
-    public ResourceGroupSelection ReadableGroups(TenantContext context) => AllResourceGroups.Instance;
+    public ResourceGroupSelection ReadableGroups(TenantContext context) =>
+        context.Role is null ? SelectedResourceGroups.None : AllResourceGroups.Instance;
 
     public TenantRole? RoleIn(TenantContext context, string resourceGroupId) => context.Role;
 
     public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
-        roleQualifies(context.Role) ? AllResourceGroups.Instance : SelectedResourceGroups.None;
+        context.Role is { } role && roleQualifies(role) ? AllResourceGroups.Instance : SelectedResourceGroups.None;
 }

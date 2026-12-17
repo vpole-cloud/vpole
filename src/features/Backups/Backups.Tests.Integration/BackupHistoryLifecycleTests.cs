@@ -137,6 +137,7 @@ public sealed class BackupHistoryLifecycleTests(
                 .Select(index => BackupOperation.ObserveScheduled(
                     Id(),
                     Tenant,
+                    Id(),
                     "missing-" + index,
                     archive.PolicyId,
                     archive.Id,
@@ -182,6 +183,7 @@ public sealed class BackupHistoryLifecycleTests(
         var operation = BackupOperation.ObserveScheduled(
             Id(),
             Tenant,
+            Id(),
             "running-before-native-loss",
             archive.PolicyId,
             archive.Id,
@@ -267,6 +269,7 @@ public sealed class BackupHistoryLifecycleTests(
         var command = BackupOperation.RequestCopy(
             Id(),
             Tenant,
+            Id(),
             "pending-manual",
             archive.PolicyId,
             archive.Id,

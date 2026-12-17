@@ -19,7 +19,7 @@ public sealed record ListBackupOperationsRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string? After,
     [FromQuery] int? PageSize
-) : IMediatorRequest<ListBackupOperationsOutcome>, ITenantOperation;
+) : IMediatorRequest<ListBackupOperationsOutcome>, ITenantReadScopedOperation;
 
 public sealed record BackupOperationPage(
     BackupOperationDto[] Items,
@@ -38,7 +38,8 @@ public sealed class ListBackupOperationsValidator : AbstractValidator<ListBackup
 }
 
 public sealed class ListBackupOperationsHandler(
-    LoadBackupOperationHistory history
+    LoadBackupOperationHistory history,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListBackupOperationsRequest, ListBackupOperationsOutcome>
 {
     public async Task<ListBackupOperationsOutcome> HandleAsync(
@@ -53,7 +54,9 @@ public sealed class ListBackupOperationsHandler(
             after = parsed;
         }
 
-        var page = await history.LoadAsync(new(request.TenantId, after, request.PageSize ?? 50), ct);
+        var page = await history.LoadAsync(
+            new(permissions.ReadScopeFor(request), after, request.PageSize ?? 50),
+            ct);
         return new BackupOperationPage(page.Items.Select(BackupViews.From).ToArray(), page.NextCursor);
     }
 }

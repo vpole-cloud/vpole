@@ -4,11 +4,13 @@
 using MongoDB.Driver;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Domain;
+using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Features.Backups.Application.Operations;
 
+/// <summary>One page of the operations in <paramref name="Scope" />, the tenant and groups the caller may list.</summary>
 public sealed record BackupOperationHistoryQuery(
-    string TenantId,
+    TenantReadScope Scope,
     BackupOperationCursor? After,
     int PageSize
 );

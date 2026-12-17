@@ -87,6 +87,7 @@ public sealed class RequestBackupRestore(
             var operation = BackupOperation.RequestRestore(
                 ObjectId.GenerateNewId().ToString(),
                 command.TenantId,
+                archive.Placement.ResourceGroupId,
                 BackupOperationKeys.Command(command.Key),
                 archive.PolicyId,
                 archive.Id,

@@ -29,6 +29,7 @@ const destination = (id: string, changes = {}) => ({
 const policy = (id: string, changes = {}) => ({
   id,
   name: id,
+  resourceGroupId: 'group-orders',
   resourceType: 'pole/postgres',
   resourceId: 'pg-orders',
   destinationId: 'dest-s3',
@@ -49,6 +50,7 @@ const policy = (id: string, changes = {}) => ({
 
 const operation = (id: string, changes = {}) => ({
   id,
+  resourceGroupId: 'group-orders',
   policyId: 'nightly',
   archiveId: 'archive-orders',
   kind: 'Backup',
@@ -120,6 +122,7 @@ test('a platform administrator who is a viewer cannot restore or forget archives
   api.json('GET', `${root}/archives`, [
     {
       id: 'archive-retired',
+      resourceGroupId: 'group-orders',
       resourceType: 'pole/postgres',
       resourceId: 'pg-orders',
       resourceName: 'orders',

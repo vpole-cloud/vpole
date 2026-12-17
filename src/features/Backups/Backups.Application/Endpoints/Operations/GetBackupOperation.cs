@@ -21,7 +21,7 @@ namespace Pole.Features.Backups.Application.Endpoints.Operations;
 public sealed record GetBackupOperationRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id
-) : IMediatorRequest<GetBackupOperationOutcome>, ITenantOperation;
+) : IMediatorRequest<GetBackupOperationOutcome>, ITenantResourceByIdOperation<BackupOperation>;
 
 public union GetBackupOperationOutcome(BackupOperationDto, BackupOperationMissing);
 

@@ -31,7 +31,7 @@ public sealed record RunBackupRequest(
     [FromRoute] string Id,
     [FromBody] RunBackupBody Body,
     CurrentUser User
-) : IMediatorRequest<RunBackupOutcome>, ITenantOperation;
+) : IMediatorRequest<RunBackupOutcome>, ITenantResourceByIdOperation<BackupPolicy>;
 
 public union RunBackupOutcome(
     BackupOperationDto,

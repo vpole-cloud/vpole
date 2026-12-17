@@ -40,7 +40,7 @@ export const permissionCatalog: readonly {
   { id: 'pole/postgres.delete', scope: 'ResourceGroup', defaultRole: 'Member' },
   { id: 'pole/postgres.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/postgres.write', scope: 'ResourceGroup', defaultRole: 'Member' },
-  { id: 'pole/private-access.grants.manage', scope: 'ResourceGroup', defaultRole: 'Admin' },
+  { id: 'pole/private-access.grants.manage', scope: 'Tenant', defaultRole: 'Admin' },
   { id: 'pole/private-access.grants.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/private-access.sessions.create', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/quotas.read', scope: 'Tenant', defaultRole: 'Viewer' },

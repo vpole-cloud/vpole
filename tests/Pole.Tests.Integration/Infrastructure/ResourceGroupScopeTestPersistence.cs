@@ -158,6 +158,84 @@ public static class ResourceGroupScopeTestPersistence
         return destination;
     }
 
+    public static IMongoCollection<BackupPolicy> BackupPolicies(this IMongoDatabase database) =>
+        database.GetCollection<BackupPolicy>("BackupPolicies");
+
+    public static IMongoCollection<BackupArchive> BackupArchives(this IMongoDatabase database) =>
+        database.GetCollection<BackupArchive>("BackupArchives");
+
+    public static IMongoCollection<BackupOperation> BackupOperations(this IMongoDatabase database) =>
+        database.GetCollection<BackupOperation>("BackupOperations");
+
+    /// <summary>A policy, its active archive and one manual operation of that archive, all in one group.</summary>
+    public static async Task<(BackupPolicy Policy, BackupArchive Archive, BackupOperation Operation)>
+        InsertBackupHistoryAsync(
+            this IMongoDatabase database,
+            string tenantId,
+            string resourceGroupId,
+            string name,
+            DateTime createdAtUtc)
+    {
+        var origin = new BackupExecutionOrigin("trace", "correlation");
+        var policyId = ObjectId.GenerateNewId().ToString();
+        var archiveId = ObjectId.GenerateNewId().ToString();
+        var sourceId = ObjectId.GenerateNewId().ToString();
+        var archive = BackupArchive.Create(
+            archiveId,
+            tenantId,
+            policyId,
+            ObjectId.GenerateNewId().ToString(),
+            new BackupArchiveSource("pole/postgresql", sourceId, name, 1, "17", 1, 1),
+            new BackupStorage(
+                "https://s3.example.test",
+                "backups",
+                name,
+                ObjectId.GenerateNewId().ToString(),
+                "id",
+                "key"),
+            new ArchivePlacement(
+                resourceGroupId,
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                "namespace",
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                1,
+                ObjectId.GenerateNewId().ToString(),
+                1),
+            new BackupHistoryStart(archiveId, origin),
+            createdAtUtc);
+        var policy = BackupPolicyFactory.Create(
+            policyId,
+            tenantId,
+            resourceGroupId,
+            name,
+            "pole/postgresql",
+            sourceId,
+            archive.DestinationId,
+            archiveId,
+            "0 2 * * *",
+            false,
+            7,
+            origin,
+            createdAtUtc);
+        var operation = BackupOperation.RequestCopy(
+            ObjectId.GenerateNewId().ToString(),
+            tenantId,
+            resourceGroupId,
+            "seed-" + ObjectId.GenerateNewId(),
+            policyId,
+            archiveId,
+            createdAtUtc,
+            origin);
+        await database.BackupArchives().InsertOneAsync(archive);
+        await database.BackupPolicies().InsertOneAsync(policy);
+        await database.BackupOperations().InsertOneAsync(operation);
+        return (policy, archive, operation);
+    }
+
     public static IMongoCollection<SeaweedFSService> SeaweedFSServices(this IMongoDatabase database) =>
         database.GetCollection<SeaweedFSService>("SeaweedFS");
 

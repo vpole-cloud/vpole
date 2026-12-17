@@ -235,8 +235,10 @@ without colliding, while a resource cannot be registered into two groups within 
 
 Root documents that always belong to exactly one resource group implement `IResourceGroupOwned`
 (`ITenantOwned` plus `ResourceGroupId`) from `Multitenancy.Primitives`: WebService, Redis,
-FunctionApp, PostgresCluster, Secret, SecretProjection, BackupDestination, ResourceDeployment,
-ResourceRegistration, IsolationScope and RuntimeCell. F# records implement it explicitly with a mapped
+FunctionApp, PostgresCluster, Secret, SecretProjection, BackupDestination, BackupPolicy,
+BackupOperation, PrivateAccessGrant, ResourceDeployment, ResourceRegistration, IsolationScope and
+RuntimeCell. A BackupArchive stores its group in its placement (`Placement.ResourceGroupId`), and an
+audit record stores the group of each subject when the change was accepted. F# records implement it explicitly with a mapped
 property named `ResourceGroupId`; the driver cannot map the interface to a differently named member.
 A document's group never changes after creation. WebService, Redis and PostgresCluster persistence
 guards reject a replacement that moves it, and BackupDestination treats it as immutable identity. The
@@ -271,6 +273,11 @@ permission there, after validation and the active-tenant checks, and handlers ne
   (deployments, hostnames, tokens, releases) target their parent. The feature's
   `IResourceGroupLocator<TResource>` finds the group within `ReadScope`; a missing resource or one
   outside the scope gets the feature's own 404. Otherwise `Has(permission, group)` decides.
+- `ITenantNamedResourceOperation` with `ResourceType`, `ResourceId` and `ResourceTypeField`: an
+  existing resource whose type the request names at runtime, such as the source of a new backup
+  policy. It resolves through the named locators (see [multi-resource operations](#multi-resource-operations)):
+  a hidden or missing resource is that type's own 404, an unregistered type is a 400 keyed by
+  `ResourceTypeField`.
 - `ITenantResourceGroupTarget` with `ResourceGroupId`: a creation in a group, checked with
   `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
 - `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
@@ -363,17 +370,35 @@ a feature declares, a registered locator and a resource-group permission for eve
 stored-target resolver. Features not migrated yet are listed in
 `OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. Any other
 group-scoped operation without a target fails closed at runtime with 500
-`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks. After #137 it holds Audit, Backups (policies, archives, restores and operations;
-destinations are migrated), PrivateAccess, ResourceConnections and SourceBuilds; #139 migrates
-connections, builds, backup history, domains and tenant-wide views. The remaining Backups entry belongs
-to #139: a policy is authorized in its source resource's group, with its destination as an additional
-target. A credential operation such as the WebService
+`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks. It holds
+ResourceConnections and SourceBuilds, which #139 migrates next. Backups, PrivateAccess and Audit are
+migrated: a backup policy is authorized in its source resource's group with its destination as an
+additional target, archives and operations by their stored group, a Private Access grant by its
+resource's group, and a resource's Activity timeline by the group each record stored with the
+resource (see the feature READMEs). A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.
 
 Until resource-group memberships exist (#141), production resolves every membership to all groups
 with the tenant role, so the group checks give the same answers as the tenant role. Tests substitute
 `IResourceGroupAccessResolver` to select groups and per-group roles; there is no production switch.
+
+#### Tenant-scoped operations and group-only members
+
+`TenantContext.Role` is nullable: null is a member who holds roles only in resource groups (#141).
+Production always sets it until then. Without a tenant role, `ITenantPermissionEvaluator.Has` grants no
+Tenant-scoped permission and the default resolver sees no group, so a group-only member reaches only
+operations that declare a resource-group target, and only in their groups. Tests seat such a caller with
+`TestResourceGroupAccess.GrantGroupOnly`.
+
+Every other tenant operation requires a Tenant-scoped permission, so a group role never grants it. The
+reviewed table `TenantScopedOperationClassification` lists each one as a tenant object (domain zones,
+GitOps sources, Git provider connections and repositories, platform catalogs offered to the tenant) or a
+tenant-wide view that combines every group (the tenant audit history, zone bindings, GitOps runs,
+resources and lifecycle previews, adoption candidates, quota usage, Private Access grant management and
+the search request, whose results are also group-filtered). `OperationAccessArchitectureTests` fails on
+an unlisted or stale entry, and `TenantWideViewsGroupOnlyTests` proves over HTTP that a group-only
+Owner is refused the tenant-wide views.
 
 Hostname ownership is intentionally unique across tenants. Tenant filters protect zone and binding
 access, while a global canonical-hostname index prevents two tenants or deployment targets from

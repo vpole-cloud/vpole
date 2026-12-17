@@ -15,7 +15,9 @@ namespace Pole.Features.Audit.Application.Endpoints;
 
 /// <summary>
 ///     A resource's timeline. The type and ID are query parameters because type IDs contain '/'. An unknown
-///     resource and another tenant's resource both return an empty page.
+///     resource, another tenant's resource and a resource in a group the reader may not see all return an empty page.
+///     The group is the one each record stored with the resource, so the timeline outlives the resource. Other
+///     subjects in hidden groups are returned without ID, name or group.
 /// </summary>
 [RequiresTenantPermission(AuditPermissions.ResourceRead)]
 public sealed record ListResourceAuditRecordsRequest(
@@ -24,7 +26,7 @@ public sealed record ListResourceAuditRecordsRequest(
     [FromQuery] string ResourceId,
     [FromQuery] string? After,
     [FromQuery] int? PageSize
-) : IMediatorRequest<ListResourceAuditRecordsOutcome>, ITenantOperation;
+) : IMediatorRequest<ListResourceAuditRecordsOutcome>, ITenantReadScopedOperation;
 
 public union ListResourceAuditRecordsOutcome(AuditRecordPage);
 
@@ -49,15 +51,16 @@ public sealed class ListResourceAuditRecordsHandler(
         CancellationToken ct = default)
     {
         var administrator = permissions.Has(AuditPermissions.AdministratorRecordsRead);
+        var scope = permissions.ReadScopeFor(request);
         var page = await loadPage.LoadAsync(
             new AuditRecordPageQuery(
-                request.TenantId,
+                scope,
                 new ResourceTimelineSelection(request.ResourceType, request.ResourceId),
                 administrator,
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page, administrator);
+        return AuditRecordViews.Page(page, administrator, scope.Groups);
     }
 }
 

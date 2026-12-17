@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.Json.Serialization;
+using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Features.Audit.Application.Reads;
 
@@ -109,12 +110,16 @@ public sealed record SystemAuditActorDto(
     string Component
 ) : AuditActorDto;
 
-/// <summary>A resource the record describes, with its name and group when the change was accepted.</summary>
+/// <summary>
+///     A resource the record describes, with its name and group when the change was accepted. A subject in a group the
+///     reader may not see is <see cref="Hidden" />: it keeps its type but has no ID, name or group.
+/// </summary>
 public sealed record AuditSubjectDto(
     string Type,
-    string Id,
-    string Name,
-    string? ResourceGroupId
+    string? Id,
+    string? Name,
+    string? ResourceGroupId,
+    bool Hidden = false
 );
 
 /// <summary>A changed field. <see cref="Values" /> is absent when no value was recorded.</summary>
@@ -131,19 +136,30 @@ public sealed record AuditChangeValuesDto(
 
 internal static class AuditRecordViews
 {
-    /// <summary>A tenant page; the request context is included only for readers allowed to see it.</summary>
-    public static AuditRecordPage Page(AuditRecordPageResult result, bool includeRequestContext) =>
-        new(result.Items.Select(record => From(record, includeRequestContext)).ToArray(), result.NextCursor);
+    /// <summary>
+    ///     A tenant page; the request context is included only for readers allowed to see it, and subjects outside
+    ///     <paramref name="visibleGroups" /> are hidden.
+    /// </summary>
+    public static AuditRecordPage Page(
+        AuditRecordPageResult result,
+        bool includeRequestContext,
+        ResourceGroupSelection visibleGroups) => new(
+        result.Items.Select(record => From(record, includeRequestContext, visibleGroups)).ToArray(),
+        result.NextCursor);
 
     public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result) =>
         new(result.Items.Select(From).ToArray(), result.NextCursor);
 
-    private static AuditRecordDto From(TenantAuditRecord record, bool includeRequestContext) => new(
+    private static AuditRecordDto From(
+        TenantAuditRecord record,
+        bool includeRequestContext,
+        ResourceGroupSelection visibleGroups) => new(
         record.Id,
         record.ActionId,
         record.OccurredAtUtc,
         Actor(record.Actor),
-        Subjects(record.Subjects),
+        record.Subjects.Select(subject => Visible(subject, visibleGroups) ? Subject(subject) : Hidden(subject))
+            .ToArray(),
         Changes(record.Changes),
         record.Visibility,
         includeRequestContext ? RequestContext(record.RequestContext) : null);
@@ -153,7 +169,7 @@ internal static class AuditRecordViews
         record.ActionId,
         record.OccurredAtUtc,
         Actor(record.Actor),
-        Subjects(record.Subjects),
+        record.Subjects.Select(Subject).ToArray(),
         Changes(record.Changes),
         RequestContext(record.RequestContext));
 
@@ -182,9 +198,18 @@ internal static class AuditRecordViews
                                 source.AttributionUrl))
                             .ToArray()));
 
-    private static AuditSubjectDto[] Subjects(IEnumerable<AuditSubjectRecord> subjects) => subjects
-        .Select(subject => new AuditSubjectDto(subject.Type, subject.Id, subject.Name, subject.ResourceGroupId))
-        .ToArray();
+    /// <summary>A subject without a group belongs to the tenant, which every reader of the record may see.</summary>
+    private static bool Visible(AuditSubjectRecord subject, ResourceGroupSelection groups) =>
+        subject.ResourceGroupId is not { } group || groups switch
+        {
+            AllResourceGroups => true,
+            SelectedResourceGroups selected => selected.Ids.Contains(group),
+        };
+
+    private static AuditSubjectDto Subject(AuditSubjectRecord subject) =>
+        new(subject.Type, subject.Id, subject.Name, subject.ResourceGroupId);
+
+    private static AuditSubjectDto Hidden(AuditSubjectRecord subject) => new(subject.Type, null, null, null, true);
 
     private static AuditChangeDto[] Changes(IEnumerable<AuditChangeRecord> changes) => changes
         .Select(change => new AuditChangeDto(

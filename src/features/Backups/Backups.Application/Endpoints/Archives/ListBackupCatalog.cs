@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Archives;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Contracts;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
 using Pole.Validation;
@@ -22,7 +23,7 @@ namespace Pole.Features.Backups.Application.Endpoints.Archives;
 public sealed record ListBackupCatalogRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string Id
-) : IMediatorRequest<ListBackupCatalogOutcome>, ITenantOperation;
+) : IMediatorRequest<ListBackupCatalogOutcome>, ITenantResourceByIdOperation<BackupArchive>;
 
 public union ListBackupCatalogOutcome(
     BackupCatalogEntry[],

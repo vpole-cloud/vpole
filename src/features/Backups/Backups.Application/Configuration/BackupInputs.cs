@@ -76,6 +76,7 @@ public sealed record BackupDestinationDto(
 public sealed record BackupPolicyDto(
     string Id,
     string Name,
+    string ResourceGroupId,
     string ResourceType,
     string ResourceId,
     string DestinationId,
@@ -95,6 +96,7 @@ public sealed record BackupPolicyDto(
 
 public sealed record BackupArchiveDto(
     string Id,
+    string ResourceGroupId,
     string ResourceType,
     string ResourceId,
     string ResourceName,
@@ -108,6 +110,7 @@ public sealed record BackupArchiveDto(
 
 public sealed record BackupOperationDto(
     string Id,
+    string ResourceGroupId,
     string PolicyId,
     string ArchiveId,
     string Kind,
@@ -125,6 +128,7 @@ public static class BackupViews
     public static BackupPolicyDto From(BackupPolicy p, BackupPolicyScheduleReport report) => new(
         p.Id,
         p.Name,
+        p.ResourceGroupId,
         p.ResourceType,
         p.ResourceId,
         p.DestinationId,
@@ -142,6 +146,7 @@ public static class BackupViews
 
     public static BackupArchiveDto From(BackupArchive a, bool pitr) => new(
         a.Id,
+        a.Placement.ResourceGroupId,
         a.ResourceType,
         a.ResourceId,
         a.ResourceName,
@@ -154,6 +159,7 @@ public static class BackupViews
 
     public static BackupOperationDto From(BackupOperation o) => new(
         o.Id,
+        o.ResourceGroupId,
         o.PolicyId,
         o.ArchiveId,
         o.Kind.ToString(),

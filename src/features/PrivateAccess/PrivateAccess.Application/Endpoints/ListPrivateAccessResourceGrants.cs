@@ -16,6 +16,10 @@ using Pole.Mediator;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+/// <summary>
+///     The caller's own grants for a resource named by kind and name. A resource in a group where the caller may not
+///     read grants has no options, the same as a missing one.
+/// </summary>
 [RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record ListPrivateAccessResourceGrantsRequest(
     [FromTenantHeader] string TenantId,
@@ -24,7 +28,7 @@ public sealed record ListPrivateAccessResourceGrantsRequest(
     [FromQuery] string? DeploymentId,
     [FromQuery] string? EndpointId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<ListPrivateAccessResourceGrantsOutcome>, ITenantOperation;
+) : IMediatorRequest<ListPrivateAccessResourceGrantsOutcome>, ITenantReadScopedOperation;
 
 public sealed record PrivateAccessResourceGrantOption(
     string GrantId,
@@ -46,6 +50,7 @@ public sealed class ListPrivateAccessResourceGrantsHandler(
     LoadOwnPrivateAccessResourceGrants loadGrants,
     PrivateAccessResourceNameCatalog resources,
     LoadPrivateAccessGrantRoutes routes,
+    ITenantPermissionEvaluator permissions,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<ListPrivateAccessResourceGrantsRequest, ListPrivateAccessResourceGrantsOutcome>
 {
@@ -65,7 +70,7 @@ public sealed class ListPrivateAccessResourceGrantsHandler(
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var grants = await loadGrants(
-            request.TenantId,
+            permissions.ReadScopeFor(request),
             subjectId,
             resource.ResourceType.Value,
             resource.ResourceId,

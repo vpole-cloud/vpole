@@ -194,6 +194,7 @@ public sealed class BackupCopyLifecycleTests(
     private static BackupOperation Operation(BackupArchive archive) => BackupOperation.RequestCopy(
         Id(),
         archive.TenantId,
+        archive.Placement.ResourceGroupId,
         "key",
         archive.PolicyId,
         archive.Id,

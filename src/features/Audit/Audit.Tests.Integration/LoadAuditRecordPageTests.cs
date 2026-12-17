@@ -9,6 +9,7 @@ using Pole.Features.Audit.Application.Mongo;
 using Pole.Features.Audit.Application.Reads;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Audit.Migrations;
+using Pole.Features.Core.Multitenancy;
 using Xunit;
 
 namespace Pole.Features.Audit.Tests.Integration;
@@ -143,7 +144,7 @@ public sealed class LoadAuditRecordPageTests(
         var foreign = await LoadAsync(Timeline(includeAdministrators: true));
         var unknown = await LoadAsync(
             new AuditRecordPageQuery(
-                TenantId,
+                TenantReadScope.AllGroups(TenantId),
                 new ResourceTimelineSelection(ResourceType, "507f1f77bcf86cd799439099"),
                 true,
                 null,
@@ -155,9 +156,30 @@ public sealed class LoadAuditRecordPageTests(
         Assert.Null(unknown.NextCursor);
     }
 
+    [Fact]
+    public async Task Resource_timeline_needs_the_group_recorded_with_its_subject()
+    {
+        const string group = "507f1f77bcf86cd799439031";
+        const string otherGroup = "507f1f77bcf86cd799439032";
+        var grouped = Record(occurredAtUtc: Now, resourceGroupId: group);
+        var ungrouped = Record(occurredAtUtc: Now.AddMinutes(-1));
+        await fixture.Records.InsertManyAsync([grouped, ungrouped]);
+
+        var all = await LoadAsync(Timeline(true));
+        var visible = await LoadAsync(Timeline(true, TenantReadScope.SelectedGroups(TenantId, [group, otherGroup])));
+        var hidden = await LoadAsync(Timeline(true, TenantReadScope.SelectedGroups(TenantId, [otherGroup])));
+
+        Assert.Equal([grouped.Id, ungrouped.Id], all.Items.Select(record => record.Id));
+        // A subject recorded without a group is the tenant's: only readers of every group see it.
+        Assert.Equal([grouped.Id], visible.Items.Select(record => record.Id));
+        Assert.Empty(hidden.Items);
+        Assert.Null(hidden.NextCursor);
+    }
+
     public static TheoryData<string, string> Plans => new()
     {
         { "timeline", TenantAuditRecordIndexesMigration.ResourceTimelineIndexName },
+        { "timeline-groups", TenantAuditRecordIndexesMigration.ResourceTimelineIndexName },
         { "history", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
         { "history-time", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
         { "history-actor", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
@@ -176,6 +198,9 @@ public sealed class LoadAuditRecordPageTests(
         var query = read switch
         {
             "timeline" => Timeline(includeAdministrators: false),
+            "timeline-groups" => Timeline(
+                false,
+                TenantReadScope.SelectedGroups(TenantId, ["507f1f77bcf86cd799439031", "507f1f77bcf86cd799439032"])),
             "history" => History(new HistorySelection(null, null, null, null)),
             "history-time" => History(new HistorySelection(Now.AddHours(-1), Now, null, null)),
             "history-actor" => History(
@@ -235,15 +260,15 @@ public sealed class LoadAuditRecordPageTests(
         return await services.GetRequiredService<LoadAuditRecordPage>().LoadAsync(query, CancellationToken.None);
     }
 
-    private static AuditRecordPageQuery Timeline(bool includeAdministrators) => new(
-        TenantId,
+    private static AuditRecordPageQuery Timeline(bool includeAdministrators, TenantReadScope? scope = null) => new(
+        scope ?? TenantReadScope.AllGroups(TenantId),
         new ResourceTimelineSelection(ResourceType, ResourceId),
         includeAdministrators,
         null,
         50);
 
     private static AuditRecordPageQuery History(HistorySelection selection) =>
-        new(TenantId, selection, true, null, 50);
+        new(TenantReadScope.AllGroups(TenantId), selection, true, null, 50);
 
     private static TenantAuditRecord Record(
         DateTime occurredAtUtc,
@@ -251,7 +276,8 @@ public sealed class LoadAuditRecordPageTests(
         DateTime? expiresAtUtc = null,
         AuditRecordVisibility visibility = AuditRecordVisibility.ResourceReaders,
         AuditActorRecord? actor = null,
-        string subjectType = ResourceType)
+        string subjectType = ResourceType,
+        string? resourceGroupId = null)
     {
         var occurred = new DateTime(
             occurredAtUtc.Ticks - occurredAtUtc.Ticks % TimeSpan.TicksPerMillisecond,
@@ -264,7 +290,7 @@ public sealed class LoadAuditRecordPageTests(
             expiresAtUtc ?? Now.AddDays(30),
             "trace",
             "correlation",
-            [new AuditSubjectRecord(subjectType, ResourceId, "orders", null)],
+            [new AuditSubjectRecord(subjectType, ResourceId, "orders", resourceGroupId)],
             actor ?? new UserAuditActorRecord("user-1", "user@example.test"),
             visibility,
             ImmutableList<AuditChangeRecord>.Empty,

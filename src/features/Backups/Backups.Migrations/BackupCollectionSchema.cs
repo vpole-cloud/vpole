@@ -97,4 +97,42 @@ internal static class BackupCollectionSchema
         ("PublisherId", Text()));
 
     internal static BsonDocument Stream() => Object(("PublisherId", Text()), ("Version", Text()));
+
+    internal static BsonDocument CopyExecution() => OneOf(
+        Variant("BackupCopyExecution", "RequestedBackupCopy", ("Dispatch", Dispatch())),
+        Variant("BackupCopyExecution", "RunningBackupCopy", ("Dispatch", Dispatch())),
+        Variant("BackupCopyExecution", "CompletedBackupCopy", ("BackupId", Text())),
+        Variant("BackupCopyExecution", "FailedBackupCopy", ("Reason", Text())));
+
+    internal static BsonDocument ScheduledExecution() => OneOf(
+        Variant("ScheduledBackupExecution", "RunningScheduledBackup"),
+        Variant("ScheduledBackupExecution", "CompletedScheduledBackup", ("BackupId", Text())),
+        Variant("ScheduledBackupExecution", "FailedScheduledBackup", ("Reason", Text())),
+        Variant("ScheduledBackupExecution", "InterruptedScheduledBackup", ("Reason", Text())));
+
+    internal static BsonDocument Selection() => OneOf(
+        Variant("BackupRestoreSelection", "BackupCopySelection", ("BackupId", Text())),
+        Variant(
+            "BackupRestoreSelection",
+            "BackupTimeSelection",
+            ("TargetTimeUtc", Object(("DateTime", Type("date")), ("Ticks", Number("long", 0))))));
+
+    internal static BsonDocument RecordedTarget() => Variant(
+        "BackupRestoreTarget",
+        "RecordedRestoreTarget",
+        ("ResourceId", Text()));
+
+    internal static BsonDocument RestoreExecution() => OneOf(
+        Variant("BackupRestoreExecution", "RequestedBackupRestore", ("Dispatch", Dispatch())),
+        Variant(
+            "BackupRestoreExecution",
+            "ProvisioningBackupRestore",
+            ("Target", RecordedTarget()),
+            ("Dispatch", Dispatch())),
+        Variant("BackupRestoreExecution", "CompletedBackupRestore", ("Target", RecordedTarget())),
+        Variant(
+            "BackupRestoreExecution",
+            "FailedBackupRestore",
+            ("Reason", Text()),
+            ("Target", OneOf(Variant("BackupRestoreTarget", "AwaitingRestoreTarget"), RecordedTarget()))));
 }

@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Backups.Application;
@@ -146,6 +147,11 @@ internal sealed class BackupTestSetup(
                                 1))
                         ]))));
                 services.AddSingleton<TestBackupProvider>();
+                // Production registers each backup source type with its own feature's locator. The test source type
+                // has no feature, so the resource registry places it.
+                services.AddResourceGroupLocator<TestBackupSource, TestBackupSourceLocator>(
+                    TestBackupSource.NotFound,
+                    new NamedResourceType(TestBackupSource.Type, BackupsPermissions.Read, BackupsPermissions.Write));
                 services.AddSingleton<IBackupProvider>(sp => sp.GetRequiredService<TestBackupProvider>());
                 services.AddSingleton(
                     new SecretDeclarationConsumer(

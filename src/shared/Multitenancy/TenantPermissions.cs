@@ -149,7 +149,10 @@ public interface ITenantPermissionEvaluator
     /// </summary>
     TenantReadScope ReadScope { get; }
 
-    /// <summary>False without a resolved active tenant or for an undeclared permission.</summary>
+    /// <summary>
+    ///     Whether the caller's tenant-wide role grants the permission. False without a resolved active tenant,
+    ///     without a tenant-wide role (a membership of selected groups only) and for an undeclared permission.
+    /// </summary>
     bool Has(string permissionId);
 
     /// <summary>
@@ -181,7 +184,7 @@ public sealed class TenantPermissionEvaluator(
         : throw new InvalidOperationException("A read scope requires a resolved active tenant.");
 
     public bool Has(string permissionId) =>
-        tenantContextAccessor.Current is { } context && catalog.Grants(context.Role, permissionId);
+        tenantContextAccessor.Current is { Role: { } role } && catalog.Grants(role, permissionId);
 
     public bool Has(string permissionId, string resourceGroupId) =>
         !string.IsNullOrWhiteSpace(resourceGroupId) &&

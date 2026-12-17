@@ -51,6 +51,14 @@ internal static class BackupDestinationFilters
 
 internal static class BackupsPolicyFilters
 {
+    /// <summary>A policy the caller can see: within the read scope's tenant and groups.</summary>
+    internal static FilterDefinition<BackupPolicy> VisibleById(TenantReadScope scope, string id) =>
+        Builders<BackupPolicy>.Filter.ForReadScope(scope) & Builders<BackupPolicy>.Filter.Eq(p => p.Id, id);
+
+    /// <summary>The policies the caller may list.</summary>
+    internal static FilterDefinition<BackupPolicy> ForList(TenantReadScope scope) =>
+        Builders<BackupPolicy>.Filter.ForReadScope(scope);
+
     internal static FilterDefinition<BackupPolicy> ForDestination(string tenantId, string id) =>
         BackupsFilters<BackupPolicy>.Tenant(tenantId) & Builders<BackupPolicy>.Filter.Eq(x => x.DestinationId, id);
 
@@ -60,6 +68,25 @@ internal static class BackupsPolicyFilters
         string resourceId) => BackupsFilters<BackupPolicy>.Tenant(tenantId) &
         Builders<BackupPolicy>.Filter.Eq(x => x.ResourceType, resourceType) &
         Builders<BackupPolicy>.Filter.Eq(x => x.ResourceId, resourceId);
+}
+
+/// <summary>An archive belongs to its source's group, stored in its placement.</summary>
+internal static class BackupArchiveFilters
+{
+    /// <summary>The archives the caller may list.</summary>
+    internal static FilterDefinition<BackupArchive> ForList(TenantReadScope scope) =>
+        Builders<BackupArchive>.Filter.InReadScope(archive => archive.Placement.ResourceGroupId, scope);
+
+    /// <summary>An archive the caller can see: within the read scope's tenant and groups.</summary>
+    internal static FilterDefinition<BackupArchive> VisibleById(TenantReadScope scope, string id) =>
+        ForList(scope) & Builders<BackupArchive>.Filter.Eq(archive => archive.Id, id);
+}
+
+internal static class BackupOperationFilters
+{
+    /// <summary>An operation the caller can see: within the read scope's tenant and groups.</summary>
+    internal static FilterDefinition<BackupOperation> VisibleById(TenantReadScope scope, string id) =>
+        Builders<BackupOperation>.Filter.ForReadScope(scope) & Builders<BackupOperation>.Filter.Eq(o => o.Id, id);
 }
 
 internal static class BackupDispatchFilters
@@ -249,11 +276,13 @@ internal static class BackupHistoryFilters
 
     internal static FilterDefinition<BackupOperation> Page(BackupOperationHistoryQuery query)
     {
-        var filter = BackupsFilters<BackupOperation>.Tenant(query.TenantId);
+        var filter = Builders<BackupOperation>.Filter.ForReadScope(query.Scope);
+        // The redundant upper bound lets the index scan start at the cursor instead of the newest operation.
         if (query.After is { } after)
-            filter &= Builders<BackupOperation>.Filter.Lt(operation => operation.CreatedAt, after.CreatedAtUtc) |
-                (Builders<BackupOperation>.Filter.Eq(operation => operation.CreatedAt, after.CreatedAtUtc) &
-                    Builders<BackupOperation>.Filter.Lt(operation => operation.Id, after.Id));
+            filter &= Builders<BackupOperation>.Filter.Lte(operation => operation.CreatedAt, after.CreatedAtUtc) &
+                (Builders<BackupOperation>.Filter.Lt(operation => operation.CreatedAt, after.CreatedAtUtc) |
+                    (Builders<BackupOperation>.Filter.Eq(operation => operation.CreatedAt, after.CreatedAtUtc) &
+                        Builders<BackupOperation>.Filter.Lt(operation => operation.Id, after.Id)));
         return filter;
     }
 }

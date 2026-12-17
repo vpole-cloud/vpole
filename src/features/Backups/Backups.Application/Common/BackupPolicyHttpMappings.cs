@@ -55,10 +55,11 @@ public static class BackupPolicyHttpMappings
         "backups.source-policy-exists",
         "The service already has a backup policy");
 
+    /// <summary>The same code and title the Mediator returns for a policy outside the caller's read scope.</summary>
     public static HttpProblem MapPolicyMissing(BackupPolicyMissing _) => Problem(
         404,
-        "backups.not-found",
-        "Backup policy not found");
+        BackupPolicyGroupLocator.NotFound.Code,
+        BackupPolicyGroupLocator.NotFound.Title);
 
     public static HttpProblem MapPolicyRevisionConflict(BackupPolicyRevisionConflict _) => Problem(
         409,

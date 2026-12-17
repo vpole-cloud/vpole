@@ -48,6 +48,7 @@ public sealed class PrivateAccessGrantApiTests(
 
         var own = PrivateAccessGrantFactory.Create(
             Data.TenantId,
+            ownResource.ResourceGroupId,
             Data.UserId,
             "pole/redis",
             ownResource.Id,
@@ -58,6 +59,7 @@ public sealed class PrivateAccessGrantApiTests(
             DateTime.UtcNow.AddHours(1));
         var anotherTenant = PrivateAccessGrantFactory.Create(
             otherTenantId,
+            otherResource.ResourceGroupId,
             Data.UserId,
             "pole/redis",
             otherResource.Id,
@@ -187,7 +189,7 @@ public sealed class PrivateAccessGrantApiTests(
     }
 
     [Fact]
-    public async Task Revoke_records_once_and_names_an_unregistered_resource_by_its_id()
+    public async Task Revoke_records_once_and_names_an_unregistered_resource_by_its_id_in_the_grant_group()
     {
         var grant = Grant(Data.TenantId, "someone-else");
         await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertOneAsync(grant);
@@ -204,8 +206,8 @@ public sealed class PrivateAccessGrantApiTests(
         Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, null),
-                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", null),
+                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, grant.ResourceGroupId),
+                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", grant.ResourceGroupId),
             ],
             record.Subjects);
         Assert.Equal(
@@ -246,6 +248,7 @@ public sealed class PrivateAccessGrantApiTests(
         string deploymentId,
         string endpointId) => PrivateAccessGrantFactory.Create(
         Data.TenantId,
+        ObjectId.GenerateNewId().ToString(),
         Data.UserId,
         "pole/redis",
         resourceId,
@@ -289,6 +292,7 @@ public sealed class PrivateAccessGrantApiTests(
 
     private PrivateAccessGrant Grant(string tenantId, string subject) => PrivateAccessGrantFactory.Create(
         tenantId,
+        ObjectId.GenerateNewId().ToString(),
         subject,
         "pole/redis",
         ObjectId.GenerateNewId().ToString(),

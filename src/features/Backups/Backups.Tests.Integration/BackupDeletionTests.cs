@@ -84,6 +84,7 @@ public sealed class BackupDeletionTests(
         var policy = BackupPolicyFactory.Create(
             Id(),
             TestPlatformDefaults.TenantId,
+            Id(),
             "daily",
             "pole/test-backup-database",
             Id(),

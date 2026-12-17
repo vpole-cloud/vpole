@@ -10,10 +10,11 @@ namespace Pole.Features.Backups.Application.Common;
 
 public static class BackupOperationHttpMappings
 {
+    /// <summary>The same code and title the Mediator returns for an operation outside the caller's read scope.</summary>
     public static HttpProblem MapOperationMissing(BackupOperationMissing _) => Problem(
         404,
-        "backups.not-found",
-        "Backup operation not found");
+        BackupOperationGroupLocator.NotFound.Code,
+        BackupOperationGroupLocator.NotFound.Title);
 
     public static HttpProblem MapCommandIdempotencyConflict(BackupCommandIdempotencyConflict _) => Problem(
         409,

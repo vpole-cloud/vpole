@@ -24,7 +24,9 @@ public static class PrivateAccessFeature
 {
     public static IServiceCollection AddPrivateAccessFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(PrivateAccessPermissions.Set);
+        services.AddTenantPermissions(PrivateAccessPermissions.Set)
+            .AddResourceGroupLocator<PrivateAccessGrant, PrivateAccessGrantGroupLocator>(
+                PrivateAccessGrantGroupLocator.NotFound);
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<PrivateAccessGrant>("PrivateAccessGrants"));
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()

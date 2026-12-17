@@ -21,19 +21,20 @@ namespace Pole.Features.Backups.Application.Endpoints.Archives;
 [RequiresTenantPermission(BackupsPermissions.Read)]
 public sealed record ListBackupArchivesRequest(
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<ListBackupArchivesOutcome>, ITenantOperation;
+) : IMediatorRequest<ListBackupArchivesOutcome>, ITenantReadScopedOperation;
 
 public union ListBackupArchivesOutcome(BackupArchiveDto[]);
 
 public sealed class ListBackupArchivesHandler(
-    BackupArchiveQueries reads
+    BackupArchiveQueries reads,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListBackupArchivesRequest, ListBackupArchivesOutcome>
 {
     public async Task<ListBackupArchivesOutcome> HandleAsync(
         ListBackupArchivesRequest request,
         CancellationToken ct = default)
     {
-        return await reads.ArchivesAsync(request.TenantId, ct);
+        return await reads.ArchivesAsync(permissions.ReadScopeFor(request), ct);
     }
 }
 

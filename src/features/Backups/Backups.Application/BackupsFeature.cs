@@ -19,6 +19,7 @@ using Pole.Features.Backups.Application.Providers;
 using Pole.Features.Backups.Application.Reconciliation;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Workloads;
@@ -28,14 +29,17 @@ namespace Pole.Features.Backups.Application;
 public static class BackupsFeature
 {
     /// <summary>
-    ///     The feature's permissions and how the Mediator finds the group of a targeted destination, also by its
-    ///     resource type for a Secret binding that names the destination as its consumer.
+    ///     The feature's permissions and how the Mediator finds the group of a targeted destination, policy, archive or
+    ///     operation; a destination also by its resource type, for a Secret binding that names it as its consumer.
     /// </summary>
     public static IServiceCollection AddBackupsAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(BackupsPermissions.Set)
         .AddResourceGroupLocator<BackupDestination, BackupDestinationGroupLocator>(
             BackupDestinationGroupLocator.NotFound,
-            BackupDestinationGroupLocator.Named);
+            BackupDestinationGroupLocator.Named)
+        .AddResourceGroupLocator<BackupPolicy, BackupPolicyGroupLocator>(BackupPolicyGroupLocator.NotFound)
+        .AddResourceGroupLocator<BackupArchive, BackupArchiveGroupLocator>(BackupArchiveGroupLocator.NotFound)
+        .AddResourceGroupLocator<BackupOperation, BackupOperationGroupLocator>(BackupOperationGroupLocator.NotFound);
 
     public static IServiceCollection AddBackupsFeature(this IServiceCollection services)
     {
@@ -87,10 +91,22 @@ public static class BackupsFeature
         return services;
     }
 
+    /// <summary>
+    ///     Rejects invalid providers and a provider whose resource type has no named resource-group locator, which
+    ///     policy creation needs to authorize the source in its group.
+    /// </summary>
     public static void ValidateBackupProviders(this IServiceProvider services)
     {
         using var scope = services.CreateScope();
         _ = scope.ServiceProvider.GetRequiredService<BackupProviderCatalog>();
+        var locators = scope.ServiceProvider.GetRequiredService<ResourceGroupLocators>();
+        var unlocated = scope.ServiceProvider.GetServices<IBackupProvider>()
+            .Select(provider => provider.ResourceType)
+            .Where(resourceType => locators.FindNamed(resourceType) is null)
+            .ToArray();
+        if (unlocated.Length > 0)
+            throw new InvalidOperationException(
+                $"Backup source types without a named resource-group locator: {string.Join(", ", unlocated)}.");
     }
 
     public static IServiceProvider ScheduleBackupRecurringJobs(this IServiceProvider services)

@@ -3,6 +3,7 @@
 
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.Backups.Domain;
 
@@ -132,9 +133,15 @@ public sealed record RestoreBackupWork(
     BackupRestoreExecution Execution
 ) : BackupOperationWork;
 
+/// <summary>
+///     A manual, scheduled or restore execution of one archive. <see cref="ResourceGroupId" /> is the archive's group,
+///     copied at creation, so its history stays scoped after the policy or source is gone; a restore creates its
+///     resource in that group.
+/// </summary>
 public sealed record BackupOperation(
     string Id,
     string TenantId,
+    string ResourceGroupId,
     string IdempotencyKey,
     string PolicyId,
     string ArchiveId,
@@ -143,7 +150,7 @@ public sealed record BackupOperation(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string? LastAttemptFailure
-) : IBackupDocument
+) : IBackupDocument, IResourceGroupOwned
 {
     [BsonIgnore]
     public BackupOperationKind Kind =>
@@ -207,6 +214,7 @@ public sealed record BackupOperation(
     public static BackupOperation RequestCopy(
         string id,
         string tenant,
+        string resourceGroup,
         string key,
         string policy,
         string archive,
@@ -214,6 +222,7 @@ public sealed record BackupOperation(
         BackupExecutionOrigin origin) => new(
         id,
         tenant,
+        RequiredGroup(resourceGroup),
         key,
         policy,
         archive,
@@ -226,6 +235,7 @@ public sealed record BackupOperation(
     public static BackupOperation RequestRestore(
         string id,
         string tenant,
+        string resourceGroup,
         string key,
         string policy,
         string archive,
@@ -252,6 +262,7 @@ public sealed record BackupOperation(
         return new BackupOperation(
             id,
             tenant,
+            RequiredGroup(resourceGroup),
             key,
             policy,
             archive,
@@ -265,6 +276,7 @@ public sealed record BackupOperation(
     public static BackupOperation ObserveScheduled(
         string id,
         string tenant,
+        string resourceGroup,
         string key,
         string policy,
         string archive,
@@ -295,6 +307,7 @@ public sealed record BackupOperation(
         return new BackupOperation(
             id,
             tenant,
+            RequiredGroup(resourceGroup),
             key,
             policy,
             archive,
@@ -303,6 +316,12 @@ public sealed record BackupOperation(
             startedAt,
             updatedAt,
             null);
+    }
+
+    private static string RequiredGroup(string resourceGroup)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceGroup);
+        return resourceGroup;
     }
 
     public BackupOperation Claim(BackupLease lease) => WithDispatch(

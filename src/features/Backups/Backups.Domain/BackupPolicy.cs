@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Bson.Serialization.Attributes;
+using Pole.Multitenancy.Primitives;
 using Pole.Scheduling;
 
 namespace Pole.Features.Backups.Domain;
@@ -31,9 +32,14 @@ public sealed record BackupPolicyScheduleReport(
     string? WalArchivingStatus
 );
 
+/// <summary>
+///     One source resource's backup schedule. <see cref="ResourceGroupId" /> is the source's group, which is also its
+///     destination's group: it is set at creation and never changes, also while the policy stops.
+/// </summary>
 public sealed record BackupPolicy(
     string Id,
     string TenantId,
+    string ResourceGroupId,
     string Name,
     string ResourceType,
     string ResourceId,
@@ -50,7 +56,7 @@ public sealed record BackupPolicy(
     long PlanningFence,
     BackupObservation? Observation,
     BackupPolicyApplication Application
-) : IBackupConfigurationDocument
+) : IBackupConfigurationDocument, IResourceGroupOwned
 {
     [BsonIgnore] public bool Deleting => Lifecycle is StoppingBackupPolicy;
 

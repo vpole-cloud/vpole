@@ -325,14 +325,20 @@ public sealed class RealtimeResourceGroupTests
     {
         private readonly Dictionary<TenantRole, string[]> limits = [];
 
-        public ResourceGroupSelection ReadableGroups(TenantContext context) =>
-            limits.TryGetValue(context.Role, out var groups) ? new SelectedResourceGroups(groups) : AllResourceGroups.Instance;
+        public ResourceGroupSelection ReadableGroups(TenantContext context) => context.Role switch
+        {
+            null => SelectedResourceGroups.None,
+            { } role when limits.TryGetValue(role, out var groups) => new SelectedResourceGroups(groups),
+            _ => AllResourceGroups.Instance,
+        };
 
         public TenantRole? RoleIn(TenantContext context, string resourceGroupId) =>
-            !limits.TryGetValue(context.Role, out var groups) || groups.Contains(resourceGroupId) ? context.Role : null;
+            context.Role is { } role && (!limits.TryGetValue(role, out var groups) || groups.Contains(resourceGroupId))
+                ? role
+                : null;
 
         public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
-            roleQualifies(context.Role) ? ReadableGroups(context) : SelectedResourceGroups.None;
+            context.Role is { } role && roleQualifies(role) ? ReadableGroups(context) : SelectedResourceGroups.None;
 
         public void Limit(TenantRole role, params string[] groups) => limits[role] = groups;
     }

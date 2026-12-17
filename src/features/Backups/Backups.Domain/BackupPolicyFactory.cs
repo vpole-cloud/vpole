@@ -10,6 +10,7 @@ public static class BackupPolicyFactory
     public static BackupPolicy Create(
         string id,
         string tenantId,
+        string resourceGroupId,
         string name,
         string resourceType,
         string resourceId,
@@ -22,12 +23,14 @@ public static class BackupPolicyFactory
         DateTime utcNow)
     {
         ValidateSchedule(schedule, retentionDays, utcNow);
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceGroupId);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(archiveId);
 
         return new BackupPolicy(
             id,
             tenantId,
+            resourceGroupId,
             name,
             resourceType,
             resourceId,

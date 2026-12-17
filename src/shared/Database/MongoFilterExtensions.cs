@@ -56,10 +56,28 @@ public static class MongoFilterExtensions
         ArgumentNullException.ThrowIfNull(scope);
 
         var tenant = builder.ForTenant(scope.TenantId);
-        return scope.Groups switch
+        return scope.Groups is AllResourceGroups
+            ? tenant
+            : builder.And(tenant, builder.InResourceGroups(resourceGroupField, scope.Groups));
+    }
+
+    /// <summary>
+    ///     Only the group part of the read-scope decision, for a group recorded inside a document that the tenant
+    ///     condition already selected, such as an audit record's subject. Every group matches everything, including a
+    ///     missing group; selected groups match only themselves.
+    /// </summary>
+    public static FilterDefinition<TDocument> InResourceGroups<TDocument>(
+        this FilterDefinitionBuilder<TDocument> builder,
+        Expression<Func<TDocument, string>> resourceGroupField,
+        ResourceGroupSelection groups)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(resourceGroupField);
+
+        return groups switch
         {
-            AllResourceGroups => tenant,
-            SelectedResourceGroups selected => builder.And(tenant, builder.In(resourceGroupField, selected.Ids)),
+            AllResourceGroups => builder.Empty,
+            SelectedResourceGroups selected => builder.In(resourceGroupField, selected.Ids),
         };
     }
 }

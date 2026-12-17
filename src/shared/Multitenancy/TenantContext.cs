@@ -11,11 +11,17 @@ public enum TenantRole
     Owner = 3,
 }
 
-/// <summary>The caller's verified membership in the active tenant. Platform administration grants none.</summary>
+/// <summary>
+///     The caller's verified membership in the active tenant. Platform administration grants none.
+///     <see cref="Role" /> is the tenant-wide role, or null for a membership that covers only selected resource
+///     groups: such a caller holds no Tenant-scoped permission, and its group roles come from
+///     <see cref="IResourceGroupAccessResolver" />. Production memberships always carry a tenant role until
+///     resource-group memberships exist (#141).
+/// </summary>
 public sealed record TenantContext(
     string TenantId,
     string TenantName,
-    TenantRole Role
+    TenantRole? Role
 );
 
 public interface ITenantContextAccessor

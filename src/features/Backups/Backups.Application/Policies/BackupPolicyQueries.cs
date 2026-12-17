@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 
 namespace Pole.Features.Backups.Application.Policies;
@@ -29,9 +30,11 @@ public sealed class BackupPolicyQueries(
         };
     }
 
-    public async Task<BackupPolicyDto[]> PoliciesAsync(string tenant, CancellationToken ct)
+    /// <summary>The policies in <paramref name="scope" />, the tenant and groups the caller may list.</summary>
+    public async Task<BackupPolicyDto[]> PoliciesAsync(TenantReadScope scope, CancellationToken ct)
     {
-        var rows = await policies.Find(BackupsFilters<BackupPolicy>.Tenant(tenant)).SortBy(p => p.Name).ToListAsync(ct);
+        var tenant = scope.TenantId;
+        var rows = await policies.Find(BackupsPolicyFilters.ForList(scope)).SortBy(p => p.Name).ToListAsync(ct);
         var ownership = await git.StatusesAsync(
             new(tenant, BackupDeclarationKinds.Policy, rows.Select(p => p.Id).ToArray()),
             ct);

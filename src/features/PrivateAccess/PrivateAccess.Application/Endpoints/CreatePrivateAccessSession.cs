@@ -10,17 +10,19 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
+using Pole.Features.PrivateAccess.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+/// <summary>Authorized in the grant's group; only the grant's subject may open a session.</summary>
 [RequiresTenantPermission(PrivateAccessPermissions.SessionsCreate)]
 public sealed record CreatePrivateAccessSessionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<CreatePrivateAccessSessionOutcome>, ITenantOperation;
+) : IMediatorRequest<CreatePrivateAccessSessionOutcome>, ITenantResourceByIdOperation<PrivateAccessGrant>;
 
 public sealed record CreatePrivateAccessSessionResponse(
     string SessionId,
