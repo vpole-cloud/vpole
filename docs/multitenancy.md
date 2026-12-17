@@ -361,8 +361,8 @@ handlers do no authorization:
 access | permission, field)` when the request names the type at runtime (a Secret binding's
   `consumerType`). A named type resolves through the registry of named locators, keyed by the stable
   resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
-  `pole/backup-destination`, `pole/secret`); `ResourceAccess.Read`/`Write` maps to the read/write permission
-  the type registers. Every resource type a feature declares registers a name, because the console offers any
+  `pole/backup-destination`, `pole/secret`, `pole/resource-connection`); `ResourceAccess.Read`/`Write` maps
+  to the read/write permission the type registers. Every resource type a feature declares registers a name, because the console offers any
   registered resource of a Secret's group as a binding consumer.
 - `ITenantStoredTargetsOperation` marks targets that only stored data identifies, such as the consumer
   of the binding a detach names. Its `IStoredResourceTargets<TOperation>` resolver, registered with
@@ -379,7 +379,10 @@ server error (fail closed); the architecture tests require a named locator for e
 startup rejects a named type whose permissions are not `ResourceGroup`-scoped. Secret bind and detach
 (consumer write), the managed-binding permission on a provider-managed Secret, backup-destination
 creation (write on its credential Secret) and SeaweedFS creation on existing metadata PostgreSQL (write on
-the cluster, which may be in another group of the tenant) use these declarations.
+the cluster, which may be in another group of the tenant) use these declarations. So does a WebService update
+or rollback that starts to use a connection: it needs read access to that connection, in both of its
+groups. References the service already stores are not checked again, so a caller who cannot read the
+destination can still change the rest of the service.
 
 Startup (the endpoint convention) and `OperationAccessArchitectureTests` reject a group-scoped
 operation without exactly one target, a target on a tenant-scoped permission, and a targeted resource
@@ -400,6 +403,34 @@ image-tag update is not authorized by the pipeline; its signed-in path calls the
 Until resource-group memberships exist (#141), production resolves every membership to all groups
 with the tenant role, so the group checks give the same answers as the tenant role. Tests substitute
 `IResourceGroupAccessResolver` to select groups and per-group roles; there is no production switch.
+
+#### What an error may say about another resource
+
+A refused request must not describe a resource the caller cannot read:
+
+- A 404 names only a resource whose ID the caller sent or already reads in its own resource. A WebService and
+  its releases show the IDs of the connections they reference to every reader of the service, also when the
+  connection itself is hidden, so the 404 of an update or rollback names the connection.
+- A conflict or validation problem names the caller's own resource and input. It names or counts something
+  else that caused it only when the operation's permission already covers that, such as the bindings of a
+  domain zone being deleted. A connection conflict reports only its code and text, and a
+  quota rejection reports `limit` and `requested` but not the tenant's current usage, which combines
+  every group. The outcome records keep these values for logs and internal callers.
+- A missing and a hidden resource give the same problem.
+
+#### How each read is scoped
+
+| Read | Scope |
+| --- | --- |
+| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope |
+| Resource connections | Both stored groups |
+| Search results | The group of each result, by its type's own read permission; the request itself needs a Tenant permission until #141 |
+| A resource's Activity timeline | The group stored with the record; a subject in a hidden group is redacted |
+| Realtime topics of group-owned resources | The group carried by each hint |
+| Private Access sessions and own grants | The group of the grant's resource |
+| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members | The whole tenant; a Tenant permission, so a group role never opens them |
+| Compute, storage and deployment-target catalogs offered to a tenant | The whole tenant today; any member with #141 |
+| Platform administration | Platform administrators only, without access to tenant data |
 
 #### Tenant-scoped operations and group-only members
 
@@ -555,6 +586,13 @@ Frontend tenant behavior:
   editing and the last-Owner rule. `can` grants nothing before a first accepted read, after a
   401/403 refusal or a revocation, or for another user, tenant or discovered role. A refresh that
   fails in transport keeps the accepted access. The API still decides every request.
+- An entry point whose form chooses the group, such as "New service", is offered when at least one group
+  grants the permission: `tenant.can(permission, inAnyGroup)`. The form lists only the groups that grant
+  it. Creating a resource group belongs to no group, so it is checked without a context and needs the
+  permission in every group.
+- A view of the whole tenant (Domains, GitOps, Integrations) is wrapped in `TenantAccessGate` and hidden
+  from navigation when the access read says the permission is missing. While access is still unknown
+  (`tenant.accessUnknown`) nothing is denied and the view loads.
 
 Membership mutations and their `Tenants.Events` outbox hints commit atomically, including personal
 tenant creation. The own-subject `tenant-access` realtime subscription remains available after
