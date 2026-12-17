@@ -99,16 +99,23 @@ internal static class AuditFilters
         /// <summary>
         ///     Type, ID and a visible group must match on the same subject. The group is the one recorded with the
         ///     subject, so a deleted resource keeps its timeline; a subject without a group is visible only to readers
-        ///     of every group.
+        ///     of every group, and a subject of several groups only to readers of all of them.
         /// </summary>
         public FilterDefinition<TRecord> Subject(string type, string subjectId, ResourceGroupSelection groups)
         {
             var subject = Builders<AuditSubjectRecord>.Filter;
-            return Filter.ElemMatch(
-                subjects,
-                subject.Eq(item => item.Type, type) &
+            var filter = subject.Eq(item => item.Type, type) &
                 subject.Eq(item => item.Id, subjectId) &
-                subject.InResourceGroups(item => item.ResourceGroupId!, groups));
+                subject.InResourceGroups(item => item.ResourceGroupId!, groups);
+            // No additional group outside the selection, which a subject without additional groups always satisfies.
+            if (groups is SelectedResourceGroups selected)
+            {
+                var ids = selected.Ids.ToArray();
+                filter &= subject.Not(
+                    subject.ElemMatch(item => item.AdditionalResourceGroupIds!, group => !ids.Contains(group)));
+            }
+
+            return Filter.ElemMatch(subjects, filter);
         }
 
         public IEnumerable<FilterDefinition<TRecord>> History(HistorySelection history)

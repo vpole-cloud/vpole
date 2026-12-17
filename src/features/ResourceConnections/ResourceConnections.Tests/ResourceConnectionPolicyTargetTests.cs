@@ -178,8 +178,10 @@ public sealed class ResourceConnectionPolicyTargetTests
                 "caller-to-receiver",
                 ResourceTypeId.Create("pole/web-service"),
                 ObjectId.GenerateNewId().ToString(),
+                "source-group",
                 ResourceTypeId.Create("pole/web-service"),
                 ObjectId.GenerateNewId().ToString(),
+                "destination-group",
                 "http",
                 [Snapshot]);
             ConnectionInStore = Connection;

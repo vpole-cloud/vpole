@@ -16,7 +16,8 @@ internal static class PlatformAuditRecordFactory
         RegisteredPlatformAuditAction action,
         AuditRecordStamp stamp)
     {
-        if (request.Subjects.Any(subject => subject.ResourceGroupId is not null))
+        if (request.Subjects.Any(subject => subject.ResourceGroupId is not null ||
+                subject.AdditionalResourceGroupIds is { Count: > 0 }))
             throw AuditRecordParts.Invalid(action, "has a subject in a resource group.");
 
         return new PlatformAuditRecord(

@@ -175,8 +175,10 @@ public sealed class ResourceConnectionReconciliationTests(
         "caller-to-cache",
         ResourceTypeId.Create("pole/web-service"),
         ObjectId.GenerateNewId().ToString(),
+        "source-group",
         ResourceTypeId.Create("pole/redis"),
         ObjectId.GenerateNewId().ToString(),
+        "destination-group",
         "redis",
         [Target("target-1"), Target("target-2")]);
 

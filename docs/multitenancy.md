@@ -236,9 +236,12 @@ without colliding, while a resource cannot be registered into two groups within 
 Root documents that always belong to exactly one resource group implement `IResourceGroupOwned`
 (`ITenantOwned` plus `ResourceGroupId`) from `Multitenancy.Primitives`: WebService, Redis,
 FunctionApp, PostgresCluster, Secret, SecretProjection, BackupDestination, BackupPolicy,
-BackupOperation, PrivateAccessGrant, ResourceDeployment, ResourceRegistration, IsolationScope and
-RuntimeCell. A BackupArchive stores its group in its placement (`Placement.ResourceGroupId`), and an
-audit record stores the group of each subject when the change was accepted. F# records implement it explicitly with a mapped
+BackupOperation, PrivateAccessGrant, ResourceDeployment, ResourceRegistration, IsolationScope,
+RuntimeCell, SourceBuildConfiguration and SourceBuildJob. A BackupArchive stores its group in its
+placement (`Placement.ResourceGroupId`), a ResourceConnection stores the groups of its source and its
+destination (see [documents of two groups](#documents-of-two-groups)), and an audit record stores the
+group of each subject when the change was accepted; a subject of two groups also stores its other group
+in `AdditionalResourceGroupIds` and is redacted unless the reader sees both. F# records implement it explicitly with a mapped
 property named `ResourceGroupId`; the driver cannot map the interface to a differently named member.
 A document's group never changes after creation. WebService, Redis and PostgresCluster persistence
 guards reject a replacement that moves it, and BackupDestination treats it as immutable identity. The
@@ -300,6 +303,22 @@ feature registers with its locator through `AddResourceGroupLocator<TResource, T
 its permission set. A locator is one small query: `ForReadScope` plus the ID, projecting
 `ResourceGroupId`. Handlers then load by tenant and ID as before.
 
+##### Documents of two groups
+
+A resource connection belongs to its source's and its destination's groups. It stores
+`SourceResourceGroupId` and `DestinationResourceGroupId`, copied from the two registrations in the
+creation transaction and never changed. Its lists, totals and by-ID reads filter with
+`Builders<T>.Filter.InReadScope(scope, source, destination)`, which requires every named field to be in
+the scope, so a connection is visible only when both groups are readable. Its locator implements
+`IMultiGroupResourceLocator<T>` and is registered with `AddMultiGroupResourceLocator`: it returns the
+groups primary first, or null when the connection is missing or either group is hidden, and the pipeline
+then requires the operation's permission in every returned group. A resource type registers exactly one kind
+of locator; registering both kinds for one type fails at startup. A delete therefore needs the delete
+permission in both groups; with it in only one the answer is the 403, and with either group hidden the
+feature's 404. Creation declares the source as its named primary target and the destination as a named
+additional target, both with the write permission. Endpoint discovery declares the destination as its named
+primary target and, when the request names a source, the source as an additional read target.
+
 #### Realtime subscriptions and delivery
 
 Realtime hints follow the same read scope as the HTTP reads they refresh. A topic for group-owned
@@ -314,17 +333,18 @@ The hub builds the caller's evaluator from the live membership with the same cat
 `IResourceGroupAccessResolver` as the HTTP pipeline. A subscription with a resource ID locates the
 resource within `ReadScopeFor(permission)`; a hidden, missing or malformed ID is acknowledged
 `covered:false` with no interest, so the client cannot tell them apart and falls back to polling.
-A topic-wide subscription needs a non-empty `ReadScopeFor(permission)`; a topic whose changes carry
-no group yet (`GroupScopedWithUngroupedChanges`, today only `resource-connections`) is covered only
-when that scope is every group, so other callers keep polling. The client never supplies a
+A topic-wide subscription needs a non-empty `ReadScopeFor(permission)`. The client never supplies a
 group. `operations`, `workspace-inventory` and `resource-connections` take resource IDs only as list
 filters over several resource types, so they accept any ID like the HTTP list endpoints.
 
-Each change carries the group read from its committed event (or, for source builds until #139, the
-WebService's inventory registration); it is immutable, never client input. Delivery rechecks every
-recipient against current access: a change in a group requires `Has(permission, group)`, and a
-change without a group (resource connections until #139, a removed WebService's builds) reaches
-only recipients whose read scope is every group. When a per-resource subscription's resource leaves
+Each change carries the group read from its committed event; it is immutable, never client input.
+Source-build hints carry the group the configuration or job stored, so a removed WebService's builds
+reach the same readers as before. A resource of two groups names its other group in
+`RealtimeChange.AdditionalResourceGroupIds`: a connection change carries the source's group as
+`ResourceGroupId` and the destination's as its additional group. Delivery rechecks every recipient
+against current access: a change requires `Has(permission, group)` for its group and every additional
+group, and a change without a group reaches only recipients whose read scope is every group. The publisher
+rejects additional groups on a change without a primary group or outside a group topic. When a per-resource subscription's resource leaves
 the caller's scope, delivery or the next heartbeat removes only that subscription and sends
 `SubscriptionRevoked(subscription)`; the tenant's `AccessRevoked` fence is reserved for losing the
 membership. The console then drops that subscription's coverage and refetches its reads, whose 404
@@ -367,15 +387,13 @@ type without a registered locator, additional targets without a primary target, 
 without a registered resolver. The architecture tests also require a named locator for every resource type
 a feature declares, a registered locator and a resource-group permission for every typed
 `ResourceTarget.Of<TResource>` target in production code, and production registration of every
-stored-target resolver. Features not migrated yet are listed in
-`OperationAccess.ResourceGroupTargetsPending`; their operations keep the tenant-level check. Any other
-group-scoped operation without a target fails closed at runtime with 500
-`authorization.operation-undeclared`, never with the tenant-level check. The list only shrinks. It holds
-ResourceConnections and SourceBuilds, which #139 migrates next. Backups, PrivateAccess and Audit are
-migrated: a backup policy is authorized in its source resource's group with its destination as an
-additional target, archives and operations by their stored group, a Private Access grant by its
-resource's group, and a resource's Activity timeline by the group each record stored with the
-resource (see the feature READMEs). A credential operation such as the WebService
+stored-target resolver. Every feature declares its targets: there is no pending list and no fallback to
+the tenant-level check. A group-scoped operation without a target fails closed at runtime with 500
+`authorization.operation-undeclared`. A backup policy is authorized in its source resource's group with
+its destination as an additional target, archives and operations by their stored group, a Private Access
+grant by its resource's group, a resource's Activity timeline by the group each record stored with the
+resource, a build configuration and its jobs by the WebService group they stored, and a connection in
+both of its stored groups (see the feature READMEs). A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.
 

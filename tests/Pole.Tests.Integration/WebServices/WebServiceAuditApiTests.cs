@@ -112,7 +112,7 @@ public sealed class WebServiceAuditApiTests(
             [new AuditChangeRecord("image.tag", new AuditChangeValuesRecord("1.27", "1.28"))],
             records[3].Changes);
         Assert.Equal(
-            new AuditSubjectRecord("pole/web-service-deployment-token", tokenId, "ci-pipeline", null),
+            new AuditSubjectRecord("pole/web-service-deployment-token", tokenId, "ci-pipeline", null, null),
             records[6].Subjects[1]);
 
         var stored = string.Join(

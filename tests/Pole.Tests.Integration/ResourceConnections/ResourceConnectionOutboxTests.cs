@@ -176,8 +176,10 @@ public sealed class ResourceConnectionOutboxTests(
         "connection",
         ResourceTypeId.Create("pole/web-service"),
         ObjectId.GenerateNewId().ToString(),
+        "source-group",
         ResourceTypeId.Create("pole/redis"),
         ObjectId.GenerateNewId().ToString(),
+        "destination-group",
         "redis",
         [Target]);
 }

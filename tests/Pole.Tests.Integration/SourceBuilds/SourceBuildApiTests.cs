@@ -159,7 +159,7 @@ public sealed class SourceBuildApiTests(
             Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
             Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
             Assert.Equal(
-                [new AuditSubjectRecord("pole/source-build-configuration", configuration.Id, "api-build", null)],
+                [new AuditSubjectRecord("pole/source-build-configuration", configuration.Id, "api-build", webService.ResourceGroupId, null)],
                 record.Subjects);
         });
         Assert.Empty(records[0].Changes);

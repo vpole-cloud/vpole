@@ -15,28 +15,6 @@ public sealed class OperationAccessArchitectureTests
 {
     private static readonly TenantPermissionCatalog Catalog = new(ProductionFeatures.PermissionSets);
 
-    /// <summary>
-    ///     The pending list when #136 introduced it. Comparing against a fixed snapshot is what makes the list
-    ///     shrink-only: a feature may leave it once its operations declare targets, but nothing may join it, so a
-    ///     new or migrated feature cannot fall back to the tenant-level check. A set derived from today's code
-    ///     would grow with every new feature and could not guard that.
-    /// </summary>
-    private static readonly string[] PendingWhenIntroduced =
-    [
-        "Pole.Features.Audit.Application",
-        "Pole.Features.Backups.Application",
-        "Pole.Features.Functions.Application",
-        "Pole.Features.Postgres.Application",
-        "Pole.Features.PrivateAccess.Application",
-        "Pole.Features.RedisServices.Application",
-        "Pole.Features.ResourceConnections.Application",
-        "Pole.Features.ResourceDeployments.Application",
-        "Pole.Features.ResourceGroups.Application",
-        "Pole.Features.SeaweedFS.Application",
-        "Pole.Features.Secrets.Application",
-        "Pole.Features.SourceBuilds.Application",
-    ];
-
     /// <summary>The locators the production DI composition registers, not merely the ones implemented.</summary>
     private static readonly ResourceGroupLocators Locators = ProductionFeatures.Locators;
 
@@ -89,7 +67,9 @@ public sealed class OperationAccessArchitectureTests
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => type is { IsAbstract: false, IsInterface: false })
             .SelectMany(type => type.GetInterfaces())
-            .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>))
+            .Where(type => type.IsGenericType &&
+                (type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>) ||
+                    type.GetGenericTypeDefinition() == typeof(IMultiGroupResourceLocator<>)))
             .Select(type => type.GetGenericArguments()[0])
             .ToArray();
         Assert.NotEmpty(implemented);
@@ -250,27 +230,23 @@ public sealed class OperationAccessArchitectureTests
             $"The stored-target resolver for '{operation.FullName}' is implemented but not registered in production."));
     }
 
+    /// <summary>
+    ///     Every operation with a resource-group permission declares exactly one target: there is no feature-level
+    ///     fallback to the tenant role, and the Mediator fails closed on an undeclared operation.
+    /// </summary>
     [Fact]
-    public void The_pending_resource_group_list_only_shrinks_and_every_entry_is_still_needed()
+    public void Every_resource_group_scoped_request_declares_exactly_one_target()
     {
-        Assert.Empty(OperationAccess.ResourceGroupTargetsPending.Except(PendingWhenIntroduced));
-
-        // Every pending feature declares resource-group permissions of its own operations.
-        var groupScoped = ProductionFeatures.MediatorRequests
-            .Where(type => TenantPermissionDeclarations.Of(type) is { } permission &&
-                Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup)
-            .Select(type => type.Assembly.GetName().Name!)
-            .ToHashSet(StringComparer.Ordinal);
-        Assert.Subset(groupScoped, OperationAccess.ResourceGroupTargetsPending.ToHashSet(StringComparer.Ordinal));
-        var needed = ProductionFeatures.MediatorRequests
+        var undeclared = ProductionFeatures.MediatorRequests
             .Where(type => TenantPermissionDeclarations.Of(type) is { } permission &&
                 Catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup &&
-                ResourceGroupDeclarations.Of(type).Count == 0)
-            .Select(type => type.Assembly.GetName().Name!)
-            .ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(
-            OperationAccess.ResourceGroupTargetsPending.Order(StringComparer.Ordinal),
-            needed.Order(StringComparer.Ordinal));
+                ResourceGroupDeclarations.Of(type).Count != 1)
+            .Select(type => type.FullName!)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(undeclared.Length == 0, string.Join(Environment.NewLine, undeclared));
+        Assert.Null(typeof(OperationAccess).GetProperty("ResourceGroupTargetsPending"));
     }
 
     /// <summary>
@@ -301,7 +277,6 @@ public sealed class OperationAccessArchitectureTests
     [Fact]
     public void Every_resource_group_scoped_web_services_request_declares_its_target()
     {
-        Assert.DoesNotContain("Pole.Features.WebServices.Application", OperationAccess.ResourceGroupTargetsPending);
         var requests = ProductionFeatures.MediatorRequests
             .Where(type => type.Assembly.GetName().Name == "Pole.Features.WebServices.Application" &&
                 TenantPermissionDeclarations.Of(type) is { } permission &&

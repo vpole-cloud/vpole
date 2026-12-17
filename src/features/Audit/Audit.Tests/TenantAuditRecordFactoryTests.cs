@@ -105,8 +105,8 @@ public sealed class TenantAuditRecordFactoryTests
                     "pole/test-resource",
                     "507f1f77bcf86cd799439012",
                     "orders",
-                    "507f1f77bcf86cd799439013"),
-                new AuditSubjectRecord("pole/other", "507f1f77bcf86cd799439014", "cache", null),
+                    "507f1f77bcf86cd799439013", null),
+                new AuditSubjectRecord("pole/other", "507f1f77bcf86cd799439014", "cache", null, null),
             ],
             record.Subjects);
     }
@@ -122,6 +122,39 @@ public sealed class TenantAuditRecordFactoryTests
             AuditTestData.Request(subjects: [AuditTestData.Subject(), AuditTestData.Subject()])));
         Assert.Throws<InvalidOperationException>(() => Create(
             AuditTestData.Request(subjects: [AuditTestData.Subject() with { Type = "WebService" }])));
+    }
+
+    [Fact]
+    public void Additional_groups_are_stored_without_the_primary_group_or_repeats()
+    {
+        const string other = "507f1f77bcf86cd799439015";
+        var subject = AuditTestData.Subject();
+
+        var stored = Assert.Single(
+            Create(
+                    AuditTestData.Request(
+                        subjects: [subject with { AdditionalResourceGroupIds = [other, subject.ResourceGroupId!, other] }]))
+                .Subjects);
+        var sameGroup = Assert.Single(
+            Create(
+                    AuditTestData.Request(
+                        subjects: [subject with { AdditionalResourceGroupIds = [subject.ResourceGroupId!] }]))
+                .Subjects);
+
+        Assert.Equal([other], stored.AdditionalResourceGroupIds!);
+        Assert.Null(sameGroup.AdditionalResourceGroupIds);
+    }
+
+    [Fact]
+    public void Additional_groups_without_a_primary_group_or_with_a_malformed_id_are_rejected()
+    {
+        var subject = AuditTestData.Subject();
+
+        Assert.Throws<InvalidOperationException>(() => Create(
+            AuditTestData.Request(
+                subjects: [subject with { ResourceGroupId = null, AdditionalResourceGroupIds = ["507f1f77bcf86cd799439015"] }])));
+        Assert.Throws<InvalidOperationException>(() => Create(
+            AuditTestData.Request(subjects: [subject with { AdditionalResourceGroupIds = [" "] }])));
     }
 
     [Fact]

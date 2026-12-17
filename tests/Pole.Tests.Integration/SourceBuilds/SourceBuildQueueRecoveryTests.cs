@@ -47,6 +47,7 @@ public sealed class SourceBuildQueueRecoveryTests(
 
     private SourceBuildJob CreateJob(DateTime createdAtUtc) => SourceBuildJobFactory.CreateManual(
         Data.TenantId,
+        "resource-group",
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),

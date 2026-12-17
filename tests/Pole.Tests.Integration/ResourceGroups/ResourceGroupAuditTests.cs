@@ -51,7 +51,7 @@ public sealed class ResourceGroupAuditTests(
         Assert.All(
             records,
             record => Assert.Equal(
-                [new AuditSubjectRecord("pole/resource-group", group.Id, "audited", group.Id)],
+                [new AuditSubjectRecord("pole/resource-group", group.Id, "audited", group.Id, null)],
                 record.Subjects));
         Assert.Empty(records[0].Changes);
         Assert.Equal(
@@ -119,8 +119,8 @@ public sealed class ResourceGroupAuditTests(
             records,
             record => Assert.Equal(
                 [
-                    new AuditSubjectRecord("pole/resource-group", group.Id, "scoped", group.Id),
-                    new AuditSubjectRecord("pole/isolation-scope", scope.Id, scope.Name, group.Id),
+                    new AuditSubjectRecord("pole/resource-group", group.Id, "scoped", group.Id, null),
+                    new AuditSubjectRecord("pole/isolation-scope", scope.Id, scope.Name, group.Id, null),
                 ],
                 record.Subjects));
         Assert.Equal(3, (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, group.Id)).Count);
@@ -188,8 +188,8 @@ public sealed class ResourceGroupAuditTests(
         Assert.Equal(Actor, record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/resource-group", group.Id, "cells", group.Id),
-                new AuditSubjectRecord("pole/runtime-cell", cell.Id, "pole-audit-cell", group.Id),
+                new AuditSubjectRecord("pole/resource-group", group.Id, "cells", group.Id, null),
+                new AuditSubjectRecord("pole/runtime-cell", cell.Id, "pole-audit-cell", group.Id, null),
             ],
             record.Subjects);
         Assert.Equal(

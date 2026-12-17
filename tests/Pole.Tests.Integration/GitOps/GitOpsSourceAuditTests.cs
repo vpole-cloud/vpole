@@ -84,7 +84,7 @@ public sealed class GitOpsSourceAuditTests(
             Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
             Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
             Assert.Equal(
-                [new AuditSubjectRecord("pole/gitops-source", source.Id, stored.DisplayUrl, null)],
+                [new AuditSubjectRecord("pole/gitops-source", source.Id, stored.DisplayUrl, null, null)],
                 record.Subjects);
         });
         Assert.Equal(

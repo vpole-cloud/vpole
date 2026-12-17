@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Workloads;
@@ -23,6 +25,30 @@ internal static class ResourceConnectionTombstoneFilters
 
 internal static class ResourceConnectionFilters
 {
+    /// <summary>
+    ///     The connections a caller may read: a connection belongs to both its source's and its destination's group, so
+    ///     both must lie in the read scope.
+    /// </summary>
+    public static FilterDefinition<ResourceConnection> InReadScope(TenantReadScope scope) =>
+        Builders<ResourceConnection>.Filter.InReadScope(
+            scope,
+            item => item.SourceResourceGroupId,
+            item => item.DestinationResourceGroupId);
+
+    /// <summary>A connection the caller can see.</summary>
+    public static FilterDefinition<ResourceConnection> VisibleById(TenantReadScope scope, string connectionId) =>
+        InReadScope(scope) & Builders<ResourceConnection>.Filter.Eq(item => item.Id, connectionId);
+
+    /// <summary>The connections a caller may list, optionally of one exact source.</summary>
+    public static FilterDefinition<ResourceConnection> ForList(
+        TenantReadScope scope,
+        ResourceTypeId? sourceType,
+        string? sourceId) => sourceType is { } type
+        ? InReadScope(scope) &
+        Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceTypeId, type.Value) &
+        Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceId, sourceId)
+        : InReadScope(scope);
+
     public static FilterDefinition<ResourceConnection> ByName(string tenantId, string name) =>
         ByTenant(tenantId) & Builders<ResourceConnection>.Filter.Eq(item => item.Name, name);
 
@@ -38,13 +64,6 @@ internal static class ResourceConnectionFilters
 
     public static FilterDefinition<ResourceConnection> ByTenant(string tenantId) =>
         Builders<ResourceConnection>.Filter.Eq(item => item.TenantId, tenantId);
-
-    public static FilterDefinition<ResourceConnection> BySource(
-        string tenantId,
-        ResourceTypeId sourceType,
-        string sourceId) => ByTenant(tenantId) &
-        Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceTypeId, sourceType.Value) &
-        Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceId, sourceId);
 
     public static FilterDefinition<ResourceConnection> ByTenantAndId(string tenantId, string connectionId) =>
         Builders<ResourceConnection>.Filter.And(

@@ -60,6 +60,7 @@ public sealed class SourceRepositoryLifecycleTests(
         await Repositories.InsertOneAsync(repository);
         var configuration = SourceBuildConfigurationFactory.Create(
             repository.TenantId,
+            "resource-group",
             "build",
             repository.Id,
             ObjectId.GenerateNewId().ToString(),

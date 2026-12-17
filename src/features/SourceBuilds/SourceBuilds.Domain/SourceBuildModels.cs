@@ -39,11 +39,17 @@ public static class SourceBuildArtifactFactory
     }
 }
 
+/// <summary>
+///     How a WebService is built from source. <see cref="ResourceGroupId" /> is the WebService's group, copied from its
+///     admission in the transaction that inserts the configuration; it never changes, so the configuration stays
+///     authorized in that group.
+/// </summary>
 public sealed record SourceBuildConfiguration(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
     string Id,
     string TenantId,
+    string ResourceGroupId,
     string TechnicalName,
     string SourceRepositoryId,
     string WebServiceId,
@@ -54,7 +60,7 @@ public sealed record SourceBuildConfiguration(
     SourceBuildConfigurationOrigin Origin,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc
-) : ITenantOwned;
+) : IResourceGroupOwned;
 
 [BsonDiscriminator(RootClass = true)]
 [BsonKnownTypes(typeof(ManualSourceBuildConfigurationOrigin), typeof(GitSourceBuildConfigurationOrigin))]
@@ -75,6 +81,7 @@ public static class SourceBuildConfigurationFactory
 
     public static SourceBuildConfiguration Create(
         string tenantId,
+        string resourceGroupId,
         string technicalName,
         string sourceRepositoryId,
         string webServiceId,
@@ -82,12 +89,14 @@ public static class SourceBuildConfigurationFactory
         SourceBuildConfigurationOrigin origin,
         CreateOptions options)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceGroupId);
         if (!ResourceTechnicalName.IsValid(technicalName))
             throw new ArgumentException("A valid technical name is required.", nameof(technicalName));
 
         return new SourceBuildConfiguration(
             options.Id,
             tenantId,
+            resourceGroupId,
             technicalName,
             sourceRepositoryId,
             webServiceId,
@@ -106,11 +115,17 @@ public static class SourceBuildConfigurationFactory
     );
 }
 
+/// <summary>
+///     One build with immutable inputs. <see cref="ResourceGroupId" /> is its configuration's group, which is the group of
+///     the WebService it builds for; it never changes, so build history stays readable there after the WebService is
+///     deleted.
+/// </summary>
 public sealed record SourceBuildJob(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
     string Id,
     string TenantId,
+    string ResourceGroupId,
     string ConfigurationId,
     string SourceRepositoryId,
     string WebServiceId,
@@ -124,7 +139,7 @@ public sealed record SourceBuildJob(
     SourceBuildJobState State,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc
-) : ITenantOwned;
+) : IResourceGroupOwned;
 
 public sealed record SourceBuildInputVersion(
     long ConfigurationRevision,
@@ -210,6 +225,7 @@ public static class SourceBuildJobFactory
 
     public static SourceBuildJob CreateManual(
         string tenantId,
+        string resourceGroupId,
         string configurationId,
         string sourceRepositoryId,
         string webServiceId,
@@ -222,6 +238,9 @@ public static class SourceBuildJobFactory
         CreateOptions options) => new(
         options.Id,
         tenantId,
+        string.IsNullOrWhiteSpace(resourceGroupId)
+            ? throw new ArgumentException("A resource group is required.", nameof(resourceGroupId))
+            : resourceGroupId,
         configurationId,
         sourceRepositoryId,
         webServiceId,

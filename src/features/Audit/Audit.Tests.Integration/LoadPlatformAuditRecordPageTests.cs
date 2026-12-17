@@ -146,7 +146,7 @@ public sealed class LoadPlatformAuditRecordPageTests(
         expiresAtUtc ?? Now.AddDays(30),
         "trace",
         "correlation",
-        [new AuditSubjectRecord(subjectType, "507f1f77bcf86cd799439014", "lab", null)],
+        [new AuditSubjectRecord(subjectType, "507f1f77bcf86cd799439014", "lab", null, null)],
         actor ?? new UserAuditActorRecord("admin-1", "admin@example.test"),
         ImmutableList<AuditChangeRecord>.Empty,
         null);

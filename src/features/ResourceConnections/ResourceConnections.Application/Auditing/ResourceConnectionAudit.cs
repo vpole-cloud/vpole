@@ -10,8 +10,9 @@ namespace Pole.Features.ResourceConnections.Application.Auditing;
 
 /// <summary>
 ///     Audit actions of resource connections. A record names the source and destination resources first, so it
-///     appears on both resource timelines, and the connection last. A resource that is no longer registered is
-///     named by its ID.
+///     appears on both resource timelines, and the connection last. Each resource is recorded in the group the
+///     connection stored for it, also when it is no longer registered (then it is named by its ID). The connection is
+///     recorded in both groups, so only readers of both see it.
 /// </summary>
 internal static class ResourceConnectionAudit
 {
@@ -45,21 +46,35 @@ internal static class ResourceConnectionAudit
         [
             .. new[]
                 {
-                    Resource(connection.SourceResourceTypeId, connection.SourceResourceId, resources),
-                    Resource(connection.DestinationResourceTypeId, connection.DestinationResourceId, resources),
+                    Resource(
+                        connection.SourceResourceTypeId,
+                        connection.SourceResourceId,
+                        connection.SourceResourceGroupId,
+                        resources),
+                    Resource(
+                        connection.DestinationResourceTypeId,
+                        connection.DestinationResourceId,
+                        connection.DestinationResourceGroupId,
+                        resources),
                 }
                 .DistinctBy(subject => (subject.Type, subject.Id)),
-            new AuditSubject(Namespace, connection.Id, connection.Name, null),
+            new AuditSubject(
+                Namespace,
+                connection.Id,
+                connection.Name,
+                connection.SourceResourceGroupId,
+                [connection.DestinationResourceGroupId]),
         ],
         []);
 
     private static AuditSubject Resource(
         string type,
         string id,
+        string resourceGroupId,
         IReadOnlyCollection<RegisteredResource> resources)
     {
         var registered = resources.FirstOrDefault(item =>
             item.ResourceTypeId.Value == type && item.ResourceId == id);
-        return new AuditSubject(type, id, registered?.DisplayName ?? id, registered?.ResourceGroupId);
+        return new AuditSubject(type, id, registered?.DisplayName ?? id, resourceGroupId);
     }
 }

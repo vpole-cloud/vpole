@@ -37,6 +37,11 @@ internal static class AuditRecordParts
 
             if (subject.ResourceGroupId is not null && !AuditIdentifiers.IsIdentifier(subject.ResourceGroupId))
                 throw Invalid(action, "has a subject with an invalid resource-group ID.");
+
+            // Additional groups narrow who sees a grouped subject; they never stand in for its group.
+            if (subject.AdditionalResourceGroupIds is { Count: > 0 } additional &&
+                (subject.ResourceGroupId is null || additional.Any(group => !AuditIdentifiers.IsIdentifier(group))))
+                throw Invalid(action, "has a subject with invalid additional resource-group IDs.");
         }
 
         if (subjects.DistinctBy(subject => (subject.Type, subject.Id)).Count() != subjects.Count)
@@ -47,7 +52,14 @@ internal static class AuditRecordParts
                 subject.Type,
                 subject.Id,
                 AuditIdentifiers.LimitText(subject.Name ?? ""),
-                subject.ResourceGroupId))
+                subject.ResourceGroupId,
+                subject.AdditionalResourceGroupIds is { Count: > 0 } additional
+                    ? additional.Where(group => group != subject.ResourceGroupId)
+                        .Distinct(StringComparer.Ordinal)
+                        .ToImmutableList() is { Count: > 0 } others
+                        ? others
+                        : null
+                    : null))
             .ToImmutableList();
     }
 

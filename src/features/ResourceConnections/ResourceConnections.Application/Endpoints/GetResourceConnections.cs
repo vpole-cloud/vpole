@@ -20,7 +20,7 @@ namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
 [RequiresTenantPermission(ResourceConnectionsPermissions.Read)]
 public sealed record GetResourceConnectionsRequest
-    : IMediatorRequest<GetResourceConnectionsOutcome>, ITenantOperation
+    : IMediatorRequest<GetResourceConnectionsOutcome>, ITenantReadScopedOperation
 {
     [FromQuery] public int PageNumber { get; init; } = 1;
     [FromQuery] public int PageSize { get; init; } = 10;
@@ -55,7 +55,8 @@ public sealed class GetResourceConnectionsRequestValidator : AbstractValidator<G
 
 public sealed class GetResourceConnectionsHandler(
     LoadResourceConnectionsPage loadPage,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetResourceConnectionsRequest, GetResourceConnectionsOutcome>
 {
     public async Task<GetResourceConnectionsOutcome> HandleAsync(
@@ -63,7 +64,7 @@ public sealed class GetResourceConnectionsHandler(
         CancellationToken cancellationToken = default)
     {
         var page = await loadPage(
-            request.TenantId,
+            permissions.ReadScopeFor(request),
             request.PageNumber,
             request.PageSize,
             cancellationToken,

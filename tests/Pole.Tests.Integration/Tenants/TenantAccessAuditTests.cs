@@ -85,7 +85,7 @@ public sealed class TenantAccessAuditTests(
             Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
             Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
             Assert.Equal(
-                [new AuditSubjectRecord("pole/tenant-invitation", invitation.Id, InvitedEmail, null)],
+                [new AuditSubjectRecord("pole/tenant-invitation", invitation.Id, InvitedEmail, null, null)],
                 record.Subjects);
         });
         Assert.Equal(
@@ -146,8 +146,8 @@ public sealed class TenantAccessAuditTests(
         Assert.Equal(new UserAuditActorRecord("recipient", InvitedEmail), record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/tenant-invitation", invitation.Id, InvitedEmail, null),
-                new AuditSubjectRecord("pole/tenant-member", member.Id, InvitedEmail, null),
+                new AuditSubjectRecord("pole/tenant-invitation", invitation.Id, InvitedEmail, null, null),
+                new AuditSubjectRecord("pole/tenant-member", member.Id, InvitedEmail, null, null),
             ],
             record.Subjects);
         // An existing member keeps their role, so the acceptance grants none.
@@ -186,7 +186,7 @@ public sealed class TenantAccessAuditTests(
             Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
             Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
             Assert.Equal(
-                [new AuditSubjectRecord("pole/tenant-member", member.Id, "target@example.test", null)],
+                [new AuditSubjectRecord("pole/tenant-member", member.Id, "target@example.test", null, null)],
                 record.Subjects);
         });
         Assert.Equal(

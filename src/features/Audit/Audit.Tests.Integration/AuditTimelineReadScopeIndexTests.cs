@@ -48,12 +48,12 @@ public sealed class AuditTimelineReadScopeIndexTests(
                 records.Add(Record(
                     Now.AddMinutes(-index * 10 - resource),
                     [
-                        new AuditSubjectRecord(ResourceType, resources[resource], "r", groups[resource]),
+                        new AuditSubjectRecord(ResourceType, resources[resource], "r", groups[resource], null),
                         new AuditSubjectRecord(
                             ResourceType,
                             resources[(resource + 1) % resources.Length],
                             "related",
-                            groups[(resource + 1) % groups.Length]),
+                            groups[(resource + 1) % groups.Length], null),
                     ]));
         await fixture.Records.InsertManyAsync(records);
         var scope = kind switch

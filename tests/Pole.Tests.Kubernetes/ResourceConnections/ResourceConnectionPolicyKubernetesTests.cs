@@ -96,8 +96,10 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
             "source-to-receiver",
             ResourceTypeId.Create("pole/web-service"),
             SourceDeploymentId,
+            "source-group",
             ResourceTypeId.Create("pole/web-service"),
             ResourceId,
+            "destination-group",
             "http",
             [snapshot]);
         var registrations = new ServiceCollection();

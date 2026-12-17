@@ -94,7 +94,7 @@ public sealed partial class SecretIntegrationTests
         Assert.All(
             records,
             record => Assert.Equal(
-                new AuditSubjectRecord("pole/secret", created.Id, "audited", group.Id),
+                new AuditSubjectRecord("pole/secret", created.Id, "audited", group.Id, null),
                 record.Subjects[0]));
         Assert.Equal(
             [new AuditChangeRecord("version", new AuditChangeValuesRecord(null, "1"))],
@@ -105,7 +105,7 @@ public sealed partial class SecretIntegrationTests
                 new AuditChangeRecord("keyNames", null),
             ],
             records[1].Changes);
-        var consumerSubject = new AuditSubjectRecord("pole/web-service", consumer.ResourceId, "consumer", group.Id);
+        var consumerSubject = new AuditSubjectRecord("pole/web-service", consumer.ResourceId, "consumer", group.Id, null);
         Assert.Equal(consumerSubject, records[2].Subjects[1]);
         Assert.Equal(consumerSubject, records[3].Subjects[1]);
         Assert.Empty(records[2].Changes);

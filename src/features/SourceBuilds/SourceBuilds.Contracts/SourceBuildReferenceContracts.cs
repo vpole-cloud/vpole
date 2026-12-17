@@ -5,8 +5,13 @@ using MongoDB.Driver;
 
 namespace Pole.Features.SourceBuilds.Contracts;
 
-/// <summary>Writes the active target in the caller transaction to fence admission against deletion.</summary>
-public sealed record SourceBuildWebServiceAdmitted;
+/// <summary>
+///     Writes the active target in the caller transaction to fence admission against deletion. <see cref="ResourceGroupId" />
+///     is the WebService's immutable group, which the configuration or job stores in the same transaction.
+/// </summary>
+public sealed record SourceBuildWebServiceAdmitted(
+    string ResourceGroupId
+);
 
 public union AdmitSourceBuildWebServiceOutcome(SourceBuildWebServiceAdmitted, SourceBuildWebServiceNotFound);
 

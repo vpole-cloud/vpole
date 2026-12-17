@@ -37,11 +37,11 @@ public sealed class SourceBuildConfigurationOutboxTests(
         var configuration = Configuration();
         var create = scope.ServiceProvider.GetRequiredService<CreateSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfiguration>(
-            (await create(new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User))).Value);
+            (await create(new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User))).Value);
         Assert.IsType<SourceBuildConfigurationNameConflict>(
             (await create(
                 new CreateSourceBuildConfigurationCommand(
-                    configuration with { Id = ObjectId.GenerateNewId().ToString() },
+                    (configuration with { Id = ObjectId.GenerateNewId().ToString() }).ToNew(),
                     1,
                     TestAuditActors.User))).Value);
         var stored = await DbContext.SourceBuildConfigurations.Find(row => row.Id == configuration.Id).SingleAsync();
@@ -96,6 +96,7 @@ public sealed class SourceBuildConfigurationOutboxTests(
         await DbContext.SourceBuildConfigurations.InsertManyAsync([configuration, foreign]);
         var job = SourceBuildJobFactory.CreateManual(
             configuration.TenantId,
+            "resource-group",
             configuration.Id,
             configuration.SourceRepositoryId,
             configuration.WebServiceId,
@@ -157,7 +158,7 @@ public sealed class SourceBuildConfigurationOutboxTests(
                 configuration.TenantId,
                 configuration.WebServiceId),
             _ => scope.ServiceProvider.GetRequiredService<CreateSourceBuildConfiguration>()(
-                new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User)),
+                new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User)),
         });
         var after = await DbContext.SourceBuildConfigurations
             .Find(row => row.Id == configuration.Id)
@@ -196,7 +197,7 @@ public sealed class SourceBuildConfigurationOutboxTests(
             _) =>
         {
             Assert.True(session.IsInTransaction);
-            return Task.FromResult<AdmitSourceBuildWebServiceOutcome>(new SourceBuildWebServiceAdmitted());
+            return Task.FromResult<AdmitSourceBuildWebServiceOutcome>(new SourceBuildWebServiceAdmitted("resource-group"));
         });
         services.AddSingleton<StoreOutboxWrites>(async (
             session, writes,
@@ -211,6 +212,7 @@ public sealed class SourceBuildConfigurationOutboxTests(
 
     private SourceBuildConfiguration Configuration() => SourceBuildConfigurationFactory.Create(
         Data.TenantId,
+        "resource-group",
         "application-build",
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),

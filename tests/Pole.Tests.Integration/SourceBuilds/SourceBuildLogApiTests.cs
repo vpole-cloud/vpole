@@ -231,6 +231,7 @@ public sealed class SourceBuildLogApiTests(
 
     private SourceBuildJob CreateJob(string tenantId) => SourceBuildJobFactory.CreateManual(
         tenantId,
+        "resource-group",
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),

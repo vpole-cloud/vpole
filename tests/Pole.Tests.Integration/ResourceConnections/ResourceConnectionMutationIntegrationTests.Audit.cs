@@ -47,9 +47,9 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
                 Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
                 Assert.Equal(
                     [
-                        new AuditSubjectRecord("pole/web-service", source.WebServiceId, "caller", group.Id),
-                        new AuditSubjectRecord("pole/web-service", destination.WebServiceId, "receiver", group.Id),
-                        new AuditSubjectRecord("pole/resource-connection", created.Id, "audited-link", null),
+                        new AuditSubjectRecord("pole/web-service", source.WebServiceId, "caller", group.Id, null),
+                        new AuditSubjectRecord("pole/web-service", destination.WebServiceId, "receiver", group.Id, null),
+                        new AuditSubjectRecord("pole/resource-connection", created.Id, "audited-link", group.Id, null),
                     ],
                     record.Subjects);
                 Assert.Empty(record.Changes);

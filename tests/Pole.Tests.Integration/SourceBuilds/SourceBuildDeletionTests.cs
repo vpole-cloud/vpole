@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.ResourceDeployments.Domain;
@@ -117,7 +118,7 @@ public sealed class SourceBuildDeletionTests(
         Assert.Equal(
             job.Id,
             (await Services.GetRequiredService<LoadSourceBuildJobPage>()(
-                new SourceBuildJobListQuery(Data.TenantId, configuration.Id, service.WebServiceId, 1, 20))).Items
+                new SourceBuildJobListQuery(TenantReadScope.AllGroups(Data.TenantId), configuration.Id, service.WebServiceId, 1, 20))).Items
             .Single()
             .Id);
 
@@ -173,11 +174,13 @@ public sealed class SourceBuildDeletionTests(
         await SourceBuildTestData.SeedRepositoryAsync(DbContext, configuration, Data.UserId);
         Assert.IsType<SourceBuildConfiguration>(
             (await Services.GetRequiredService<CreateSourceBuildConfiguration>()(
-                new CreateSourceBuildConfigurationCommand(configuration, 1, TestAuditActors.User))).Value);
+                new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User))).Value);
     }
 
+    // Creation stores the WebService's group, which a queued job must keep.
     private SourceBuildConfiguration Configuration(string serviceId) => SourceBuildConfigurationFactory.Create(
         Data.TenantId,
+        Fixture.Database.WebServices().Find(service => service.Id == serviceId).Single().ResourceGroupId,
         "application-build",
         ObjectId.GenerateNewId().ToString(),
         serviceId,
@@ -187,6 +190,7 @@ public sealed class SourceBuildDeletionTests(
 
     private SourceBuildJob Job(SourceBuildConfiguration configuration) => SourceBuildJobFactory.CreateManual(
         configuration.TenantId,
+        configuration.ResourceGroupId,
         configuration.Id,
         configuration.SourceRepositoryId,
         configuration.WebServiceId,

@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Application.Connections;
+using Pole.Features.ResourceConnections.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.ResourceConnections.Application.ResourceConnectionHttpProblemMappings;
@@ -20,7 +21,7 @@ namespace Pole.Features.ResourceConnections.Application.Endpoints;
 public sealed record GetResourceConnectionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetResourceConnectionOutcome>, ITenantOperation;
+) : IMediatorRequest<GetResourceConnectionOutcome>, ITenantResourceByIdOperation<ResourceConnection>;
 
 public sealed record ResourceConnectionNotFound(
     string Id

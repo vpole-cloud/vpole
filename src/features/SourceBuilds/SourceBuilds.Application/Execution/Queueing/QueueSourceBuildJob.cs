@@ -77,12 +77,17 @@ internal sealed class MongoQueueSourceBuildJob(
                         Purpose: SourceBuildAdmissionPurpose.Build),
                     session: transaction.Session,
                     cancellationToken: ct);
-                if (admitted is SourceBuildWebServiceNotFound error)
+                if (admitted is not SourceBuildWebServiceAdmitted target)
                 {
-                    QueueSourceBuildJobOutcome outcome = error;
+                    QueueSourceBuildJobOutcome outcome = new SourceBuildWebServiceNotFound(job.WebServiceId);
                     return transaction.Abort(outcome);
                 }
 
+                // The job keeps its configuration's group, the WebService's immutable group, so its history stays
+                // authorized there after the WebService is gone.
+                if (!string.Equals(job.ResourceGroupId, target.ResourceGroupId, StringComparison.Ordinal))
+                    throw new InvalidOperationException(
+                        "A source build job must keep the resource group of the WebService it builds for.");
                 await jobs.InsertOneAsync(transaction.Session, job, cancellationToken: ct);
                 await storeOutboxWrites(
                     transaction.Session,

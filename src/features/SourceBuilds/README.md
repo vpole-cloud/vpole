@@ -11,10 +11,41 @@ Configurations and builds follow the WebService they build for. Reading configur
 requires `pole/source-builds.read` and reading build logs `pole/source-builds.logs.read` (Viewer and
 above). Creating or changing a configuration and starting a build require `pole/source-builds.write`;
 deleting a configuration requires `pole/source-builds.delete` (Member and above).
-The `source-builds` realtime topic is group-scoped by `pole/source-builds.read` and subscribed per
-WebService through its `pole/web-service` locator. Until builds store their group (#139), each hint
-takes the WebService's immutable group from its inventory registration; a removed WebService's hint
-has no group and reaches only readers of every group.
+
+## Resource-group scope
+
+A configuration stores its WebService's `ResourceGroupId`, which WebServices returns from
+`AdmitSourceBuildWebService` inside the creation transaction, over HTTP and from a GitOps declaration
+alike. A manual build copies the group of its configuration into the job, and queue admission rejects a
+job whose group differs from the admitted WebService's. Neither group changes afterwards, so the
+history of a deleted WebService stays visible to the same readers.
+
+Every operation is authorized by the Mediator pipeline. Creating a configuration names the WebService
+as its primary target (`pole/web-service`, field `webServiceId`), so a hidden or missing WebService is
+`web-services.not-found`. Updating, deleting and starting go through `SourceBuildConfigurationGroupLocator`
+(`source-builds.configurations.not-found`), and reading a job or its logs through
+`SourceBuildJobGroupLocator` (`source-builds.jobs.not-found`): a hidden configuration or job is the same
+404 as a missing one. Both lists are read-scoped: they show only readable groups, the job page and its
+total share one filter, and a caller without a readable group gets the 403.
+
+Configuration and job events carry the stored group. The `source-builds` realtime topic is group-scoped
+by `pole/source-builds.read` and subscribed per WebService through its `pole/web-service` locator; each
+hint uses the group of its event, also after the WebService is gone.
+
+`IX_SourceBuildJobs_Tenant_Group_CreatedAt` (`TenantId`, `ResourceGroupId`, `CreatedAtUtc` desc) serves
+the job history for callers who see only some groups; callers who see every group keep the tenant
+prefix. `SourceBuildJobReadScopeIndexTests` measures `explain` on 4,000 jobs (four tenants, ten groups,
+100 per group and tenant) with pages of 20:
+
+| Scope      | Page 1: returned / keys / docs | Page 3: returned / keys / docs | Total: keys / docs |
+| ---------- | -----------------------------: | -----------------------------: | -----------------: |
+| All groups |                 20 / 1000 / 20 |                 20 / 1000 / 20 |           1001 / 0 |
+| Two groups |                   20 / 21 / 20 |                   20 / 61 / 20 |            201 / 0 |
+| One group  |                   20 / 20 / 20 |                   20 / 60 / 20 |            101 / 0 |
+
+Without the group index a selected-groups page and its total scanned and fetched all 1,000 of the
+tenant's jobs (1000 keys and 1000 documents for 20 results). Configuration lists are unpaged per-tenant
+lists filtered by group after the tenant prefix and need no group index.
 
 Configurations have immutable tenant-unique technical names. Recipe updates require the expected
 revision. A no-op creates no revision or event, and GitOps reconciliation never schedules a build.
@@ -118,7 +149,8 @@ logs can contain other sensitive data, and authorized readers should treat captu
 ## Audit
 
 Creating, updating, deleting a build configuration and starting a manual build write a tenant audit
-record in the transaction of the change. A recipe change records the `dockerfile` field name, never
+record in the transaction of the change. The configuration subject carries the group the configuration
+stored, so its timeline follows the WebService's read scope. A recipe change records the `dockerfile` field name, never
 its content. A manual build records its branch and commit. GitOps declarations record the source run
 as the actor. Rejected deletions, unchanged recipes, build progress, recovery and promotion record
 nothing. See the [tenant audit log](../Audit/README.md) for the catalog.

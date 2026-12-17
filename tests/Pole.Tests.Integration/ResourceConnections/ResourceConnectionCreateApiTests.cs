@@ -288,7 +288,9 @@ public sealed class ResourceConnectionCreateApiTests(
             {
                 SourceResourceType = "third-party/widget",
             });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, unsupportedSource.StatusCode);
+        // Creation is authorized in the source's group, so a type without a named locator is rejected first.
+        Assert.Equal(HttpStatusCode.BadRequest, unsupportedSource.StatusCode);
+        Assert.Contains("sourceResourceType", await unsupportedSource.Content.ReadAsStringAsync());
         using var unsupportedEndpoint = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
             Body(sourceId, destinationId) with
@@ -408,8 +410,10 @@ public sealed class ResourceConnectionCreateApiTests(
                 "moved-cache",
                 SourceType,
                 Id(),
+                "source-group",
                 RedisConnectionEndpoints.ResourceType,
                 Id(),
+                "destination-group",
                 "redis",
                 [original])
             .RefreshResolvedTargets(
@@ -487,6 +491,13 @@ public sealed class ResourceConnectionCreateApiTests(
                         group.Id,
                         new RedisSpec(new Storage(1, Id())),
                         RedisFactory.DefaultCreateOptions with { Id = resourceId }));
+        // Creation is authorized in the source's group through the WebService's own locator.
+        if (resourceType == SourceType)
+            await Fixture.DbContext.InsertWebServiceAsync(
+                Data.SeedWebService(group.Id, tenantId, groupName, resourceId) with
+                {
+                    IsolationScopeId = group.DefaultIsolationScopeId,
+                });
         return group;
     }
 

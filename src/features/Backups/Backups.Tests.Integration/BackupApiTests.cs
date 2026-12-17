@@ -788,13 +788,13 @@ public sealed class BackupApiTests(
             records.Select(record => record.ActionId));
         Assert.Equal(
             [
-                new AuditSubjectRecord(sourceType.Value, sourceId, archive.ResourceName, input.ResourceGroupId),
-                new AuditSubjectRecord("pole/backup-destination", destination.Id, input.Name, input.ResourceGroupId),
+                new AuditSubjectRecord(sourceType.Value, sourceId, archive.ResourceName, input.ResourceGroupId, null),
+                new AuditSubjectRecord("pole/backup-destination", destination.Id, input.Name, input.ResourceGroupId, null),
             ],
             records[3].Subjects);
         // The policy was removed with its source, so the restore names it by its ID.
         Assert.Equal(
-            new AuditSubjectRecord("pole/backup-policy", saved.Id, saved.Id, input.ResourceGroupId),
+            new AuditSubjectRecord("pole/backup-policy", saved.Id, saved.Id, input.ResourceGroupId, null),
             records[2].Subjects[2]);
     }
 

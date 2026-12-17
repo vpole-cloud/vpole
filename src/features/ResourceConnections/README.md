@@ -62,11 +62,30 @@ This registration write closes the race between a new connection and a placement
 when the connection did not exist when the other transaction began. Namespace, workload labels,
 and actual placements are resolved from provider-owned contracts rather than client input.
 
-The `resource-connections` realtime topic is group-scoped by `pole/resource-connections.read`. A
-connection joins two groups and does not store them yet (#139), so its hints carry no group and
-reach only readers of every group. The topic is registered with `GroupScopedWithUngroupedChanges`,
-so only those readers are acknowledged as covered; a caller with selected groups stays uncovered and
-keeps its normal polling. #139 removes the flag once connections store their groups.
+## Resource-group scope
+
+A connection belongs to both resources' groups. Creation copies `SourceResourceGroupId` and
+`DestinationResourceGroupId` from the two fenced registrations into the connection in its creation
+transaction; neither changes afterwards, also when a resource is deleted. The Mediator pipeline authorizes
+every operation, and handlers load by tenant and ID:
+
+- Creation names the source as its primary target and the destination as an additional target, both
+  with `pole/resource-connections.write`, through the named locators of their types. A hidden or missing
+  resource is its owner's 404 (for example `web-services.not-found`), and a type without a named locator is
+  a 400 keyed by the request field.
+- Reading and deleting go through `ResourceConnectionGroupLocator`, a two-group locator: a connection with
+  either group hidden is the same `resource-connections.not-found` as a missing one, and an action needs
+  its permission in both groups (403 otherwise).
+- Lists and totals are read-scoped over both group fields, so they count only connections whose two
+  groups are readable; the optional source filter narrows that scope.
+- Endpoint discovery reads the destination (primary) and, when named, the source (additional) in their
+  groups with `pole/resource-connections.read`.
+
+Connection events carry both stored groups. The `resource-connections` realtime topic is group-scoped by
+`pole/resource-connections.read`; each hint carries the source's group and names the destination's group
+in `AdditionalResourceGroupIds`, so it reaches only recipients who read both groups. A subscription is
+covered like any group topic's. The list filters by both groups after the tenant prefix; no group index
+was added, because neither group field alone can serve a filter that needs both.
 
 ## API
 
@@ -86,9 +105,10 @@ connection is not visible.
 
 Discovery optionally accepts the paired `sourceResourceType` and `sourceResourceId` query
 fields. Its topology is `NotEvaluated`, `Eligible`, or `Ineligible` with a fixed reason code.
-Both resource identities are tenant-checked before endpoint or topology reads. `Unsupported`
+Both resource identities are authorized in their groups before endpoint or topology reads. `Unsupported`
 availability is distinct from a supported provider publishing zero endpoints; unavailable or
-deleting provider resources return the same safe missing-resource response. Failures remain
+deleting provider resources return the same safe missing-resource response, and a hidden or foreign
+resource returns its owner's 404 exactly like a missing one. Failures remain
 errors, rather than becoming empty catalogs. No credentials, Kubernetes namespaces, selectors
 or arbitrary addresses are returned.
 
@@ -123,7 +143,9 @@ state; it is distinct from invalid placement topology.
 
 Accepted creation and deletion requests, from the API or GitOps, append one
 `pole/resource-connection` audit record in the same transaction, naming both resources so it
-appears on their timelines. A connection removed with its resource records nothing (see the
+appears on their timelines. Each resource is recorded in the group the connection stored for it, also
+when it is no longer registered (it is then named by its ID). The connection subject carries the source's
+group and the destination's as an additional group, so a timeline reader sees it only with both groups. A connection removed with its resource records nothing (see the
 [Audit README](../Audit/README.md)).
 
 ## Reconciliation and deletion

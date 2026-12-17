@@ -189,7 +189,7 @@ public sealed class GitProviderApiTests(
         Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
         Assert.Equal(new UserAuditActorRecord(Data.UserId, null), record.Actor);
         Assert.Equal(
-            [new AuditSubjectRecord("pole/git-provider-connection", connectionId, connection.TechnicalName, null)],
+            [new AuditSubjectRecord("pole/git-provider-connection", connectionId, connection.TechnicalName, null, null)],
             record.Subjects);
         Assert.Equal(
             [
@@ -361,7 +361,7 @@ public sealed class GitProviderApiTests(
         {
             Assert.Equal(user, record.Actor);
             Assert.Equal(
-                [new AuditSubjectRecord("pole/source-repository", linked.Id, "application", null)],
+                [new AuditSubjectRecord("pole/source-repository", linked.Id, "application", null, null)],
                 record.Subjects);
         });
         Assert.Equal(
@@ -468,6 +468,7 @@ public sealed class GitProviderApiTests(
         await Fixture.DbContext.SourceBuildConfigurations.InsertOneAsync(
             SourceBuildConfigurationFactory.Create(
                 Data.TenantId,
+                "resource-group",
                 "application-build",
                 sourceRepository.Id,
                 ObjectId.GenerateNewId().ToString(),

@@ -97,6 +97,7 @@ test('a nullable enum accepts null and its values but nothing else', () => {
         configurationId: 'config-1',
         sourceRepositoryId: 'source-1',
         webServiceId: 'svc',
+        resourceGroupId: 'group-1',
         branch: 'main',
         commitSha: 'c'.repeat(40),
         recipe: { dockerfile: 'FROM scratch' },

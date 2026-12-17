@@ -20,6 +20,7 @@ public sealed class SourceBuildMigrationTests(
     {
         await new ContainerRegistryMigration().Up(Fixture.Database);
         await new SourceBuildMigration().Up(Fixture.Database);
+        await new SourceBuildJobReadScopeIndexMigration().Up(Fixture.Database);
 
         var registryProjectIndexes = await GetIndexesAsync("RegistryProjects");
         Assert.True(
@@ -39,6 +40,9 @@ public sealed class SourceBuildMigrationTests(
         var buildIndexes = await GetIndexesAsync("SourceBuildJobs");
         Assert.Contains(buildIndexes, index => index["name"] == "IX_SourceBuildJobs_State_UpdatedAt");
         Assert.Contains(buildIndexes, index => index["name"] == "IX_SourceBuildJobs_Tenant_State_Release");
+        Assert.Equal(
+            new BsonDocument { ["TenantId"] = 1, ["ResourceGroupId"] = 1, ["CreatedAtUtc"] = -1 },
+            buildIndexes.Single(index => index["name"] == SourceBuildJobReadScopeIndexMigration.IndexName)["key"]);
     }
 
     private async Task<IReadOnlyList<BsonDocument>> GetIndexesAsync(string collectionName)

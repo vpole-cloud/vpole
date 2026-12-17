@@ -7,6 +7,32 @@ using Pole.Features.ResourceConnections.Events;
 
 namespace Pole.Features.ResourceConnections.Application.Realtime;
 
+/// <summary>
+///     A connection belongs to its source's and its destination's groups. Each hint carries both, read from the
+///     committed event, so it reaches only recipients who hold the read permission in both groups.
+/// </summary>
+public static class ResourceConnectionRealtime
+{
+    public const string Topic = "resource-connections";
+
+    public static RealtimeChange Change(
+        string tenantId,
+        string connectionId,
+        string sourceResourceGroupId,
+        string destinationResourceGroupId,
+        long? revision,
+        long generation) => new(
+        Topic,
+        tenantId,
+        connectionId,
+        sourceResourceGroupId,
+        revision,
+        generation,
+        AdditionalResourceGroupIds: sourceResourceGroupId == destinationResourceGroupId
+            ? null
+            : [destinationResourceGroupId]);
+}
+
 public sealed class NotifyResourceConnectionChangedConsumer(
     PublishRealtimeChange publish
 ) : IConsumer<ResourceConnectionCreatedEvent>, IConsumer<ResourceConnectionReconciliationRequestedEvent>,
@@ -25,37 +51,44 @@ public sealed class NotifyResourceConnectionChangedConsumer(
         HandleAsync(context.Message, context.CancellationToken);
 
     public Task HandleAsync(ResourceConnectionCreatedEvent message, CancellationToken ct = default) => publish(
-        new RealtimeChange(
-            "resource-connections",
+        ResourceConnectionRealtime.Change(
             message.EventCore.TenantId,
             message.ConnectionId,
-            Generation: message.Generation),
+            message.SourceResourceGroupId,
+            message.DestinationResourceGroupId,
+            null,
+            message.Generation),
         ct);
 
     public Task HandleAsync(ResourceConnectionReconciliationRequestedEvent message, CancellationToken ct = default) =>
         publish(
-            new RealtimeChange(
-                "resource-connections",
+            ResourceConnectionRealtime.Change(
                 message.EventCore.TenantId,
                 message.ConnectionId,
-                Generation: message.Generation),
+                message.SourceResourceGroupId,
+                message.DestinationResourceGroupId,
+                null,
+                message.Generation),
             ct);
 
     public Task HandleAsync(ResourceConnectionDeletionRequestedEvent message, CancellationToken ct = default) =>
         publish(
-            new RealtimeChange(
-                "resource-connections",
+            ResourceConnectionRealtime.Change(
                 message.EventCore.TenantId,
                 message.ConnectionId,
-                Generation: message.Generation),
+                message.SourceResourceGroupId,
+                message.DestinationResourceGroupId,
+                null,
+                message.Generation),
             ct);
 
     public Task HandleAsync(ResourceConnectionChangedEvent message, CancellationToken ct = default) => publish(
-        new RealtimeChange(
-            "resource-connections",
+        ResourceConnectionRealtime.Change(
             message.EventCore.TenantId,
             message.ConnectionId,
-            Revision: message.Revision,
-            Generation: message.Generation),
+            message.SourceResourceGroupId,
+            message.DestinationResourceGroupId,
+            message.Revision,
+            message.Generation),
         ct);
 }

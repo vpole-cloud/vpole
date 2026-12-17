@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.SourceBuilds.Application.Common;
 using Pole.Features.SourceBuilds.Application.Configurations;
+using Pole.Features.SourceBuilds.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappings;
@@ -21,7 +22,10 @@ public sealed record DeleteSourceBuildConfigurationRequest(
     [FromRoute] string ConfigurationId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteSourceBuildConfigurationOutcome>, ITenantOperation;
+) : IMediatorRequest<DeleteSourceBuildConfigurationOutcome>, ITenantResourceOperation<SourceBuildConfiguration>
+{
+    string ITenantResourceOperation<SourceBuildConfiguration>.ResourceId => ConfigurationId;
+}
 
 public sealed record SourceBuildConfigurationDeleted(
     string ConfigurationId

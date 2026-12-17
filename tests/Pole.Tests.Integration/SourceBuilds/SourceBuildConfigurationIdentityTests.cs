@@ -31,6 +31,7 @@ public sealed class SourceBuildConfigurationIdentityTests(
     {
         var current = SourceBuildConfigurationFactory.Create(
             ObjectId.GenerateNewId().ToString(),
+            "resource-group",
             "application-build",
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
@@ -70,7 +71,7 @@ public sealed class SourceBuildConfigurationIdentityTests(
             .AddSourceBuildsFeature(new ConfigurationBuilder().Build())
             .BuildServiceProvider();
         var result = await services.GetRequiredService<CreateSourceBuildConfiguration>()(
-            new CreateSourceBuildConfigurationCommand(incoming, 1, TestAuditActors.User));
+            new CreateSourceBuildConfigurationCommand(incoming.ToNew(), 1, TestAuditActors.User));
         if (sameName)
             Assert.IsType<SourceBuildConfigurationNameConflict>(result.Value);
         else
@@ -93,6 +94,7 @@ public sealed class SourceBuildConfigurationIdentityTests(
         await new SourceBuildMigration().Up(Fixture.Database);
         var first = SourceBuildConfigurationFactory.Create(
             ObjectId.GenerateNewId().ToString(),
+            "resource-group",
             "application-build",
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
@@ -124,15 +126,15 @@ public sealed class SourceBuildConfigurationIdentityTests(
                     admitted.TrySetResult();
 
                 await admitted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-                return new SourceBuildWebServiceAdmitted();
+                return new SourceBuildWebServiceAdmitted("resource-group");
             })
             .AddAuditFeature(new ConfigurationBuilder().Build())
             .AddSourceBuildsFeature(new ConfigurationBuilder().Build())
             .BuildServiceProvider();
         var create = services.GetRequiredService<CreateSourceBuildConfiguration>();
         var results = await Task.WhenAll(
-            create(new CreateSourceBuildConfigurationCommand(first, 1, TestAuditActors.User)),
-            create(new CreateSourceBuildConfigurationCommand(second, 1, TestAuditActors.User)));
+            create(new CreateSourceBuildConfigurationCommand(first.ToNew(), 1, TestAuditActors.User)),
+            create(new CreateSourceBuildConfigurationCommand(second.ToNew(), 1, TestAuditActors.User)));
         Assert.Single(results, item => item is SourceBuildConfiguration);
         if (sameName)
             Assert.Single(results, item => item is SourceBuildConfigurationNameConflict);

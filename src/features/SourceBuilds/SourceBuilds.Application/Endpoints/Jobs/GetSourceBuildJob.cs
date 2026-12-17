@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.SourceBuilds.Application.Common;
 using Pole.Features.SourceBuilds.Application.Execution;
+using Pole.Features.SourceBuilds.Domain;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.SourceBuilds.Application.Common.SourceBuildHttpMappings;
@@ -20,7 +21,10 @@ namespace Pole.Features.SourceBuilds.Application.Endpoints.Jobs;
 public sealed record GetSourceBuildJobRequest(
     [FromRoute] string BuildJobId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetSourceBuildJobOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSourceBuildJobOutcome>, ITenantResourceOperation<SourceBuildJob>
+{
+    string ITenantResourceOperation<SourceBuildJob>.ResourceId => BuildJobId;
+}
 
 public union GetSourceBuildJobOutcome(SourceBuildJobDto, SourceBuildJobNotFound);
 

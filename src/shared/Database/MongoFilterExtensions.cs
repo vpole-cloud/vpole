@@ -42,8 +42,8 @@ public static class MongoFilterExtensions
         where TDocument : IResourceGroupOwned => builder.InReadScope(document => document.ResourceGroupId, scope);
 
     /// <summary>
-    ///     The one implementation of the read-scope decision, for a tenant-owned document whose group is another
-    ///     field, such as a <c>ResourceGroup</c> identified by its own ID. Prefer <see cref="ForReadScope{TDocument}" />.
+    ///     The read-scope decision for a tenant-owned document whose group is another field, such as a
+    ///     <c>ResourceGroup</c> identified by its own ID. Prefer <see cref="ForReadScope{TDocument}" />.
     /// </summary>
     public static FilterDefinition<TDocument> InReadScope<TDocument>(
         this FilterDefinitionBuilder<TDocument> builder,
@@ -51,14 +51,35 @@ public static class MongoFilterExtensions
         TenantReadScope scope)
         where TDocument : ITenantOwned
     {
-        ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(resourceGroupField);
+
+        return builder.InReadScope(scope, resourceGroupField);
+    }
+
+    /// <summary>
+    ///     The one implementation of the read-scope decision. A document that belongs to several groups at once, such
+    ///     as a connection between resources of two groups, names each group field: it matches only when every one of
+    ///     <paramref name="resourceGroupFields" /> lies in the scope, so its lists, totals and locators hide it when any
+    ///     of its groups is hidden.
+    /// </summary>
+    public static FilterDefinition<TDocument> InReadScope<TDocument>(
+        this FilterDefinitionBuilder<TDocument> builder,
+        TenantReadScope scope,
+        params Expression<Func<TDocument, string>>[] resourceGroupFields)
+        where TDocument : ITenantOwned
+    {
+        ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(resourceGroupFields);
+        if (resourceGroupFields.Length == 0 || resourceGroupFields.Any(field => field is null))
+            throw new ArgumentException("At least one resource group field is required, and none may be null.",
+                nameof(resourceGroupFields));
 
         var tenant = builder.ForTenant(scope.TenantId);
         return scope.Groups is AllResourceGroups
             ? tenant
-            : builder.And(tenant, builder.InResourceGroups(resourceGroupField, scope.Groups));
+            : builder.And(
+                resourceGroupFields.Select(field => builder.InResourceGroups(field, scope.Groups)).Prepend(tenant));
     }
 
     /// <summary>

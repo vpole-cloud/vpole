@@ -120,8 +120,8 @@ public sealed class RetryResourceDeploymentTests(
         Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord(TestResourceType.Value, ResourceId, ResourceId, ResourceGroupId),
-                new AuditSubjectRecord("pole/resource-deployment", DeploymentId, TargetId, ResourceGroupId),
+                new AuditSubjectRecord(TestResourceType.Value, ResourceId, ResourceId, ResourceGroupId, null),
+                new AuditSubjectRecord("pole/resource-deployment", DeploymentId, TargetId, ResourceGroupId, null),
             ],
             record.Subjects);
         Assert.Equal(
@@ -155,7 +155,7 @@ public sealed class RetryResourceDeploymentTests(
         AssertRetrySuccess(result);
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
         Assert.Equal(
-            new AuditSubjectRecord(TestResourceType.Value, ResourceId, "orders-cache", ResourceGroupId),
+            new AuditSubjectRecord(TestResourceType.Value, ResourceId, "orders-cache", ResourceGroupId, null),
             record.Subjects[0]);
     }
 

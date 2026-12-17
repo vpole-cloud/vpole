@@ -7,9 +7,9 @@ using Pole.Features.SourceBuilds.Domain;
 namespace Pole.Features.SourceBuilds.Application.Auditing;
 
 /// <summary>
-///     Audit actions of source-build configurations and manual builds. A configuration belongs to the tenant,
-///     not a resource group, and is named by its technical name. The Dockerfile is recorded by field name
-///     only; build progress, recovery and promotion are not recorded.
+///     Audit actions of source-build configurations and manual builds. A configuration is recorded in the group it
+///     stored from its WebService, so its records follow the WebService's read scope, and is named by its technical
+///     name. The Dockerfile is recorded by field name only; build progress, recovery and promotion are not recorded.
 /// </summary>
 internal static class SourceBuildAudit
 {
@@ -68,6 +68,6 @@ internal static class SourceBuildAudit
         configuration.TenantId,
         actionId,
         actor,
-        [new AuditSubject(Namespace, configuration.Id, configuration.TechnicalName, null)],
+        [new AuditSubject(Namespace, configuration.Id, configuration.TechnicalName, configuration.ResourceGroupId)],
         changes);
 }

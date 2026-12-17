@@ -30,7 +30,10 @@ public static class SourceBuildApplicationRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddTenantPermissions(SourceBuildsPermissions.Set);
+        services.AddTenantPermissions(SourceBuildsPermissions.Set)
+            .AddResourceGroupLocator<SourceBuildConfiguration, SourceBuildConfigurationGroupLocator>(
+                SourceBuildConfigurationGroupLocator.NotFound)
+            .AddResourceGroupLocator<SourceBuildJob, SourceBuildJobGroupLocator>(SourceBuildJobGroupLocator.NotFound);
         services.AddScoped<DeclarativeSourceBuildConfigurationProvider>();
         services.AddScoped<IDeclarativeResourceProvider>(provider =>
             provider.GetRequiredService<DeclarativeSourceBuildConfigurationProvider>());

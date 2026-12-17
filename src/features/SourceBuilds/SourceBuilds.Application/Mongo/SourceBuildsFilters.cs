@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.SourceBuilds.Application.Execution;
 using Pole.Features.SourceBuilds.Application.Logs;
 using Pole.Features.SourceBuilds.Contracts;
@@ -14,6 +15,14 @@ internal static class SourceBuildConfigurationFilters
 {
     public static FilterDefinition<SourceBuildConfiguration> VisibleToTenant(string tenantId) =>
         Builders<SourceBuildConfiguration>.Filter.ForTenant(tenantId);
+
+    /// <summary>The configurations a caller may list: within the read scope's tenant and groups.</summary>
+    public static FilterDefinition<SourceBuildConfiguration> ForList(TenantReadScope scope) =>
+        Builders<SourceBuildConfiguration>.Filter.ForReadScope(scope);
+
+    /// <summary>A configuration the caller can see, by its stored group.</summary>
+    public static FilterDefinition<SourceBuildConfiguration> VisibleById(TenantReadScope scope, string id) =>
+        ForList(scope) & Builders<SourceBuildConfiguration>.Filter.Eq(item => item.Id, id);
 
     public static FilterDefinition<SourceBuildConfiguration> ById(string tenantId, string configurationId) =>
         Builders<SourceBuildConfiguration>.Filter.And(
@@ -102,9 +111,13 @@ internal static class SourceBuildJobFilters
     public static FilterDefinition<SourceBuildJob> ById(string tenantId, string buildJobId) =>
         Builders<SourceBuildJob>.Filter.And(Builders<SourceBuildJob>.Filter.ForTenant(tenantId), ById(buildJobId));
 
+    /// <summary>A job the caller can see, by its stored group, also after its WebService is deleted.</summary>
+    public static FilterDefinition<SourceBuildJob> VisibleById(TenantReadScope scope, string id) =>
+        Builders<SourceBuildJob>.Filter.ForReadScope(scope) & ById(id);
+
     public static FilterDefinition<SourceBuildJob> ForList(SourceBuildJobListQuery query)
     {
-        var filter = Builders<SourceBuildJob>.Filter.ForTenant(query.TenantId);
+        var filter = Builders<SourceBuildJob>.Filter.ForReadScope(query.Scope);
         if (!string.IsNullOrWhiteSpace(query.ConfigurationId))
             filter &= Builders<SourceBuildJob>.Filter.Eq(item => item.ConfigurationId, query.ConfigurationId);
         if (!string.IsNullOrWhiteSpace(query.WebServiceId))

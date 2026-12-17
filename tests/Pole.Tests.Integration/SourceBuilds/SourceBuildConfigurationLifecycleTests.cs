@@ -76,6 +76,7 @@ public sealed class SourceBuildConfigurationLifecycleTests(
         await Configurations.InsertOneAsync(configuration);
         var job = SourceBuildJobFactory.CreateManual(
             configuration.TenantId,
+            "resource-group",
             configuration.Id,
             configuration.SourceRepositoryId,
             configuration.WebServiceId,
@@ -244,6 +245,7 @@ public sealed class SourceBuildConfigurationLifecycleTests(
 
     private SourceBuildConfiguration Configuration() => SourceBuildConfigurationFactory.Create(
         Data.TenantId,
+        "resource-group",
         "application-build",
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),

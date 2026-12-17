@@ -340,8 +340,10 @@ public sealed class ResourceConnectionLifecycleTests(
         "reviewed-connection",
         ResourceTypeId.Create("pole/web-service"),
         ObjectId.GenerateNewId().ToString(),
+        "source-group",
         ResourceTypeId.Create("pole/redis"),
         ObjectId.GenerateNewId().ToString(),
+        "destination-group",
         "redis",
         [
             ConnectionTargetSnapshot.Create(

@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Frozen;
-
 namespace Pole.Features.Core.Multitenancy;
 
 public static class TenantHeaders
@@ -95,21 +93,6 @@ public static class OperationAccess
     }
 
     /// <summary>
-    ///     Feature assemblies whose resource-group-scoped operations do not declare a target yet. Their operations
-    ///     keep the tenant-level permission check. Entries are removed as #137 (remaining group-owned resources) and
-    ///     #139 (connections, builds, backups, domains and tenant-wide views) migrate them; the list only shrinks.
-    /// </summary>
-    public static IReadOnlySet<string> ResourceGroupTargetsPending { get; } = new[]
-    {
-        "Pole.Features.ResourceConnections.Application",
-        "Pole.Features.SourceBuilds.Application",
-    }.ToFrozenSet(StringComparer.Ordinal);
-
-    /// <summary>Whether an operation may require a resource-group permission without declaring its target.</summary>
-    public static bool IsResourceGroupTargetPending(Type operationType) =>
-        operationType.Assembly.GetName().Name is { } name && ResourceGroupTargetsPending.Contains(name);
-
-    /// <summary>
     ///     Null when the operation is valid; otherwise why its access declaration is invalid. Without a catalog the
     ///     permission checks are skipped; without locators, the check that a declared resource has one.
     /// </summary>
@@ -166,7 +149,7 @@ public static class OperationAccess
                 $"'{permission}' is tenant-scoped.";
 
         if (declarations.Count == 0)
-            return groupScoped && !IsResourceGroupTargetPending(operationType)
+            return groupScoped
                 ? $"Operation '{operationType.FullName}' requires resource-group permission '{permission}' but " +
                 $"declares no resource-group target."
                 : null;

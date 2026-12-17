@@ -24,7 +24,10 @@ public sealed record GetSourceBuildLogsRequest(
     [FromQuery] string WebServiceId,
     [FromTenantHeader] string TenantId,
     [FromQuery] long AfterSequence = 0
-) : IMediatorRequest<GetSourceBuildLogsOutcome>, ITenantOperation;
+) : IMediatorRequest<GetSourceBuildLogsOutcome>, ITenantResourceOperation<SourceBuildJob>
+{
+    string ITenantResourceOperation<SourceBuildJob>.ResourceId => BuildJobId;
+}
 
 public sealed record SourceBuildLogEntryDto(
     long Sequence,

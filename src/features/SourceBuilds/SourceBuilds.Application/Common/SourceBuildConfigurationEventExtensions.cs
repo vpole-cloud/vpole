@@ -10,7 +10,12 @@ namespace Pole.Features.SourceBuilds.Application.Common;
 internal static class SourceBuildConfigurationEventExtensions
 {
     public static SourceBuildConfigurationChangedEvent ToChangedEvent(this SourceBuildConfiguration configuration) =>
-        new(configuration.Id, configuration.WebServiceId, configuration.TechnicalName, configuration.Revision)
+        new(
+            configuration.Id,
+            configuration.WebServiceId,
+            configuration.TechnicalName,
+            configuration.Revision,
+            configuration.ResourceGroupId)
         {
             EventCore = EventCore.Create(configuration.TenantId),
         };

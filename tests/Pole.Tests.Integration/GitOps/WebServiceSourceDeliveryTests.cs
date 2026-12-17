@@ -81,6 +81,7 @@ public sealed class WebServiceSourceDeliveryTests(
         var now = DateTime.UtcNow;
         var job = SourceBuildJobFactory.CreateManual(
                 Data.TenantId,
+                "resource-group",
                 configuration.Id,
                 application.Id,
                 service.Id,

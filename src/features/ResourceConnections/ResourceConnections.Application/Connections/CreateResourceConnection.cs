@@ -129,14 +129,18 @@ internal sealed class MongoCreateResourceConnection(
 
         async Task<CreateResourceConnectionPersistenceOutcome> PersistAsync(ResolvedResourceConnectionTopology topology)
         {
+            // Both groups come from the registrations fenced above. They equal the groups the pipeline authorized through
+            // the owners' named locators, because a resource's group never changes, and the connection keeps them.
             var connection = ResourceConnectionFactory.Create(
                 request.Id,
                 command.TenantId,
                 command.Name,
                 command.SourceResourceType,
                 command.SourceResourceId,
+                GroupOf(command.SourceResourceType, command.SourceResourceId),
                 command.DestinationResourceType,
                 command.DestinationResourceId,
+                GroupOf(command.DestinationResourceType, command.DestinationResourceId),
                 command.EndpointId,
                 topology.Targets);
             try
@@ -155,7 +159,11 @@ internal sealed class MongoCreateResourceConnection(
                 session,
                 [
                     OutboxWrite.Create(
-                        new ResourceConnectionCreatedEvent(connection.Id, connection.Generation)
+                        new ResourceConnectionCreatedEvent(
+                            connection.Id,
+                            connection.Generation,
+                            connection.SourceResourceGroupId,
+                            connection.DestinationResourceGroupId)
                             { EventCore = EventCore.Create(command.TenantId) }),
                 ],
                 cancellationToken);
@@ -165,6 +173,11 @@ internal sealed class MongoCreateResourceConnection(
                 cancellationToken);
             return connection;
         }
+
+        // The fenced registration of a resource the request names; its group is the one authorized for the request.
+        string GroupOf(ResourceTypeId type, string id) => resources
+            .Single(resource => resource.ResourceTypeId.Value == type.Value && resource.ResourceId == id)
+            .ResourceGroupId;
     }
 }
 

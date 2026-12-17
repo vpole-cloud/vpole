@@ -24,7 +24,8 @@ internal static class SourceBuildJobEventExtensions
             FailedSourceBuild => "Failed",
             _ => throw new InvalidOperationException("Unsupported source build state."),
         },
-        job.UpdatedAtUtc)
+        job.UpdatedAtUtc,
+        job.ResourceGroupId)
     {
         EventCore = EventCore.Create(job.TenantId),
     };

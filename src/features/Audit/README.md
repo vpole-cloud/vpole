@@ -89,8 +89,10 @@ group; platform-generated zones are never recorded. A GitOps hostname binding re
 as the actor, once for each hostname its ingress write changes. Automatic work never records: runtime cell reconciliation and deletion progress,
 group finalization and placement fences.
 
-A connection record names its source and destination resources (once for a loopback) and then the
-connection, which belongs to no group, so it appears on both resource timelines. A connection
+A connection record names its source and destination resources (once for a loopback), each in the group
+the connection stored for it, and then the connection. The connection subject records the source's group
+and the destination's as an additional group, so it appears on both resource timelines while the
+connection itself is visible only to readers of both groups. A connection
 removed because its resource is deleted records nothing; nor does a repeated deletion request.
 Secret records never hold values, key names or key mappings: `version` is the only stored value (0
 for a declared secret whose values are not supplied yet), and a changed purpose, key names or key
@@ -288,7 +290,11 @@ resource. A resource in a group the caller cannot read returns the same empty pa
 one, and a subject recorded without a group (a tenant object such as a domain zone or a GitOps
 source) has a timeline only for readers of every group. Every returned record hides its other
 subjects in groups the caller cannot read: such a subject keeps its type, has no ID, name or group,
-and is marked `hidden`; subjects without a group stay. The tenant history is a tenant-wide view:
+and is marked `hidden`; subjects without a group stay. A subject of several groups (a connection) also
+stores its other groups in `AdditionalResourceGroupIds`: it is visible, and its own timeline readable,
+only when the caller reads every one of them; the timeline filter requires that no additional group lies
+outside the selection. A writer may name additional groups only for a subject that has a group, and
+platform records reject them. The tenant history is a tenant-wide view:
 `pole/audit.tenant.read` is Tenant-scoped, so only tenant-wide Admins and Owners read it, and it
 never hides a subject.
 

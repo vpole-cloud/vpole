@@ -20,7 +20,9 @@ caller; the platform administrator role grants only platform topics.
 Topics for group-owned resources use `RealtimeTopic.GroupScoped` with their resource-group read
 permission and, for per-resource subscriptions, the located resource type. Subscriptions to a
 hidden or missing resource are acknowledged uncovered; delivery requires the permission in the
-change's group, sends ungrouped changes only to readers of every group, and ends a subscription
+change's group and in each of its `AdditionalResourceGroupIds` (a resource of several groups, such as a
+connection, names its other groups there), sends ungrouped changes only to readers of every group, and
+ends a subscription
 whose resource became hidden with `SubscriptionRevoked` instead of the tenant-wide
 `AccessRevoked`. Publishers take the group from the committed event, never from a client. See
 [multitenancy](../../../docs/multitenancy.md#realtime-subscriptions-and-delivery).

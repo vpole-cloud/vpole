@@ -23,22 +23,22 @@ public sealed class ResourceConnectionRealtimeTests
             return Task.CompletedTask;
         });
         await consumer.HandleAsync(
-            new ResourceConnectionCreatedEvent("connection", 1)
+            new ResourceConnectionCreatedEvent("connection", 1, "source-group", "destination-group")
             {
                 EventCore = EventCore.Create("tenant"),
             });
         await consumer.HandleAsync(
-            new ResourceConnectionReconciliationRequestedEvent("connection", 2)
+            new ResourceConnectionReconciliationRequestedEvent("connection", 2, "source-group", "destination-group")
             {
                 EventCore = EventCore.Create("tenant"),
             });
         await consumer.HandleAsync(
-            new ResourceConnectionDeletionRequestedEvent("connection", 3)
+            new ResourceConnectionDeletionRequestedEvent("connection", 3, "source-group", "destination-group")
             {
                 EventCore = EventCore.Create("tenant"),
             });
         await consumer.HandleAsync(
-            new ResourceConnectionChangedEvent("connection", 8, 3)
+            new ResourceConnectionChangedEvent("connection", 8, 3, "source-group", "destination-group")
             {
                 EventCore = EventCore.Create("tenant"),
             });
@@ -49,10 +49,32 @@ public sealed class ResourceConnectionRealtimeTests
             {
                 Assert.Equal("tenant", notice.TenantId);
                 Assert.Equal("connection", notice.ResourceId);
+                // Every hint carries both stored groups: the source's as primary, the destination's as additional.
+                Assert.Equal("source-group", notice.ResourceGroupId);
+                Assert.Equal(["destination-group"], notice.AdditionalResourceGroupIds!);
             });
         Assert.Equal(
-            new RealtimeChange("resource-connections", "tenant", "connection", Revision: 8, Generation: 3),
-            notices[^1]);
+            new RealtimeChange("resource-connections", "tenant", "connection", "source-group", 8, 3),
+            notices[^1] with { AdditionalResourceGroupIds = null });
+    }
+
+    [Fact]
+    public async Task ConnectionWithinOneGroupNamesThatGroupOnce()
+    {
+        var notices = new List<RealtimeChange>();
+        var consumer = new NotifyResourceConnectionChangedConsumer((change, _) =>
+        {
+            notices.Add(change);
+            return Task.CompletedTask;
+        });
+
+        await consumer.HandleAsync(
+            new ResourceConnectionCreatedEvent("connection", 1, "group", "group")
+            {
+                EventCore = EventCore.Create("tenant"),
+            });
+
+        Assert.Equal(new RealtimeChange("resource-connections", "tenant", "connection", "group", Generation: 1), Assert.Single(notices));
     }
 
     [Fact]
@@ -60,7 +82,7 @@ public sealed class ResourceConnectionRealtimeTests
     {
         var services = new ServiceCollection().AddResourceConnectionsFeature();
         Assert.Equal(
-            RealtimeTopic.GroupScopedWithUngroupedChanges("resource-connections", ResourceConnectionsPermissions.Read),
+            RealtimeTopic.GroupScoped("resource-connections", ResourceConnectionsPermissions.Read),
             Assert.Single(services, item => item.ServiceType == typeof(RealtimeTopic)).ImplementationInstance);
     }
 }

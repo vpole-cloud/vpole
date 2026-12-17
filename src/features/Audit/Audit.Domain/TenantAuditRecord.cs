@@ -39,14 +39,19 @@ public sealed record TenantAuditRecord(
     AuditRequestContextRecord? RequestContext
 ) : ITenantOwned;
 
-/// <summary>A resource the record describes, with its name and group at the time of the change.</summary>
+/// <summary>
+///     A resource the record describes, with its name and group at the time of the change. A resource of several groups
+///     also stores its other groups in <see cref="AdditionalResourceGroupIds" />, which is absent for every other subject.
+/// </summary>
 /// <remarks>Without <see cref="BsonNoIdAttribute" /> the driver would store the nested ID as <c>_id</c>.</remarks>
 [BsonNoId]
 public sealed record AuditSubjectRecord(
     string Type,
     string Id,
     string Name,
-    string? ResourceGroupId
+    string? ResourceGroupId,
+    [property: BsonIgnoreIfNull]
+    ImmutableList<string>? AdditionalResourceGroupIds
 );
 
 /// <summary>

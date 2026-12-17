@@ -19,6 +19,7 @@ using Pole.Features.ResourceConnections.Application.Declarations;
 using Pole.Features.ResourceConnections.Application.Endpoints;
 using Pole.Features.ResourceConnections.Application.Jobs;
 using Pole.Features.ResourceConnections.Application.Kubernetes;
+using Pole.Features.ResourceConnections.Application.Realtime;
 using Pole.Features.ResourceConnections.Application.Reconciliation;
 using Pole.Features.ResourceConnections.Application.Recovery;
 using Pole.Features.ResourceConnections.Application.References;
@@ -32,13 +33,13 @@ public static class ResourceConnectionsFeature
 {
     public static IServiceCollection AddResourceConnectionsFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(ResourceConnectionsPermissions.Set);
-        // A connection joins two groups and carries no group yet: its hints reach only all-group readers, and only they
-        // are covered. #139 drops the flag once connections store their groups.
+        services.AddTenantPermissions(ResourceConnectionsPermissions.Set)
+            .AddMultiGroupResourceLocator<ResourceConnection, ResourceConnectionGroupLocator>(
+                ResourceConnectionGroupLocator.NotFound);
+        // A connection belongs to both its resources' groups: each hint carries both, and reaches only recipients who
+        // read both. Resource IDs only filter hints, like the list's source query.
         services.AddSingleton(
-            RealtimeTopic.GroupScopedWithUngroupedChanges(
-                "resource-connections",
-                ResourceConnectionsPermissions.Read));
+            RealtimeTopic.GroupScoped(ResourceConnectionRealtime.Topic, ResourceConnectionsPermissions.Read));
         services.AddSingleton(ResourceConnectionAudit.Actions);
         services.TryAddSingleton(provider => provider
             .GetRequiredService<IMongoDatabase>()

@@ -425,6 +425,7 @@ public sealed class WebServiceLifecycleTests(
         var current = await CreateService();
         var configuration = SourceBuildConfigurationFactory.Create(
             current.TenantId,
+            "resource-group",
             "reviewed-build",
             ObjectId.GenerateNewId().ToString(),
             current.Id,

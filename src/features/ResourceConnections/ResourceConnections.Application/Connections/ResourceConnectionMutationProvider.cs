@@ -115,7 +115,11 @@ internal sealed class MongoResourceConnectionMutationProvider(
 
         outbox.Add(
             OutboxWrite.Create(
-                new ResourceConnectionReconciliationRequestedEvent(current.Id, updated.Generation)
+                new ResourceConnectionReconciliationRequestedEvent(
+                    current.Id,
+                    updated.Generation,
+                    current.SourceResourceGroupId,
+                    current.DestinationResourceGroupId)
                 {
                     EventCore = EventCore.Create(current.TenantId),
                 }));
@@ -211,7 +215,11 @@ internal sealed class MongoResourceConnectionMutationProvider(
             cascaded++;
             outbox.Add(
                 OutboxWrite.Create(
-                    new ResourceConnectionDeletionRequestedEvent(current.Id, updated.Generation)
+                    new ResourceConnectionDeletionRequestedEvent(
+                        current.Id,
+                        updated.Generation,
+                        current.SourceResourceGroupId,
+                        current.DestinationResourceGroupId)
                     {
                         EventCore = EventCore.Create(request.TenantId),
                     }));

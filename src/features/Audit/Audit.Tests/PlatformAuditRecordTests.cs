@@ -40,9 +40,15 @@ public sealed class PlatformAuditRecordTests
         var request = AuditTestData.PlatformRequest(
             subjects: [new AuditSubject("pole/test-target", "target-1", "lab", "507f1f77bcf86cd799439013")]);
 
+        var additional = AuditTestData.PlatformRequest(
+            subjects: [new AuditSubject("pole/test-target", "target-1", "lab", null, ["507f1f77bcf86cd799439013"])]);
+
         var error = Assert.Throws<InvalidOperationException>(() => Create(request));
 
         Assert.Contains("has a subject in a resource group", error.Message);
+        Assert.Contains(
+            "has a subject in a resource group",
+            Assert.Throws<InvalidOperationException>(() => Create(additional)).Message);
     }
 
     [Fact]

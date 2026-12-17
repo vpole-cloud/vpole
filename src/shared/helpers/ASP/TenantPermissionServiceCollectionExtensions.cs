@@ -38,9 +38,7 @@ public static class TenantPermissionServiceCollectionExtensions
         {
             ArgumentNullException.ThrowIfNull(notFound);
             services.TryAddScoped<IResourceGroupLocator<TResource>, TLocator>();
-            if (!services.Any(descriptor => descriptor.ServiceType == typeof(ResourceGroupLocatorRegistration) &&
-                    descriptor.ImplementationInstance is ResourceGroupLocatorRegistration { } existing &&
-                    existing.ResourceType == typeof(TResource)))
+            if (services.ExistingLocator(typeof(TResource), multiGroup: false) is null)
                 services.AddSingleton(new ResourceGroupLocatorRegistration(
                     typeof(TResource),
                     notFound,
@@ -49,6 +47,51 @@ public static class TenantPermissionServiceCollectionExtensions
                         .LocateAsync(scope, resourceId, cancellationToken),
                     named));
             return services.AddTenantPermissionCatalog();
+        }
+
+        /// <summary>
+        ///     Registers how the Mediator finds the groups of a <typeparamref name="TResource" /> that belongs to several
+        ///     groups at once, and the feature's 404 for a missing one or one with a hidden group. An operation on it is
+        ///     authorized only when the caller holds the permission in every group. Register it with the permission set.
+        /// </summary>
+        public IServiceCollection AddMultiGroupResourceLocator<TResource, TLocator>(ResourceNotFoundProblem notFound)
+            where TResource : ITenantOwned
+            where TLocator : class, IMultiGroupResourceLocator<TResource>
+        {
+            ArgumentNullException.ThrowIfNull(notFound);
+            services.TryAddScoped<IMultiGroupResourceLocator<TResource>, TLocator>();
+            if (services.ExistingLocator(typeof(TResource), multiGroup: true) is null)
+                services.AddSingleton(new ResourceGroupLocatorRegistration(
+                    typeof(TResource),
+                    notFound,
+                    static async (provider, scope, resourceId, cancellationToken) => (await provider
+                            .GetRequiredService<IMultiGroupResourceLocator<TResource>>()
+                            .LocateAsync(scope, resourceId, cancellationToken)) is [var primary, ..]
+                        ? primary
+                        : null,
+                    LocateAll: static (provider, scope, resourceId, cancellationToken) => provider
+                        .GetRequiredService<IMultiGroupResourceLocator<TResource>>()
+                        .LocateAsync(scope, resourceId, cancellationToken)));
+            return services.AddTenantPermissionCatalog();
+        }
+
+        /// <summary>
+        ///     The locator already registered for <paramref name="resourceType" />, if any. Registering the same kind again
+        ///     is harmless; a resource registered with one group and with several groups is a configuration error, because
+        ///     the second registration would be ignored and the resource authorized in the wrong groups.
+        /// </summary>
+        private ResourceGroupLocatorRegistration? ExistingLocator(Type resourceType, bool multiGroup)
+        {
+            var existing = services
+                .Where(descriptor => descriptor.ServiceType == typeof(ResourceGroupLocatorRegistration))
+                .Select(descriptor => descriptor.ImplementationInstance)
+                .OfType<ResourceGroupLocatorRegistration>()
+                .FirstOrDefault(registration => registration.ResourceType == resourceType);
+            if (existing is not null && existing.LocateAll is not null != multiGroup)
+                throw new InvalidOperationException(
+                    $"{resourceType.Name} already has a {(multiGroup ? "single-group" : "multi-group")} resource-group " +
+                    "locator; a resource type registers exactly one kind of locator.");
+            return existing;
         }
 
         /// <summary>

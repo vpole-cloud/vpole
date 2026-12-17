@@ -68,8 +68,10 @@ const connection = {
   name: 'Orders network',
   sourceResourceType: 'pole/web-service',
   sourceResourceId: 'app',
+  sourceResourceGroupId: 'group',
   destinationResourceType: 'example/queue',
   destinationResourceId: 'destination',
+  destinationResourceGroupId: 'group',
   endpointId: 'orders',
   status: 'Failed',
   generation: 2,
@@ -253,13 +255,14 @@ async function render(
   tenant = 'alpha',
   active = true,
   live = false,
+  can: AppServices['tenant']['can'] = canFor(canWrite ? 'Owner' : 'Viewer'),
 ) {
   const content = (
     <AppContext.Provider
       value={
         {
           api: { baseUrl: 'http://localhost', token: 'bearer', tenantId: tenant },
-          tenant: { can: canFor(canWrite ? 'Owner' : 'Viewer') },
+          tenant: { can },
           navigation: { openResource: vi.fn(), resourceHref: () => '/owned-resource' },
         } as unknown as AppServices
       }
@@ -403,6 +406,18 @@ it('keeps a rejected draft across refresh and requires explicit review before ad
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(String(writes.at(-1)![1]?.body)).expectedRevision).toBe(8)
 })
+const deleteOnlyInGroup = (permission: { id: string }, context?: { resourceGroupId?: string }) =>
+  permission.id !== 'pole/resource-connections.delete' || context?.resourceGroupId === 'group'
+it('hides disconnecting a connection without the delete permission in its destination group', async () => {
+  connectionItems = [{ ...connection, destinationResourceGroupId: 'other-group' }]
+  await render(service, true, 'alpha', true, false, deleteOnlyInGroup)
+  expect(container.textContent).toContain('Orders network')
+  expect(button('Disconnect network access')).toBeUndefined()
+})
+it('offers disconnecting a connection with the delete permission in both of its groups', async () => {
+  await render(service, true, 'alpha', true, false, deleteOnlyInGroup)
+  expect(button('Disconnect network access')).toBeDefined()
+})
 it('viewer access cannot mutate or start configuration drafts', async () => {
   await render(service, false)
   expect(button('Create network access')).toBeUndefined()
@@ -462,6 +477,35 @@ it('keeps the selected Secret, binding and projections through a slow failed met
   expect(button('Detach application binding').disabled).toBe(true)
 })
 
+it('creates network access only with the write permission in the source and destination groups', async () => {
+  connectionItems = []
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    new URL(String(input)).pathname === '/api/v1/resource-groups'
+      ? Promise.resolve(
+          json({
+            items: [
+              { id: 'group', name: 'Applications' },
+              { id: 'other-group', name: 'Data' },
+            ],
+            totalCount: 2,
+          }),
+        )
+      : baseline(input, init),
+  )
+  const writeOnlyInGroup = (permission: { id: string }, context?: { resourceGroupId?: string }) =>
+    permission.id !== 'pole/resource-connections.write' || context?.resourceGroupId === 'group'
+  await render(service, true, 'alpha', true, false, writeOnlyInGroup)
+  await input(controls('Destination resource')[0], 'registration')
+  await input(controls('Connection endpoint')[0], 'orders')
+  await input(controls('Connection name')[0], 'Orders')
+  expect(button('Create network access').disabled).toBe(false)
+
+  await input(controls('Destination resource group')[0], 'other-group')
+  await input(controls('Destination resource')[0], 'registration')
+  await input(controls('Connection endpoint')[0], 'orders')
+  expect(button('Create network access').disabled).toBe(true)
+})
 it('retains endpoint choices but blocks network writes while discovery refresh is pending or failed', async () => {
   connectionItems = []
   await render()

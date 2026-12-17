@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Workloads;
@@ -18,8 +19,9 @@ public sealed record ResourceConnectionPage(
     long TotalCount
 );
 
+/// <summary>A page of the connections in <paramref name="scope" />, the read scope of the caller's list permission.</summary>
 public delegate Task<ResourceConnectionPage> LoadResourceConnectionsPage(
-    string tenantId,
+    TenantReadScope scope,
     int pageNumber,
     int pageSize,
     CancellationToken cancellationToken = default,
@@ -38,16 +40,15 @@ internal sealed class MongoResourceConnectionReads(
         .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<ResourceConnectionPage> LoadPageAsync(
-        string tenantId,
+        TenantReadScope scope,
         int pageNumber,
         int pageSize,
         CancellationToken cancellationToken = default,
         ResourceTypeId? sourceType = null,
         string? sourceId = null)
     {
-        var filter = sourceType is null
-            ? ResourceConnectionFilters.ByTenant(tenantId)
-            : ResourceConnectionFilters.BySource(tenantId, sourceType.Value, sourceId!);
+        // Items and totals share one filter, so every page agrees with the total.
+        var filter = ResourceConnectionFilters.ForList(scope, sourceType, sourceId);
         var count = await connections.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var items = await connections.Find(filter)
             .SortBy(item => item.Name)

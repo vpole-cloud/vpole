@@ -307,16 +307,15 @@ internal sealed class DeclarativeSourceBuildConfigurationProvider(
                 var actor = SourceBuildAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
                 if (current is null)
                 {
-                    var created = SourceBuildConfigurationFactory.Create(
+                    var created = new NewSourceBuildConfiguration(
+                        operation.ResourceId,
                         operation.Context.TenantId,
                         operation.Declaration.Address.Name,
                         references.Repository.Id,
                         references.Target.WebServiceId,
                         recipe,
                         new GitSourceBuildConfigurationOrigin(operation.Context.SourceId, operation.Context.RunId),
-                        new SourceBuildConfigurationFactory.CreateOptions(
-                            operation.ResourceId,
-                            timeProvider.GetUtcNow().UtcDateTime));
+                        timeProvider.GetUtcNow().UtcDateTime);
                     return await create.InsertAsync(
                         new CreateSourceBuildConfigurationCommand(created, references.Repository.Revision, actor),
                         session,

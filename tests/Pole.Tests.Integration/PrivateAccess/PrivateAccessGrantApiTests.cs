@@ -206,8 +206,8 @@ public sealed class PrivateAccessGrantApiTests(
         Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(
             [
-                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, grant.ResourceGroupId),
-                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", grant.ResourceGroupId),
+                new AuditSubjectRecord("pole/redis", grant.ResourceId, grant.ResourceId, grant.ResourceGroupId, null),
+                new AuditSubjectRecord("pole/private-access-grant", grant.Id, "redis", grant.ResourceGroupId, null),
             ],
             record.Subjects);
         Assert.Equal(
