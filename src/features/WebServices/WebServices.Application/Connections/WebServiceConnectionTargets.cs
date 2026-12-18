@@ -26,11 +26,10 @@ internal static class WebServiceConnectionTargets
         .Except(current.ConnectionEnvironmentReferences.Values)
         .Select(reference => reference.ConnectionId)
         .Distinct(StringComparer.Ordinal)
-        .Select(connectionId => ResourceTarget.Named(
+        .Select(connectionId => ResourceTarget.KnownNamed(
             ResourceConnectionResourceType.Id.Value,
             connectionId,
-            ResourceAccess.Read,
-            "Body.Spec.Config.ConnectionEnvironmentReferences"));
+            ResourceAccess.Read));
 }
 
 internal sealed class UpdateWebServiceTargets(

@@ -34,7 +34,7 @@ public sealed record CreateSourceBuildConfigurationRequest(
 
     string ITenantNamedResourceOperation.ResourceId => Body?.WebServiceId ?? "";
 
-    string ITenantNamedResourceOperation.ResourceTypeField => "webServiceId";
+    string? ITenantNamedResourceOperation.ResourceTypeField => null;
 }
 
 public sealed record CreateSourceBuildConfigurationBody(

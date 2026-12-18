@@ -280,7 +280,8 @@ permission there, after validation and the active-tenant checks, and handlers ne
   existing resource whose type the request names at runtime, such as the source of a new backup
   policy. It resolves through the named locators (see [multi-resource operations](#multi-resource-operations)):
   a hidden or missing resource is that type's own 404, an unregistered type is a 400 keyed by
-  `ResourceTypeField`.
+  `ResourceTypeField`. When the server fixes the type, such as a feature naming another feature's type
+  it cannot reference, `ResourceTypeField` is `null` and an unregistered type is a server error.
 - `ITenantResourceGroupTarget` with `ResourceGroupId`: a creation in a group, checked with
   `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
 - `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
@@ -357,9 +358,12 @@ also declares the others; the pipeline checks every one before the handler runs,
 handlers do no authorization:
 
 - `ITenantMultiResourceOperation.AdditionalTargets` lists targets from the request:
-  `ResourceTarget.Of<TResource>(id, permission)` for a typed resource, or `ResourceTarget.Named(type, id,
+  `ResourceTarget.Of<TResource>(id, permission)` for a typed resource, `ResourceTarget.Named(type, id,
 access | permission, field)` when the request names the type at runtime (a Secret binding's
-  `consumerType`). A named type resolves through the registry of named locators, keyed by the stable
+  `consumerType`; an unregistered name is a 400 keyed by `field`), or `ResourceTarget.KnownNamed(type,
+id, access | permission)` when the server chooses a named type: another feature's type from its
+  contracts, or a stored consumer type. An unregistered known type is a server error, never a 400 that
+  blames a request field. A named type resolves through the registry of named locators, keyed by the stable
   resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
   `pole/backup-destination`, `pole/secret`, `pole/resource-connection`); `ResourceAccess.Read`/`Write` maps
   to the read/write permission the type registers. Every resource type a feature declares registers a name, because the console offers any

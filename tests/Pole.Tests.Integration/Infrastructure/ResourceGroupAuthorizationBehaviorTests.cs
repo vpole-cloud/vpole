@@ -369,6 +369,24 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     }
 
     [Fact]
+    public async Task An_unregistered_target_type_the_server_chose_is_a_server_error()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RejectedAsync(new LinkKnownThing(Tenant, ThingInA, GadgetInA), TenantRole.Owner));
+
+        Assert.Contains(LinkKnownThing.UnregisteredType, error.Message);
+    }
+
+    [Fact]
+    public async Task An_unregistered_primary_type_the_server_chose_is_a_server_error()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RejectedAsync(new UseKnownGadget(Tenant, GadgetInA), TenantRole.Owner));
+
+        Assert.Contains(UseKnownGadget.UnregisteredType, error.Message);
+    }
+
+    [Fact]
     public async Task Stored_targets_are_resolved_after_the_primary_target_and_checked()
     {
         var access = new TestResourceGroupAccess();
@@ -761,6 +779,20 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
         public string ResourceTypeField => "Body.ResourceType";
     }
 
+    /// <summary>The server fixes the primary type, like a feature naming another feature's type it cannot reference.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record UseKnownGadget(
+        string TenantId,
+        string ResourceId
+    ) : IMediatorRequest<string>, ITenantNamedResourceOperation
+    {
+        public const string UnregisteredType = "test/unregistered-primary";
+
+        public string ResourceType => UnregisteredType;
+
+        public string? ResourceTypeField => null;
+    }
+
     [RequiresTenantPermission(Write)]
     private sealed record NamedAndCreate(
         string TenantId,
@@ -784,6 +816,21 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     {
         public IEnumerable<ResourceTarget> AdditionalTargets =>
             [ResourceTarget.Named(GadgetType, GadgetId, ResourceAccess.Write, "Body.GadgetType")];
+    }
+
+    /// <summary>The server fixes the second resource's type, like a connection a web service starts to use.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record LinkKnownThing(
+        string TenantId,
+        string Id,
+        string GadgetId
+    ) : IMediatorRequest<string>, ITenantResourceByIdOperation<TenantAuthorizationPipeline.Thing>,
+        ITenantMultiResourceOperation
+    {
+        public const string UnregisteredType = "test/unregistered-target";
+
+        public IEnumerable<ResourceTarget> AdditionalTargets =>
+            [ResourceTarget.KnownNamed(UnregisteredType, GadgetId, ResourceAccess.Write)];
     }
 
     [RequiresTenantPermission(Write)]
@@ -814,11 +861,10 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
                 ? throw new XunitException("The resolver must not run before the primary target passed.")
                 : Task.FromResult<IReadOnlyList<ResourceTarget>>(
                 [
-                    ResourceTarget.Named(
+                    ResourceTarget.KnownNamed(
                         TenantAuthorizationPipeline.GadgetLocator.TypeName,
                         operation.StoredGadgetId,
-                        ResourceAccess.Write,
-                        "bindingId"),
+                        ResourceAccess.Write),
                 ]);
     }
 }

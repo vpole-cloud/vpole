@@ -55,11 +55,7 @@ public sealed record CreateBackupDestinationRequest(
     /// <summary>The destination is granted the credential Secret's keys, which writes that Secret.</summary>
     IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
     [
-        ResourceTarget.Named(
-            SecretResourceType.Id.Value,
-            Body.CredentialSecretId,
-            ResourceAccess.Write,
-            $"{nameof(Body)}.{nameof(CreateBackupDestinationBody.CredentialSecretId)}"),
+        ResourceTarget.KnownNamed(SecretResourceType.Id.Value, Body.CredentialSecretId, ResourceAccess.Write),
     ];
 }
 

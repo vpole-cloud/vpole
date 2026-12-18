@@ -66,11 +66,7 @@ internal sealed class DetachSecretBindingTargets(
         return exists
             ?
             [
-                ResourceTarget.Named(
-                    consumer.ResourceType,
-                    consumer.ResourceId,
-                    ResourceAccess.Write,
-                    nameof(DetachSecretBindingRequest.BindingId)),
+                ResourceTarget.KnownNamed(consumer.ResourceType, consumer.ResourceId, ResourceAccess.Write),
             ]
             : [];
     }

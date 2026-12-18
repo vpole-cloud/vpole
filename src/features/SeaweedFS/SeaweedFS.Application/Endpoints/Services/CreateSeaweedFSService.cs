@@ -382,12 +382,7 @@ public sealed record CreateSeaweedFSServiceRequest(
         Body?.Spec?.ExistingPostgresId is { } postgresId
             ?
             [
-                ResourceTarget.Named(
-                    PostgresResourceType.Id.Value,
-                    postgresId,
-                    ResourceAccess.Write,
-                    $"{nameof(Body)}.{nameof(CreateSeaweedFSServiceRequestBody.Spec)}." +
-                    $"{nameof(SeaweedFSSpecDto.ExistingPostgresId)}"),
+                ResourceTarget.KnownNamed(PostgresResourceType.Id.Value, postgresId, ResourceAccess.Write),
             ]
             : [];
 }
