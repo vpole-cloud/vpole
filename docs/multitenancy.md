@@ -420,17 +420,17 @@ A refused request must not describe a resource the caller cannot read:
 
 #### How each read is scoped
 
-| Read | Scope |
-| --- | --- |
-| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope |
-| Resource connections | Both stored groups |
-| Search results | The group of each result, by its type's own read permission; the request itself needs a Tenant permission until #141 |
-| A resource's Activity timeline | The group stored with the record; a subject in a hidden group is redacted |
-| Realtime topics of group-owned resources | The group carried by each hint |
-| Private Access sessions and own grants | The group of the grant's resource |
-| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members | The whole tenant; a Tenant permission, so a group role never opens them |
-| Compute, storage and deployment-target catalogs offered to a tenant | The whole tenant today; any member with #141 |
-| Platform administration | Platform administrators only, without access to tenant data |
+| Read                                                                                                                                        | Scope                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope                                                        |
+| Resource connections                                                                                                                        | Both stored groups                                                                                                   |
+| Search results                                                                                                                              | The group of each result, by its type's own read permission; the request itself needs a Tenant permission until #141 |
+| A resource's Activity timeline                                                                                                              | The group stored with the record; a subject in a hidden group is redacted                                            |
+| Realtime topics of group-owned resources                                                                                                    | The group carried by each hint                                                                                       |
+| Private Access sessions and own grants                                                                                                      | The group of the grant's resource                                                                                    |
+| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members        | The whole tenant; a Tenant permission, so a group role never opens them                                              |
+| Compute, storage and deployment-target catalogs offered to a tenant                                                                         | The whole tenant today; any member with #141                                                                         |
+| Platform administration                                                                                                                     | Platform administrators only, without access to tenant data                                                          |
 
 #### Tenant-scoped operations and group-only members
 
