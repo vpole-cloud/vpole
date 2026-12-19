@@ -42,11 +42,14 @@ session interests and fences concurrent late subscriptions for the maximum sessi
 
 ## Resource-group scope
 
-Topics are classified as Platform, User, Tenant or ResourceGroup. A ResourceGroup topic names its
+Topics are classified as Platform, User, Tenant or ResourceGroup. A Tenant topic may name a Tenant-scoped
+read permission, such as domains; without one it serves every member. A ResourceGroup topic names its
 group-scoped read permission and, for per-resource subscriptions, a resource type whose locator is
 registered; `RealtimeTopicStartupValidation` fails startup otherwise. Subscribe and Heartbeat
 evaluate the caller's live membership with the HTTP permission catalog and resource-group resolver:
 
+- A subscription to a Tenant topic whose permission the caller lacks is acknowledged `covered:false`, and one
+  that loses it ends with `SubscriptionRevoked`.
 - A per-resource subscription whose resource is hidden or missing is acknowledged `covered:false`
   and registers no interest. Both cases look the same to the client.
 - A topic-wide subscription needs at least one group that grants the permission.

@@ -30,7 +30,8 @@ public enum RealtimeScope
 ///     subscriptions address one resource, the resource type whose group locator authorizes that resource:
 ///     <see cref="ResourceType" /> for a type the feature owns or <see cref="ResourceTypeName" /> for another feature's
 ///     named type. Without a resource type, a subscription's resource ID only filters hints, like the query parameter of
-///     the HTTP list it mirrors. Create group topics with <see cref="GroupScoped(string, string)" /> and its overloads.
+///     the HTTP list it mirrors. A <see cref="RealtimeScope.Tenant" /> topic may name a Tenant-scoped permission; see
+///     <see cref="TenantScoped" />. Create group topics with <see cref="GroupScoped(string, string)" /> and its overloads.
 /// </summary>
 public sealed record RealtimeTopic(
     string Name,

@@ -72,7 +72,9 @@ public sealed class RealtimeTopicRegistry
                 (topic.Scope == RealtimeScope.Tenant && !string.IsNullOrWhiteSpace(topic.ReadPermission))));
 }
 
-/// <summary>Prevents enabled realtime startup with a resource-group topic that multitenancy cannot authorize.</summary>
+/// <summary>
+///     Prevents enabled realtime startup with a topic whose permission or resource type multitenancy cannot authorize.
+/// </summary>
 public sealed class RealtimeTopicStartupValidation(
     IServiceProvider services
 ) : IHostedService

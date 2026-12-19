@@ -52,7 +52,7 @@ public sealed class RealtimeTopicArchitectureTests
 
     /// <summary>
     ///     Tenant topics that also members of selected groups only may subscribe to. Their hints refresh reads that
-    ///     every member has; another tenant topic names the Tenant-scoped permission of its reads.
+    ///     every member has; another tenant topic names the Tenant-scoped permission of its view.
     /// </summary>
     private static readonly string[] AnyMemberTopics =
         ["compute-eligibility", "deployment-target-eligibility", "search", "storage-eligibility"];

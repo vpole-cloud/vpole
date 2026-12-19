@@ -348,9 +348,10 @@ permission and, when clients subscribe per resource, the resource type (or stabl
 locator finds the group. Startup and `RealtimeTopicArchitectureTests` reject a group topic whose
 permission is not group-scoped or whose type has no locator, and every production topic must be
 classified there. Tenant topics remain for tenant-wide data. Members, domains and git are registered with
-`RealtimeTopic.TenantScoped`, naming the Tenant-scoped permission of their reads, so a member of selected
-groups only is not covered; search and eligibility name none and serve any member. `tenant-access` is a
-User topic and stays available after the final membership ends.
+`RealtimeTopic.TenantScoped`, naming the Tenant-scoped permission of their views, so a member of selected
+groups only is not covered. A read that such a member has, like a WebService's hostnames, polls instead.
+Search and eligibility name no permission and serve any member. `tenant-access` is a User topic and stays
+available after the final membership ends.
 
 The hub builds the caller's evaluator from the live membership with the same catalog and
 `IResourceGroupAccessResolver` as the HTTP pipeline. A subscription with a resource ID locates the

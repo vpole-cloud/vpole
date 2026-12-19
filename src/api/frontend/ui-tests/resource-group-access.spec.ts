@@ -49,6 +49,26 @@ for (const [view, title] of [
   })
 }
 
+test('hostnames refresh without the domain hints that need a tenant-wide role', async ({
+  page,
+  api,
+}) => {
+  const own = webService('svc-own', apps, { name: 'checkout' })
+  serviceWorkspace(api, apps, [own])
+  const hostnames = `/api/v1/web-services/${own.id}/deployments/${own.deployments[0].deploymentId}/hostnames`
+  const reads = () => api.requestsTo('GET', hostnames).length
+  await page.clock.install()
+
+  await page.goto(`/?view=web-services&resource=${own.id}&tenant=${alpha.id}&section=domains`)
+  await expect(page.getByRole('heading', { name: 'Domains and hostnames' })).toBeVisible()
+  await expect.poll(reads).toBeGreaterThan(0)
+  await page.clock.runFor(5000)
+  const before = reads()
+  await page.clock.runFor(20000)
+
+  await expect.poll(reads).toBeGreaterThan(before)
+})
+
 test('a Secret can be created only in the groups that allow it', async ({ page, api }) => {
   api.on('GET', '/api/v1/resource-groups', (request) => ({
     body: pageOf(request, [apps, billing]),

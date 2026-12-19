@@ -22,9 +22,10 @@ public enum RealtimeAccessDecision
     ScopeDenied,
 
     /// <summary>
-    ///     The membership remains, but this subscription is not authorized: the caller's role grants the topic's
-    ///     permission in no group, or the subscribed resource is missing or outside the caller's read scope. Only this
-    ///     subscription ends; missing and hidden resources are indistinguishable.
+    ///     The membership remains, but this subscription is not authorized: the caller lacks the tenant topic's
+    ///     permission, holds the group topic's permission in no group, or the subscribed resource is missing or
+    ///     outside the caller's read scope. Only this subscription ends; missing and hidden resources are
+    ///     indistinguishable.
     /// </summary>
     SubscriptionDenied,
 

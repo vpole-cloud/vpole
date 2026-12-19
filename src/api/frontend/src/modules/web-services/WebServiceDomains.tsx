@@ -224,7 +224,8 @@ function DeploymentDomains({
         api.tenantId,
         signal,
       ),
-    { active, realtime: domainInterests(api.tenantId) },
+    // Domain hints need a tenant-wide role, so a member of selected groups only polls.
+    { active, interval: 20000, realtime: domainInterests(api.tenantId) },
   )
   const mutation = useWebServiceMutation(scope, canWrite)
   const [zoneId, setZoneId] = useState('')
