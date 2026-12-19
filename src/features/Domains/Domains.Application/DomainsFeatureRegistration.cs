@@ -19,7 +19,7 @@ public static class DomainsFeatureRegistration
     {
         services.AddTenantPermissions(DomainsPermissions.Set);
         services.AddSingleton(DomainZoneAudit.Actions);
-        services.AddSingleton(new RealtimeTopic("domains", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.TenantScoped("domains", DomainsPermissions.Read));
         services.AddDomainPersistence();
         services.AddScoped<DeclarativeDomainZoneProvider>();
         services.AddScoped<DeclarativeHostnameBindingProvider>();

@@ -419,6 +419,20 @@ export const storageProfile = {
   revision: 1,
 }
 
+/** `storageProfile` as it is offered to a tenant. */
+export const availableStorageProfile = {
+  id: storageProfile.id,
+  technicalName: storageProfile.technicalName,
+  displayName: storageProfile.displayName,
+  description: storageProfile.description,
+  mediaType: storageProfile.mediaType,
+  performanceTier: storageProfile.performanceTier,
+  isDefault: storageProfile.isDefault,
+  allowedResourceTypes: storageProfile.allowedResourceTypes,
+  sizeLimits: storageProfile.sizeLimits,
+  revision: storageProfile.revision,
+}
+
 /** An isolation scope created in `group`; scope records appear on the group's timeline. */
 export const groupAuditRecord = (group: { id: string; name: string }) => ({
   id: `${group.id}-audit-1`,

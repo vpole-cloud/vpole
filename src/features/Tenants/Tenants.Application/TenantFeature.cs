@@ -49,7 +49,7 @@ public static class TenantFeature
         services.TryAddSingleton<InvitationLinks>();
         services.TryAddScoped<MongoLoadInvitation>();
         services.TryAddScoped<ManageInvitation>();
-        services.AddSingleton(new RealtimeTopic("tenant-members", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.TenantScoped("tenant-members", TenantsPermissions.MembersRead));
         services.TryAddScoped<StartInvitationOnboarding>();
         AddDefaultInvitationMail(services);
         services.TryAddScoped<DeliverTenantInvitation>();

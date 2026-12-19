@@ -7,7 +7,10 @@ namespace Pole.Features.Realtime.Contracts;
 
 public enum RealtimeScope
 {
-    /// <summary>Tenant-wide data that every current member may read, such as domains or Git connections.</summary>
+    /// <summary>
+    ///     Tenant-wide data. A topic whose data needs a tenant-wide role, such as domains, names its read permission;
+    ///     without one every current member may subscribe, such as to search or placement eligibility.
+    /// </summary>
     Tenant,
     Platform,
 
@@ -37,6 +40,10 @@ public sealed record RealtimeTopic(
     string? ResourceTypeName = null
 )
 {
+    /// <summary>A tenant-wide topic for callers who hold the Tenant-scoped read permission.</summary>
+    public static RealtimeTopic TenantScoped(string name, string readPermission) =>
+        new(name, RealtimeScope.Tenant, readPermission);
+
     /// <summary>A group topic whose resource IDs filter list hints; subscriptions need the permission in some group.</summary>
     public static RealtimeTopic GroupScoped(string name, string readPermission) =>
         new(name, RealtimeScope.ResourceGroup, readPermission);

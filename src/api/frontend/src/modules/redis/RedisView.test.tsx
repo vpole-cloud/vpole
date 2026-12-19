@@ -188,7 +188,6 @@ beforeEach(() => {
           id: 'disk',
           displayName: 'Standard disk',
           isDefault: true,
-          targetMappings: [{ deploymentTargetId: 'target', storageClassName: 'standard' }],
         },
       ])
     if (url.pathname.endsWith('/resource-deployments/operations'))

@@ -480,7 +480,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
             Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new CreateGroup(Tenant), null, access))
                 .Permission);
 
-        // The production resolver gives a membership without a tenant-wide role no group at all.
+        // The production resolver gives a membership without any role no group at all.
         var production = new MembershipResourceGroupAccessResolver();
         Assert.Equal(
             Read,

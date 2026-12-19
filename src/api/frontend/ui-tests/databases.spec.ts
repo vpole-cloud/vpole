@@ -20,7 +20,7 @@ import {
   resourceGroup,
   running,
   serviceWorkspace,
-  storageProfile,
+  availableStorageProfile,
 } from './support/resources'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
@@ -143,7 +143,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       [endpoint('postgresql', 5432)],
     )
     running(api, 'pole/redis', redis, group.id, [redis.placement], [endpoint('redis', 6379)])
-    api.json('GET', '/api/v1/storage-profiles', [storageProfile])
+    api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
     api.on('GET', '/api/v1/audit-records/resource', (request) => ({
       body: {
         items: [
@@ -196,7 +196,7 @@ test.describe('a PostgreSQL database that is still being created fits desktop an
       serviceWorkspace(api, group, [])
       api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [postgres]) }))
       api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
-      api.json('GET', '/api/v1/storage-profiles', [storageProfile])
+      api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
       running(api, 'pole/postgresql', postgres, group.id, [])
       api.json(
         'GET',
@@ -316,7 +316,7 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
         serviceWorkspace(api, group, [])
         api.json('GET', '/api/v1/redis-services', [redis])
         api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
-        api.json('GET', '/api/v1/storage-profiles', [storageProfile])
+        api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
         running(api, 'pole/redis', redis, group.id, [redis.placement])
         api.json(
           'GET',

@@ -54,6 +54,7 @@ public sealed class ResourceGroupRoleRemovalTests(
         Assert.True(Assert.Single(
             (await DbContext.Tenants.Find(item => item.Id == other.Id).SingleAsync()).Members).IsDefault);
         Assert.Equal(3, await DbContext.CountAllOutboxMessagesAsync(EventType));
+        Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync("pole.tenants/v1/membership-ended"));
 
         var change = new AuditChangeRecord(
             "resourceGroupRoles",

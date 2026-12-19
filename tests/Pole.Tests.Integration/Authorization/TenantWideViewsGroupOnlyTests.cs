@@ -47,7 +47,7 @@ public sealed class TenantWideViewsGroupOnlyTests(
     public async Task A_group_only_member_cannot_read_a_tenant_wide_view(string route, string permission)
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("group-only"));
-        groupAccess.GrantGroupOnly(Data.TenantId, new Dictionary<string, TenantRole> { [group.Id] = TenantRole.Owner });
+        groupAccess.GrantGroupOnly(Data.TenantId, new Dictionary<string, TenantRole> { [group.Id] = TenantRole.Admin });
 
         using (var refused = await Client.GetAsync(route))
         {

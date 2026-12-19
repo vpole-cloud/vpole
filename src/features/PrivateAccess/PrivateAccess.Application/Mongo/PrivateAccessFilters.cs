@@ -86,6 +86,14 @@ internal static class PrivateAccessFilters
         Builders<PrivateAccessGrant>.Filter
             .OfType<PrivateAccessGrantState, ActivePrivateAccessGrant>(item => item.State));
 
+    public static FilterDefinition<PrivateAccessGrant> OwnActiveGrantsIssuedUntil(
+        string tenantId,
+        string subjectUserId,
+        DateTime issuedUntilUtc,
+        DateTime nowUtc) => Builders<PrivateAccessGrant>.Filter.And(
+        OwnActiveGrants(tenantId, subjectUserId, nowUtc),
+        Builders<PrivateAccessGrant>.Filter.Lte(item => item.CreatedAtUtc, issuedUntilUtc));
+
     public static FilterDefinition<PrivateAccessGrant> OwnActiveResourceGrants(
         string tenantId,
         string subjectUserId,

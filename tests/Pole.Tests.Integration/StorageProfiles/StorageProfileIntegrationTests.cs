@@ -309,10 +309,13 @@ public sealed class StorageProfileIntegrationTests(
 
         var responseOutcome = await handler.HandleAsync(
             new GetAvailableStorageProfilesRequest("third-party/widget", SecondDeploymentTargetId, Data.TenantId));
-        var response = Assert.IsAssignableFrom<IReadOnlyCollection<StorageProfileDto>>(responseOutcome.Value);
+        var response = Assert.IsAssignableFrom<IReadOnlyCollection<AvailableStorageProfileDto>>(responseOutcome.Value);
 
         Assert.Equal([bothTargetsId], response.Select(profile => profile.Id).ToArray());
         Assert.Equal([SecondDeploymentTargetId], discovery.RequestedDeploymentTargetIds);
+        var offered = response.Single().ToJson();
+        Assert.DoesNotContain("second-fast", offered, StringComparison.Ordinal);
+        Assert.DoesNotContain(SecondDeploymentTargetId, offered, StringComparison.Ordinal);
     }
 
     [Fact]

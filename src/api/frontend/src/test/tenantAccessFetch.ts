@@ -33,7 +33,7 @@ export function withTenantAccess(
     const role = roles.get(tenantId)
     const override = overrides.get(tenantId)
     if (role !== undefined && override) return jsonResponse(override)
-    return role
+    return role !== undefined
       ? jsonResponse(accessFor(tenantId, role))
       : jsonResponse(
           { status: 403, code: 'tenant.authorization.membership-required', tenantId },

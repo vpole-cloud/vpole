@@ -32,7 +32,8 @@ public sealed record PrivateAccessGrant(
 {
     public bool IsActive(DateTime nowUtc) => State is ActivePrivateAccessGrant && ExpiresAtUtc > nowUtc;
 
-    public PrivateAccessGrant Revoke(string actorUserId, DateTime nowUtc) => State is RevokedPrivateAccessGrant
+    /// <summary>Ends the grant; <paramref name="actorUserId" /> is null when it ends with its subject's membership.</summary>
+    public PrivateAccessGrant Revoke(string? actorUserId, DateTime nowUtc) => State is RevokedPrivateAccessGrant
         ? this
         : this with
         {
@@ -51,7 +52,7 @@ public sealed record ActivePrivateAccessGrant : PrivateAccessGrantState;
 [BsonDiscriminator("Revoked")]
 public sealed record RevokedPrivateAccessGrant(
     DateTime RevokedAtUtc,
-    string RevokedByUserId
+    string? RevokedByUserId
 ) : PrivateAccessGrantState;
 
 public static class PrivateAccessGrantFactory

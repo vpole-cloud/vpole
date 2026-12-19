@@ -22,6 +22,7 @@ export type {
   StorageProfileTenantAccessMode,
   StorageProfileTenantAccess,
   StorageProfileSizeLimits,
+  AvailableStorageProfile,
   ResolvedStorageProfile,
   StorageProfile,
   StorageProfileInput,

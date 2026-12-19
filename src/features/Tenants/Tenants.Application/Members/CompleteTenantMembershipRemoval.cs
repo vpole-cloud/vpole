@@ -38,7 +38,10 @@ internal sealed class CompleteTenantMembershipRemoval(
                 cancellationToken: ct);
         await storeOutboxWrites(
             session,
-            [TenantAccessEventExtensions.MembershipChanged(removed.TenantId, removed.UserId)],
+            [
+                TenantAccessEventExtensions.MembershipChanged(removed.TenantId, removed.UserId),
+                TenantAccessEventExtensions.MembershipEnded(removed.TenantId, removed.UserId),
+            ],
             ct);
     }
 }

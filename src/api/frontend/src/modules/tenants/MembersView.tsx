@@ -17,6 +17,7 @@ import {
   Notice,
   StatusBadge,
 } from '../../ui/components'
+import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import {
   changeTenantInvitation,
   fetchTenantInvitations,
@@ -71,11 +72,13 @@ export function MembersView() {
   const canManageOwners = app.tenant.can(tenantMemberPermissions.ownersManage)
   // A permission change starts over, so no draft or confirmation outlives the authority it needed.
   return (
-    <MembersContent
-      key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}`}
-      canManageMembers={canManageMembers}
-      canManageOwners={canManageOwners}
-    />
+    <TenantAccessGate title="Members" permission={tenantMemberPermissions.membersRead}>
+      <MembersContent
+        key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}`}
+        canManageMembers={canManageMembers}
+        canManageOwners={canManageOwners}
+      />
+    </TenantAccessGate>
   )
 }
 /**

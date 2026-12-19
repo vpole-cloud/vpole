@@ -67,7 +67,7 @@ public sealed class RealtimeResourceGroupAccess(
 
 /// <summary>
 ///     Authorizes topic subscriptions and deliveries. Tenant and resource-group topics require current membership for
-///     every caller; resource-group topics also require the topic's read permission in the subscribed resource's group
+///     every caller, and a tenant topic with a read permission requires it; resource-group topics also require the topic's read permission in the subscribed resource's group
 ///     and in each delivered change's group. The platform administrator role grants only platform topics.
 /// </summary>
 public sealed class RealtimeAccess(
@@ -130,12 +130,16 @@ public sealed class RealtimeAccess(
                 new LoadTenantMemberRequest(request.TenantId!, principal.FindFirstValue(Claims.UserId)!),
                 cancellationToken: cancellationToken) is not TenantMemberSnapshot member)
             return (RealtimeAccessDecision.ScopeDenied, null, topic);
-        if (topic.Scope != RealtimeScope.ResourceGroup)
+        if (topic.ReadPermission is null)
             return (RealtimeAccessDecision.Granted, null, topic);
 
         // Platform administration grants nothing here: the roles come from the live membership only.
         var evaluator = resourceGroups.For(Context(tenantId.ToString(), member));
-        var scope = evaluator.ReadScopeFor(topic.ReadPermission!);
+        if (topic.Scope == RealtimeScope.Tenant)
+            return (evaluator.Has(topic.ReadPermission)
+                ? RealtimeAccessDecision.Granted
+                : RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
+        var scope = evaluator.ReadScopeFor(topic.ReadPermission);
         if (scope.IsEmpty)
             return (RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
         if (!topic.LocatesResources || request.ResourceId is null)

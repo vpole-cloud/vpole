@@ -23,6 +23,23 @@ public sealed record StorageProfileDto(
     long Revision
 );
 
+/// <summary>
+///     A profile offered to a tenant for one deployment target. It names neither the other tenants that may use the
+///     profile nor its storage classes.
+/// </summary>
+public sealed record AvailableStorageProfileDto(
+    string Id,
+    string TechnicalName,
+    string DisplayName,
+    string Description,
+    string MediaType,
+    string PerformanceTier,
+    bool IsDefault,
+    IReadOnlyCollection<string> AllowedResourceTypes,
+    StorageProfileSizeLimitsDto? SizeLimits,
+    long Revision
+);
+
 public sealed record StorageProfileTargetMappingDto(
     string DeploymentTargetId,
     string StorageClassName
@@ -54,6 +71,18 @@ public static class StorageProfileDtoExtensions
             .ToArray(),
         profile.AllowedResourceTypes.Order(StringComparer.Ordinal).ToImmutableArray(),
         profile.TenantAccess.ToDto(),
+        profile.SizeLimits?.ToDto(),
+        profile.Revision);
+
+    public static AvailableStorageProfileDto ToAvailableDto(this StorageProfile profile) => new(
+        profile.Id,
+        profile.TechnicalName,
+        profile.DisplayName,
+        profile.Description,
+        profile.MediaType.ToString(),
+        profile.PerformanceTier.ToString(),
+        profile.IsDefault,
+        profile.AllowedResourceTypes.Order(StringComparer.Ordinal).ToImmutableArray(),
         profile.SizeLimits?.ToDto(),
         profile.Revision);
 

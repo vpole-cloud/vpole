@@ -37,6 +37,7 @@ for (const [view, title] of [
   ['domains', 'Domains'],
   ['gitops', 'GitOps sources'],
   ['integrations', 'Integrations'],
+  ['members', 'Members'],
 ]) {
   test(`${title} explains that it covers the whole tenant`, async ({ page, api }) => {
     api.on('GET', '/api/v1/resource-groups', (request) => ({ body: pageOf(request, [apps]) }))

@@ -16,7 +16,9 @@ using Pole.Features.Audit.Contracts;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Events.Abstractions;
 using Pole.Features.PrivateAccess.Application;
+using Pole.Features.PrivateAccess.Application.Consumers;
 using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
@@ -27,6 +29,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Domain;
+using Pole.Features.Tenants.Events;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using PrivateAccessSessionCleaned = Pole.Features.PrivateAccess.Contracts.PrivateAccessSessionCleaned;
@@ -501,6 +504,43 @@ public sealed class GrantPersistenceTests(
         Assert.IsType<PrivateAccessSessionUnavailable>(
             (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
     }
+
+    /// <summary>The subject has joined again before the event arrives: only grants issued since then remain.</summary>
+    [Fact]
+    public async Task MembershipEnd_RevokesTheGrantsIssuedBeforeIt_Once()
+    {
+        var before = await CreateGrantAsync();
+        var ended = new TenantMembershipEndedEvent(
+            SubjectId,
+            EventCore.Create(TenantId) with { OccurredOn = before.CreatedAtUtc.AddMilliseconds(1) });
+        await Task.Delay(TimeSpan.FromMilliseconds(10));
+        var since = await CreateGrantAsync();
+        var consumer = new RevokeGrantsOnMembershipEndedConsumer(
+            provider.GetRequiredService<RevokeGrantsOfEndedMembership>());
+
+        await consumer.Handle(ended with { UserId = ActorId });
+        await consumer.Handle(ended with { EventCore = ended.EventCore with { TenantId = OtherTenantId } });
+        Assert.IsType<ActivePrivateAccessGrant>((await LoadGrantAsync(before.Id)).State);
+        await consumer.Handle(ended);
+        await consumer.Handle(ended);
+
+        var revoked = await LoadGrantAsync(before.Id);
+        Assert.Null(Assert.IsType<RevokedPrivateAccessGrant>(revoked.State).RevokedByUserId);
+        Assert.Equal(before.Revision + 1, revoked.Revision);
+        Assert.IsType<ActivePrivateAccessGrant>((await LoadGrantAsync(since.Id)).State);
+        Assert.IsNotType<PrivateAccessSessionIssued>(
+            (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, before.Id, SubjectId)).Value);
+        Assert.Equal(1, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.private-access/v1/grant-revoked"));
+        var record = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(TenantId, before.Id),
+            item => item.ActionId == "pole/private-access-grant.revoked");
+        Assert.Equal(new SystemAuditActorRecord("pole/membership-end"), record.Actor);
+    }
+
+    private Task<PrivateAccessGrant> LoadGrantAsync(string id) => Fixture.Database
+        .GetCollection<PrivateAccessGrant>("PrivateAccessGrants")
+        .Find(grant => grant.Id == id)
+        .SingleAsync();
 
     private Task SetSubjectRolesAsync(ImmutableList<TenantMemberGroupRole> roles)
     {

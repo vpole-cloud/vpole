@@ -50,6 +50,12 @@ export interface StorageProfile {
   sizeLimits?: StorageProfileSizeLimits | null
 }
 
+/** A profile offered to the active tenant for one deployment target. */
+export type AvailableStorageProfile = Omit<
+  StorageProfile,
+  'isEnabled' | 'targetMappings' | 'tenantAccess'
+>
+
 export interface StorageProfileInput {
   technicalName: string
   displayName: string

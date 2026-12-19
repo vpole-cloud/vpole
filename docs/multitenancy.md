@@ -79,7 +79,8 @@ Resource deletion and runtime or build log access use their own permissions with
 Private Access grants and deployment tokens remain separate, narrow credentials: they authorize only
 their own operations and are never roles. A grant does not depend on a role in its resource's group: a
 tenant-wide Admin or Owner may issue one to a member who cannot see the resource, and it opens only that
-connection and its own metadata. It ends on expiry, revocation or the end of the membership.
+connection and its own metadata. It ends on expiry, revocation or the end of the membership:
+`TenantMembershipEndedEvent` revokes the member's grants, so joining again does not bring them back.
 
 Every Mediator request declares exactly one access classification from
 `src/shared/Multitenancy/TenantOperations.cs`:
@@ -346,8 +347,10 @@ resources is registered with `RealtimeTopic.GroupScoped`, naming its `ResourceGr
 permission and, when clients subscribe per resource, the resource type (or stable named type) whose
 locator finds the group. Startup and `RealtimeTopicArchitectureTests` reject a group topic whose
 permission is not group-scoped or whose type has no locator, and every production topic must be
-classified there. Tenant topics remain for tenant-wide data (members, domains, git, search,
-eligibility); `tenant-access` is a User topic and stays available after the final membership ends.
+classified there. Tenant topics remain for tenant-wide data. Members, domains and git are registered with
+`RealtimeTopic.TenantScoped`, naming the Tenant-scoped permission of their reads, so a member of selected
+groups only is not covered; search and eligibility name none and serve any member. `tenant-access` is a
+User topic and stays available after the final membership ends.
 
 The hub builds the caller's evaluator from the live membership with the same catalog and
 `IResourceGroupAccessResolver` as the HTTP pipeline. A subscription with a resource ID locates the
@@ -612,7 +615,7 @@ Frontend tenant behavior:
   grants the permission: `tenant.can(permission, inAnyGroup)`. The form lists only the groups that grant
   it. Creating a resource group belongs to no group, so it is checked without a context and needs the
   permission in every group.
-- A view of the whole tenant (Domains, GitOps, Integrations) is wrapped in `TenantAccessGate` and hidden
+- A view of the whole tenant (Domains, GitOps, Integrations, Members) is wrapped in `TenantAccessGate` and hidden
   from navigation when the access read says the permission is missing. While access is still unknown
   (`tenant.accessUnknown`) nothing is denied and the view loads.
 

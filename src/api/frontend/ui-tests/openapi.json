@@ -5586,7 +5586,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/StorageProfileDto"
+                    "$ref": "#/components/schemas/AvailableStorageProfileDto"
                   }
                 }
               }
@@ -10310,6 +10310,65 @@
           },
           "networkPolicy": {
             "$ref": "#/components/schemas/DeploymentTargetNetworkPolicyDto"
+          }
+        }
+      },
+      "AvailableStorageProfileDto": {
+        "required": [
+          "id",
+          "technicalName",
+          "displayName",
+          "description",
+          "mediaType",
+          "performanceTier",
+          "isDefault",
+          "allowedResourceTypes",
+          "sizeLimits",
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "technicalName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "performanceTier": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "allowedResourceTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sizeLimits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StorageProfileSizeLimitsDto"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },

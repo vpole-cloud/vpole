@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Domain;
@@ -60,6 +61,39 @@ public sealed class ResourceGroupMembershipHttpTests(
         await SetRolesAsync(null, TenantRole.Viewer);
 
         await GetAsync(route, HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task An_admin_of_one_group_does_not_manage_the_tenants_members()
+    {
+        await SetRolesAsync(null, TenantRole.Admin);
+        var tenant = await Fixture.DbContext.Tenants.Find(item => item.Id == Data.TenantId).SingleAsync();
+        var members = $"/api/v1/tenants/{Data.TenantId}/members";
+        var own = $"{members}/{tenant.Members.Single().Id}";
+
+        foreach (var (method, route, body) in new (HttpMethod, string, object?)[]
+                 {
+                     (HttpMethod.Get, members, null),
+                     (HttpMethod.Put, own, new { role = "Owner" }),
+                     (HttpMethod.Delete, own, null),
+                     (HttpMethod.Get, $"/api/v1/tenants/{Data.TenantId}/invitations", null),
+                     (HttpMethod.Post, $"/api/v1/tenants/{Data.TenantId}/invitations",
+                         new { email = "new@example.test", role = "Admin" }),
+                     (HttpMethod.Delete, $"/api/v1/resource-groups/{assigned.Id}", null),
+                 })
+        {
+            using var request = new HttpRequestMessage(method, route);
+            if (body is not null)
+                request.Content = JsonContent.Create(body);
+            using var response = await Client.SendAsync(request);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.Forbidden,
+                $"{method} {route}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+
+        Assert.Equal(
+            tenant.ToJson(),
+            (await Fixture.DbContext.Tenants.Find(item => item.Id == Data.TenantId).SingleAsync()).ToJson());
     }
 
     [Fact]

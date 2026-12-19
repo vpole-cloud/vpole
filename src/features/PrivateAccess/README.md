@@ -15,7 +15,8 @@ creation transaction; it never changes. The group does not limit the subject: a 
 credential that an administrator issued, so its subject lists it, reads it and opens sessions without a
 role in that group. It opens only the endpoint and its own metadata (IDs, endpoint and dates), never the
 resource or the rest of the group. Losing a group role therefore keeps the grant; expiry, revocation and
-the end of the membership end it, and an open session closes at its next lease renewal. Another member's
+the end of the membership end it (`TenantMembershipEndedEvent` revokes the grants issued before it, so
+joining again does not bring them back), and an open session closes at its next lease renewal. Another member's
 grant is the same 404 as a missing one, also when issuing a session; the session audit records that
 attempt. Reading another member's grant needs `grants.manage`. `grants.manage` is
 Tenant-scoped: creating, revoking and listing every grant administers members' access in every group,

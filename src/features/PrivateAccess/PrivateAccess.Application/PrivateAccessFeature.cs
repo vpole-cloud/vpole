@@ -17,6 +17,7 @@ using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Domain;
+using Pole.ResultType;
 
 namespace Pole.Features.PrivateAccess.Application;
 
@@ -91,6 +92,13 @@ public static class PrivateAccessFeature
             provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         services.TryAddScoped<PersistPrivateAccessGrant>(provider => provider
             .GetRequiredService<MongoCreatePrivateAccessGrant>()
+            .InvokeAsync);
+        services.TryAddScoped<CompletePrivateAccessGrantRevocation>();
+        services.TryAddSingleton<RunMongoOutcomeTransaction<Unit>>(provider =>
+            provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
+        services.TryAddScoped<MongoRevokeGrantsOfEndedMembership>();
+        services.TryAddScoped<RevokeGrantsOfEndedMembership>(provider => provider
+            .GetRequiredService<MongoRevokeGrantsOfEndedMembership>()
             .InvokeAsync);
         services.TryAddScoped<MongoRevokePrivateAccessGrant>();
         services.TryAddScoped<RunMongoOutcomeTransaction<PersistRevokePrivateAccessGrantOutcome>>(provider =>
