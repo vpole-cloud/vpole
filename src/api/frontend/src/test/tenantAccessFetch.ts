@@ -5,14 +5,14 @@ import type { TenantAccess, TenantRole } from '../types'
 import { jsonResponse } from './http'
 import { accessFor } from './permissionCatalog'
 
-const roles = new Map<string, TenantRole>()
+const roles = new Map<string, TenantRole | null>()
 const overrides = new Map<string, TenantAccess>()
 
 /** Answers a tenant's access read with `access` instead of its role's, until cleared. */
 export const overrideTenantAccess = (tenantId: string, access?: TenantAccess) =>
   access ? overrides.set(tenantId, access) : overrides.delete(tenantId)
 /** Records the tenants and roles the API answers for. */
-export const rememberTenants = (tenants: readonly { id: string; role: TenantRole }[]) => {
+export const rememberTenants = (tenants: readonly { id: string; role: TenantRole | null }[]) => {
   roles.clear()
   for (const tenant of tenants) roles.set(tenant.id, tenant.role)
 }
@@ -32,7 +32,7 @@ export function withTenantAccess(
     const tenantId = decodeURIComponent(match[1])
     const role = roles.get(tenantId)
     const override = overrides.get(tenantId)
-    if (role && override) return jsonResponse(override)
+    if (role !== undefined && override) return jsonResponse(override)
     return role
       ? jsonResponse(accessFor(tenantId, role))
       : jsonResponse(

@@ -14,7 +14,13 @@ public static class ResourceGroupsPermissions
     /// <summary>Create or change resource groups and isolation scopes, and retry runtime cells.</summary>
     public const string Write = Namespace + ".write";
 
-    /// <summary>Delete a resource group or an isolation scope.</summary>
+    /// <summary>Delete an isolation scope of a resource group.</summary>
+    public const string DeleteIsolationScope = Namespace + ".isolation-scopes.delete";
+
+    /// <summary>
+    ///     Delete a resource group. Tenant-wide: it ends the roles assigned in the group, and the membership of
+    ///     everyone who holds no other role, so a role in the group does not grant it.
+    /// </summary>
     public const string Delete = Namespace + ".delete";
 
     public static TenantPermissionSet Set { get; } = new(
@@ -22,6 +28,7 @@ public static class ResourceGroupsPermissions
         [
             new TenantPermission(Read, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
             new TenantPermission(Write, TenantPermissionScope.ResourceGroup, TenantRole.Member),
-            new TenantPermission(Delete, TenantPermissionScope.ResourceGroup, TenantRole.Member),
+            new TenantPermission(DeleteIsolationScope, TenantPermissionScope.ResourceGroup, TenantRole.Member),
+            new TenantPermission(Delete, TenantPermissionScope.Tenant, TenantRole.Admin),
         ]);
 }

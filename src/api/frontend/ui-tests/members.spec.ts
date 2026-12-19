@@ -11,12 +11,18 @@ const members = `/api/v1/tenants/${alpha.id}/members`
 const invitations = `/api/v1/tenants/${alpha.id}/invitations`
 const view = '/?view=members'
 
-const member = (id: string, email: string, role: TenantRole) => ({
+const member = (
+  id: string,
+  email: string,
+  role: TenantRole | null,
+  resourceGroupRoles: { resourceGroupId: string; role: TenantRole }[] = [],
+) => ({
   id,
   tenantId: alpha.id,
   userId: `user-${id}`,
   email,
   role,
+  resourceGroupRoles,
   isDefault: true,
 })
 const adaOwner = member('m-ada', 'ada@example.com', 'Owner')
@@ -89,6 +95,21 @@ test('a member sees the roster read-only and no invitations', async ({ page, api
   await expect(page.getByRole('main').getByRole('combobox')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Invite member' })).toHaveCount(0)
   expect(api.requestsTo('GET', invitations)).toEqual([])
+})
+
+test('a member of selected groups only is listed without a tenant-wide role', async ({
+  page,
+  api,
+}) => {
+  const group = member('m-group', 'group@example.com', null, [
+    { resourceGroupId: 'group-a', role: 'Member' },
+  ])
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  api.json('GET', members, [adaOwner, group])
+
+  await page.goto(view)
+
+  await expect(page.getByTestId(`tenant-member-${group.id}`)).toContainText('Selected groups')
 })
 
 test('a platform administrator has only the controls of their tenant role', async ({

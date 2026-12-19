@@ -53,11 +53,11 @@ public sealed class SearchReadPermissionTests
         _ = new SearchSourceTypeRegistry(ProductionTypes, Catalog);
     }
 
-    /// <summary>Search itself is a tenant permission: the per-type scopes, not the operation, decide what is visible.</summary>
+    /// <summary>Any member may search: the per-type scopes, not the operation, decide what is visible.</summary>
     [Fact]
-    public void The_search_operation_is_a_tenant_operation_without_a_resource_group_target()
+    public void The_search_operation_belongs_to_any_member_without_a_resource_group_target()
     {
-        Assert.Equal(TenantPermissionScope.Tenant, Catalog.ScopeOf(SearchPermissions.Read));
+        Assert.Equal(TenantPermissionScope.AnyMember, Catalog.ScopeOf(SearchPermissions.Read));
         Assert.Equal([OperationAccessKind.Tenant], OperationAccess.Of(typeof(GetSearchRequest)));
         Assert.Empty(ResourceGroupDeclarations.Of(typeof(GetSearchRequest)));
     }

@@ -91,8 +91,8 @@ public sealed record TenantReadScope
 }
 
 /// <summary>
-///     Resolves what the caller's verified membership covers in resource groups. Until resource-group memberships
-///     exist (#141), a tenant membership covers every group with its tenant role.
+///     Resolves what the caller's verified membership covers in resource groups. A tenant-wide role covers every
+///     group, and a role in one group adds to it there.
 /// </summary>
 public interface IResourceGroupAccessResolver
 {
@@ -110,16 +110,26 @@ public interface IResourceGroupAccessResolver
 }
 
 /// <summary>
-///     Every group with the tenant-wide role. A membership without a tenant-wide role covers no group here; group-only
-///     memberships get their own resolver with #141.
+///     Access is additive. Each built-in role contains every lower one, so the higher of the tenant-wide role and the
+///     role assigned in a group is exactly the union of their permissions there.
 /// </summary>
-public sealed class TenantWideResourceGroupAccessResolver : IResourceGroupAccessResolver
+public sealed class MembershipResourceGroupAccessResolver : IResourceGroupAccessResolver
 {
-    public ResourceGroupSelection ReadableGroups(TenantContext context) =>
-        context.Role is null ? SelectedResourceGroups.None : AllResourceGroups.Instance;
+    public ResourceGroupSelection ReadableGroups(TenantContext context) => ReadableGroupsWhere(context, _ => true);
 
-    public TenantRole? RoleIn(TenantContext context, string resourceGroupId) => context.Role;
+    public TenantRole? RoleIn(TenantContext context, string resourceGroupId)
+    {
+        var assigned = context.ResourceGroupRoles.In(resourceGroupId);
+        return context.Role is not { } tenantWide ? assigned :
+            assigned is { } role && role > tenantWide ? role : tenantWide;
+    }
 
-    public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
-        context.Role is { } role && roleQualifies(role) ? AllResourceGroups.Instance : SelectedResourceGroups.None;
+    public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies)
+    {
+        if (context.Role is { } tenantWide && roleQualifies(tenantWide))
+            return AllResourceGroups.Instance;
+        return new SelectedResourceGroups(context.ResourceGroupRoles.ByGroup
+            .Where(entry => roleQualifies(entry.Value))
+            .Select(entry => entry.Key));
+    }
 }

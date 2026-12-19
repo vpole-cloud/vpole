@@ -92,7 +92,7 @@ This avoids the old row-level read pattern:
 
 ## Read Scope
 
-`GetSearchRequest` requires the tenant permission `pole/search.read`; it is a plain tenant operation without a
+`GetSearchRequest` requires `pole/search.read`, which any member has; it is a plain tenant operation without a
 resource-group target. What it returns is decided per type: every registered `SearchSourceType` names its owning
 feature's resource-group read permission, and the handler resolves `ReadScopeFor(permission)` for each type the
 search covers (the requested types, or every registered type). For each type:

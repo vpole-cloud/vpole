@@ -126,7 +126,7 @@ internal static class TenantAudit
         ?
         [
             AuditChange.WithValues(NameField, null, tenant.Name),
-            AuditChange.WithValues(TenantAccessAudit.RoleField, null, owner.Role.ToString()),
+            AuditChange.WithValues(TenantAccessAudit.RoleField, null, owner.Role?.ToString()),
         ]
         : [AuditChange.WithValues(NameField, null, tenant.Name)];
 

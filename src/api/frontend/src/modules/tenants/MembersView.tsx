@@ -36,13 +36,14 @@ function RoleActions({
   label,
   save,
 }: {
-  current: TenantRole
+  /** Null for a member without a tenant-wide role; saving one grants it. */
+  current: TenantRole | null
   canManageOwners: boolean
   disabled: boolean
   label: string
   save: (role: TenantRole) => void
 }) {
-  const [role, setRole] = useState(current)
+  const [role, setRole] = useState<TenantRole>(current ?? 'Viewer')
   return (
     <>
       <select
@@ -251,7 +252,7 @@ function MembersContent({
           rowTestId={(member) => `tenant-member-${member.id}`}
           columns={[
             { id: 'email', label: 'Email address', render: (member) => member.email },
-            { id: 'role', label: 'Role', render: (member) => member.role },
+            { id: 'role', label: 'Role', render: (member) => member.role ?? 'Selected groups' },
             {
               id: 'default',
               label: 'Default tenant',

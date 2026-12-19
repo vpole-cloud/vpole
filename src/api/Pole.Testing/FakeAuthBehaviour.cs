@@ -29,7 +29,7 @@ public class FakeAuthBehaviour<TRequest, TResponse>(
 
         if (request is ITenantOperation { TenantId: { Length: > 0 } tenantId } &&
             tenantContextAccessor.Current?.TenantId != tenantId)
-            tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner);
+            tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner, ResourceGroupRoles.None);
 
         return next();
     }

@@ -25,7 +25,7 @@ public class FakeAuthBehaviour<TRequest, TResponse>(
         if (request is ITenantOperation { TenantId: { Length: > 0 } tenantId })
         {
             if (tenantContextAccessor.Current is null)
-                tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner);
+                tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner, ResourceGroupRoles.None);
             else if (tenantContextAccessor.Current.TenantId != tenantId)
                 throw new InvalidOperationException(
                     $"Test setup error: {typeof(TRequest).Name} targets tenant '{tenantId}', but this scope's " +

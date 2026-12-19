@@ -22,8 +22,8 @@ export const permissionCatalog: readonly {
   { id: 'pole/backups.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/backups.restore', scope: 'ResourceGroup', defaultRole: 'Admin' },
   { id: 'pole/backups.write', scope: 'ResourceGroup', defaultRole: 'Member' },
-  { id: 'pole/compute-profiles.read', scope: 'Tenant', defaultRole: 'Viewer' },
-  { id: 'pole/deployment-targets.read', scope: 'Tenant', defaultRole: 'Viewer' },
+  { id: 'pole/compute-profiles.read', scope: 'AnyMember', defaultRole: 'Viewer' },
+  { id: 'pole/deployment-targets.read', scope: 'AnyMember', defaultRole: 'Viewer' },
   { id: 'pole/domains.delete', scope: 'Tenant', defaultRole: 'Member' },
   { id: 'pole/domains.read', scope: 'Tenant', defaultRole: 'Viewer' },
   { id: 'pole/domains.write', scope: 'Tenant', defaultRole: 'Member' },
@@ -41,8 +41,8 @@ export const permissionCatalog: readonly {
   { id: 'pole/postgres.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/postgres.write', scope: 'ResourceGroup', defaultRole: 'Member' },
   { id: 'pole/private-access.grants.manage', scope: 'Tenant', defaultRole: 'Admin' },
-  { id: 'pole/private-access.grants.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
-  { id: 'pole/private-access.sessions.create', scope: 'ResourceGroup', defaultRole: 'Viewer' },
+  { id: 'pole/private-access.grants.read', scope: 'AnyMember', defaultRole: 'Viewer' },
+  { id: 'pole/private-access.sessions.create', scope: 'AnyMember', defaultRole: 'Viewer' },
   { id: 'pole/quotas.read', scope: 'Tenant', defaultRole: 'Viewer' },
   { id: 'pole/redis.delete', scope: 'ResourceGroup', defaultRole: 'Member' },
   { id: 'pole/redis.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
@@ -53,10 +53,15 @@ export const permissionCatalog: readonly {
   { id: 'pole/resource-deployments.logs.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/resource-deployments.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/resource-deployments.write', scope: 'ResourceGroup', defaultRole: 'Member' },
-  { id: 'pole/resource-groups.delete', scope: 'ResourceGroup', defaultRole: 'Member' },
+  { id: 'pole/resource-groups.delete', scope: 'Tenant', defaultRole: 'Admin' },
+  {
+    id: 'pole/resource-groups.isolation-scopes.delete',
+    scope: 'ResourceGroup',
+    defaultRole: 'Member',
+  },
   { id: 'pole/resource-groups.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/resource-groups.write', scope: 'ResourceGroup', defaultRole: 'Member' },
-  { id: 'pole/search.read', scope: 'Tenant', defaultRole: 'Viewer' },
+  { id: 'pole/search.read', scope: 'AnyMember', defaultRole: 'Viewer' },
   { id: 'pole/seaweedfs.credentials.read', scope: 'ResourceGroup', defaultRole: 'Admin' },
   { id: 'pole/seaweedfs.credentials.rotate', scope: 'ResourceGroup', defaultRole: 'Admin' },
   { id: 'pole/seaweedfs.delete', scope: 'ResourceGroup', defaultRole: 'Member' },
@@ -70,7 +75,7 @@ export const permissionCatalog: readonly {
   { id: 'pole/source-builds.logs.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/source-builds.read', scope: 'ResourceGroup', defaultRole: 'Viewer' },
   { id: 'pole/source-builds.write', scope: 'ResourceGroup', defaultRole: 'Member' },
-  { id: 'pole/storage-profiles.read', scope: 'Tenant', defaultRole: 'Viewer' },
+  { id: 'pole/storage-profiles.read', scope: 'AnyMember', defaultRole: 'Viewer' },
   { id: 'pole/tenants.members.manage', scope: 'Tenant', defaultRole: 'Admin' },
   { id: 'pole/tenants.members.read', scope: 'Tenant', defaultRole: 'Viewer' },
   { id: 'pole/tenants.owners.manage', scope: 'Tenant', defaultRole: 'Owner' },
@@ -86,34 +91,33 @@ export const permissionCatalog: readonly {
 
 const rank: Record<TenantRole, number> = { Viewer: 0, Member: 1, Admin: 2, Owner: 3 }
 
-/** The effective access the API returns for a built-in role, until resource-group roles exist. */
-export function accessFor(tenantId: string, role: TenantRole): TenantAccess {
-  const granted = permissionCatalog.filter((item) => rank[role] >= rank[item.defaultRole])
-  const ids = (scope: Permission['scope']) =>
+/** The effective access the API returns for a tenant-wide role without roles in single groups. */
+export function accessFor(tenantId: string, role: TenantRole | null): TenantAccess {
+  const granted = permissionCatalog.filter(
+    (item) => item.scope === 'AnyMember' || (role !== null && rank[role] >= rank[item.defaultRole]),
+  )
+  const ids = (grouped: boolean) =>
     granted
-      .filter((item) => item.scope === scope)
+      .filter((item) => (item.scope === 'ResourceGroup') === grouped)
       .map((item) => item.id)
       .sort()
   return {
     tenantId,
     role,
-    tenant: ids('Tenant'),
-    resourceGroups: { all: ids('ResourceGroup'), groups: {} },
+    tenant: ids(false),
+    resourceGroups: { all: ids(true), groups: {} },
   }
 }
 
-/**
- * The effective access of a member with roles only in named groups. The role name is a placeholder
- * until the API returns members without a tenant role (#141); it authorizes nothing.
- */
+/** The effective access of a member with roles only in named groups. */
 export function groupAccessFor(
   tenantId: string,
   roles: Readonly<Record<string, TenantRole>>,
 ): TenantAccess {
   return {
     tenantId,
-    role: 'Viewer',
-    tenant: [],
+    role: null,
+    tenant: accessFor(tenantId, null).tenant,
     resourceGroups: {
       all: [],
       groups: Object.fromEntries(

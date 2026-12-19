@@ -43,6 +43,7 @@ public sealed class GrantPersistenceTests(
     private const string ResourceId = "66a000000000000000000003";
     private const string DeploymentId = "66a000000000000000000004";
     private const string GroupId = "66a000000000000000000005";
+    private const string OtherGroupId = "66a000000000000000000006";
     private const string ActorId = "actor";
     private const string SubjectId = "subject";
     private static readonly ResourceTypeId ResourceType = ResourceTypeId.Create("pole/redis");
@@ -98,6 +99,7 @@ public sealed class GrantPersistenceTests(
                     DateTime.UtcNow,
                     DateTime.UtcNow));
         });
+        services.AddSingleton<LoadRegisteredResource>((_, _) => Task.FromResult<RegisteredResource?>(null));
         services.AddSingleton<LoadExactResourceDeploymentAccessPlacement>((
             request, session,
             _) =>
@@ -456,6 +458,62 @@ public sealed class GrantPersistenceTests(
         targetAttested = false;
         Assert.IsType<PrivateAccessDeploymentUnavailable>(
             (await provider.GetRequiredService<RenewPrivateAccessSession>()(second.SessionId)).Value);
+    }
+
+    /// <summary>
+    ///     A grant is its own credential: the subject needs a membership, not a role in the resource's group. Losing a
+    ///     group role keeps the session; losing the membership or the grant ends it at the next renewal.
+    /// </summary>
+    [Theory]
+    [InlineData("membership")]
+    [InlineData("grant")]
+    public async Task Session_NeedsMembershipAndGrant_ButNoRoleInTheResourceGroup(string ended)
+    {
+        await SetSubjectRolesAsync([
+            new TenantMemberGroupRole(GroupId, TenantRole.Viewer),
+            new TenantMemberGroupRole(OtherGroupId, TenantRole.Viewer),
+        ]);
+        var grant = await CreateGrantAsync();
+        await SetSubjectRolesAsync([new TenantMemberGroupRole(OtherGroupId, TenantRole.Viewer)]);
+
+        var issued = Assert.IsType<PrivateAccessSessionIssued>(
+            (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, grant.Id, SubjectId)).Value);
+        Assert.IsType<PrivateAccessLeaseSnapshot>(
+            (await provider.GetRequiredService<RedeemPrivateAccessSession>()(issued.Ticket)).Value);
+        Assert.IsType<PrivateAccessLeaseSnapshot>(
+            (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
+        Assert.IsType<PrivateAccessSessionStarted>(
+            (await provider.GetRequiredService<MarkPrivateAccessSessionStarted>()(issued.SessionId)).Value);
+
+        if (ended == "membership")
+            await Fixture.DbContext.Tenants.UpdateOneAsync(
+                tenant => tenant.Id == TenantId,
+                Builders<Tenant>.Update.PullFilter(tenant => tenant.Members, member => member.UserId == SubjectId));
+        else
+            await provider.GetRequiredService<RevokePrivateAccessGrant>()(
+                TenantId,
+                grant.Id,
+                ActorId,
+                new AuditUserActor(ActorId, "actor@example.com"));
+
+        Assert.IsNotType<PrivateAccessLeaseSnapshot>(
+            (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
+        Assert.IsType<PrivateAccessSessionUnavailable>(
+            (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
+    }
+
+    private Task SetSubjectRolesAsync(ImmutableList<TenantMemberGroupRole> roles)
+    {
+        var subject = TenantFactory.CreateMember(TenantId, SubjectId, "subject@example.com", TenantRole.Viewer) with
+        {
+            Role = null,
+            ResourceGroupRoles = roles,
+        };
+        return Fixture.DbContext.Tenants.UpdateOneAsync(
+            tenant => tenant.Id == TenantId,
+            Builders<Tenant>.Update.Set(
+                tenant => tenant.Members,
+                [TenantFactory.CreateMember(TenantId, ActorId, "actor@example.com", TenantRole.Admin), subject]));
     }
 
     [Fact]

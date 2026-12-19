@@ -98,7 +98,7 @@ internal sealed class MongoAcceptTenantInvitation(
                     return context.Abort(new InvitationIdentityConflict());
 
                 var member = tenant.Members.FirstOrDefault(item => item.UserId == request.Subject);
-                var addsMember = member is null;
+                var changesRole = member is null;
                 TenantRole? replacedRole = null;
                 if (member is null)
                 {
@@ -131,6 +131,7 @@ internal sealed class MongoAcceptTenantInvitation(
                             Builders<Tenant>.Update.Inc(item => item.ReferenceFence, 1)),
                         new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
                         ct);
+                    changesRole = true;
                     replacedRole = member.Role;
                     member = promoted?.Members.FirstOrDefault(item => item.Id == member.Id) ??
                         throw new InvalidOperationException(
@@ -169,7 +170,7 @@ internal sealed class MongoAcceptTenantInvitation(
                     TenantAccessAudit.InvitationAcceptedRecord(
                         invitation,
                         member,
-                        addsMember,
+                        changesRole,
                         replacedRole,
                         new AuditUserActor(request.Subject, email)),
                     context.Session,

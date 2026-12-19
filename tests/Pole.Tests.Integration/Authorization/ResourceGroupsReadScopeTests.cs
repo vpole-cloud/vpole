@@ -127,6 +127,22 @@ public sealed class ResourceGroupsReadScopeTests(
         await SendAsync(HttpMethod.Post, Route, body, HttpStatusCode.Created);
     }
 
+    /// <summary>Deleting a group ends other members' roles, so no role in the group grants it.</summary>
+    [Fact]
+    public async Task Deleting_a_group_requires_a_tenant_wide_role()
+    {
+        groupAccess.GrantGroupOnly(
+            Data.TenantId,
+            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Admin });
+        var before = await StoredStateAsync(visibleA.Id);
+
+        var refused = await SendAsync(HttpMethod.Delete, $"{Route}/{visibleA.Id}", null, HttpStatusCode.Forbidden);
+
+        Assert.Contains(PermissionRequired, refused);
+        Assert.Contains(ResourceGroupsPermissions.Delete, refused);
+        Assert.Equal(before, await StoredStateAsync(visibleA.Id));
+    }
+
     private static IEnumerable<string> ReadRoutes(string groupId) =>
     [
         $"{Route}/{groupId}",
@@ -142,11 +158,10 @@ public sealed class ResourceGroupsReadScopeTests(
     [
         (HttpMethod.Put, $"{Route}/{groupId}", new { description = "changed", tags = new[] { "changed" } },
             ResourceGroupsPermissions.Write),
-        (HttpMethod.Delete, $"{Route}/{groupId}", null, ResourceGroupsPermissions.Delete),
         (HttpMethod.Post, $"{Route}/{groupId}/isolation-scopes", new { name = "added" },
             ResourceGroupsPermissions.Write),
         (HttpMethod.Delete, $"{Route}/{groupId}/isolation-scopes/{ObjectId.GenerateNewId()}", null,
-            ResourceGroupsPermissions.Delete),
+            ResourceGroupsPermissions.DeleteIsolationScope),
         (HttpMethod.Post, $"{Route}/{groupId}/runtime-cells/{ObjectId.GenerateNewId()}/retry", null,
             ResourceGroupsPermissions.Write),
     ];

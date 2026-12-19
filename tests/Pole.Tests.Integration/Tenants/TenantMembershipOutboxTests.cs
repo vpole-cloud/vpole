@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Application;
@@ -28,6 +29,7 @@ public sealed class TenantMembershipOutboxTests(
 ) : IsolatedMediatorIntegrationTestBase(fixture, IntegrationSchemaProfile.Identity)
 {
     private const string EventType = "pole.tenants/v1/membership-changed";
+    private const string GroupId = "66b000000000000000000001";
 
     [Fact]
     public async Task CreatingATenantWithManyMembersRecordsTheTenantAndItsOwner()
@@ -140,10 +142,13 @@ public sealed class TenantMembershipOutboxTests(
     [InlineData("create")]
     [InlineData("update")]
     [InlineData("remove")]
+    [InlineData("end-group-roles")]
     public async Task OutboxFailureRollsBackEveryMembershipMutation(string operation)
     {
         var tenant = CreateTenant();
         var member = TenantFactory.CreateMember(tenant.Id, "new-subject", "private@example.test", TenantRole.Member);
+        if (operation == "end-group-roles")
+            member = member with { Role = null, ResourceGroupRoles = [new TenantMemberGroupRole(GroupId, TenantRole.Viewer)] };
         if (operation != "create")
         {
             tenant = tenant with
@@ -190,6 +195,8 @@ public sealed class TenantMembershipOutboxTests(
                 await scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>()(
                     new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("owner-subject"), TestAuditActors.User));
             },
+            "end-group-roles" => () => scope.ServiceProvider.GetRequiredService<RemoveResourceGroupRoles>()(
+                new RemoveResourceGroupRolesRequest(tenant.Id, GroupId, "deleted group")),
             _ => throw new ArgumentException(nameof(operation)),
         };
         await Assert.ThrowsAsync<InvalidOperationException>(mutate);
@@ -197,7 +204,7 @@ public sealed class TenantMembershipOutboxTests(
         if (before is null)
             Assert.Null(after);
         else
-            Assert.Equal(before.Members.ToArray(), after!.Members.ToArray());
+            Assert.Equal(before.ToJson(), after!.ToJson());
         Assert.Equal(0, await DbContext.CountAllOutboxMessagesAsync(EventType));
     }
 

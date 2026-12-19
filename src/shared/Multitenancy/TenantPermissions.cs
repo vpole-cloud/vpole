@@ -10,12 +10,21 @@ namespace Pole.Features.Core.Multitenancy;
 
 /// <summary>
 ///     Where a permission can be granted. Operations that require a resource-group permission declare their
-///     target (see <see cref="ResourceGroupDeclarations" />); every role is still assigned tenant-wide until #141.
+///     target (see <see cref="ResourceGroupDeclarations" />).
 /// </summary>
 public enum TenantPermissionScope
 {
+    /// <summary>Granted by the tenant-wide role only.</summary>
     Tenant,
+
+    /// <summary>Granted by the tenant-wide role in every group, or by a role in one group there.</summary>
     ResourceGroup,
+
+    /// <summary>
+    ///     Granted by any membership, also one of selected resource groups only. For platform catalogs every member
+    ///     needs, and for operations that answer only from the caller's own subject or read scope.
+    /// </summary>
+    AnyMember,
 }
 
 /// <summary>
@@ -38,10 +47,11 @@ public sealed record TenantPermissionSet(
 )
 {
     /// <summary>
-    ///     For an owner's transactional fences that re-check a live role. Gives the same answer as the catalog.
+    ///     For an owner's transactional fences that re-check a live tenant-wide role. Gives the same answer as the
+    ///     catalog; a membership without a tenant-wide role is granted nothing.
     /// </summary>
-    public bool Grants(TenantRole role, string permissionId) =>
-        Permissions.Any(permission => permission.Id == permissionId && permission.IsGrantedTo(role));
+    public bool Grants(TenantRole? role, string permissionId) =>
+        role is { } held && Permissions.Any(permission => permission.Id == permissionId && permission.IsGrantedTo(held));
 }
 
 /// <summary>Declares the permission a tenant operation requires in its active tenant.</summary>
@@ -96,6 +106,8 @@ public sealed partial class TenantPermissionCatalog
                     errors.Add($"Permission '{permission.Id}' has an unknown scope.");
                 if (!Enum.IsDefined(permission.DefaultRole))
                     errors.Add($"Permission '{permission.Id}' has an unknown default role.");
+                else if (permission is { Scope: TenantPermissionScope.AnyMember, DefaultRole: not TenantRole.Viewer })
+                    errors.Add($"Permission '{permission.Id}' belongs to any member, so its default role must be Viewer.");
 
                 if (!declared.TryAdd(permission.Id, permission))
                     errors.Add($"Permission '{permission.Id}' is declared more than once.");
@@ -150,8 +162,9 @@ public interface ITenantPermissionEvaluator
     TenantReadScope ReadScope { get; }
 
     /// <summary>
-    ///     Whether the caller's tenant-wide role grants the permission. False without a resolved active tenant,
-    ///     without a tenant-wide role (a membership of selected groups only) and for an undeclared permission.
+    ///     Whether the caller's tenant-wide role grants the permission; any membership grants one declared with
+    ///     <see cref="TenantPermissionScope.AnyMember" />. False without a resolved active tenant, for another
+    ///     permission without a tenant-wide role, and for an undeclared permission.
     /// </summary>
     bool Has(string permissionId);
 
@@ -183,8 +196,9 @@ public sealed class TenantPermissionEvaluator(
         ? TenantReadScope.Of(context.TenantId, resourceGroups.ReadableGroups(context))
         : throw new InvalidOperationException("A read scope requires a resolved active tenant.");
 
-    public bool Has(string permissionId) =>
-        tenantContextAccessor.Current is { Role: { } role } && catalog.Grants(role, permissionId);
+    public bool Has(string permissionId) => tenantContextAccessor.Current is { } context &&
+        (catalog.ScopeOf(permissionId) == TenantPermissionScope.AnyMember ||
+            (context.Role is { } role && catalog.Grants(role, permissionId)));
 
     public bool Has(string permissionId, string resourceGroupId) =>
         !string.IsNullOrWhiteSpace(resourceGroupId) &&

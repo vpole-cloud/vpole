@@ -165,7 +165,7 @@ public sealed class TenantAuthorizationBehaviorTests
 
     private static readonly Claim AdminClaim = new(Claims.Roles, Roles.Admin);
 
-    private static TenantContext Context(TenantRole role) => new("tenant-1", "Tenant 1", role);
+    private static TenantContext Context(TenantRole role) => new("tenant-1", "Tenant 1", role, ResourceGroupRoles.None);
 
     private static async Task AssertAllowed<TRequest>(
         TRequest request,

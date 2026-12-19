@@ -120,7 +120,7 @@ Tenant access is recorded with `Administrators` visibility:
 
 | Namespace                   | Actions                                               | Values stored                   |
 | --------------------------- | ----------------------------------------------------- | ------------------------------- |
-| `pole/tenant-member`        | `role-changed`, `removed`                             | `role`                          |
+| `pole/tenant-member`        | `role-changed`, `removed`                             | `role`, `resourceGroupRoles`    |
 | `pole/tenant-invitation`    | `created`, `updated`, `resent`, `revoked`, `accepted` | `role`                          |
 | `pole/private-access-grant` | `created`, `revoked`                                  | `user`, `endpoint`, `expiresAt` |
 

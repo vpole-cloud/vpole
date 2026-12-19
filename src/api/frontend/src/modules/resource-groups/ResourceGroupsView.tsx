@@ -14,7 +14,6 @@ import { TabPanel, Tabs } from '../../ui/Tabs'
 import type { ResourceGroup } from '../../types'
 import { GroupResourceView, NewGroupView } from './GroupResourceView'
 import { groupSections, type GroupWorkspace } from './workspaceState'
-import { inAnyGroup } from '../../shell/permissions'
 import { resourceGroupPermissions } from './permissions'
 
 const workspaceId = 'resource-groups-workspace'
@@ -59,7 +58,7 @@ export function ResourceGroupsView() {
   const origin = useProviderInvalidation(api)
   // Creating a group, like any permission without a resource group, needs it in every group.
   const canCreate = tenant.can(resourceGroupPermissions.write)
-  const canDelete = tenant.can(resourceGroupPermissions.delete, inAnyGroup)
+  const canDelete = tenant.can(resourceGroupPermissions.delete)
   const inventory = useResourceGroupInventory(
     api,
     route.pageNumber,

@@ -94,21 +94,23 @@ mutation APIs are intentionally not exposed.
 
 Isolation scopes and runtime cells belong to their group and share its permissions. Reads require
 `pole/resource-groups.read` (Viewer). Creating or changing groups and isolation scopes and retrying
-runtime cells require `pole/resource-groups.write`; deleting a group or an isolation scope requires
-`pole/resource-groups.delete` (both Member).
+runtime cells require `pole/resource-groups.write`, and deleting an isolation scope requires
+`pole/resource-groups.isolation-scopes.delete` (both Member). Deleting a group requires the Tenant-scoped
+`pole/resource-groups.delete` (Admin): it ends every role assigned in the group, so a role in the group
+does not grant it.
 
 These permissions follow the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope),
 with a group as its own group:
 
 - The list declares `ITenantReadScopedOperation`; `ResourceGroupPageQuery` takes `ReadScopeFor(request)`,
   so items, `totalCount` and the resource counts (loaded only for the page's groups) cover visible groups.
-- Reads, updates and deletes of a group declare `ITenantResourceByIdOperation<ResourceGroup>`; every route
+- Reads and updates of a group declare `ITenantResourceByIdOperation<ResourceGroup>`; every route
   under `/{resourceGroupId}` (isolation scopes, runtime cells, registered resources) declares
   `ITenantResourceOperation<ResourceGroup>` on that group. `ResourceGroupLocator` answers 404
   `resource-groups.not-found` outside the scope, and a missing permission in the group is 403.
 - Creating a group declares `ITenantAllResourceGroupsOperation`: it needs `pole/resource-groups.write` in
   every group of the tenant (a tenant-wide role), because the new group is outside every existing one.
-  Group roles alone, even Owner in each group, get 403.
+  Group roles alone, even Admin in each group, get 403.
 - Isolation scopes, runtime cells and registrations never change group. Reconciliation, planning and
   deletion paths stay tenant-scoped.
 

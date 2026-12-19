@@ -33,8 +33,8 @@ replacement that moves it.
 
 The pages use `UX_Postgres_Tenant_Name`. No group index was added: measured with 20 tenants of 1,000
 clusters in 20 groups, an all-groups page reads 40 keys and 20 documents and its count is a covered count
-scan. A selected scope reads the tenant's 1,000 index entries and documents for its count. Selected scopes
-exist only in tests until resource-group memberships (#141); a `TenantId`/`ResourceGroupId`/`Name` index
+scan. A selected scope reads the tenant's 1,000 index entries and documents for its count. Members of
+selected resource groups use such a scope; a `TenantId`/`ResourceGroupId`/`Name` index
 would reduce that count to the selected groups' keys. `PostgresReadScopeContractTests` applies the shared
 API contract.
 

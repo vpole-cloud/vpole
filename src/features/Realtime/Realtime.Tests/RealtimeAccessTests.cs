@@ -57,7 +57,7 @@ public sealed class RealtimeAccessTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == Alpha && request.UserId == "viewer"
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
@@ -97,7 +97,7 @@ public sealed class RealtimeAccessTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == Alpha && request.UserId == "admin-member"
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
@@ -144,7 +144,7 @@ public sealed class RealtimeAccessTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == Alpha
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);

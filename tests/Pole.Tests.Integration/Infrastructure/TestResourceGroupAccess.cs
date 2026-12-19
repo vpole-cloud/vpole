@@ -10,28 +10,27 @@ using Pole.Features.Core.Multitenancy;
 namespace Pole.Tests.Integration.Infrastructure;
 
 /// <summary>
-///     Test-only membership coverage, which production memberships cannot express until #141: a tenant can be
+///     Replaces stored group roles so a test can limit what a membership covers without writing one: a tenant can be
 ///     limited to selected resource groups, each with its own role, and a caller can be a member of selected groups
-///     only, without a tenant-wide role. Unselected tenants keep the production behaviour of every group with the
-///     tenant role.
+///     only. Unselected tenants keep the production behaviour. Use a stored membership to test the production model.
 /// </summary>
 public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
 {
     private readonly ConcurrentDictionary<string, ImmutableDictionary<string, TenantRole?>> selections =
         new(StringComparer.Ordinal);
 
+    private readonly MembershipResourceGroupAccessResolver production = new();
+
     private readonly ConcurrentDictionary<string, bool> groupOnly = new(StringComparer.Ordinal);
 
     public ResourceGroupSelection ReadableGroups(TenantContext context) =>
         selections.TryGetValue(context.TenantId, out var groups)
             ? new SelectedResourceGroups(groups.Keys)
-            : context.Role is null
-                ? SelectedResourceGroups.None
-                : AllResourceGroups.Instance;
+            : production.ReadableGroups(context);
 
     public TenantRole? RoleIn(TenantContext context, string resourceGroupId) =>
         !selections.TryGetValue(context.TenantId, out var groups)
-            ? context.Role
+            ? production.RoleIn(context, resourceGroupId)
             : groups.TryGetValue(resourceGroupId, out var role)
                 ? role ?? context.Role
                 : null;
@@ -41,9 +40,7 @@ public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
             ? new SelectedResourceGroups(groups
                 .Where(group => (group.Value ?? context.Role) is { } role && roleQualifies(role))
                 .Select(group => group.Key))
-            : context.Role is { } tenantRole && roleQualifies(tenantRole)
-                ? AllResourceGroups.Instance
-                : SelectedResourceGroups.None;
+            : production.ReadableGroupsWhere(context, roleQualifies);
 
     /// <summary>Covers exactly these groups with the tenant role.</summary>
     public void Select(string tenantId, params string[] resourceGroupIds)
@@ -66,7 +63,7 @@ public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
     }
 
     /// <summary>
-    ///     A member of these groups only, each with its own role, and without a tenant-wide role (#141): the resolved
+    ///     A member of these groups only, each with its own role, and without a tenant-wide role: the resolved
     ///     <see cref="TenantContext.Role" /> is null, so every Tenant-scoped permission is refused.
     /// </summary>
     public void GrantGroupOnly(string tenantId, IReadOnlyDictionary<string, TenantRole> roles)

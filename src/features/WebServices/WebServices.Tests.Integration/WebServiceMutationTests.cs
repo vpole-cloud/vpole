@@ -317,7 +317,7 @@ public sealed class WebServiceMutationTests(
         _scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
             otherTenantId,
             "Other tenant",
-            TenantRole.Member);
+            TenantRole.Member, ResourceGroupRoles.None);
         var history = await Mediator.Send(
             new GetWebServiceReleasesRequest
             {

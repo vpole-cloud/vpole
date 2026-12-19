@@ -8,7 +8,9 @@ export interface TenantMember {
   tenantId: string
   userId: string
   email: string
-  role: TenantRole
+  /** The tenant-wide role, or null for a member of `resourceGroupRoles` only. */
+  role: TenantRole | null
+  resourceGroupRoles: { resourceGroupId: string; role: TenantRole }[]
   isDefault: boolean
 }
 export interface TenantInvitation {

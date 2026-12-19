@@ -54,13 +54,13 @@ public sealed class TenantAccessHttpTests(
             Assert.Equal(all.Length, all.Distinct(StringComparer.Ordinal).Count());
 
             var evaluator = new TenantPermissionEvaluator(
-                new TenantContextAccessor { Current = new TenantContext(Data.TenantId, "tenant", role) },
+                new TenantContextAccessor { Current = new TenantContext(Data.TenantId, "tenant", role, ResourceGroupRoles.None) },
                 catalog,
-                new TenantWideResourceGroupAccessResolver());
+                new MembershipResourceGroupAccessResolver());
             foreach (var permission in catalog.Permissions)
             {
-                var listed = permission.Scope == TenantPermissionScope.Tenant ? tenant : all;
-                var other = permission.Scope == TenantPermissionScope.Tenant ? all : tenant;
+                var listed = permission.Scope == TenantPermissionScope.ResourceGroup ? all : tenant;
+                var other = permission.Scope == TenantPermissionScope.ResourceGroup ? tenant : all;
                 Assert.True(
                     listed.Contains(permission.Id) == evaluator.Has(permission.Id),
                     $"{role}: {permission.Id} is listed {listed.Contains(permission.Id)} but evaluated {evaluator.Has(permission.Id)}.");

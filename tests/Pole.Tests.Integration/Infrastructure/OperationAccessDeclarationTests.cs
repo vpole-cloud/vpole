@@ -171,7 +171,7 @@ public sealed class OperationAccessDeclarationTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
             api.MapGet("/cs", ([AsParameters] TenantScopedTargetRequest request) => request.TenantId)));
 
-        Assert.Contains($"permission '{ReadPermission}' is tenant-scoped", error.Message);
+        Assert.Contains($"permission '{ReadPermission}' is not resource-group-scoped", error.Message);
     }
 
     [Fact]

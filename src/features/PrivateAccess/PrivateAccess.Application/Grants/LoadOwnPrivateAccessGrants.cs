@@ -2,22 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
-using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Application.Mongo;
 using Pole.Features.PrivateAccess.Domain;
 
 namespace Pole.Features.PrivateAccess.Application.Grants;
 
-/// <summary>The subject's active grants in <paramref name="scope" />, the tenant and groups the caller may read.</summary>
+/// <summary>The subject's active grants in the tenant.</summary>
 public delegate Task<IReadOnlyList<PrivateAccessGrant>> LoadOwnPrivateAccessGrants(
-    TenantReadScope scope,
+    string tenantId,
     string subjectUserId,
     DateTime nowUtc,
     CancellationToken cancellationToken = default);
 
-/// <summary>The subject's active grants for one resource, empty when the resource lies outside <paramref name="scope" />.</summary>
+/// <summary>The subject's active grants for one resource.</summary>
 public delegate Task<IReadOnlyList<PrivateAccessGrant>> LoadOwnPrivateAccessResourceGrants(
-    TenantReadScope scope,
+    string tenantId,
     string subjectUserId,
     string resourceType,
     string resourceId,
@@ -38,17 +37,17 @@ internal sealed class MongoLoadOwnPrivateAccessGrants(
 )
 {
     public async Task<IReadOnlyList<PrivateAccessGrant>> InvokeAsync(
-        TenantReadScope scope,
+        string tenantId,
         string subjectUserId,
         DateTime nowUtc,
         CancellationToken cancellationToken = default)
     {
-        var filter = PrivateAccessFilters.OwnActiveGrants(scope, subjectUserId, nowUtc);
+        var filter = PrivateAccessFilters.OwnActiveGrants(tenantId, subjectUserId, nowUtc);
         return await grants.Find(filter).SortByDescending(item => item.CreatedAtUtc).ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<PrivateAccessGrant>> LoadResourceAsync(
-        TenantReadScope scope,
+        string tenantId,
         string subjectUserId,
         string resourceType,
         string resourceId,
@@ -56,7 +55,7 @@ internal sealed class MongoLoadOwnPrivateAccessGrants(
         CancellationToken cancellationToken = default)
     {
         var filter = PrivateAccessFilters.OwnActiveResourceGrants(
-            scope,
+            tenantId,
             subjectUserId,
             resourceType,
             resourceId,

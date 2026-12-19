@@ -8,18 +8,19 @@ export type TenantRole = 'Owner' | 'Admin' | 'Member' | 'Viewer'
 export interface Tenant {
   id: string
   name: string
-  role: TenantRole
+  /** The tenant-wide role, or null for a member of selected resource groups only. */
+  role: TenantRole | null
   isDefault: boolean
 }
 
 /**
  * The caller's effective permissions in one tenant, from `GET /api/v1/tenants/{tenantId}/access`.
- * `tenant` holds Tenant-scoped permission IDs; `resourceGroups.all` holds ResourceGroup-scoped IDs
+ * `tenant` holds the permission IDs checked without a group; `resourceGroups.all` holds ResourceGroup-scoped IDs
  * granted in every group and `resourceGroups.groups` those granted in one group.
  */
 export interface TenantAccess {
   tenantId: string
-  role: TenantRole
+  role: TenantRole | null
   tenant: string[]
   resourceGroups: { all: string[]; groups: Record<string, string[]> }
 }

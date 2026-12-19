@@ -345,7 +345,7 @@ public sealed class RealtimeResourceGroupTests
 
     private sealed record FakeResource;
 
-    /// <summary>Limits a role to selected groups, as group memberships (#141) will; other roles see every group.</summary>
+    /// <summary>Limits a role to selected groups without storing group roles; other roles see every group.</summary>
     private sealed class GroupAccess : IResourceGroupAccessResolver
     {
         private readonly Dictionary<TenantRole, string[]> limits = [];
@@ -428,7 +428,7 @@ public sealed class RealtimeResourceGroupTests
                     scenario.OnMemberLoad?.Invoke(++scenario.MemberLoads);
                     return Task.FromResult<LoadTenantMemberOutcome>(
                         request.TenantId == Tenant && scenario.Members.TryGetValue(request.UserId, out var role)
-                            ? new TenantMemberSnapshot(request.TenantId, request.UserId, role)
+                            ? new TenantMemberSnapshot(request.TenantId, request.UserId, role, TestMembership.NoGroupRoles)
                             : new TenantMemberMissing(request.TenantId, request.UserId));
                 },
                 scenario.Registry,

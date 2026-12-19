@@ -18880,7 +18880,14 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
           },
           "tenant": {
             "type": "array",
@@ -18904,7 +18911,14 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
           },
           "isDefault": {
             "type": "boolean"
@@ -18915,7 +18929,15 @@
         "enum": ["Pending", "Revoked", "Accepted"]
       },
       "TenantMemberDto": {
-        "required": ["id", "tenantId", "userId", "email", "role", "isDefault"],
+        "required": [
+          "id",
+          "tenantId",
+          "userId",
+          "email",
+          "role",
+          "resourceGroupRoles",
+          "isDefault"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -18931,10 +18953,35 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMemberGroupRoleDto"
+            }
           },
           "isDefault": {
             "type": "boolean"
+          }
+        }
+      },
+      "TenantMemberGroupRoleDto": {
+        "required": ["resourceGroupId", "role"],
+        "type": "object",
+        "properties": {
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TenantRole"
           }
         }
       },

@@ -102,7 +102,7 @@ public sealed partial class ConsolePermissionCatalogTests
     private static partial Regex LiteralPermission();
 
     [GeneratedRegex(
-        @"\{\s*id:\s*'(?<id>[^']+)',\s*scope:\s*'(?<scope>Tenant|ResourceGroup)',\s*defaultRole:\s*'(?<role>\w+)',?\s*\}")]
+        @"\{\s*id:\s*'(?<id>[^']+)',\s*scope:\s*'(?<scope>Tenant|ResourceGroup|AnyMember)',\s*defaultRole:\s*'(?<role>\w+)',?\s*\}")]
     private static partial Regex CatalogEntry();
 
     [GeneratedRegex(@"\{\s*id:\s*'")]

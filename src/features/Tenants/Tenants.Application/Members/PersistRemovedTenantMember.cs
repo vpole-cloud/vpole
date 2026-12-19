@@ -4,11 +4,8 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
-using Pole.Features.Outbox.Contracts;
-using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
-using Pole.Features.Users.Contracts;
 
 namespace Pole.Features.Tenants.Application.Members;
 
@@ -36,10 +33,9 @@ public delegate Task<PersistRemovedTenantMemberOutcome> PersistRemovedTenantMemb
 
 internal sealed class MongoPersistRemovedTenantMember(
     IMongoCollection<Tenant> _tenants,
-    StoreOutboxWrites storeOutboxWrites,
+    CompleteTenantMembershipRemoval completeRemoval,
     AppendTenantAuditRecord appendAuditRecord,
-    RunMongoOutcomeTransaction<PersistRemovedTenantMemberOutcome> runTransaction,
-    ReconcileUserDefaultTenant reconcileDefault
+    RunMongoOutcomeTransaction<PersistRemovedTenantMemberOutcome> runTransaction
 )
 {
     public Task<PersistRemovedTenantMemberOutcome> InvokeAsync(
@@ -70,29 +66,7 @@ internal sealed class MongoPersistRemovedTenantMember(
                 cancellationToken: ct);
             if (result.ModifiedCount != 0)
             {
-                var remaining = await _tenants.Find(
-                        transaction.Session,
-                        TenantFilters.ForMemberUser(existingMember.UserId))
-                    .ToListAsync(ct);
-                await reconcileDefault(
-                    new ReconcileUserDefaultTenantRequest(
-                        existingMember.UserId,
-                        remaining.Select(item => item.Id).ToArray()),
-                    transaction.Session,
-                    ct);
-                var defaultTenantId = remaining.FirstOrDefault(item => item.Members.Any(member =>
-                        member.UserId == existingMember.UserId && member.IsDefault))
-                    ?.Id ?? remaining.FirstOrDefault()?.Id;
-                if (defaultTenantId is not null)
-                    await _tenants.UpdateOneAsync(
-                        transaction.Session,
-                        TenantFilters.ByIdForMemberUser(defaultTenantId, existingMember.UserId),
-                        TenantUpdates.SetMemberDefault(true),
-                        cancellationToken: ct);
-                await storeOutboxWrites(
-                    transaction.Session,
-                    [TenantAccessEventExtensions.MembershipChanged(request.TenantId, existingMember.UserId)],
-                    ct);
+                await completeRemoval.InvokeAsync(transaction.Session, existingMember, ct);
                 await appendAuditRecord(
                     TenantAccessAudit.RemovedRecord(existingMember, request.AuditActor),
                     transaction.Session,

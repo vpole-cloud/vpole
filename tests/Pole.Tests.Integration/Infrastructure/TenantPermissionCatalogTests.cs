@@ -75,6 +75,20 @@ public sealed class TenantPermissionCatalogTests
         Assert.Throws<InvalidOperationException>(() => new TenantPermissionCatalog([Set(ns, Permission(id))]));
     }
 
+    /// <summary>Any membership holds it, so a higher default role would promise a check that never runs.</summary>
+    [Fact]
+    public void AnAnyMemberPermissionWithAHigherRolePreventsStartup()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => new TenantPermissionCatalog(
+        [
+            Set(
+                "pole/things",
+                new TenantPermission("pole/things.read", TenantPermissionScope.AnyMember, TenantRole.Member)),
+        ]));
+
+        Assert.Contains("'pole/things.read' belongs to any member", error.Message);
+    }
+
     [Fact]
     public void ANamespaceWithoutPermissionsPreventsStartup()
     {

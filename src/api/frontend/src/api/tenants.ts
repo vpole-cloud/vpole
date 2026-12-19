@@ -10,7 +10,9 @@ type TenantResponse = Omit<Tenant, 'role'> & {
 
 const tenantRoles = new Set<TenantRole>(['Viewer', 'Member', 'Admin', 'Owner'])
 
-export function normalizeTenantRole(role: unknown): TenantRole {
+/** Null is a member of selected resource groups only; any other unknown value is an error. */
+export function normalizeTenantRole(role: unknown): TenantRole | null {
+  if (role === null) return null
   if (typeof role === 'string' && tenantRoles.has(role as TenantRole)) return role as TenantRole
 
   throw new Error(`Unknown tenant role value: ${String(role)}`)

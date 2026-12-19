@@ -51,7 +51,7 @@ public static class DeleteIsolationScope
     }
 }
 
-[RequiresTenantPermission(ResourceGroupsPermissions.Delete)]
+[RequiresTenantPermission(ResourceGroupsPermissions.DeleteIsolationScope)]
 public sealed record DeleteIsolationScopeRequest(
     [FromRoute] string ResourceGroupId,
     [FromRoute] string ScopeId,

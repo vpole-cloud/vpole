@@ -9,16 +9,23 @@ namespace Pole.Features.Tenants.Application.Common;
 public sealed record TenantDto(
     string Id,
     string Name,
-    TenantRole Role,
+    TenantRole? Role,
     bool IsDefault
 );
 
+public sealed record TenantMemberGroupRoleDto(
+    string ResourceGroupId,
+    TenantRole Role
+);
+
+/// <summary>A null <see cref="Role" /> is a member of the listed resource groups only.</summary>
 public sealed record TenantMemberDto(
     string Id,
     string TenantId,
     string UserId,
     string Email,
-    TenantRole Role,
+    TenantRole? Role,
+    IReadOnlyList<TenantMemberGroupRoleDto> ResourceGroupRoles,
     bool IsDefault
 );
 
@@ -26,7 +33,7 @@ public static class TenantDtoExtensions
 {
     public static TenantDto ToDto(
         this Tenant tenant,
-        TenantRole role,
+        TenantRole? role,
         bool isDefault = false) => new(tenant.Id, tenant.Name, role, isDefault);
 
     public static TenantMemberDto ToDto(this TenantMember member) => new(
@@ -35,5 +42,6 @@ public static class TenantDtoExtensions
         member.UserId,
         member.Email,
         member.Role,
+        member.ResourceGroupRoles.Select(item => new TenantMemberGroupRoleDto(item.ResourceGroupId, item.Role)).ToArray(),
         member.IsDefault);
 }

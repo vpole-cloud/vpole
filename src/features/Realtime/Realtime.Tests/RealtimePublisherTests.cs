@@ -33,7 +33,7 @@ public sealed class RealtimePublisherTests
                 checkedTenants.Add(request.TenantId);
                 return Task.FromResult<LoadTenantMemberOutcome>(
                     request.TenantId == alpha
-                        ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                        ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                         : new TenantMemberMissing(request.TenantId, request.UserId));
             },
             registry,
@@ -154,7 +154,7 @@ public sealed class RealtimePublisherTests
             (
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
-                new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
+                new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
         var subscriptions = new MemorySubscriptions();
@@ -191,7 +191,7 @@ public sealed class RealtimePublisherTests
             (
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
-                new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)),
+                new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
         var tickets = new MemoryTickets();
@@ -236,7 +236,7 @@ public sealed class RealtimePublisherTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 ++checks == 1
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
@@ -288,7 +288,7 @@ public sealed class RealtimePublisherTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 allowed
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);

@@ -16,13 +16,16 @@ using Pole.Validation;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
-/// <summary>Authorized in the grant's group; only the grant's subject may open a session.</summary>
+/// <summary>
+///     Only the grant's subject may open a session, whatever their role in the resource's group. A grant of another
+///     member is reported like a missing one; the session audit records the difference.
+/// </summary>
 [RequiresTenantPermission(PrivateAccessPermissions.SessionsCreate)]
 public sealed record CreatePrivateAccessSessionRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<CreatePrivateAccessSessionOutcome>, ITenantResourceByIdOperation<PrivateAccessGrant>;
+) : IMediatorRequest<CreatePrivateAccessSessionOutcome>, ITenantOperation;
 
 public sealed record CreatePrivateAccessSessionResponse(
     string SessionId,
@@ -37,7 +40,6 @@ public sealed record CreatePrivateAccessSessionResponse(
 public union CreatePrivateAccessSessionOutcome(
     CreatePrivateAccessSessionResponse,
     PrivateAccessGrantUnavailable,
-    PrivateAccessSessionSubjectMismatch,
     PrivateAccessSubjectMembershipRequired,
     PrivateAccessDeploymentUnavailable,
     PrivateAccessEndpointUnavailable,
@@ -59,7 +61,7 @@ public sealed class CreatePrivateAccessSessionHandler(
                 issued.Ticket,
                 issued.ExpiresAtUtc),
             PrivateAccessGrantUnavailable error => error,
-            PrivateAccessSessionSubjectMismatch error => error,
+            PrivateAccessSessionSubjectMismatch => new PrivateAccessGrantUnavailable(),
             PrivateAccessSubjectMembershipRequired error => error,
             PrivateAccessDeploymentUnavailable error => error,
             PrivateAccessEndpointUnavailable error => error,
@@ -93,7 +95,6 @@ public static class CreatePrivateAccessSessionEndpoint
                             issued,
                             statusCode: StatusCodes.Status201Created),
                         PrivateAccessGrantUnavailable error => PrivateAccessHttpProblemMappings.Map(error),
-                        PrivateAccessSessionSubjectMismatch error => PrivateAccessHttpProblemMappings.Map(error),
                         PrivateAccessSubjectMembershipRequired error => PrivateAccessHttpProblemMappings.Map(error),
                         PrivateAccessDeploymentUnavailable error => PrivateAccessHttpProblemMappings.Map(error),
                         PrivateAccessEndpointUnavailable error => PrivateAccessHttpProblemMappings.Map(error),

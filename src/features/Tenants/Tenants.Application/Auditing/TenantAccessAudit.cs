@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Domain;
@@ -18,6 +19,8 @@ internal static class TenantAccessAudit
     public const string MemberRoleChanged = MemberNamespace + ".role-changed";
     public const string MemberRemoved = MemberNamespace + ".removed";
 
+    private const string ResourceGroupNamespace = "pole/resource-group";
+
     public const string InvitationNamespace = "pole/tenant-invitation";
     public const string InvitationCreated = InvitationNamespace + ".created";
     public const string InvitationUpdated = InvitationNamespace + ".updated";
@@ -27,11 +30,23 @@ internal static class TenantAccessAudit
 
     public const string RoleField = "role";
 
+    /// <summary>The roles in single groups that the action changed, as <c>groupId: Role</c>.</summary>
+    public const string ResourceGroupRolesField = "resourceGroupRoles";
+
+    /// <summary>Ends the roles assigned in a resource group after the group is deleted.</summary>
+    public static readonly AuditActor ResourceGroupDeletion = new AuditSystemActor("pole/resource-group-deletion");
+
     public static TenantAuditActions MemberActions { get; } = new(
         MemberNamespace,
         [
-            new TenantAuditAction(MemberRoleChanged, AuditVisibility.Administrators, [RoleField]),
-            new TenantAuditAction(MemberRemoved, AuditVisibility.Administrators, [RoleField]),
+            new TenantAuditAction(
+                MemberRoleChanged,
+                AuditVisibility.Administrators,
+                [RoleField, ResourceGroupRolesField]),
+            new TenantAuditAction(
+                MemberRemoved,
+                AuditVisibility.Administrators,
+                [RoleField, ResourceGroupRolesField]),
         ]);
 
     public static TenantAuditActions InvitationActions { get; } = new(
@@ -54,14 +69,61 @@ internal static class TenantAccessAudit
         MemberRoleChanged,
         actor,
         [Subject(after)],
-        [AuditChange.WithValues(RoleField, before.Role.ToString(), after.Role.ToString())]);
+        [AuditChange.WithValues(RoleField, before.Role?.ToString(), after.Role?.ToString())]);
 
     public static AppendTenantAuditRecordRequest RemovedRecord(TenantMember member, AuditActor actor) => new(
         member.TenantId,
         MemberRemoved,
         actor,
         [Subject(member)],
-        [AuditChange.WithValues(RoleField, member.Role.ToString(), null)]);
+        RemovedRoles(member));
+
+    /// <summary>The member held a role only in a deleted group, so the membership ended with it.</summary>
+    public static AppendTenantAuditRecordRequest RemovedWithGroupRecord(
+        TenantMember member,
+        string resourceGroupId,
+        string resourceGroupName) => new(
+        member.TenantId,
+        MemberRemoved,
+        ResourceGroupDeletion,
+        [Subject(member), GroupSubject(resourceGroupId, resourceGroupName)],
+        RemovedRoles(member));
+
+    /// <summary>The member's role in a deleted group ended; the membership keeps its other roles.</summary>
+    public static AppendTenantAuditRecordRequest GroupRoleEndedRecord(
+        TenantMember before,
+        TenantMember after,
+        string resourceGroupId,
+        string resourceGroupName) => new(
+        after.TenantId,
+        MemberRoleChanged,
+        ResourceGroupDeletion,
+        [Subject(after), GroupSubject(resourceGroupId, resourceGroupName)],
+        [GroupRolesChange(before.ResourceGroupRoles, after.ResourceGroupRoles)]);
+
+    private static IReadOnlyList<AuditChange> RemovedRoles(TenantMember member) =>
+    [
+        .. member.Role is { } role ? [AuditChange.WithValues(RoleField, role.ToString(), null)] : Array.Empty<AuditChange>(),
+        .. member.ResourceGroupRoles.IsEmpty ? Array.Empty<AuditChange>() : [GroupRolesChange(member.ResourceGroupRoles, [])],
+    ];
+
+    private static AuditChange GroupRolesChange(
+        ImmutableList<TenantMemberGroupRole> before,
+        ImmutableList<TenantMemberGroupRole> after) => AuditChange.WithValues(
+        ResourceGroupRolesField,
+        Describe(before.Except(after)),
+        Describe(after.Except(before)));
+
+    private static string? Describe(IEnumerable<TenantMemberGroupRole> roles)
+    {
+        var described = string.Join(
+            ", ",
+            roles.OrderBy(role => role.ResourceGroupId, StringComparer.Ordinal)
+                .Select(role => $"{role.ResourceGroupId}: {role.Role}"));
+        return described.Length == 0 ? null : described;
+    }
+
+    private static AuditSubject GroupSubject(string id, string name) => new(ResourceGroupNamespace, id, name, id);
 
     public static AppendTenantAuditRecordRequest InvitationCreatedRecord(
         TenantInvitation invitation,
@@ -94,21 +156,21 @@ internal static class TenantAccessAudit
 
     /// <summary>
     ///     The accepting user is the actor; the member is named after the invitation. A new member records their
-    ///     role; an existing member records the role an Owner-recovery invitation replaced, and no change when
-    ///     they keep their role.
+    ///     role; an existing member records the tenant-wide role an Owner-recovery invitation replaced, none for a
+    ///     member of selected resource groups only, and no change when they keep their role.
     /// </summary>
     public static AppendTenantAuditRecordRequest InvitationAcceptedRecord(
         TenantInvitation invitation,
         TenantMember member,
-        bool addsMember,
+        bool changesRole,
         TenantRole? replacedRole,
         AuditActor actor) => new(
         invitation.TenantId,
         InvitationAccepted,
         actor,
         [Subject(invitation), Subject(member)],
-        addsMember || replacedRole is not null
-            ? [AuditChange.WithValues(RoleField, replacedRole?.ToString(), member.Role.ToString())]
+        changesRole
+            ? [AuditChange.WithValues(RoleField, replacedRole?.ToString(), member.Role?.ToString())]
             : []);
 
     public static AuditSubject Subject(TenantMember member) => new(MemberNamespace, member.Id, member.Email, null);

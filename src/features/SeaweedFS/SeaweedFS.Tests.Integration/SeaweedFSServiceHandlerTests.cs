@@ -467,7 +467,7 @@ public sealed class SeaweedFSServiceHandlerTests(
     private Task<ListSeaweedFSOutcome> ListAsync(ListSeaweedFSRequest request)
     {
         Case.Service<ITenantContextAccessor>().Current =
-            new TenantContext(request.TenantId, "Test tenant", TenantRole.Owner);
+            new TenantContext(request.TenantId, "Test tenant", TenantRole.Owner, ResourceGroupRoles.None);
         return Case.Create<ListSeaweedFSHandler>().HandleAsync(request);
     }
 

@@ -46,11 +46,6 @@ public static class PrivateAccessHttpProblemMappings
         "private-access.grant-missing",
         "Grant was not found");
 
-    public static HttpProblem Map(PrivateAccessSessionSubjectMismatch _) => Problem(
-        HttpStatusCode.Forbidden,
-        "private-access.subject-mismatch",
-        "Grant does not belong to the current user");
-
     public static HttpProblem Map(PrivateAccessSubjectMembershipRequired _) => Problem(
         HttpStatusCode.Forbidden,
         "private-access.membership-required",

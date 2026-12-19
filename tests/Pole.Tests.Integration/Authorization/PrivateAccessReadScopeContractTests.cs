@@ -12,6 +12,7 @@ using Pole.Features.PrivateAccess.Application.Endpoints;
 using Pole.Features.PrivateAccess.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Tenants.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.ResourceDeployments;
 using Pole.Workloads;
@@ -20,9 +21,9 @@ using Xunit;
 namespace Pole.Tests.Integration.Authorization;
 
 /// <summary>
-///     Private Access grants under the resource-group read scope. A grant stores its resource's group. A member's own
-///     grants and sessions need the grant permission in that group, so a grant in a hidden group is the same 404 as a
-///     missing one, and managing grants stays a tenant-wide Admin permission that no group role grants.
+///     Private Access grants are independent of resource-group roles: a tenant administrator issued each one, so its
+///     subject uses it without a role in the resource's group, and it opens nothing else there. Managing grants stays
+///     a tenant-wide Admin permission that no group role grants.
 /// </summary>
 [Collection(IntegrationTestCollection.Tenant2)]
 public sealed class PrivateAccessReadScopeContractTests(
@@ -51,48 +52,69 @@ public sealed class PrivateAccessReadScopeContractTests(
     }
 
     [Fact]
-    public async Task Own_grants_are_listed_and_read_only_in_visible_groups()
+    public async Task Own_grants_are_listed_and_read_without_a_role_in_the_resource_group()
     {
-        groupAccess.Select(Data.TenantId, visible.Id);
+        groupAccess.GrantGroupOnly(
+            Data.TenantId,
+            new Dictionary<string, TenantRole> { [visible.Id] = TenantRole.Viewer });
 
         var listed = await Client.GetFromJsonAsync<PrivateAccessGrantDto[]>(Route);
-        Assert.Equal(visibleGrant.Id, Assert.Single(listed!).Id);
-        using (var read = await Client.GetAsync($"{Route}/{visibleGrant.Id}"))
+        Assert.Equal(
+            new[] { visibleGrant.Id, hiddenGrant.Id }.Order(),
+            listed!.Select(grant => grant.Id).Order());
+        using (var read = await Client.GetAsync($"{Route}/{hiddenGrant.Id}"))
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
-        await AssertMissingAsync(await Client.GetAsync($"{Route}/{hiddenGrant.Id}"));
 
-        groupAccess.Reset(Data.TenantId);
-        listed = await Client.GetFromJsonAsync<PrivateAccessGrantDto[]>(Route);
-        Assert.Equal(2, listed!.Length);
+        // The grant opens neither its resource nor the group.
+        using (var resource = await Client.GetAsync($"/api/v1/redis/{hiddenGrant.ResourceId}"))
+            Assert.Equal(HttpStatusCode.NotFound, resource.StatusCode);
+        using (var group = await Client.GetAsync($"/api/v1/resource-groups/{hidden.Id}"))
+            Assert.Equal(HttpStatusCode.NotFound, group.StatusCode);
     }
 
     [Fact]
-    public async Task A_session_for_a_hidden_grant_is_missing_and_leaves_no_trace()
+    public async Task A_missing_grant_and_another_members_grant_receive_the_same_answer()
     {
-        groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visible.Id] = TenantRole.Viewer });
+        // Stored, because the handler re-checks the live membership instead of the request's context.
+        var caller = TenantFactory.CreateMember(Data.TenantId, Data.UserId, Data.UserEmail, TenantRole.Viewer) with
+        {
+            Role = null,
+            ResourceGroupRoles = [new TenantMemberGroupRole(visible.Id, TenantRole.Admin)],
+        };
+        await Fixture.DbContext.Tenants.UpdateOneAsync(
+            tenant => tenant.Id == Data.TenantId,
+            Builders<Tenant>.Update.Set(tenant => tenant.Members, [caller]));
+        var foreign = Grant(visible.Id, ObjectId.GenerateNewId().ToString()) with { SubjectUserId = "someone-else" };
+        await Grants().InsertOneAsync(foreign);
 
-        await AssertMissingAsync(await Client.PostAsync($"{Route}/{hiddenGrant.Id}/sessions", null));
+        foreach (var id in new[] { foreign.Id, ObjectId.GenerateNewId().ToString() })
+        {
+            await AssertNotFoundAsync(await Client.GetAsync($"{Route}/{id}"), GrantMissing);
+            await AssertNotFoundAsync(
+                await Client.PostAsync($"{Route}/{id}/sessions", null),
+                "private-access.grant-unavailable");
+        }
 
-        var stored = await Grants().Find(grant => grant.Id == hiddenGrant.Id).SingleAsync();
-        Assert.Equal(hiddenGrant.ReferenceFence, stored.ReferenceFence);
-        Assert.Equal(
-            0,
-            await Fixture.Database.GetCollection<PrivateAccessSession>("PrivateAccessSessions")
-                .CountDocumentsAsync(FilterDefinition<PrivateAccessSession>.Empty));
-        Assert.Equal(
-            0,
-            await Fixture.Database.GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
-                .CountDocumentsAsync(FilterDefinition<PrivateAccessAudit>.Empty));
-
-        // A visible grant reaches the handler, which checks the deployment this test never created.
-        using var reached = await Client.PostAsync($"{Route}/{visibleGrant.Id}/sessions", null);
-        var body = await reached.Content.ReadAsStringAsync();
-        Assert.DoesNotContain(GrantMissing, body);
-        Assert.DoesNotContain("permission-required", body);
+        Assert.DoesNotContain(
+            await Client.GetFromJsonAsync<PrivateAccessGrantDto[]>(Route) ?? [],
+            grant => grant.Id == foreign.Id);
     }
 
     [Fact]
-    public async Task Resource_grant_options_are_empty_for_a_resource_in_a_hidden_group()
+    public async Task A_session_for_a_grant_in_a_hidden_group_reaches_the_grant_checks()
+    {
+        groupAccess.GrantGroupOnly(
+            Data.TenantId,
+            new Dictionary<string, TenantRole> { [visible.Id] = TenantRole.Viewer });
+
+        // This test never created the deployment, so admission stops there and not at the group.
+        using var response = await Client.PostAsync($"{Route}/{hiddenGrant.Id}/sessions", null);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("private-access.deployment-unavailable", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Resource_grant_options_need_no_role_in_the_resource_group()
     {
         var redis = await Fixture.Database.InsertRedisAsync(
             Data.TenantId,
@@ -105,9 +127,6 @@ public sealed class PrivateAccessReadScopeContractTests(
         await Grants().InsertOneAsync(grant);
 
         groupAccess.Select(Data.TenantId, visible.Id);
-        Assert.Empty((await OptionsAsync()).Items);
-
-        groupAccess.Reset(Data.TenantId);
         Assert.Equal(grant.Id, Assert.Single((await OptionsAsync()).Items).GrantId);
     }
 
@@ -153,14 +172,13 @@ public sealed class PrivateAccessReadScopeContractTests(
             managed!.Select(grant => grant.Id).Order());
     }
 
-    private async Task AssertMissingAsync(HttpResponseMessage response)
+    private static async Task AssertNotFoundAsync(HttpResponseMessage response, string code)
     {
         using (response)
         {
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, body);
-            Assert.Contains(GrantMissing, body);
-            Assert.DoesNotContain(hidden.Id, body);
+            Assert.Contains(code, body);
         }
     }
 

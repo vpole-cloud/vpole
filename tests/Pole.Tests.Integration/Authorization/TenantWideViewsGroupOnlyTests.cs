@@ -16,7 +16,7 @@ using Xunit;
 namespace Pole.Tests.Integration.Authorization;
 
 /// <summary>
-///     A member of selected groups only (#141), even as Owner there, holds no tenant-wide role, so every tenant-wide
+///     A member of selected groups only, even as Owner there, holds no tenant-wide role, so every tenant-wide
 ///     view refuses it through the production middleware and pipeline; reads inside its group still work.
 /// </summary>
 [Collection(IntegrationTestCollection.Tenant1)]

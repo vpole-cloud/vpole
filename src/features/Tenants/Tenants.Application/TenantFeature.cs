@@ -79,6 +79,11 @@ public static class TenantFeature
         services.TryAddScoped<PersistTenantOwnerRecovery>(provider => provider
             .GetRequiredService<MongoPersistTenantOwnerRecovery>()
             .InvokeAsync);
+        services.TryAddScoped<CompleteTenantMembershipRemoval>();
+        services.TryAddScoped<MongoRemoveResourceGroupRoles>();
+        services.TryAddScoped<RemoveResourceGroupRoles>(provider => provider
+            .GetRequiredService<MongoRemoveResourceGroupRoles>()
+            .InvokeAsync);
         services.TryAddScoped<MongoPersistRemovedTenantMember>();
         services.TryAddScoped<PersistRemovedTenantMember>(provider => provider
             .GetRequiredService<MongoPersistRemovedTenantMember>()

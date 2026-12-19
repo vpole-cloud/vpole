@@ -274,6 +274,20 @@ public sealed class OperationAccessArchitectureTests
             string.Join(Environment.NewLine, stale));
     }
 
+    /// <summary>An any-member operation skips every role check, so each one is reviewed for what it can reveal.</summary>
+    [Fact]
+    public void Every_any_member_request_is_reviewed()
+    {
+        var anyMember = ProductionFeatures.MediatorRequests
+            .Where(type => TenantPermissionDeclarations.Of(type) is { } permission &&
+                Catalog.ScopeOf(permission) == TenantPermissionScope.AnyMember)
+            .Select(type => type.FullName!)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(TenantScopedOperationClassification.AnyMember.Order(StringComparer.Ordinal), anyMember);
+    }
+
     [Fact]
     public void Every_resource_group_scoped_web_services_request_declares_its_target()
     {
