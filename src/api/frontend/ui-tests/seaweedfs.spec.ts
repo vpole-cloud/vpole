@@ -10,7 +10,7 @@ import {
   resourceGroup,
   running,
   serviceWorkspace,
-  storageProfile,
+  availableStorageProfile,
 } from './support/resources'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
@@ -74,8 +74,8 @@ const s3Endpoint = {
 
 const profiles = [
   {
-    ...storageProfile,
-    allowedResourceTypes: [...storageProfile.allowedResourceTypes, 'pole/seaweedfs'],
+    ...availableStorageProfile,
+    allowedResourceTypes: [...availableStorageProfile.allowedResourceTypes, 'pole/seaweedfs'],
   },
 ]
 

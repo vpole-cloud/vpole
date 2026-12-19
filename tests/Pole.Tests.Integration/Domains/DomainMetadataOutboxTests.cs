@@ -229,7 +229,7 @@ public sealed class DomainMetadataOutboxTests(
         Assert.Equal(new RealtimeChange("domains", "tenant"), notice);
         var services = new ServiceCollection().AddDomainsFeature();
         Assert.Equal(
-            new RealtimeTopic("domains", RealtimeScope.Tenant),
+            RealtimeTopic.TenantScoped("domains", DomainsPermissions.Read),
             Assert.Single(services, item => item.ServiceType == typeof(RealtimeTopic)).ImplementationInstance);
     }
 

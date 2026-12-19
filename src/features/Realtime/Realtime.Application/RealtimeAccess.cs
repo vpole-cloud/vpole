@@ -67,8 +67,9 @@ public sealed class RealtimeResourceGroupAccess(
 
 /// <summary>
 ///     Authorizes topic subscriptions and deliveries. Tenant and resource-group topics require current membership for
-///     every caller, and a tenant topic with a read permission requires it; resource-group topics also require the topic's read permission in the subscribed resource's group
-///     and in each delivered change's group. The platform administrator role grants only platform topics.
+///     every caller. A tenant topic that names a read permission also requires it, and a resource-group topic requires
+///     its read permission in the subscribed resource's group and in each delivered change's group. The platform
+///     administrator role grants only platform topics.
 /// </summary>
 public sealed class RealtimeAccess(
     LoadTenantMember loadMember,

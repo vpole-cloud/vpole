@@ -40,7 +40,7 @@ public sealed class GitRealtimeTests
     {
         var services = new ServiceCollection().AddGitProvidersFeature(new ConfigurationBuilder().Build());
         Assert.Equal(
-            new RealtimeTopic("git", RealtimeScope.Tenant),
+            RealtimeTopic.TenantScoped("git", GitProvidersPermissions.Read),
             Assert.Single(services, item => item.ServiceType == typeof(RealtimeTopic)).ImplementationInstance);
     }
 }
