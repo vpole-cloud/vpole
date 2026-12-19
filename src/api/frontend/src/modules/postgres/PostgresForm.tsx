@@ -10,10 +10,12 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice } from '../../ui/components'
+import { GroupOptions } from '../../ui/GroupOptions'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import type { PostgresSection } from './workspaceState'
 import type { PostgresReplicationMode } from './types'
 import { postgresReplicationLabels } from './configurationModel'
+import { postgresPermissions } from './permissions'
 
 const resourceType = 'pole/postgresql'
 
@@ -55,6 +57,7 @@ export function NewPostgresView({
   } = useResourceChoices(
     api,
     resourceType,
+    postgresPermissions.write,
     {
       groupId,
       isolationScopeId,
@@ -206,12 +209,7 @@ export function NewPostgresView({
                 }}
                 required
               >
-                {!groups.items.length && <option value="">No available groups</option>}
-                {groups.items.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
+                <GroupOptions groups={groups.items} selected={group} />
               </select>
               {fieldError('GroupId') && (
                 <span className="field-error">{fieldError('GroupId')}</span>

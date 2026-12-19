@@ -14,6 +14,7 @@ import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorks
 import { NewRedisView } from './RedisForm'
 import { RedisResourceView } from './RedisResourceView'
 import { redisSections, type RedisSection } from './workspaceState'
+import { inAnyGroup } from '../../shell/permissions'
 import { redisPermissions } from './permissions'
 
 export function RedisView() {
@@ -96,7 +97,7 @@ function RedisCatalog({
           >
             Refresh Redis services
           </Button>
-          {tenant.can(redisPermissions.write) && (
+          {tenant.can(redisPermissions.write, inAnyGroup) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               New Redis
             </Button>

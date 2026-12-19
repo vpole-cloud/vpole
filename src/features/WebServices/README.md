@@ -93,6 +93,12 @@ infrastructure operations; application SQL or Redis operations are still needed 
 `Spec.Config.ConnectionEnvironmentReferences` maps application environment names to a logical
 connection ID and `Host`, `Port`, or a published `Configuration` key. ResourceConnections checks
 the exact tenant, consumer, desired target coverage and endpoint under the caller's transaction.
+A connection gives the service values of its destination, so an update or rollback that starts to use one
+needs read access to the connection in its source's and its destination's group; a missing or hidden one
+is 404 `resource-connections.not-found`. A new use is a connection, value kind and configuration key the
+current configuration does not have; references it already has are kept without this check. The service
+and its release history show the IDs of referenced connections to every reader of the service, but not
+the connections' values.
 Runtime resolution uses the exact physical consumer deployment and its current connection snapshot;
 each target receives its own service DNS and service port. Native service names are not user input.
 

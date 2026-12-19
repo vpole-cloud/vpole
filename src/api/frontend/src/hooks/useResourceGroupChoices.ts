@@ -12,6 +12,8 @@ export function useResourceGroupChoices(api: {
   tenantId?: string
   enabled: boolean
   active?: boolean
+  /** Keeps only groups the action is allowed in. */
+  permits?: (resourceGroupId: string) => boolean
 }) {
   const { credential } = useApiScope({
     baseUrl: api.apiBaseUrl,
@@ -41,5 +43,7 @@ export function useResourceGroupChoices(api: {
       return [...new Map(items.map((item) => [item.id, item])).values()]
     },
   })
-  return { ...query, items: query.resource ?? [] }
+  const { permits } = api
+  const items = query.resource ?? []
+  return { ...query, items: permits ? items.filter((item) => permits(item.id)) : items }
 }

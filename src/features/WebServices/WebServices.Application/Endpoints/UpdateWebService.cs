@@ -60,7 +60,7 @@ public sealed record UpdateWebServiceRequest(
     [FromBody] UpdateWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<UpdateWebServiceOutcome>, ITenantResourceByIdOperation<WebService>;
+) : IMediatorRequest<UpdateWebServiceOutcome>, ITenantResourceByIdOperation<WebService>, ITenantStoredTargetsOperation;
 
 public sealed record UpdateWebServiceRequestBody(
     WebServiceSpecDto Spec,

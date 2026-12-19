@@ -30,7 +30,7 @@ import {
 
 function useGroupInventory(secret: SecretMetadata) {
   const { api } = useAppServices()
-  const origin = useSecretScope()
+  const origin = useSecretScope(secret.resourceGroupId)
   return useSecretQuery(
     ['resource-groups', 'complete-inventory', secret.resourceGroupId],
     async (_token, signal) => {
@@ -76,7 +76,7 @@ export function SecretBindings({
   onChanged: () => Promise<void>
 }) {
   const { api, navigation, resourceTypes } = useAppServices()
-  const origin = useSecretScope()
+  const origin = useSecretScope(secret.resourceGroupId)
   const scope = `${origin.writeIdentity}:${secret.id}`
   const usage = useSecretQuery(['secrets', 'usage', secret.id], (token, signal) =>
     fetchSecretUsage(api.baseUrl, secret.id, token, api.tenantId, signal),
@@ -268,7 +268,7 @@ function BindingForm({
   onSaved: () => Promise<void>
 }) {
   const { api, resourceTypes } = useAppServices()
-  const origin = useSecretScope()
+  const origin = useSecretScope(secret.resourceGroupId)
   const scope = `${origin.writeIdentity}:${secret.id}`
   const [selected, setSelected] = useState('')
   const [all, setAll] = useState(true)
@@ -489,7 +489,7 @@ function BindingForm({
 
 export function SecretProjections({ secret }: { secret: SecretMetadata }) {
   const { api } = useAppServices()
-  const origin = useSecretScope()
+  const origin = useSecretScope(secret.resourceGroupId)
   const projections = useSecretQuery(
     ['secrets', 'projections', secret.id, secret.currentVersion],
     (token, signal) => fetchSecretProjections(api.baseUrl, secret.id, token, api.tenantId, signal),

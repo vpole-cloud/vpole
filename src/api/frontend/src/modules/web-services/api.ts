@@ -302,19 +302,24 @@ async function releaseRequest<T>(
     signal,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
-  if (!response.ok)
+  if (!response.ok) {
+    // Only the problem code is used; the server text never reaches the page.
+    const { code } = await responseError(response)
     throw new ApiError(
-      response.status === 409
-        ? 'Release state changed or recovery is no longer eligible. Refresh and review the selection again.'
-        : response.status === 403
-          ? 'Your role cannot perform release recovery.'
-          : response.status === 404
-            ? 'The service or succeeded release is unavailable in this tenant.'
-            : response.status === 422
-              ? 'Recovery was rejected by current quota, exposure or dependency requirements. Review the current configuration.'
-              : 'Release history or recovery is unavailable. Refresh to reconnect.',
+      response.status === 404 && code === 'resource-connections.not-found'
+        ? 'The selected release uses a connection that was removed or that you cannot access.'
+        : response.status === 409
+          ? 'Release state changed or recovery is no longer eligible. Refresh and review the selection again.'
+          : response.status === 403
+            ? 'Your role cannot perform release recovery.'
+            : response.status === 404
+              ? 'The service or succeeded release is unavailable in this tenant.'
+              : response.status === 422
+                ? 'Recovery was rejected by current quota, exposure or dependency requirements. Review the current configuration.'
+                : 'Release history or recovery is unavailable. Refresh to reconnect.',
       response.status,
     )
+  }
   return response.json() as Promise<T>
 }
 

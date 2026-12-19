@@ -64,7 +64,8 @@ export function useWebServicesManager({
   const inGroup = { resourceGroupId }
   const canWrite = tenant.can(webServicePermissions.write, inGroup)
   const canDelete = tenant.can(webServicePermissions.delete, inGroup)
-  // A permission change fences pending writes.
+  // A permission change in the service's group fences pending writes. The catalog has no one group: its
+  // `remove` checks the row's group before it starts.
   const mutation = useScopedMutation(`${scope.identity}:web-service-write:${canWrite}:${canDelete}`)
   const { items, page, isCurrentPage, status, error, refresh, removeItem } = useWebServiceInventory(
     { apiBaseUrl, token, tenantId, enabled, pageNumber, pageSize, search },
@@ -230,14 +231,14 @@ export function useWebServicesManager({
     await loadHostnameBindings(webServiceId, deploymentId)
   }
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, groupId = resourceGroupId) => {
     setDeletingId(id)
     setSubmitError('')
     try {
       await submit(
         () => deleteWebService(apiBaseUrl, id, credential(), tenantId),
         'Unable to delete the web service.',
-        canDelete,
+        tenant.can(webServicePermissions.delete, { resourceGroupId: groupId }),
       )
       if (!isCurrent()) throw new DOMException('Aborted', 'AbortError')
       removeItem(id)

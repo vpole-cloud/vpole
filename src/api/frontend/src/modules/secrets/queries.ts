@@ -8,16 +8,22 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { secretInterests } from './realtime'
+import { inAnyGroup } from '../../shell/permissions'
 import { secretPermissions } from './permissions'
 
-export function useSecretScope() {
+/**
+ * The scope of Secret writes: of a Secret in `resourceGroupId`, or of a create form, which needs the
+ * permission in at least one group.
+ */
+export function useSecretScope(resourceGroupId?: string) {
   const { api, tenant } = useAppServices()
   const scope = useProviderInvalidation(api)
   const scopeIsCurrent = scope.isCurrent
+  const context = resourceGroupId ? { resourceGroupId } : inAnyGroup
   // Writes are fenced to the permissions they started with; a change makes their continuation stale.
   const permissions = JSON.stringify([
-    tenant.can(secretPermissions.write),
-    tenant.can(secretPermissions.delete),
+    tenant.can(secretPermissions.write, context),
+    tenant.can(secretPermissions.delete, context),
   ])
   const permission = useRef(permissions)
   useLayoutEffect(() => {

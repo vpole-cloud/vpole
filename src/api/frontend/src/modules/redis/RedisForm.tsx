@@ -9,8 +9,10 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice } from '../../ui/components'
+import { GroupOptions } from '../../ui/GroupOptions'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { parseRedisTags, redisType, type RedisSection } from './workspaceState'
+import { redisPermissions } from './permissions'
 
 export function NewRedisView({
   actions,
@@ -45,6 +47,7 @@ export function NewRedisView({
   } = useResourceChoices(
     api,
     redisType,
+    redisPermissions.write,
     {
       groupId,
       isolationScopeId: scopeId,
@@ -159,12 +162,7 @@ export function NewRedisView({
                   resetTarget()
                 }}
               >
-                {!groups.items.length && <option value="">No available groups</option>}
-                {groups.items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
+                <GroupOptions groups={groups.items} selected={group} />
               </select>
               {error('ResourceGroupId') && (
                 <span className="field-error">{error('ResourceGroupId')}</span>

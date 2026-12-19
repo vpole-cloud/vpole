@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { PaginatedResponse, Tenant } from '../../src/types'
-import { accessFor } from '../../src/test/permissionCatalog'
+import type { PaginatedResponse, Tenant, TenantRole } from '../../src/types'
+import { accessFor, groupAccessFor } from '../../src/test/permissionCatalog'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 
 export const alpha: Tenant = { id: 'tenant-a', name: 'Alpha', role: 'Owner', isDefault: true }
@@ -43,6 +43,16 @@ export const memberOf = (api: FakePoleApi, ...tenants: Tenant[]) => {
         }
   })
   return api.json('GET', '/api/v1/tenants', tenants)
+}
+
+/** A member of one tenant whose permissions come only from a role in each named resource group. */
+export const groupMemberOf = (
+  api: FakePoleApi,
+  tenant: Tenant,
+  roles: Readonly<Record<string, TenantRole>>,
+) => {
+  memberOf(api, { ...tenant, role: 'Viewer' })
+  api.json('GET', `/api/v1/tenants/${tenant.id}/access`, groupAccessFor(tenant.id, roles))
 }
 
 /** The resource tree beside every workspace, answered with no resource groups. */

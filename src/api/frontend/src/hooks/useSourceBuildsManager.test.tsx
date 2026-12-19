@@ -39,9 +39,11 @@ const job: SourceBuildJob = {
 function ProbeContent({
   tenant = 'alpha',
   enabled = true,
+  readSources,
 }: {
   tenant?: string
   enabled?: boolean
+  readSources?: boolean
 }) {
   const value = useSourceBuildsManager({
     apiBaseUrl: '/api',
@@ -50,6 +52,7 @@ function ProbeContent({
     webServiceId: 'service',
     enabled,
     canWrite: true,
+    readSources,
   })
   useLayoutEffect(() => {
     state = value
@@ -199,4 +202,19 @@ it('retains loaded configuration and history while a visited Builds section beco
   expect(state.configurations[0].id).toBe('configuration')
   expect(state.jobs[0].id).toBe('job')
   expect(vi.mocked(buildApi.fetchSourceBuildJobs).mock.calls).toHaveLength(reads)
+})
+
+it('loads builds without the repositories the user cannot read', async () => {
+  await act(async () =>
+    root.render(
+      <SessionQueries identity="test:alpha">
+        <ProbeContent readSources={false} />
+      </SessionQueries>,
+    ),
+  )
+  await act(async () => void (await state.refresh()))
+  expect(state.status).toBe('success')
+  expect(state.error).toBeFalsy()
+  expect(api.fetchSourceRepositories).not.toHaveBeenCalled()
+  expect(buildApi.fetchSourceBuildConfigurations).toHaveBeenCalled()
 })

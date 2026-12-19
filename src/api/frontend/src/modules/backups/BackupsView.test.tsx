@@ -365,8 +365,8 @@ it('offers row actions from the role in the row resource group', async () => {
   expect(labels()).toContain('Edit')
   expect(labels()).toContain('Forget retired archive')
   expect(app.container.textContent).toContain('Restore to chosen time')
-  // Creating stays tenant-wide: this member has no role in every group.
-  expect(labels()).not.toContain('Add policy')
+  // Creating is offered too: the form lists only the resources of groups that grant it.
+  expect(labels()).toContain('Add policy')
 })
 
 it('shows a catalog access failure and disables restoring a previously loaded copy', async () => {

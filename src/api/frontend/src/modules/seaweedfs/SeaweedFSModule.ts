@@ -3,6 +3,7 @@
 
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
+import { inAnyGroup } from '../../shell/permissions'
 import { seaweedFSPermissions } from './permissions'
 const SeaweedFSView = lazy(() =>
   import('./SeaweedFSView').then((module) => ({ default: module.SeaweedFSView })),
@@ -18,7 +19,7 @@ export const seaweedFSModule: AppModule = {
       label: 'Create SeaweedFS instance',
       viewId: 'seaweedfs',
       surface: 'palette',
-      available: ({ tenant }) => tenant.can(seaweedFSPermissions.write),
+      available: ({ tenant }) => tenant.can(seaweedFSPermissions.write, inAnyGroup),
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: 'pole/seaweedfs', resourceId: 'create' }),
     },

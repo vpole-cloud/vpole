@@ -15,9 +15,12 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice } from '../../ui/components'
+import { GroupOptions } from '../../ui/GroupOptions'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { seaweedFSType, type SeaweedFSMode } from './types'
 import type { SeaweedFSSection } from './SeaweedFSView'
+import { postgresPermissions } from '../postgres/permissions'
+import { seaweedFSPermissions } from './permissions'
 
 export function NewSeaweedFSView({
   actions,
@@ -26,7 +29,7 @@ export function NewSeaweedFSView({
   actions: WorkspaceActions<SeaweedFSSection>
   active: boolean
 }) {
-  const { api } = useAppServices()
+  const { api, tenant } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scopeKey = `${origin.identity}:create-seaweedfs`
   const [name, setName] = useState('')
@@ -52,6 +55,7 @@ export function NewSeaweedFSView({
   } = useResourceChoices(
     api,
     seaweedFSType,
+    seaweedFSPermissions.write,
     {
       groupId,
       isolationScopeId: scopeId,
@@ -79,12 +83,14 @@ export function NewSeaweedFSView({
         signal,
       ),
   })
+  // Pole adds a database to the chosen cluster, which changes it in its own group.
+  const postgresClusters = (candidates.resource ?? []).filter((item) =>
+    tenant.can(postgresPermissions.write, { resourceGroupId: item.resourceGroupId }),
+  )
   const candidateSelected =
     !usesExistingPostgres ||
     (candidates.isCurrent &&
-      candidates.resource?.some(
-        (item) => item.id === postgresId && item.deploymentTargetId === target,
-      ))
+      postgresClusters.some((item) => item.id === postgresId && item.deploymentTargetId === target))
   const capacity = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['seaweedfs', 'capacity', mode, size, usesExistingPostgres],
@@ -223,12 +229,7 @@ export function NewSeaweedFSView({
                   resetTarget()
                 }}
               >
-                {!groups.items.length && <option value="">No available groups</option>}
-                {groups.items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
+                <GroupOptions groups={groups.items} selected={group} />
               </select>
               {error('ResourceGroupId') && (
                 <span className="field-error">{error('ResourceGroupId')}</span>
@@ -321,13 +322,13 @@ export function NewSeaweedFSView({
                   onChange={(event) => setPostgresId(event.target.value)}
                 >
                   <option value="">Select a cluster</option>
-                  {candidates.resource?.map((item) => (
+                  {postgresClusters.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
                   ))}
                 </select>
-                {candidates.isCurrent && candidates.resource?.length === 0 && (
+                {candidates.isCurrent && candidates.resource && !postgresClusters.length && (
                   <span>No eligible PostgreSQL clusters on this target.</span>
                 )}
                 {candidates.error && (

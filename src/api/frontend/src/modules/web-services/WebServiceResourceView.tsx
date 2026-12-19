@@ -25,6 +25,8 @@ import { WebServiceOperations } from './WebServiceOperations'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { WebServiceReleases } from './WebServiceReleases'
 import { ResourceActivity } from '../audit/ResourceActivity'
+import { accessDenied } from '../../shell/permissions'
+import { gitProviderPermissions } from '../platform/permissions'
 import { secretPermissions } from '../secrets/permissions'
 import {
   resourceConnectionPermissions,
@@ -87,12 +89,14 @@ export function WebServiceResourceView({
     bindManagedSecrets: tenant.can(secretPermissions.managedBindingsWrite, inGroup) && editable,
   }
   const canBuild = tenant.can(sourceBuildPermissions.write, inGroup)
+  const canReadSources = !accessDenied(tenant, gitProviderPermissions.read)
   const builds = useSourceBuildsManager({
     apiBaseUrl: api.baseUrl,
     token: api.token,
     tenantId: api.tenantId,
     webServiceId: id,
     canWrite: canBuild,
+    readSources: canReadSources,
     enabled: active && section === 'builds',
   })
   const [configurationDirty, setConfigurationDirty] = useState(false)

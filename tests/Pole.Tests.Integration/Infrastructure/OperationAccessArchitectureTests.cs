@@ -121,8 +121,8 @@ public sealed class OperationAccessArchitectureTests
         // An exact set: a new type forces a review, and a discovery that finds nothing cannot pass.
         Assert.Equal(
             [
-                "pole/backup-destination", "pole/function-app", "pole/postgresql", "pole/redis", "pole/seaweedfs",
-                "pole/secret", "pole/web-service",
+                "pole/backup-destination", "pole/function-app", "pole/postgresql", "pole/redis",
+                "pole/resource-connection", "pole/seaweedfs", "pole/secret", "pole/web-service",
             ],
             declared.Order(StringComparer.Ordinal));
         Assert.All(declared, type => Assert.True(

@@ -40,9 +40,10 @@ public interface ITenantResourceByIdOperation<TResource> : ITenantResourceOperat
 /// <summary>
 ///     Acts on one existing resource whose type the request names at runtime, such as the source of a backup policy:
 ///     the operation is authorized in that resource's group. The type resolves through the locators registered with a
-///     <see cref="NamedResourceType" />. A name no feature registered is a 400 validation problem keyed by
-///     <see cref="ResourceTypeField" />; a missing resource, or one outside the caller's read scope, is reported with
-///     the named type's own 404.
+///     <see cref="NamedResourceType" />. When the request chose the type, a name no feature registered is a 400
+///     validation problem keyed by <see cref="ResourceTypeField" />; when the server fixes it, an unregistered name is
+///     a server error. A missing resource, or one outside the caller's read scope, is reported with the named type's
+///     own 404.
 /// </summary>
 public interface ITenantNamedResourceOperation : ITenantOperation
 {
@@ -51,8 +52,11 @@ public interface ITenantNamedResourceOperation : ITenantOperation
 
     string ResourceId { get; }
 
-    /// <summary>The request field that names the type, for the 400 an unknown name produces.</summary>
-    string ResourceTypeField { get; }
+    /// <summary>
+    ///     The request field that names the type, for the 400 an unknown name produces; <see langword="null" /> when the
+    ///     server fixes the type, such as a feature that names another feature's type it cannot reference.
+    /// </summary>
+    string? ResourceTypeField { get; }
 }
 
 /// <summary>Creates a resource in a group: the operation is authorized in <see cref="ResourceGroupId" />.</summary>
@@ -117,7 +121,8 @@ public enum ResourceAccess
 ///     either a CLR type with a registered locator or a stable name registered with <see cref="NamedResourceType" />,
 ///     for a type the request chooses (a secret consumer). A named target either states its permission or asks for
 ///     <see cref="ResourceAccess" />, which the named type maps to its own permission. <see cref="Field" /> names the
-///     request field that chose a named type, for the 400 an unknown name produces.
+///     request field that chose a named type, for the 400 an unknown name produces. A named type the server chooses (a
+///     constant of another feature's contracts, or a stored value) has no field: an unregistered one is a server error.
 /// </summary>
 public sealed record ResourceTarget
 {
@@ -158,14 +163,36 @@ public sealed record ResourceTarget
     }
 
     /// <summary>A resource whose type the request names, needing the type's own permission for <paramref name="access" />.</summary>
-    public static ResourceTarget Named(string resourceTypeName, string resourceId, ResourceAccess access, string field) =>
-        new(null, resourceTypeName ?? "", resourceId, null, access, field);
+    public static ResourceTarget Named(string resourceTypeName, string resourceId, ResourceAccess access, string field)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(field);
+        return new ResourceTarget(null, resourceTypeName ?? "", resourceId, null, access, field);
+    }
 
     /// <summary>A resource whose type the request names, needing <paramref name="permission" /> in its group.</summary>
     public static ResourceTarget Named(string resourceTypeName, string resourceId, string permission, string field)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
+        ArgumentException.ThrowIfNullOrWhiteSpace(field);
         return new ResourceTarget(null, resourceTypeName ?? "", resourceId, permission, null, field);
+    }
+
+    /// <summary>
+    ///     A resource of a named type the server chooses, such as another feature's type from its contracts or the
+    ///     stored type of a binding's consumer, needing the type's own permission for <paramref name="access" />.
+    /// </summary>
+    public static ResourceTarget KnownNamed(string resourceTypeName, string resourceId, ResourceAccess access)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
+        return new ResourceTarget(null, resourceTypeName, resourceId, null, access, null);
+    }
+
+    /// <summary>A resource of a named type the server chooses, needing <paramref name="permission" /> in its group.</summary>
+    public static ResourceTarget KnownNamed(string resourceTypeName, string resourceId, string permission)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
+        return new ResourceTarget(null, resourceTypeName, resourceId, permission, null, null);
     }
 }
 
@@ -452,8 +479,8 @@ public sealed class ResourceGroupAuthorizer(
         cancellationToken);
 
     /// <summary>
-    ///     Checks an additional target. A target whose named type is unknown is rejected as invalid input, not as a
-    ///     server error: the request chose the name.
+    ///     Checks an additional target. A target whose named type the request chose and no feature registered is
+    ///     rejected as invalid input; one the server chose is a server error, like a typed target without a locator.
     /// </summary>
     public async Task<ResourceTargetAccess> AuthorizeTargetAsync(ResourceTarget target, CancellationToken cancellationToken)
     {
@@ -464,8 +491,11 @@ public sealed class ResourceGroupAuthorizer(
                 $"Resource type '{type.FullName}' has no registered resource-group locator.");
         else if (locators.FindNamed(target.ResourceTypeName ?? "") is { } found)
             registration = found;
+        else if (target.Field is { } field)
+            return new ResourceGroupTargetTypeUnknown(target.ResourceTypeName ?? "", field);
         else
-            return new ResourceGroupTargetTypeUnknown(target.ResourceTypeName ?? "", target.Field ?? "resourceType");
+            throw new InvalidOperationException(
+                $"Resource type '{target.ResourceTypeName}' has no registered named resource-group locator.");
 
         var permission = target.Permission ?? registration.Named?.PermissionFor(target.Access!.Value) ??
             throw new InvalidOperationException(
@@ -508,9 +538,10 @@ public sealed class ResourceGroupAuthorizer(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        return AuthorizeTargetAsync(
-            ResourceTarget.Named(operation.ResourceType, operation.ResourceId, permission, operation.ResourceTypeField),
-            cancellationToken);
+        var target = operation.ResourceTypeField is { } field
+            ? ResourceTarget.Named(operation.ResourceType, operation.ResourceId, permission, field)
+            : ResourceTarget.KnownNamed(operation.ResourceType, operation.ResourceId, permission);
+        return AuthorizeTargetAsync(target, cancellationToken);
     }
 
     public ResourceGroupAccess AuthorizeResourceGroup(string resourceGroupId, string permission) =>

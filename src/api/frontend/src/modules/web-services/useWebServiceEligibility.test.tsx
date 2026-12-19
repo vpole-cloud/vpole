@@ -19,6 +19,9 @@ import type {
   StorageProfile,
 } from '../../types'
 import { useResourceChoices } from '../../data/useResourceChoices'
+import { AppContext } from '../../shell/AppContext'
+import { gitOpsTestServices } from '../gitops/testServices'
+import { postgresPermissions } from '../postgres/permissions'
 
 vi.mock('../../api', () => ({
   fetchAvailableComputeProfiles: vi.fn(),
@@ -127,6 +130,7 @@ function ChoicesProbe({ active = true }: { active?: boolean }) {
   const value = useResourceChoices(
     { baseUrl: 'api', tenantId: 'tenant', token: 'current' },
     'pole/postgresql',
+    postgresPermissions.write,
     {
       groupId: 'group',
       isolationScopeId: 'scope',
@@ -234,10 +238,13 @@ it('keeps a slow profile GET alive and applies one authoritative trailing profil
 })
 
 it('refreshes canonical provisioning choices, preserves native resource filters and rejects a removed selected target without resetting selections', async () => {
+  const services = gitOpsTestServices()
   const render = (active = true) =>
     root.render(
       <RealtimeProvider baseUrl="api" token="current" enabled>
-        <ChoicesProbe active={active} />
+        <AppContext.Provider value={services}>
+          <ChoicesProbe active={active} />
+        </AppContext.Provider>
       </RealtimeProvider>,
     )
   await act(async () => render())

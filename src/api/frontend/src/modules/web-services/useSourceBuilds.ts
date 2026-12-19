@@ -28,6 +28,8 @@ interface Options {
   enabled: boolean
   /** `pole/source-builds.write`: configure and start builds. */
   canWrite: boolean
+  /** Whether to read the linked repositories, which belong to the tenant's Git providers. */
+  readSources?: boolean
 }
 const terminal = new Set(['succeeded', 'failed'])
 
@@ -38,6 +40,7 @@ export function useSourceBuildsManager({
   webServiceId,
   enabled,
   canWrite,
+  readSources = true,
 }: Options) {
   const [visited, setVisited] = useState(enabled)
   if (enabled && !visited) setVisited(true)
@@ -55,7 +58,7 @@ export function useSourceBuildsManager({
   const sources = useScopedQuery({
     scope: queryScope,
     key: ['git', 'sources'],
-    enabled: visited,
+    enabled: visited && readSources,
     active: enabled,
     realtime: gitInterests(tenantId, ['git', 'sources']),
     load: (signal) => fetchSourceRepositories(apiBaseUrl, scope.credential(), tenantId, signal),
@@ -134,7 +137,12 @@ export function useSourceBuildsManager({
     jobsError: jobs.error,
     actionError: mutation.error instanceof Error ? mutation.error.message : '',
     hasActiveBuild,
-    refresh: () => Promise.all([configurations.refresh(), sources.refresh(), jobs.refresh()]),
+    refresh: () =>
+      Promise.all([
+        configurations.refresh(),
+        ...(readSources ? [sources.refresh()] : []),
+        jobs.refresh(),
+      ]),
     create: (
       sourceId: string,
       serviceId: string,

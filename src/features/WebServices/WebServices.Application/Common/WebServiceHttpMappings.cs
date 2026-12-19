@@ -36,12 +36,12 @@ public static class WebServiceHttpMappings
     public static HttpProblem MapError(GetWebServiceDeploymentHostnamesError error) =>
         MapGetDeploymentHostnamesError(error);
 
+    // The connection may join a group the caller cannot read, so the answer does not identify it.
     public static HttpProblem MapError(WebServiceConnectionConflict error) => Problem(
         HttpStatusCode.Conflict,
         "web-services.connection-conflict",
         "Web service change would break a resource connection",
-        ("webServiceId", error.WebServiceId),
-        ("connectionId", error.ConnectionId));
+        ("webServiceId", error.WebServiceId));
 
     public static HttpProblem MapError(WebServiceDependencyUnavailable error) => Problem(
         HttpStatusCode.Conflict,

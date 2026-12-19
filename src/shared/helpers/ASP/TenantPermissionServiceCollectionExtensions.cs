@@ -53,8 +53,11 @@ public static class TenantPermissionServiceCollectionExtensions
         ///     Registers how the Mediator finds the groups of a <typeparamref name="TResource" /> that belongs to several
         ///     groups at once, and the feature's 404 for a missing one or one with a hidden group. An operation on it is
         ///     authorized only when the caller holds the permission in every group. Register it with the permission set.
+        ///     <paramref name="named" /> lets another feature target it by its stable type name.
         /// </summary>
-        public IServiceCollection AddMultiGroupResourceLocator<TResource, TLocator>(ResourceNotFoundProblem notFound)
+        public IServiceCollection AddMultiGroupResourceLocator<TResource, TLocator>(
+            ResourceNotFoundProblem notFound,
+            NamedResourceType? named = null)
             where TResource : ITenantOwned
             where TLocator : class, IMultiGroupResourceLocator<TResource>
         {
@@ -69,6 +72,7 @@ public static class TenantPermissionServiceCollectionExtensions
                             .LocateAsync(scope, resourceId, cancellationToken)) is [var primary, ..]
                         ? primary
                         : null,
+                    named,
                     LocateAll: static (provider, scope, resourceId, cancellationToken) => provider
                         .GetRequiredService<IMultiGroupResourceLocator<TResource>>()
                         .LocateAsync(scope, resourceId, cancellationToken)));

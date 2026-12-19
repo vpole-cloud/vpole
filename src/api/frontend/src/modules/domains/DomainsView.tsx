@@ -28,6 +28,7 @@ import {
   StatusBadge,
 } from '../../ui/components'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
+import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import { TabPanel, Tabs } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { domainZoneHref } from './navigation'
@@ -41,17 +42,19 @@ const date = (value: string) => new Date(value).toLocaleString()
 
 export function DomainsView() {
   return (
-    <ResourceWorkspace
-      id="domain-zones"
-      label="zones"
-      newLabel="Reserve zone"
-      sections={sections}
-      defaultSection="overview"
-      Catalog={ZoneCatalog}
-      Create={ZoneCreate}
-      Resource={ZoneDetails}
-      createPermission={domainPermissions.write}
-    />
+    <TenantAccessGate title="Domains" permission={domainPermissions.read}>
+      <ResourceWorkspace
+        id="domain-zones"
+        label="zones"
+        newLabel="Reserve zone"
+        sections={sections}
+        defaultSection="overview"
+        Catalog={ZoneCatalog}
+        Create={ZoneCreate}
+        Resource={ZoneDetails}
+        createPermission={domainPermissions.write}
+      />
+    </TenantAccessGate>
   )
 }
 

@@ -14,6 +14,7 @@ import type { WebService } from '../../types'
 import { NewWebServiceView } from './NewWebServiceView'
 import { WebServiceResourceView } from './WebServiceResourceView'
 import { catalogId, createId, serviceSections, type ServiceSection } from './workspaceState'
+import { inAnyGroup } from '../../shell/permissions'
 import { webServicePermissions } from './permissions'
 
 const workspaceId = 'web-services-workspace'
@@ -150,8 +151,13 @@ export function WebServicesView() {
           onSearch={(search) => setInventory({ search, pageNumber: 1 })}
           deletingId={services.deletingId}
           deleteError={services.submitError}
-          canWrite={tenant.can(webServicePermissions.write)}
-          canDelete={tenant.can(webServicePermissions.delete)}
+          canCreate={tenant.can(webServicePermissions.write, inAnyGroup)}
+          canWrite={({ resourceGroupId }) =>
+            tenant.can(webServicePermissions.write, { resourceGroupId })
+          }
+          canDelete={({ resourceGroupId }) =>
+            tenant.can(webServicePermissions.delete, { resourceGroupId })
+          }
           onRefresh={() => {
             void origin.invalidate([['web-services']])
           }}
@@ -160,18 +166,20 @@ export function WebServicesView() {
             navigateWorkspace({ ...workspace, activeId: createId })
           }}
           onOpen={open}
-          onDelete={async (id) => {
-            await services.remove(id)
+          onDelete={async ({ id, resourceGroupId }) => {
+            await services.remove(id, resourceGroupId)
             if (origin.isCurrent()) close(id)
           }}
         />
       </TabPanel>
       {creating && (
         <TabPanel id={workspaceId} tabId={createId} activeId={activeId}>
-          {tenant.can(webServicePermissions.write) ? (
+          {tenant.can(webServicePermissions.write, inAnyGroup) ? (
             <NewWebServiceView
               active={activeId === createId}
-              groups={groups.items}
+              groups={groups.items.filter((group) =>
+                tenant.can(webServicePermissions.write, { resourceGroupId: group.id }),
+              )}
               groupsStatus={groups.status}
               groupsError={groups.error}
               onRefreshGroups={groups.refresh}

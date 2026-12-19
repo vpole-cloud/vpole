@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceConnections.Application.Auditing;
@@ -35,7 +36,11 @@ public static class ResourceConnectionsFeature
     {
         services.AddTenantPermissions(ResourceConnectionsPermissions.Set)
             .AddMultiGroupResourceLocator<ResourceConnection, ResourceConnectionGroupLocator>(
-                ResourceConnectionGroupLocator.NotFound);
+                ResourceConnectionGroupLocator.NotFound,
+                new NamedResourceType(
+                    ResourceConnectionResourceType.Id.Value,
+                    ResourceConnectionsPermissions.Read,
+                    ResourceConnectionsPermissions.Write));
         // A connection belongs to both its resources' groups: each hint carries both, and reaches only recipients who
         // read both. Resource IDs only filter hints, like the list's source query.
         services.AddSingleton(

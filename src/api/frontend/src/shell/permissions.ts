@@ -22,7 +22,15 @@ export interface Permission {
 /** Optional resource scope for a check. A resource group adds the permissions granted in it. */
 export interface PermissionContext {
   resourceGroupId?: string
+  /** Grants the permission when at least one group does; see `inAnyGroup`. */
+  anyGroup?: boolean
 }
+
+/**
+ * For the entry point of an action whose form then chooses the group, such as "New service". The
+ * form offers only the groups that grant the permission, and the action checks the chosen one.
+ */
+export const inAnyGroup: PermissionContext = { anyGroup: true }
 
 // Declare permissions only in a module's `permissions.ts`, with one string literal per call:
 // a backend test reads those calls and requires each ID to exist in the catalog with this scope.
@@ -31,8 +39,8 @@ export const groupPermission = (id: string) => ({ id, scope: 'ResourceGroup' }) 
 
 /**
  * Whether effective access grants a permission. A Tenant permission must be tenant-wide; a
- * ResourceGroup permission is granted in every group (`all`) or in the named group. Missing access
- * grants nothing.
+ * ResourceGroup permission is granted in every group (`all`), in the named group, or in some group
+ * when the context asks for any. Missing access grants nothing.
  */
 export function accessAllows(
   access: TenantAccess | null | undefined,
@@ -45,6 +53,22 @@ export function accessAllows(
     access.resourceGroups.all.includes(permission.id) ||
     (context.resourceGroupId !== undefined &&
       Object.hasOwn(access.resourceGroups.groups, context.resourceGroupId) &&
-      access.resourceGroups.groups[context.resourceGroupId].includes(permission.id))
+      access.resourceGroups.groups[context.resourceGroupId].includes(permission.id)) ||
+    (context.anyGroup === true &&
+      Object.values(access.resourceGroups.groups).some((ids) => ids.includes(permission.id)))
   )
+}
+
+/**
+ * Whether the API has answered that the reader lacks a permission. While the answer is unknown
+ * (loading, or the access read failed) nothing is denied: the view loads and the API decides.
+ */
+export function accessDenied(
+  tenant: {
+    can: (permission: Permission, context?: PermissionContext) => boolean
+    accessUnknown?: boolean
+  },
+  permission: Permission,
+) {
+  return !tenant.accessUnknown && !tenant.can(permission)
 }

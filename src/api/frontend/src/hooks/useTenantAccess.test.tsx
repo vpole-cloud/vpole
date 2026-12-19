@@ -86,8 +86,10 @@ it('grants nothing while the read is loading and the answered permissions afterw
   await render()
   expect(state.can(membersManage)).toBe(false)
   expect(state.can(redisWrite)).toBe(false)
+  expect(state.unknown).toBe(true)
   expect(vi.mocked(fetchTenantAccess).mock.calls[0].slice(0, 3)).toEqual(['api', 'alpha', 'token'])
   await act(async () => pending.resolve(accessFor('alpha', 'Admin')))
+  expect(state.unknown).toBe(false)
   expect(state.can(membersManage)).toBe(true)
   expect(state.can(redisWrite, { resourceGroupId: 'production' })).toBe(true)
   expect(state.can(tenantPermission('pole/tenants.owners.manage'))).toBe(false)
@@ -99,6 +101,7 @@ it('grants nothing when the read fails or answers for another tenant', async () 
   await settle()
   expect(state.status).toBe('error')
   expect(state.can(redisWrite)).toBe(false)
+  expect(state.unknown).toBe(true)
   vi.mocked(fetchTenantAccess).mockResolvedValue(accessFor('beta', 'Owner'))
   await render({ tenantId: 'gamma' })
   await settle()
@@ -209,6 +212,8 @@ it('drops accepted access when the API refuses a later read', async () => {
   await settle()
   expect(state.access).toBeNull()
   expect(state.can(redisWrite)).toBe(false)
+  // The refusal is an answer, so the console explains it instead of waiting.
+  expect(state.unknown).toBe(false)
 })
 
 it('keeps access through a hint during an in-flight read and accepts the read repeated after it', async () => {

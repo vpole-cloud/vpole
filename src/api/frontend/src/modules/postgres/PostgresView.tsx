@@ -14,6 +14,7 @@ import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorks
 import { NewPostgresView } from './PostgresForm'
 import { PostgresResourceView } from './PostgresResourceView'
 import { postgresSections, type PostgresSection } from './workspaceState'
+import { inAnyGroup } from '../../shell/permissions'
 import { postgresPermissions } from './permissions'
 
 export function PostgresView() {
@@ -94,7 +95,7 @@ function PostgresCatalog({
           >
             Refresh databases
           </Button>
-          {tenant.can(postgresPermissions.write) && (
+          {tenant.can(postgresPermissions.write, inAnyGroup) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
               New PostgreSQL
             </Button>

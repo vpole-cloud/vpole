@@ -22,6 +22,7 @@ public static class QuotaContractHttpMappings
 
     public static HttpProblem MapReservationError(QuotaReservationError error) => error switch
     {
+        // Current usage covers every group of the tenant; only the quota usage view, for tenant-wide roles, shows it.
         QuotaExceeded exceeded => new HttpProblem(
             (int)HttpStatusCode.UnprocessableEntity,
             PoleProblemTypeId.FromCode("quotas.reservation.exceeded"),
@@ -32,7 +33,6 @@ public static class QuotaContractHttpMappings
                 ["quota"] = exceeded.Quota.Value,
                 ["limit"] = exceeded.Limit,
                 ["requested"] = exceeded.Requested,
-                ["current"] = exceeded.Current,
             }),
         QuotaReservationConflict conflict => new HttpProblem(
             (int)HttpStatusCode.Conflict,
