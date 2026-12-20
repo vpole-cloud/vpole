@@ -8,8 +8,9 @@ the user flow were reviewed.
 
 Use [pole-deliver-issues](../.claude/skills/pole-deliver-issues/SKILL.md) when coordinating a batch of
 issues and delegated worktrees. It applies the rules here and links assignment/handoff templates;
-it does not grant permission to publish or merge. Use [test scheduling](testing.md#parallelism-across-worktrees)
-to distinguish test-resource isolation from host capacity.
+permission to publish or merge comes from [`AGENTS.md`](../AGENTS.md#git-and-delivery), not from the
+skill. Use [test scheduling](testing.md#parallelism-across-worktrees) to distinguish test-resource
+isolation from host capacity.
 
 Pole is currently in private, predeployment development. Backward compatibility with production
 consumers is not a current constraint; coordinated code/API changes are acceptable. A substantial
@@ -78,8 +79,8 @@ as closure of a pattern-level finding. Passing automated checks does not replace
 
 Fix each review finding in its own commit by default, including its needed regression tests and
 documentation. Combine findings only when the user has agreed to that grouping. Do not hide
-independent fixes in a generic cleanup commit. Commit authorization does not authorize push, PR
-creation or merge.
+independent fixes in a generic cleanup commit. [`AGENTS.md`](../AGENTS.md#git-and-delivery) defines which
+Git actions need the user's approval.
 
 User-facing review handoffs identify committed SHAs and their diff, checks and remaining risks.
 Keep the task's changes committed and its working tree clean; do not discard unrelated user or
@@ -245,7 +246,7 @@ Record the actual review result:
 ```bash
 python3 scripts/quality_gate.py record-review --agent <reviewer-id> --summary-file <review-summary>
 python3 scripts/quality_gate.py verify
-# Commit and push only when the user has authorized them.
+# Commit and push the task branch. AGENTS.md lists the Git actions that need the user's approval.
 python3 scripts/quality_gate.py open-pr --title '<title>' --body-file <description>
 ```
 
@@ -265,7 +266,7 @@ unchanged but cannot seed reuse. A rebase changing the review base requires fres
 
 The receipt is local evidence, not a substitute for CI or required independent review. Do not
 fabricate one or bypass the wrapper with direct PR creation. Publication still requires a clean
-authorized task branch, matching pushed HEAD and matching target base; no gate grants Git permission.
+task branch, matching pushed HEAD and matching target base; no gate grants permission to merge.
 
 ## Diagnose before retrying a failed run
 

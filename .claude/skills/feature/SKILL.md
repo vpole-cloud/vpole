@@ -18,7 +18,7 @@ Only the work affected by an unanswered question needs to wait for that decision
 2. Resolve repository facts directly. Use parallel exploration only for substantial independent read-heavy areas; the primary agent owns decisions and synthesis.
 3. Present a staged plan containing scope, non-goals, contracts or compatibility changes, per-stage validation, migration concerns, and material risks.
 4. Wait for explicit user approval before implementing. Discussion and read-only exploration are allowed before this gate.
-5. After approval, if the user authorized branch creation, verify the working tree and create or switch to the task branch before implementation edits.
+5. After approval, verify the working tree and create or switch to the task branch before implementation edits.
 6. Save the approved plan to `.claude/notes/<issue-or-short-slug>.md` so another session can resume. This folder is local and ignored.
 
 ## Implement
@@ -35,7 +35,7 @@ Only the work affected by an unanswered question needs to wait for that decision
 
 Use the `pole-post-task-review` skill over the complete diff. Report implemented scope, files changed, test evidence, skipped checks, compatibility or migration effects, and residual risks.
 
-Do not commit, push, create a branch, or open a pull request without explicit user authorization for that action.
+Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user, such as a merge.
 
 ## Delivery Gate
 

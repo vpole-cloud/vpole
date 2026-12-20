@@ -10,7 +10,7 @@ Use this skill after implementation and targeted verification, before final resp
 ## Review Mode
 
 - **Self-review:** The implementing agent inspects and corrects its own completed change before handoff.
-- **Independent pre-publish review:** A fresh built-in agent reviews a non-trivial code change before an authorized push or pull request. It is read-only, makes no fixes, and must not delegate to another agent. Launch it with the Agent tool as a `general-purpose` subagent (no `isolation`, so it inspects the shared checkout), tell it to use this skill in independent mode, and pass the bounded context below in the prompt. Do not add a persistent reviewer under `.claude/agents/`.
+- **Independent pre-publish review:** A fresh built-in agent reviews a non-trivial code change before a push or pull request. It is read-only, makes no fixes, and must not delegate to another agent. Launch it with the Agent tool as a `general-purpose` subagent (no `isolation`, so it inspects the shared checkout), tell it to use this skill in independent mode, and pass the bounded context below in the prompt. Do not add a persistent reviewer under `.claude/agents/`.
 - **Review-only request:** When the user asks only for review, report findings without changing files.
 
 For independent review, use the supplied request or issue, approved plan when present, base branch or commit, diff target, test results, skipped checks, and known risks. Verify claims against the shared checkout and actual diff; treat the supplied summary as context rather than proof. If essential context is missing, resolve it read-only from the repository when possible and state any remaining uncertainty.
@@ -65,7 +65,7 @@ When this skill is used by the same agent that implemented the task:
   affected scope before closing a finding about a shared pattern.
 - Fix clear, local defects before final handoff when doing so is within the original task scope.
 - Re-run the relevant validation after fixes.
-- Follow the agreed commit grouping for findings and hand the user a committed result with SHAs; do not infer permission to commit or publish from this skill.
+- Follow the agreed commit grouping for findings and hand the user a committed result with SHAs; permission to publish comes from `AGENTS.md`, not from this skill.
 - Report only unresolved findings, verification gaps, and material follow-up risks in the final handoff.
 - Do not hide meaningful review findings just because they were found late.
 

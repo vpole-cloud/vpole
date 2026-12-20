@@ -157,5 +157,5 @@ Conclusion: unresolved findings or explicitly none; authorization needed for nex
 ```
 
 Deferred proposals and historical task commands are not new rules. Revisit them only through an
-explicit scope decision. A review record does not grant permission to commit, push, open a PR or
-merge.
+explicit scope decision. A review record does not grant permission for a Git action that
+[`AGENTS.md`](../AGENTS.md#git-and-delivery) reserves for the user, such as a merge.

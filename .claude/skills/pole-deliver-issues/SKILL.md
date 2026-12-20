@@ -33,7 +33,7 @@ and the `pole-post-task-review` skill for review when those stages apply.
 ## Delegate with a concrete brief
 
 Use the [assignment template](references/templates.md#agent-assignment) for each independent writer.
-Give each writer its own worktree and, when branch creation is authorized, its own task branch.
+Give each writer its own worktree and its own task branch.
 Launch writers with the Agent tool and `isolation: "worktree"`, or point them at a worktree created
 with `git worktree add`; record the resulting absolute path in the assignment. Read-only explorers
 and reviewers share the primary checkout. Run at most three delegated agents at a time, and continue
@@ -77,8 +77,8 @@ or manifest tests alone cannot establish that the API starts or a browser displa
   repository's limit on follow-up reviews; the primary agent owns finding resolution.
 - Record real selected-run and review evidence with the existing quality-gate commands. Source or base
   changes require renewed evidence under that gate; never relabel an old successful run as current.
-- Publish only within the user's authorization and through the documented PR wrapper. Each PR needs
-  its own evidence and explanation. An agent must not open a draft while required tests are blocked.
+- Publish within the [Git rules](../../../AGENTS.md#git-and-delivery) and the user's limits for the batch,
+  through the documented PR wrapper. Each PR needs its own evidence and explanation. An agent must not open a draft while required tests are blocked.
 - If merge is authorized, use the dependency order. Rebase onto the actual merged base, resolve
   conflicts deliberately, satisfy the selected local gate and await green CI for the exact head before
   each merge. Use a head-match guard and preserve linear history. Honor “do not merge” independently
