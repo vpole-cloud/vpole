@@ -27,7 +27,7 @@ import {
   updateTenantMember,
 } from './api'
 import { tenantMemberPermissions } from './permissions'
-import type { TenantInvitation, TenantMember } from './types'
+import type { AssignedRoles, TenantInvitation, TenantMember } from './types'
 
 const roles: TenantRole[] = ['Viewer', 'Member', 'Admin', 'Owner']
 function RoleActions({
@@ -37,7 +37,7 @@ function RoleActions({
   label,
   save,
 }: {
-  /** Null for a member without a tenant-wide role; saving one grants it. */
+  /** Null without a tenant-wide role; saving one grants it and keeps the roles in single groups. */
   current: TenantRole | null
   canManageOwners: boolean
   disabled: boolean
@@ -145,7 +145,7 @@ function MembersContent({
             api.baseUrl,
             id,
             command.email,
-            command.role,
+            { role: command.role, resourceGroupRoles: [] },
             origin.credential(),
             signal,
           ),
@@ -172,7 +172,7 @@ function MembersContent({
           if (!origin.isCurrent() || !current)
             throw new Error('Refresh members before changing access.')
           const selected = current.find((item) => item.id === member.id)
-          if (!selected || selected.role !== member.role)
+          if (!selected || selected.revision !== member.revision)
             throw new Error('This membership changed. Review the current role before continuing.')
           if (
             selected.role === 'Owner' &&
@@ -181,7 +181,15 @@ function MembersContent({
             throw new Error('A tenant must retain at least one owner.')
           return next === 'remove'
             ? removeTenantMember(api.baseUrl, id, member.id, origin.credential(), signal)
-            : updateTenantMember(api.baseUrl, id, member.id, next, origin.credential(), signal)
+            : updateTenantMember(
+                api.baseUrl,
+                id,
+                member.id,
+                { ...selected, role: next },
+                selected.revision,
+                origin.credential(),
+                signal,
+              )
         },
         async () => {
           if (origin.isCurrent()) {
@@ -194,18 +202,20 @@ function MembersContent({
   }
   const changeInvitation = (
     invitation: TenantInvitation,
-    action: 'resend' | 'revoke' | TenantRole,
+    action: 'resend' | 'revoke' | AssignedRoles,
   ) => {
     if (
       !canManageMembers ||
       !inviteHealthy ||
-      (!canManageOwners && (invitation.role === 'Owner' || action === 'Owner'))
+      (!canManageOwners &&
+        (invitation.role === 'Owner' || (typeof action !== 'string' && action.role === 'Owner')))
     )
       return
     const command = {
       id: invitation.id,
       revision: invitation.revision,
       role: invitation.role,
+      groups: JSON.stringify(invitation.resourceGroupRoles),
       action,
     }
     void mutation
@@ -218,6 +228,8 @@ function MembersContent({
           !selected ||
           selected.revision !== command.revision ||
           selected.role !== command.role ||
+          // Deleting a group ends its roles here without a new revision.
+          JSON.stringify(selected.resourceGroupRoles) !== command.groups ||
           selected.status !== 'Pending'
         )
           throw new Error('This invitation changed. Review it before continuing.')
@@ -271,7 +283,7 @@ function MembersContent({
                 return canManageMembers && (canManageOwners || member.role !== 'Owner') ? (
                   <div className="row-actions">
                     <RoleActions
-                      key={`${member.id}:${member.role}`}
+                      key={`${member.id}:${member.revision}`}
                       current={member.role}
                       canManageOwners={canManageOwners}
                       label={`Role for ${member.email}`}
@@ -344,7 +356,11 @@ function MembersContent({
             rowTestId={(invitation) => `tenant-invitation-${invitation.id}`}
             columns={[
               { id: 'email', label: 'Email address', render: (invitation) => invitation.email },
-              { id: 'role', label: 'Role', render: (invitation) => invitation.role },
+              {
+                id: 'role',
+                label: 'Role',
+                render: (invitation) => invitation.role ?? 'Selected groups',
+              },
               {
                 id: 'status',
                 label: 'Status',
@@ -388,12 +404,12 @@ function MembersContent({
                         Revoke
                       </Button>
                       <RoleActions
-                        key={`${invitation.id}:${invitation.revision}:${invitation.role}`}
+                        key={`${invitation.id}:${invitation.revision}`}
                         current={invitation.role}
                         canManageOwners={canManageOwners}
                         label={`Invitation role for ${invitation.email}`}
                         disabled={mutation.busy || !inviteHealthy}
-                        save={(next) => changeInvitation(invitation, next)}
+                        save={(next) => changeInvitation(invitation, { ...invitation, role: next })}
                       />
                     </div>
                   ) : (

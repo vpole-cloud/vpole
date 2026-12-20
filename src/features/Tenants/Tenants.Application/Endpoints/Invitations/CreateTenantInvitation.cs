@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Mediator;
@@ -18,8 +19,9 @@ namespace Pole.Features.Tenants.Application.Endpoints.Invitations;
 
 public sealed record CreateTenantInvitationBody(
     string Email,
-    [property: JsonRequired] TenantRole Role
-);
+    [property: JsonRequired] TenantRole? Role,
+    [property: JsonRequired] IReadOnlyList<TenantMemberGroupRoleDto> ResourceGroupRoles
+) : IAssignedRoles;
 
 public sealed record CreateTenantInvitationRequest(
     [FromRoute] string TenantId,
@@ -27,7 +29,7 @@ public sealed record CreateTenantInvitationRequest(
     CurrentUser User
 ) : IMediatorRequest<CreateTenantInvitationOutcome>, ITenantMemberRoleOperation
 {
-    public TenantRole Role => Body.Role;
+    public TenantRole? Role => Body.Role;
 }
 
 public union CreateTenantInvitationOutcome(
@@ -36,6 +38,7 @@ public union CreateTenantInvitationOutcome(
     InvitationForbidden,
     InvitationAlreadyPending,
     InvitationRecipientAlreadyMember,
+    ResourceGroupsUnavailable,
     InvitationEncryptionUnavailable);
 
 public sealed class CreateTenantInvitationHandler(
@@ -50,7 +53,7 @@ public sealed class CreateTenantInvitationHandler(
             new CreateTenantInvitation(
                 request.TenantId,
                 request.Body.Email,
-                request.Body.Role,
+                request.Body.ToAssignment(),
                 new InvitationActor(request.User.UserId),
                 TenantAccessAudit.User(request.User)),
             cancellationToken);
@@ -63,7 +66,7 @@ public sealed class CreateTenantInvitationValidator : AbstractValidator<CreateTe
     {
         RuleFor(request => request.TenantId).RouteObjectId();
         RuleFor(request => request.Body.Email).NotEmpty().EmailAddress().MaximumLength(254);
-        RuleFor(request => request.Body.Role).IsInEnum();
+        RuleFor(request => request.Body).AssignedRoles();
     }
 }
 
@@ -87,6 +90,7 @@ public static class CreateTenantInvitationEndpoint
                         InvitationForbidden error => InvitationHttpProblems.Forbidden(error),
                         InvitationAlreadyPending error => InvitationHttpProblems.Pending(error),
                         InvitationRecipientAlreadyMember error => InvitationHttpProblems.AlreadyMember(error),
+                        ResourceGroupsUnavailable error => MapResourceGroupsUnavailable(error),
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })

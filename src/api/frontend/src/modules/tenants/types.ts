@@ -3,22 +3,30 @@
 
 import type { TenantRole } from '../../api/types'
 
-export interface TenantMember {
+export interface ResourceGroupRole {
+  resourceGroupId: string
+  role: TenantRole
+}
+/** Every role of a member or an invitation; a write replaces all of them. */
+export interface AssignedRoles {
+  /** The tenant-wide role, or null for access to the groups of `resourceGroupRoles` only. */
+  role: TenantRole | null
+  resourceGroupRoles: ResourceGroupRole[]
+}
+export interface TenantMember extends AssignedRoles {
   id: string
   tenantId: string
   userId: string
   email: string
-  /** The tenant-wide role, or null for a member of `resourceGroupRoles` only. */
-  role: TenantRole | null
-  resourceGroupRoles: { resourceGroupId: string; role: TenantRole }[]
   isDefault: boolean
+  /** Changes with the roles; a write names the revision it was based on. */
+  revision: number
 }
-export interface TenantInvitation {
+export interface TenantInvitation extends AssignedRoles {
   revision: number
   id: string
   tenantId: string
   email: string
-  role: TenantRole
   expiresAtUtc: string
   status: 'Pending' | 'Revoked' | 'Accepted'
   deliveryStatus: 'Pending' | 'Sent' | 'Failed'
@@ -26,7 +34,8 @@ export interface TenantInvitation {
 export interface InvitationPreview {
   tenantName: string
   email: string
-  role: TenantRole
+  role: TenantRole | null
+  resourceGroupRoles: { resourceGroupName: string; role: TenantRole }[]
   expiresAtUtc: string
 }
 export interface InvitationAccepted {

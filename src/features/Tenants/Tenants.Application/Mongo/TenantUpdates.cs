@@ -18,12 +18,11 @@ internal static class TenantUpdates
         tenant => tenant.Members.FirstMatchingElement().IsDefault,
         isDefault);
 
-    public static UpdateDefinition<Tenant> SetMemberRole(TenantRole role) => Builders<Tenant>.Update.Set(
-        tenant => tenant.Members.FirstMatchingElement().Role,
-        role);
-
-    public static UpdateDefinition<Tenant> SetMemberResourceGroupRoles(ImmutableList<TenantMemberGroupRole> roles) =>
-        Builders<Tenant>.Update.Set(tenant => tenant.Members.FirstMatchingElement().ResourceGroupRoles, roles);
+    /// <summary>Replaces the matched member's roles; every change takes a new revision.</summary>
+    public static UpdateDefinition<Tenant> SetMemberRoles(TenantRoleAssignment roles) => Builders<Tenant>.Update
+        .Set(tenant => tenant.Members.FirstMatchingElement().Role, roles.Role)
+        .Set(tenant => tenant.Members.FirstMatchingElement().ResourceGroupRoles, roles.ResourceGroupRoles)
+        .Inc(tenant => tenant.Members.FirstMatchingElement().Revision, 1);
 
     public static UpdateDefinition<Tenant> RemoveMember(string memberId) => Builders<Tenant>.Update.PullFilter(
         tenant => tenant.Members,

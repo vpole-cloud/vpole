@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.Tenants.Application.Common;
+using Pole.Features.Tenants.Application.Invitations;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
 using Pole.ResultType;
@@ -28,6 +29,7 @@ public delegate Task RemoveResourceGroupRoles(
 internal sealed class MongoRemoveResourceGroupRoles(
     IMongoCollection<Tenant> tenants,
     CompleteTenantMembershipRemoval completeRemoval,
+    RemoveInvitedResourceGroupRoles removeInvitedRoles,
     StoreOutboxWrites storeOutboxWrites,
     AppendTenantAuditRecord appendAuditRecord,
     RunMongoOutcomeTransaction<Unit> runTransaction
@@ -53,6 +55,7 @@ internal sealed class MongoRemoveResourceGroupRoles(
                     await RemoveRoleAsync(member, member with { ResourceGroupRoles = remaining }, request, session, ct);
             }
 
+            await removeInvitedRoles.InvokeAsync(session, request, ct);
             return transaction.Commit(Unit.Value);
         },
         cancellationToken);
@@ -85,7 +88,7 @@ internal sealed class MongoRemoveResourceGroupRoles(
         await tenants.UpdateOneAsync(
             session,
             TenantFilters.ByIdWithMember(request.TenantId, before.Id),
-            TenantUpdates.SetMemberResourceGroupRoles(after.ResourceGroupRoles),
+            TenantUpdates.SetMemberRoles(after.Assignment()),
             cancellationToken: ct);
         await storeOutboxWrites(
             session,

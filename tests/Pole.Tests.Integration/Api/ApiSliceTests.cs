@@ -114,7 +114,7 @@ public sealed class ApiSliceTests(
         var owner = Assert.Single(members!);
         using var demotion = await Client.PutAsJsonAsync(
             $"{path}/{owner.Id}",
-            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+            new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
         using var removal = await Client.DeleteAsync($"{path}/{owner.Id}");
         foreach (var response in new[] { demotion, removal })
         {
@@ -129,7 +129,7 @@ public sealed class ApiSliceTests(
             new { userId = "new-member", email = "member@example.test", role = "Member" });
         Assert.Equal(HttpStatusCode.MethodNotAllowed, directAdd.StatusCode);
         var invitePath = $"/api/v1/tenants/{Data.TenantId}/invitations";
-        var request = new CreateTenantInvitationBody("member@example.test", TenantRole.Member);
+        var request = new CreateTenantInvitationBody("member@example.test", TenantRole.Member, []);
         using var created = await Client.PostAsJsonAsync(invitePath, request);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         using var duplicate = await Client.PostAsJsonAsync(invitePath, request);
@@ -144,7 +144,7 @@ public sealed class ApiSliceTests(
             Builders<Tenant>.Update.Push(item => item.Members, member));
         using var updated = await Client.PutAsJsonAsync(
             $"{path}/{member.Id}",
-            new UpdateTenantMemberRequestBody(TenantRole.Viewer));
+            new UpdateTenantMemberRequestBody(TenantRole.Viewer, [], 1));
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var updatedMember = await updated.Content.ReadFromJsonAsync<TenantMemberDto>();
         Assert.Equal(TenantRole.Viewer, updatedMember!.Role);

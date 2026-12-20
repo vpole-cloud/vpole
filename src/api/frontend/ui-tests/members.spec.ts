@@ -24,6 +24,7 @@ const member = (
   role,
   resourceGroupRoles,
   isDefault: true,
+  revision: 1,
 })
 const adaOwner = member('m-ada', 'ada@example.com', 'Owner')
 const grace = member('m-grace', 'grace@example.com', 'Member')
@@ -32,7 +33,8 @@ const invitation = (id: string, email: string, changes = {}) => ({
   id,
   tenantId: alpha.id,
   email,
-  role: 'Viewer' as TenantRole,
+  role: 'Viewer' as TenantRole | null,
+  resourceGroupRoles: [] as { resourceGroupId: string; role: TenantRole }[],
   revision: 1,
   expiresAtUtc: '2099-01-01T00:00:00Z',
   status: 'Pending',
@@ -146,6 +148,7 @@ test('an invitation is sent with the trimmed address and listed', async ({ page,
   expect(api.requestsTo('POST', invitations)[0].body).toEqual({
     email: 'linus@example.com',
     role: 'Member',
+    resourceGroupRoles: [],
   })
   await expect(page.getByLabel('Email address')).toHaveValue('')
 })
@@ -157,7 +160,7 @@ test('a role change is refused when the roster changed meanwhile', async ({ page
   await page.goto(view)
   await page.getByLabel(`Role for ${grace.email}`).selectOption('Admin')
   // Someone else made Grace a viewer after the page loaded.
-  api.json('GET', members, [adaOwner, { ...grace, role: 'Viewer' }])
+  api.json('GET', members, [adaOwner, { ...grace, role: 'Viewer', revision: 2 }])
   await page
     .getByTestId(`tenant-member-${grace.id}`)
     .getByRole('button', { name: 'Change role' })
@@ -182,7 +185,37 @@ test('a role change is saved after re-reading the roster', async ({ page, api })
     .click()
 
   await expect.poll(() => api.requestsTo('PUT', `${members}/${grace.id}`).length).toBe(1)
-  expect(api.requestsTo('PUT', `${members}/${grace.id}`)[0].body).toEqual({ role: 'Admin' })
+  expect(api.requestsTo('PUT', `${members}/${grace.id}`)[0].body).toEqual({
+    role: 'Admin',
+    resourceGroupRoles: [],
+    expectedRevision: 1,
+  })
+})
+
+test('a tenant-wide role change keeps the roles in single groups', async ({ page, api }) => {
+  const roles = [{ resourceGroupId: 'group-a', role: 'Member' as TenantRole }]
+  const group = member('m-group', 'group@example.com', null, roles)
+  const pending = invitation('inv-group', 'linus@example.com', {
+    role: null,
+    resourceGroupRoles: roles,
+  })
+  memberOf(api, alpha)
+  directory(api, [adaOwner, group], [pending])
+  api.json('PUT', `${members}/${group.id}`, { ...group, role: 'Viewer', revision: 2 })
+  api.json('PUT', `${invitations}/${pending.id}`, { ...pending, role: 'Viewer', revision: 2 })
+
+  await page.goto(view)
+  const memberRow = page.getByTestId(`tenant-member-${group.id}`)
+  await memberRow.getByRole('button', { name: 'Change role' }).click()
+  await expect.poll(() => api.requestsTo('PUT', `${members}/${group.id}`).length).toBe(1)
+  const invitationRow = page.getByTestId(`tenant-invitation-${pending.id}`)
+  await expect(invitationRow).toContainText('Selected groups')
+  await invitationRow.getByRole('button', { name: 'Change role' }).click()
+  await expect.poll(() => api.requestsTo('PUT', `${invitations}/${pending.id}`).length).toBe(1)
+
+  const body = { role: 'Viewer', resourceGroupRoles: roles, expectedRevision: 1 }
+  expect(api.requestsTo('PUT', `${members}/${group.id}`)[0].body).toEqual(body)
+  expect(api.requestsTo('PUT', `${invitations}/${pending.id}`)[0].body).toEqual(body)
 })
 
 test('removing a member asks for confirmation', async ({ page, api }) => {

@@ -13,6 +13,8 @@ using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Application;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Endpoints;
@@ -52,6 +54,7 @@ public sealed class TenantUserControlPlaneTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddResourceGroupsFeature(new ConfigurationBuilder().Build());
         services.AddAuditFeature(new ConfigurationBuilder().Build());
         _services = services.BuildServiceProvider(validateScopes: true);
     }
@@ -136,7 +139,7 @@ public sealed class TenantUserControlPlaneTests(
         var tenant = await InsertTenantAsync(role);
         var request = new CreateTenantInvitationRequest(
             tenant.Id,
-            new CreateTenantInvitationBody("other@example.com", TenantRole.Member),
+            new CreateTenantInvitationBody("other@example.com", TenantRole.Member, []),
             new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<CreateTenantInvitationRequest, CreateTenantInvitationOutcome>(
@@ -155,6 +158,7 @@ public sealed class TenantUserControlPlaneTests(
                             tenant.Id,
                             "other@example.com",
                             TenantRole.Member,
+                            [],
                             1,
                             DateTime.UtcNow.AddDays(7),
                             TenantInvitationStatus.Pending,
@@ -173,7 +177,7 @@ public sealed class TenantUserControlPlaneTests(
         var tenant = await InsertTenantAsync(TenantRole.Admin);
         var request = new CreateTenantInvitationRequest(
             tenant.Id,
-            new CreateTenantInvitationBody("other@example.com", TenantRole.Member),
+            new CreateTenantInvitationBody("other@example.com", TenantRole.Member, []),
             new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<CreateTenantInvitationRequest, CreateTenantInvitationOutcome>(
@@ -192,6 +196,7 @@ public sealed class TenantUserControlPlaneTests(
                             tenant.Id,
                             "other@example.com",
                             TenantRole.Member,
+                            [],
                             1,
                             DateTime.UtcNow.AddDays(7),
                             TenantInvitationStatus.Pending,
@@ -210,7 +215,7 @@ public sealed class TenantUserControlPlaneTests(
         var tenant = await InsertTenantAsync(TenantRole.Admin);
         var request = new CreateTenantInvitationRequest(
             tenant.Id,
-            new CreateTenantInvitationBody("other@example.com", TenantRole.Owner),
+            new CreateTenantInvitationBody("other@example.com", TenantRole.Owner, []),
             new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<CreateTenantInvitationRequest, CreateTenantInvitationOutcome>(
@@ -225,6 +230,7 @@ public sealed class TenantUserControlPlaneTests(
                         tenant.Id,
                         "other@example.com",
                         TenantRole.Owner,
+                        [],
                         1,
                         DateTime.UtcNow.AddDays(7),
                         TenantInvitationStatus.Pending,
@@ -424,13 +430,13 @@ public sealed class TenantUserControlPlaneTests(
         var owner = tenant.Members.Single();
         using var scope = Services.CreateScope();
         var handler = new UpdateTenantMemberHandler(
-            scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>());
+            scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRoles>());
 
         var result = await handler.HandleAsync(
             new UpdateTenantMemberRequest(
                 tenant.Id,
                 owner.Id,
-                new UpdateTenantMemberRequestBody(TenantRole.Admin),
+                new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1),
                 new CurrentUser("user-1", null)));
 
         Assert.True(result is TenantLastOwner);
@@ -450,12 +456,12 @@ public sealed class TenantUserControlPlaneTests(
 
         using var scope = Services.CreateScope();
         var handler = new UpdateTenantMemberHandler(
-            scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>());
+            scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRoles>());
         var result = await handler.HandleAsync(
             new UpdateTenantMemberRequest(
                 tenant.Id,
                 firstOwner.Id,
-                new UpdateTenantMemberRequestBody(TenantRole.Admin),
+                new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1),
                 new CurrentUser("user-1", null)));
 
         Assert.True(result is TenantMemberDto { Role: TenantRole.Admin });
@@ -518,7 +524,7 @@ public sealed class TenantUserControlPlaneTests(
         };
         await Fixture.DbContext.Tenants.ReplaceOneAsync(stored => stored.Id == tenant.Id, tenant);
         using var scope = Services.CreateScope();
-        var update = scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>();
+        var update = scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRoles>();
         var remove = scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>();
 
         // Each Owner changes their own membership, so neither depends on the other's authority.
@@ -543,10 +549,11 @@ public sealed class TenantUserControlPlaneTests(
                     };
 
             return await update(
-                    new UpdateTenantMemberRole(
+                    new UpdateTenantMemberRoles(
                         tenant.Id,
                         member.Id,
-                        TenantRole.Member,
+                        TenantRoleAssignment.TenantWide(TenantRole.Member),
+                        1,
                         new TenantMemberActor(member.UserId),
                         TestAuditActors.User)) switch
                 {
@@ -556,6 +563,8 @@ public sealed class TenantUserControlPlaneTests(
                     TenantMemberNotFound => throw new XunitException("Member unexpectedly missing."),
                     TenantMemberManagementForbidden => throw new XunitException(
                         "Owner unexpectedly forbidden."),
+                    TenantMemberRevisionConflict => throw new XunitException("Revision unexpectedly stale."),
+                    ResourceGroupsUnavailable => throw new XunitException("No group role was assigned."),
                 };
         }
     }

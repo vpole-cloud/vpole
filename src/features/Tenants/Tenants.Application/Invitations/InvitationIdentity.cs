@@ -26,7 +26,7 @@ internal static class InvitationIdentity
     public static bool CanGrant(
         Tenant tenant,
         InvitationActor actor,
-        TenantRole role)
+        TenantRole? role)
     {
         var member = tenant.Members.FirstOrDefault(item => item.UserId == actor.Subject);
         var permissions = TenantsPermissions.Set;

@@ -13,6 +13,11 @@ public sealed record TenantLastOwner(
     string MemberId
 );
 
+public sealed record TenantMemberRevisionConflict(
+    string TenantId,
+    string MemberId
+);
+
 public union TenantMemberMutationError(
     TenantNotFound,
     TenantMemberNotFound,

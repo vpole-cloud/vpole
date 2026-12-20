@@ -75,6 +75,13 @@ internal static class InvitationFilters
         long revision) => ForTenantAtRevision(tenantId, id, revision) &
         Builders<TenantInvitation>.Filter.Eq(item => item.Status, TenantInvitationStatus.Pending);
 
+    public static FilterDefinition<TenantInvitation> PendingInGroup(string tenantId, string resourceGroupId) =>
+        ByTenant(tenantId) &
+        Builders<TenantInvitation>.Filter.Eq(item => item.Status, TenantInvitationStatus.Pending) &
+        Builders<TenantInvitation>.Filter.ElemMatch(
+            item => item.ResourceGroupRoles,
+            role => role.ResourceGroupId == resourceGroupId);
+
     public static FilterDefinition<TenantInvitation> UnsentAtRevision(
         string tenantId,
         string id,

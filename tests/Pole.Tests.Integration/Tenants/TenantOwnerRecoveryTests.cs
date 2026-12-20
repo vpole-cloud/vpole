@@ -507,7 +507,7 @@ public sealed class TenantOwnerRecoveryTests(
         ActAs(Data.UserId, Data.UserEmail);
         using var created = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
-            new CreateTenantInvitationBody(email, role));
+            new CreateTenantInvitationBody(email, role, []));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         return await Invitations.Find(item => item.TenantId == Data.TenantId && item.Email == email).SingleAsync();
     }

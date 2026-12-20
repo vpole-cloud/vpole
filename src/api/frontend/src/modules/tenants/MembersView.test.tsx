@@ -60,7 +60,9 @@ beforeEach(() => {
           userId: 'owner',
           email: 'owner@example.test',
           role: 'Owner',
+          resourceGroupRoles: [],
           isDefault: true,
+          revision: 1,
         },
       ])
     if (path.endsWith('/invitations')) return jsonResponse([])
@@ -193,6 +195,7 @@ it('never shows another tenants late invitation response', async () => {
             tenantId: 'alpha',
             email: 'alpha-private@example.test',
             role: 'Viewer',
+            resourceGroupRoles: [],
             expiresAtUtc: '2030-01-01',
             status: 'Pending',
             deliveryStatus: 'Sent',
@@ -231,6 +234,7 @@ it('rejects a rotated invitation at preflight even when its slot, role and statu
           tenantId: 'alpha',
           email: 'invite@example.test',
           role: 'Viewer',
+          resourceGroupRoles: [],
           revision: ++reads,
           status: 'Pending',
           deliveryStatus: 'Sent',
@@ -262,6 +266,7 @@ it('sends the captured revision and shows a conflict when rotation races after p
           tenantId: 'alpha',
           email: 'invite@example.test',
           role: 'Viewer',
+          resourceGroupRoles: [],
           revision: 3,
           status: 'Pending',
           deliveryStatus: 'Sent',

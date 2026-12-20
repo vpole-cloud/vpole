@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Audit.Application;
+using Pole.Features.ResourceGroups.Application;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Application.Tenants;
@@ -38,6 +39,7 @@ public sealed class TenantFeatureProductionDiTests(
         services.AddSingleton(TimeProvider.System);
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddResourceGroupsFeature(new ConfigurationBuilder().Build());
         services.AddAuditFeature(new ConfigurationBuilder().Build());
 
         Assert.DoesNotContain(
@@ -53,7 +55,7 @@ public sealed class TenantFeatureProductionDiTests(
         AssertResolved<LoadTenant>(scope.ServiceProvider);
         AssertResolved<LoadTenantsForUser>(scope.ServiceProvider);
         AssertResolved<PersistCreatedTenant>(scope.ServiceProvider);
-        AssertResolved<PersistUpdatedTenantMemberRole>(scope.ServiceProvider);
+        AssertResolved<PersistUpdatedTenantMemberRoles>(scope.ServiceProvider);
         AssertResolved<PersistRemovedTenantMember>(scope.ServiceProvider);
         AssertResolved<EnsureDefaultTenant>(scope.ServiceProvider);
         AssertResolved<LoadTenantIdentity>(scope.ServiceProvider);

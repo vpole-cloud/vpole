@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
 
@@ -13,7 +14,7 @@ namespace Pole.Features.Tenants.Application.Invitations;
 public sealed record CreateTenantInvitation(
     string TenantId,
     string Email,
-    TenantRole Role,
+    TenantRoleAssignment Roles,
     InvitationActor Actor,
     AuditActor AuditActor
 );
@@ -25,6 +26,7 @@ public delegate Task<CreateTenantInvitationOutcome> PersistTenantInvitation(
 internal sealed class MongoPersistTenantInvitation(
     IMongoCollection<Tenant> tenants,
     IssueTenantInvitation issue,
+    AdmitResourceGroups admitResourceGroups,
     AppendTenantAuditRecord appendAuditRecord,
     MongoRunTransaction transaction
 )
@@ -38,18 +40,24 @@ internal sealed class MongoPersistTenantInvitation(
                 .SingleOrDefaultAsync(ct);
             if (tenant is null)
                 return context.Abort(new TenantNotFound(request.TenantId));
-            if (!InvitationIdentity.CanGrant(tenant, request.Actor, request.Role))
+            if (!InvitationIdentity.CanGrant(tenant, request.Actor, request.Roles.Role))
                 return context.Abort(new InvitationForbidden());
 
             var email = InvitationIdentity.NormalizeEmail(request.Email);
             if (tenant.Members.Any(member => InvitationIdentity.NormalizeEmail(member.Email) == email))
                 return context.Abort(new InvitationRecipientAlreadyMember());
 
+            if (await admitResourceGroups(
+                    new AdmitResourceGroupsRequest(tenant.Id, request.Roles.GroupIds()),
+                    context.Session,
+                    ct) is ResourceGroupsUnavailable unavailableGroups)
+                return context.Abort(unavailableGroups);
+
             var issued = await issue.InvokeAsync(
                 context.Session,
                 tenant,
                 email,
-                request.Role,
+                request.Roles,
                 new InvitationIssuer(request.Actor.Subject, TenantInvitationIssuerKind.Member),
                 ct);
             return issued switch

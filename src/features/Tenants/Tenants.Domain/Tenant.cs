@@ -19,12 +19,6 @@ public sealed record Tenant(
 );
 
 /// <summary>A role in one resource group. Owner is a tenant-wide role only.</summary>
-public sealed record TenantMemberGroupRole(
-    [property: BsonRepresentation(BsonType.ObjectId)]
-    string ResourceGroupId,
-    TenantRole Role
-);
-
 /// <summary>
 ///     A membership holds at least one role: <see cref="Role" /> in the whole tenant, or null, and
 ///     <see cref="ResourceGroupRoles" /> in single groups, which add to the tenant-wide role.
@@ -39,8 +33,12 @@ public sealed record TenantMember(
     TenantRole? Role,
     ImmutableList<TenantMemberGroupRole> ResourceGroupRoles,
     DateTime CreatedAtUtc,
-    bool IsDefault
-);
+    bool IsDefault,
+    long Revision
+)
+{
+    public TenantRoleAssignment Assignment() => new(Role, ResourceGroupRoles);
+}
 
 public static class TenantFactory
 {
@@ -56,13 +54,21 @@ public static class TenantFactory
         string userId,
         string email,
         TenantRole role,
+        bool isDefault = false) => CreateMember(tenantId, userId, email, TenantRoleAssignment.TenantWide(role), isDefault);
+
+    public static TenantMember CreateMember(
+        string tenantId,
+        string userId,
+        string email,
+        TenantRoleAssignment roles,
         bool isDefault = false) => new(
         Id: ObjectId.GenerateNewId().ToString(),
         TenantId: tenantId,
         UserId: userId,
         Email: email,
-        Role: role,
-        ResourceGroupRoles: [],
+        Role: roles.Role,
+        ResourceGroupRoles: roles.ResourceGroupRoles,
         CreatedAtUtc: DateTime.UtcNow,
-        IsDefault: isDefault);
+        IsDefault: isDefault,
+        Revision: 1);
 }

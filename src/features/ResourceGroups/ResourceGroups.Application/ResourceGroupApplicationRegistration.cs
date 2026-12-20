@@ -72,6 +72,10 @@ public static class ResourceGroupApplicationRegistration
         services
             .AddCapability<MongoResourceGroupPlanningSnapshots, FenceResourceGroupPlanningSnapshot>(implementation =>
                 implementation.FenceAsync);
+        services.AddCapability<MongoAdmitResourceGroups, AdmitResourceGroups>(implementation =>
+            implementation.InvokeAsync);
+        services.AddCapability<MongoLoadResourceGroupNames, LoadResourceGroupNames>(implementation =>
+            implementation.InvokeAsync);
         services.AddCapability<MongoAdmitResourceScopeReference, AdmitResourceScopeReference>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<RuntimeCellNamespaceNameGenerator, GenerateRuntimeCellNamespaceName>(implementation =>

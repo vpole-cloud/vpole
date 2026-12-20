@@ -56,7 +56,7 @@ public static class TenantFeature
         services.AddHttpContextAccessor();
         services.AddSingleton(new RealtimeTopic("tenant-access", RealtimeScope.User));
         services.AddOutcomeTransaction<PersistRemovedTenantMemberOutcome>();
-        services.AddOutcomeTransaction<PersistUpdatedTenantMemberRoleOutcome>();
+        services.AddOutcomeTransaction<PersistUpdatedTenantMemberRolesOutcome>();
         services.AddOutcomeTransaction<Unit>();
         services.TryAddScoped<ITenantContextAccessor, TenantContextAccessor>();
         services.AddHttpProblemMappings(TenantMemberAuthorizationHttpProblemMappings.All);
@@ -71,15 +71,16 @@ public static class TenantFeature
         services.TryAddScoped<PersistCreatedTenant>(provider => provider
             .GetRequiredService<MongoPersistCreatedTenant>()
             .InvokeAsync);
-        services.TryAddScoped<MongoPersistUpdatedTenantMemberRole>();
-        services.TryAddScoped<PersistUpdatedTenantMemberRole>(provider => provider
-            .GetRequiredService<MongoPersistUpdatedTenantMemberRole>()
+        services.TryAddScoped<MongoPersistUpdatedTenantMemberRoles>();
+        services.TryAddScoped<PersistUpdatedTenantMemberRoles>(provider => provider
+            .GetRequiredService<MongoPersistUpdatedTenantMemberRoles>()
             .InvokeAsync);
         services.TryAddScoped<MongoPersistTenantOwnerRecovery>();
         services.TryAddScoped<PersistTenantOwnerRecovery>(provider => provider
             .GetRequiredService<MongoPersistTenantOwnerRecovery>()
             .InvokeAsync);
         services.TryAddScoped<CompleteTenantMembershipRemoval>();
+        services.TryAddScoped<RemoveInvitedResourceGroupRoles>();
         services.TryAddScoped<MongoRemoveResourceGroupRoles>();
         services.TryAddScoped<RemoveResourceGroupRoles>(provider => provider
             .GetRequiredService<MongoRemoveResourceGroupRoles>()

@@ -6,6 +6,7 @@ using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
@@ -33,6 +34,7 @@ internal sealed class MongoAcceptTenantInvitation(
     IMongoCollection<TenantInvitation> invitations,
     IMongoCollection<TenantInvitationAcceptance> receipts,
     JoinInvitedUser joinInvitedUser,
+    AdmitResourceGroups admitResourceGroups,
     StoreOutboxWrites storeOutboxWrites,
     AppendTenantAuditRecord appendAuditRecord,
     MongoRunTransaction transaction,
@@ -84,6 +86,11 @@ internal sealed class MongoAcceptTenantInvitation(
                     .SingleOrDefaultAsync(ct);
                 if (tenant is null || !InvitationIdentity.IssuerCanGrant(tenant, invitation))
                     return context.Abort(new InvitationUnavailable());
+                if (await admitResourceGroups(
+                        new AdmitResourceGroupsRequest(tenant.Id, invitation.Assignment().GroupIds()),
+                        context.Session,
+                        ct) is ResourceGroupsUnavailable)
+                    return context.Abort(new InvitationUnavailable());
 
                 var joined = await joinInvitedUser(
                     new JoinInvitedUserRequest(request.Subject, email, tenant.Id, request.FirstName, request.LastName),
@@ -98,15 +105,14 @@ internal sealed class MongoAcceptTenantInvitation(
                     return context.Abort(new InvitationIdentityConflict());
 
                 var member = tenant.Members.FirstOrDefault(item => item.UserId == request.Subject);
-                var changesRole = member is null;
-                TenantRole? replacedRole = null;
+                var rolesBefore = member?.Assignment();
                 if (member is null)
                 {
                     member = TenantFactory.CreateMember(
                         tenant.Id,
                         request.Subject,
                         email,
-                        invitation.Role,
+                        invitation.Assignment(),
                         defaultTenantId == tenant.Id);
                     await tenants.UpdateOneAsync(
                         context.Session,
@@ -127,12 +133,10 @@ internal sealed class MongoAcceptTenantInvitation(
                         context.Session,
                         TenantFilters.ByIdWithMember(tenant.Id, member.Id),
                         Builders<Tenant>.Update.Combine(
-                            TenantUpdates.SetMemberRole(TenantRole.Owner),
+                            TenantUpdates.SetMemberRoles(member.Assignment() with { Role = TenantRole.Owner }),
                             Builders<Tenant>.Update.Inc(item => item.ReferenceFence, 1)),
                         new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
                         ct);
-                    changesRole = true;
-                    replacedRole = member.Role;
                     member = promoted?.Members.FirstOrDefault(item => item.Id == member.Id) ??
                         throw new InvalidOperationException(
                             "The member loaded in this transaction is missing from its tenant.");
@@ -169,9 +173,8 @@ internal sealed class MongoAcceptTenantInvitation(
                 await appendAuditRecord(
                     TenantAccessAudit.InvitationAcceptedRecord(
                         invitation,
+                        rolesBefore,
                         member,
-                        changesRole,
-                        replacedRole,
                         new AuditUserActor(request.Subject, email)),
                     context.Session,
                     ct);

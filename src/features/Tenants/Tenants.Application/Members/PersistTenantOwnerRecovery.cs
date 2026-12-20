@@ -77,7 +77,7 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 var updatedTenant = await tenants.FindOneAndUpdateAsync(
                     context.Session,
                     TenantFilters.ByIdWithMember(tenant.Id, member.Id),
-                    TenantUpdates.SetMemberRole(TenantRole.Owner),
+                    TenantUpdates.SetMemberRoles(member.Assignment() with { Role = TenantRole.Owner }),
                     new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
                     ct);
                 // The transaction read this member, so a write conflict, not a missing match, is the only race.
@@ -103,7 +103,7 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 context.Session,
                 tenant,
                 email,
-                TenantRole.Owner,
+                TenantRoleAssignment.TenantWide(TenantRole.Owner),
                 new InvitationIssuer(request.AdministratorId, TenantInvitationIssuerKind.PlatformRecovery),
                 ct);
             return issued switch

@@ -53,7 +53,8 @@ public interface ITenantMemberManageOperation : ITenantMemberOperation;
 
 public interface ITenantMemberRoleOperation : ITenantMemberManageOperation
 {
-    TenantRole Role { get; }
+    /// <summary>The tenant-wide role to assign, or null when the operation assigns roles in single groups only.</summary>
+    TenantRole? Role { get; }
 }
 
 public interface ITenantMemberTargetOperation : ITenantMemberManageOperation

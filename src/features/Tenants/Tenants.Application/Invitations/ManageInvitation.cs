@@ -6,6 +6,7 @@ using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
@@ -25,6 +26,7 @@ public sealed class ManageInvitation(
     IMongoCollection<Tenant> tenants,
     IMongoCollection<TenantInvitation> invitations,
     RotateTenantInvitation rotate,
+    AdmitResourceGroups admitResourceGroups,
     StoreOutboxWrites storeOutboxWrites,
     AppendTenantAuditRecord appendAuditRecord,
     MongoRunTransaction transaction
@@ -78,7 +80,7 @@ public sealed class ManageInvitation(
 
     public Task<ResendTenantInvitationOutcome> RotateAsync(
         ManageInvitationRequest request,
-        TenantRole? requestedRole,
+        TenantRoleAssignment? requestedRoles,
         CancellationToken ct) => transaction.InvokeOutcomeAsync<ResendTenantInvitationOutcome>(
         async (context, cancellationToken) =>
         {
@@ -93,18 +95,23 @@ public sealed class ManageInvitation(
                 .SingleOrDefaultAsync(cancellationToken);
             if (invitation is null)
                 return context.Abort(new InvitationNotFound());
-            var role = requestedRole ?? invitation.Role;
+            var roles = requestedRoles ?? invitation.Assignment();
             if (!InvitationIdentity.CanGrant(tenant, request.Actor, invitation.Role) ||
-                !InvitationIdentity.CanGrant(tenant, request.Actor, role))
+                !InvitationIdentity.CanGrant(tenant, request.Actor, roles.Role))
                 return context.Abort(new InvitationForbidden());
             if (invitation.Revision != request.ExpectedRevision)
                 return context.Abort(new InvitationRevisionConflict());
             if (invitation.Status != TenantInvitationStatus.Pending)
                 return context.Abort(new InvitationUnavailable());
+            if (await admitResourceGroups(
+                    new AdmitResourceGroupsRequest(tenant.Id, roles.GroupIds()),
+                    context.Session,
+                    cancellationToken) is ResourceGroupsUnavailable unavailableGroups)
+                return context.Abort(unavailableGroups);
             var rotated = await rotate.InvokeAsync(
                 context.Session,
                 invitation,
-                role,
+                roles,
                 new InvitationIssuer(request.Actor.Subject, TenantInvitationIssuerKind.Member),
                 cancellationToken);
             return rotated switch
