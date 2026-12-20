@@ -103,14 +103,15 @@ public sealed class TenantMembershipOutboxTests(
                 1,
                 new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
-        await update(
+        var repeated = await update(
             new UpdateTenantMemberRoles(
                 tenant.Id,
                 member.Id,
                 TenantRoleAssignment.TenantWide(TenantRole.Viewer),
-                1,
+                2,
                 new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
+        Assert.Equal(2, Assert.IsType<TenantMember>(repeated.Value).Revision);
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
             new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("owner-subject"), TestAuditActors.User));
         var records = await DbContext.OutboxMessages.Find(message => message.EventType == EventType).ToListAsync();

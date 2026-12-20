@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Domain;
 
@@ -13,8 +14,11 @@ public sealed record TenantDto(
     bool IsDefault
 );
 
+/// <summary>Both fields are required in a request: an omitted role would otherwise be read as Viewer.</summary>
 public sealed record TenantMemberGroupRoleDto(
+    [property: JsonRequired]
     string ResourceGroupId,
+    [property: JsonRequired]
     TenantRole Role
 );
 

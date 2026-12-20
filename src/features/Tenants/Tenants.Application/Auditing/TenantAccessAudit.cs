@@ -115,19 +115,27 @@ internal static class TenantAccessAudit
     /// <summary>The fields that differ; null is an access without any role.</summary>
     private static IReadOnlyList<AuditChange> RoleChanges(TenantRoleAssignment? before, TenantRoleAssignment? after)
     {
-        var groupsBefore = before?.ResourceGroupRoles ?? [];
-        var groupsAfter = after?.ResourceGroupRoles ?? [];
-        var ended = Describe(groupsBefore.Except(groupsAfter));
-        var granted = Describe(groupsAfter.Except(groupsBefore));
         return
         [
             .. before?.Role == after?.Role
                 ? Array.Empty<AuditChange>()
                 : [AuditChange.WithValues(RoleField, before?.Role?.ToString(), after?.Role?.ToString())],
-            .. ended is null && granted is null
-                ? Array.Empty<AuditChange>()
-                : [AuditChange.WithValues(ResourceGroupRolesField, ended, granted)],
+            .. GroupRoleChanges(before, after),
         ];
+    }
+
+    /// <summary>One change with the ended and the granted group roles, or none when they are equal.</summary>
+    public static IReadOnlyList<AuditChange> GroupRoleChanges(
+        TenantRoleAssignment? before,
+        TenantRoleAssignment? after)
+    {
+        var groupsBefore = before?.ResourceGroupRoles ?? [];
+        var groupsAfter = after?.ResourceGroupRoles ?? [];
+        var ended = Describe(groupsBefore.Except(groupsAfter));
+        var granted = Describe(groupsAfter.Except(groupsBefore));
+        return ended is null && granted is null
+            ? []
+            : [AuditChange.WithValues(ResourceGroupRolesField, ended, granted)];
     }
 
     /// <summary>The audit log drops a value that is too long, so a long list names its first groups and the rest by number.</summary>

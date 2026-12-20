@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -126,6 +128,35 @@ public sealed class ResourceGroupRoleAssignmentTests(
         Assert.Equal(
             alpha.RegistrationFence,
             (await Fixture.DbContext.ResourceGroups.Find(group => group.Id == alpha.Id).SingleAsync()).RegistrationFence);
+    }
+
+    /// <summary>An omitted role would be read as Viewer, the enum's default, and an omitted list as no roles.</summary>
+    [Theory]
+    [InlineData("""{ "role": null, "resourceGroupRoles": [{ "resourceGroupId": "GROUP" }] }""")]
+    [InlineData("""{ "role": null, "resourceGroupRoles": [{ "resourceGroupId": "GROUP", "roles": "Admin" }] }""")]
+    [InlineData("""{ "role": "Member", "resourceGroupRoles": [{ "role": "Admin" }] }""")]
+    [InlineData("""{ "resourceGroupRoles": [{ "resourceGroupId": "GROUP", "role": "Admin" }] }""")]
+    [InlineData("""{ "role": "Member" }""")]
+    public async Task A_request_that_leaves_out_a_role_field_changes_nothing(string roles)
+    {
+        var member = await AddMemberAsync(null, (alpha, TenantRole.Admin));
+        var invitation = await InviteAsync(null, (alpha, TenantRole.Admin));
+        var storedInvitation = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
+
+        using var update = await Client.PutAsync($"{MembersPath}/{member.Id}", Json("expectedRevision", 1));
+        using var change = await Client.PutAsync($"{InvitationsPath}/{invitation.Id}", Json("expectedRevision", 1));
+        using var invite = await Client.PostAsync(InvitationsPath, Json("email", "other@example.test"));
+
+        Assert.All([update, change, invite], answer => Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode));
+        Assert.Equal(member.ToJson(), (await StoredAsync(member.Id)).ToJson());
+        Assert.Equal(storedInvitation.ToJson(), (await Invitations.Find(_ => true).SingleAsync()).ToJson());
+
+        StringContent Json(string field, JsonNode value)
+        {
+            var body = JsonNode.Parse(roles.Replace("GROUP", alpha.Id))!;
+            body[field] = value;
+            return new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        }
     }
 
     [Fact]

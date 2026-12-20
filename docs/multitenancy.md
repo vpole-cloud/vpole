@@ -563,6 +563,8 @@ most one role in each group, at most 100 groups and no `Owner` in a group; anyth
   another's change unseen. A member update may keep a role in a deleting group, which ends with the group.
 - An invitation is accepted as a whole: while one of its groups is being deleted, its preview, setup and
   acceptance return 410 and a resend returns 400. Once the group is deleted the same link grants the rest.
+  An email that was due in between is not sent: the delivery shows as failed and an administrator resends
+  the invitation after the deletion.
 
 ### Owner recovery
 
@@ -575,9 +577,9 @@ tenant, compared normalized, returns 422 `tenants.owner-recovery.self-target` an
 administrator who needs access is invited by an Owner like anyone else.
 
 - A current member with the (normalized) email is promoted to Owner, even when an invitation for
-  the email is also pending; that invitation is left unchanged. Roles in single groups are kept. A member
-  who already is an Owner is
-  left unchanged; only the platform log records the request, with its reason and no role change.
+  the email is also pending; that invitation is left unchanged. Roles in single groups are kept. A
+  member who already is an Owner is left unchanged; only the platform log records the request, with its
+  reason and no role change.
 - Anyone else receives an Owner invitation in the email's invitation slot. The invitation records
   the administrator as its issuer and carries the authority of the recovery operation instead of a
   member's live role. Only its acceptance grants membership; tenant Owners can revoke it like any
@@ -595,8 +597,8 @@ administrator who needs access is invited by an Owner like anyone else.
 The change, its delivery request and change hints, and two `pole/tenant.owner-recovered` audit
 records, one in the platform log and one in the tenant log with `Administrators` visibility, commit
 in one transaction. Both name the tenant and the promoted member or the invitation and store the
-previous role (none for a new invitation) and the reason; a replacement adds an `invitation` change
-from `Pending` to `Replaced`. Invitation secrets never appear in audit or outbox payloads. An
+previous role (none for a new invitation) and the reason; a replacement adds the group roles that the
+earlier invitation offered and an `invitation` change from `Pending` to `Replaced`. Invitation secrets never appear in audit or outbox payloads. An
 unknown tenant returns 404 and invalid input 400; neither changes or records anything. A pending
 invitation that changes concurrently returns 409 `tenants.invitation.revision-conflict`. The
 console offers the operation in the Owner recovery view to platform administrators.

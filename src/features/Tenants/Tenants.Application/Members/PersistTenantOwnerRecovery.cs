@@ -92,7 +92,11 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 await AppendAuditAsync(
                     request,
                     tenant,
-                    new TenantAudit.OwnerRecovery(TenantAccessAudit.Subject(promoted), member.Role, false),
+                    new TenantAudit.OwnerRecovery(
+                        TenantAccessAudit.Subject(promoted),
+                        member.Assignment(),
+                        promoted.Assignment(),
+                        false),
                     context.Session,
                     ct);
                 return context.Commit(TenantOwnerRecoveryDto.Promoted(tenant.Id, email, promoted));
@@ -123,7 +127,8 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                     tenant,
                     new TenantAudit.OwnerRecovery(
                         TenantAccessAudit.Subject(invitation),
-                        previous?.Role,
+                        previous?.Assignment(),
+                        invitation.Assignment(),
                         previous is not null),
                     context.Session,
                     ct);

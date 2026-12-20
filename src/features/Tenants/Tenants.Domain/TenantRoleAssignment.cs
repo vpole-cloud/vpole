@@ -8,6 +8,7 @@ using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Features.Tenants.Domain;
 
+/// <summary>A role in one resource group. Owner is a tenant-wide role only.</summary>
 public sealed record TenantMemberGroupRole(
     [property: BsonRepresentation(BsonType.ObjectId)]
     string ResourceGroupId,
