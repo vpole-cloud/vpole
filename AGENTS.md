@@ -92,8 +92,9 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 - GitHub Issues is the repository ticket system. The main branch is `master`.
 - History is linear and uses concise conventional-style subjects. Preserve that style and avoid merge commits.
 - Do not discard, rewrite, or revert changes you did not make. Other agents or the user may be editing the same checkout.
-- Do not commit, push, create branches, or open pull requests unless the user explicitly asks for that action.
-- When a task branch is authorized, create it after any required plan or diagnosis approval and before implementation changes.
+- For work the user has asked for, the primary agent creates the task branch, commits, pushes it and opens its pull request without asking again. This includes follow-up pushes, such as CI fixes. Complete the verification and review below first, and report the pull request link. A request limited to discussion, investigation, review or local work stays at that stage.
+- Ask before merging, pushing to `master`, force-pushing, or deleting remote branches. A user's narrower instruction for the task wins.
+- Create the task branch after any required plan or diagnosis approval and before implementation changes.
 - In issue bodies, identify [agent-ready work and decisions for the maintainer](.claude/skills/pole-github-issue-planning/SKILL.md#issue-template).
 - Check existing issues before creating a new one. Creating issues requires explicit publish intent; drafting does not.
 - Local approved implementation plans belong in `.claude/notes/`, which is ignored.
@@ -109,7 +110,7 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 - For an explicit multi-issue/team-lead delivery workflow, use the `pole-deliver-issues` skill to coordinate scope, separate worktrees, review, verification and authorized PR/merge actions.
 - Before opening a pull request, complete the selected verification for the whole PR diff with zero failed/skipped selected tests. Docs/proven formatting and templates use their documented reduced lanes. Broad/infrastructure changes also require the full profile including Kubernetes, Harbor and Aspire E2E. Evidence proves only its selected boundaries.
 - For new features or repeated endpoint families, give agents exact canonical reference files and review one complete representative slice before repeating its pattern. This primary-agent checkpoint does not require another user approval.
-- Before an authorized push or pull request for a non-trivial code change, complete the applicable gate profile and self-review, then delegate one independent review to a fresh built-in agent using the `pole-post-task-review` skill. Do not create a persistent reviewer persona or run multiple reviewers by default.
+- Before a push or pull request for a non-trivial code change, complete the applicable gate profile and self-review, then delegate one independent review to a fresh built-in agent using the `pole-post-task-review` skill. Do not create a persistent reviewer persona or run multiple reviewers by default.
 - Give that reviewer a bounded prompt containing the request or issue, approved plan when present, base branch or commit, exact diff target, test commands and outcomes, skipped checks, and known risks. The reviewer inspects the shared checkout read-only, does not edit or delegate further, and returns prioritized findings with file and line references.
 - The primary agent owns triage and fixes, reruns affected checks, and requests at most one further independent pass when review fixes materially change behavior. Skip the independent agent for documentation, skills, agent guidance, or mechanical-only changes unless the user requests it or the change carries unusual risk.
 

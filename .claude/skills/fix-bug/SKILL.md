@@ -18,7 +18,7 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 
 ## Fix And Verify
 
-- After approval, if the user authorized branch creation, verify the working tree and create or switch to the task branch before implementation edits.
+- After approval, verify the working tree and create or switch to the task branch before implementation edits.
 - Use the [first-slice checkpoint](../../../docs/agent-delivery.md#review-the-first-slice-before-repeating-it)
   when introducing a new or repeated pattern; isolated fixes retain its documented exemption.
 - Add a focused regression test and run it to demonstrate the expected failure before changing production code.
@@ -29,7 +29,7 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 
 Report the reproduction, root cause, change, regression evidence, other checks, skipped checks, and remaining risk.
 
-Do not commit, push, create a branch, or open a pull request without explicit user authorization for that action.
+Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user, such as a merge.
 
 ## Delivery Gate
 
