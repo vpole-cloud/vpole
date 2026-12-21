@@ -278,7 +278,8 @@ and request one trailing read when a notification arrives during a GET. Inactive
 marked stale; hidden pages release their interests and do not poll pilot metadata.
 
 Confirmed coverage uses a 60-second safety read. Disabled, disconnected or uncovered topics retain
-their previous polling intervals. `VITE_REALTIME_ENABLED=false` disables browser realtime; the API
+their previous polling intervals. `VITE_REALTIME_ENABLED=false` (`VPOLE_REALTIME_ENABLED=false` in the
+[console image](../../../docs/container-images.md)) disables browser realtime; the API
 also requires `Realtime:Enabled`. Cookie bootstrap sends the current bearer through shared HTTP
 transport without a tenant header. The hub uses cookies with credentials enabled, and browser
 logout deletes that session before IdP logout. Tokens never enter hub URLs or notification data.

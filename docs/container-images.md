@@ -16,13 +16,14 @@ The Private Access gateway image is built separately; see
 
 The [Images workflow](../.github/workflows/images.yml) builds both images for `linux/amd64`.
 
-| Event            | Tags                         |
-| ---------------- | ---------------------------- |
-| Push to `master` | `sha-<short commit>`, `edge` |
-| Tag `v1.2.3`     | `1.2.3`, `1.2`               |
-| Pull request     | Built, not published         |
+| Event            | Tags                                 |
+| ---------------- | ------------------------------------ |
+| Push to `master` | `sha-<short commit>`, `edge`         |
+| Tag `v1.2.3`     | `1.2.3`, `1.2`, `sha-<short commit>` |
+| Pull request     | Built, not published                 |
+| Other branches   | Built on manual runs, not published  |
 
-Deploy a `sha-` or version tag, or the image digest, not `edge`. Every published image has an SBOM
+There is no `latest` tag. Deploy a `sha-` or version tag, or the image digest, not `edge`. Every published image has an SBOM
 and SLSA build provenance. Verify the provenance with
 `gh attestation verify oci://ghcr.io/vpole-cloud/vpole-server:<tag> --owner vpole-cloud`.
 
@@ -38,7 +39,16 @@ The server listens on three HTTP ports as an unprivileged user:
 
 Its configuration is the same as in the Aspire composition: MongoDB, RabbitMQ, Keycloak, the
 envelope encryption key and the deployment target. Pass it as environment variables in the
-`Section__Key` form.
+`Section__Key` form. Settings that depend on the console's public origin:
+
+- `Invitations__FrontendUrl`: the console origin, used in invitation links.
+- `Realtime__Enabled=true` and `Realtime__AllowedOrigins__0`: the console origin. The realtime hub
+  rejects connections from any origin outside this list, including its own. It also needs the
+  key-protection certificate from [realtime hosting](realtime-hosting.md). Without realtime, start
+  the console with `VPOLE_REALTIME_ENABLED=false`.
+
+The `/health` and `/alive` endpoints exist only in the Development environment, so use TCP probes
+on port 8080 in production.
 
 ## vpole-console
 
@@ -56,9 +66,13 @@ At start-up the container writes `/config.js` from these variables, so one image
 | `VPOLE_REALTIME_ENABLED`   | `true`                  | `false` turns off the realtime connection.                 |
 
 With the default empty `VPOLE_API_BASE_URL`, route the API to `vpole-server` on the console's
-origin: the path `/api`, which includes the realtime hub, goes to the server port 8080, everything
-else to the console.
-The console then needs no CORS configuration. `/healthz` answers the probes.
+origin: `/api`, which includes the realtime hub, and `/.well-known/pole-cli` go to the server port
+8080, everything else to the console. The API then needs no CORS configuration. The console
+answers `/.well-known/` paths with 404, so a missing route fails visibly. `/healthz` answers the
+console's probes.
+
+The Keycloak client `pole.control-plane.ui` must list the console origin in its redirect URIs and
+web origins.
 
 In development the console keeps using the build-time `VITE_*` variables that Aspire supplies:
 `public/config.js` is empty there. See `src/api/frontend/src/config/consoleConfig.ts`.
