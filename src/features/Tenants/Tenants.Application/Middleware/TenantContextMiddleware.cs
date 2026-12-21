@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Application.Tenants;
 using Pole.Mediator;
 
@@ -82,7 +83,7 @@ public sealed class TenantContextMiddleware(
         }
 
         httpContext.Request.Headers[TenantHeaders.TenantId] = tenant.Id;
-        tenantContextAccessor.Current = new TenantContext(tenant.Id, tenant.Name, member.Role);
+        tenantContextAccessor.Current = member.ToContext(tenant);
         await next(httpContext);
         return;
 

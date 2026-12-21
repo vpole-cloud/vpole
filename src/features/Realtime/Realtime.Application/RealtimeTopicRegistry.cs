@@ -22,8 +22,9 @@ public sealed class RealtimeTopicRegistry
             throw new InvalidOperationException("Realtime topics require unique nonempty identities.");
         if (registered.FirstOrDefault(topic => !HasValidShape(topic)) is { } invalid)
             throw new InvalidOperationException(
-                $"Realtime topic '{invalid.Name}' must be classified with a defined scope. Only a resource-group " +
-                "topic names a read permission, and at most one resource type, by type or by name.");
+                $"Realtime topic '{invalid.Name}' must be classified with a defined scope. A resource-group " +
+                "topic names a read permission and at most one resource type, by type or by name; a tenant topic may " +
+                "name a read permission; other topics name neither.");
         _topics = registered.ToDictionary(topic => topic.Name, StringComparer.Ordinal);
         _enabled = options.EnabledTopics.ToHashSet(StringComparer.Ordinal);
         if (options.Enabled && _enabled.Any(topic => !_topics.ContainsKey(topic)))
@@ -36,12 +37,12 @@ public sealed class RealtimeTopicRegistry
     public bool IsEnabled(string name) => _enabled.Count == 0 || _enabled.Contains(name);
 
     /// <summary>
-    ///     Why the resource-group topics are invalid for the catalog and locators: each names a declared
-    ///     resource-group permission, and any resource type it names has a registered group locator.
+    ///     Why the topics are invalid for the catalog and locators: a read permission is declared with the topic's
+    ///     scope, and any resource type a topic names has a registered group locator.
     /// </summary>
     public IReadOnlyList<string> Validate(TenantPermissionCatalog catalog, ResourceGroupLocators locators) => _topics
         .Values
-        .Where(topic => topic.Scope == RealtimeScope.ResourceGroup)
+        .Where(topic => topic.ReadPermission is not null)
         .SelectMany(topic => Errors(topic, catalog, locators))
         .ToArray();
 
@@ -50,9 +51,12 @@ public sealed class RealtimeTopicRegistry
         TenantPermissionCatalog catalog,
         ResourceGroupLocators locators)
     {
-        if (catalog.ScopeOf(topic.ReadPermission!) != TenantPermissionScope.ResourceGroup)
+        var expected = topic.Scope == RealtimeScope.ResourceGroup
+            ? TenantPermissionScope.ResourceGroup
+            : TenantPermissionScope.Tenant;
+        if (catalog.ScopeOf(topic.ReadPermission!) != expected)
             yield return $"Realtime topic '{topic.Name}' reads with '{topic.ReadPermission}', which is not a declared " +
-                "resource-group permission.";
+                $"{expected}-scoped permission.";
         if (topic.ResourceType is { } type && !locators.Contains(type))
             yield return $"Realtime topic '{topic.Name}' locates '{type.FullName}', which has no resource-group locator.";
         if (topic.ResourceTypeName is { } name && locators.FindNamed(name) is null)
@@ -64,10 +68,13 @@ public sealed class RealtimeTopicRegistry
             ? !string.IsNullOrWhiteSpace(topic.ReadPermission) &&
             !(topic.ResourceType is not null && topic.ResourceTypeName is not null) &&
             (topic.ResourceTypeName is null || !string.IsNullOrWhiteSpace(topic.ResourceTypeName))
-            : topic is { ReadPermission: null, ResourceType: null, ResourceTypeName: null });
+            : topic is { ResourceType: null, ResourceTypeName: null } && (topic.ReadPermission is null ||
+                (topic.Scope == RealtimeScope.Tenant && !string.IsNullOrWhiteSpace(topic.ReadPermission))));
 }
 
-/// <summary>Prevents enabled realtime startup with a resource-group topic that multitenancy cannot authorize.</summary>
+/// <summary>
+///     Prevents enabled realtime startup with a topic whose permission or resource type multitenancy cannot authorize.
+/// </summary>
 public sealed class RealtimeTopicStartupValidation(
     IServiceProvider services
 ) : IHostedService
@@ -75,7 +82,7 @@ public sealed class RealtimeTopicStartupValidation(
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var registry = services.GetRequiredService<RealtimeTopicRegistry>();
-        if (registry.Topics.All(topic => topic.Scope != RealtimeScope.ResourceGroup))
+        if (registry.Topics.All(topic => topic.ReadPermission is null))
             return Task.CompletedTask;
         var errors = registry.Validate(
             services.GetRequiredService<TenantPermissionCatalog>(),

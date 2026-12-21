@@ -560,7 +560,7 @@ public sealed class RealtimeRedisTests(
             access.ReplaceIn(services);
             services.AddScoped<LoadTenantMember>(_ => (request, _, _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == tenant
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, new Dictionary<string, TenantMembershipRole>())
                     : new TenantMemberMissing(request.TenantId, request.UserId)));
         }
 

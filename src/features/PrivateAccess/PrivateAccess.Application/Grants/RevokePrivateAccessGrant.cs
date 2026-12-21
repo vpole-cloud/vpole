@@ -3,14 +3,9 @@
 
 using MongoDB.Driver;
 using Pole.Database;
-using Pole.Features.Events.Abstractions;
-using Pole.Features.Outbox.Contracts;
 using Pole.Features.PrivateAccess.Application.Mongo;
 using Pole.Features.PrivateAccess.Domain;
-using Pole.Features.PrivateAccess.Events;
-using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Contracts;
-using Pole.Workloads;
 
 namespace Pole.Features.PrivateAccess.Application.Grants;
 
@@ -34,10 +29,7 @@ internal sealed class MongoRevokePrivateAccessGrant(
     RunMongoOutcomeTransaction<PersistRevokePrivateAccessGrantOutcome> transactions,
     LoadTenantMember loadTenantMember,
     IMongoCollection<PrivateAccessGrant> grants,
-    LoadRegisteredResource loadResource,
-    StoreOutboxWrites storeOutboxWrites,
-    AppendTenantAuditRecord appendAuditRecord,
-    TimeProvider timeProvider
+    CompletePrivateAccessGrantRevocations completeRevocations
 )
 {
     public Task<PersistRevokePrivateAccessGrantOutcome> InvokeAsync(
@@ -64,33 +56,8 @@ internal sealed class MongoRevokePrivateAccessGrant(
             if (grant.State is RevokedPrivateAccessGrant)
                 return transaction.Abort(new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessGrantRevoked()));
 
-            var now = timeProvider.GetUtcNow().UtcDateTime;
-            var updated = grant.Revoke(actorUserId, now);
-            var changed = await grants.ReplaceOneAsync(
-                transaction.Session,
-                PrivateAccessFilters.GrantRevision(tenantId, grantId, grant.Revision),
-                updated,
-                cancellationToken: ct);
-            if (changed.ModifiedCount != 1)
-                throw new InvalidOperationException("Grant changed during revocation transaction.");
-            await storeOutboxWrites(
-                transaction.Session,
-                [
-                    OutboxWrite.Create(
-                        new PrivateAccessGrantRevokedEvent(grantId, updated.Revision)
-                        {
-                            EventCore = EventCore.Create(tenantId),
-                        }),
-                ],
-                ct);
-            var resource = await loadResource(
-                new LoadRegisteredResourceRequest(
-                    tenantId,
-                    ResourceTypeId.Create(grant.ResourceType),
-                    grant.ResourceId),
-                ct);
-            await appendAuditRecord(
-                PrivateAccessGrantAudit.RevokedRecord(updated, resource, actor),
+            await completeRevocations(
+                new CompletePrivateAccessGrantRevocationsRequest(tenantId, [grant], actorUserId, actor),
                 transaction.Session,
                 ct);
             return transaction.Commit(new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessGrantRevoked()));

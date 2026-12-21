@@ -129,7 +129,7 @@ public sealed class RealtimeHeartbeatTests
         ]);
         scenario.Membership = (tenant, user) => tenant == Alpha
             ? new TenantMemberMissing(tenant, user)
-            : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer);
+            : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles);
         await Assert.ThrowsAsync<HubException>(() =>
             scenario.Hub.Subscribe([new RealtimeSubscriptionRequest("disabled", Alpha)]));
         Assert.Equal(Beta, Assert.Single(await scenario.Hub.Heartbeat()).TenantId);
@@ -150,7 +150,7 @@ public sealed class RealtimeHeartbeatTests
             checkedTenants.Add(tenant);
             return tenant == Beta
                 ? new TenantMemberMissing(tenant, user)
-                : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer);
+                : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles);
         };
         var initial = await scenario.Hub.Subscribe(
             [new RealtimeSubscriptionRequest("unknown", Beta), new RealtimeSubscriptionRequest("fake", Alpha)]);
@@ -173,7 +173,7 @@ public sealed class RealtimeHeartbeatTests
         ]);
         scenario.Membership = (tenant, user) => tenant == Alpha
             ? new TenantMemberMissing(tenant, user)
-            : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer);
+            : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles);
         Assert.Equal(Beta, Assert.Single(await scenario.Hub.Heartbeat()).TenantId);
         Assert.Equal([Alpha], scenario.Client.AccessRevocations);
         Assert.Equal(0, scenario.DisabledOwner.RenewCalls);
@@ -498,7 +498,7 @@ public sealed class RealtimeHeartbeatTests
         ]);
         scenario.Membership = (tenant, user) => tenant == Alpha
             ? new TenantMemberMissing(tenant, user)
-            : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer);
+            : new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles);
         Assert.Equal(Beta, Assert.Single(await scenario.Hub.Heartbeat()).TenantId);
         Assert.Equal([Alpha], scenario.Client.AccessRevocations);
         Assert.Equal(0, scenario.Client.SessionRevocations);
@@ -516,7 +516,7 @@ public sealed class RealtimeHeartbeatTests
         ]);
         var checks = 0;
         scenario.Membership = (tenant, user) => ++checks == 1
-            ? new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer)
+            ? new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
             : new TenantMemberMissing(tenant, user);
         Assert.Empty(await scenario.Hub.Heartbeat());
         Assert.Empty(scenario.Owner.Interests);
@@ -638,7 +638,7 @@ public sealed class RealtimeHeartbeatTests
         scenario.Membership = (tenant, user) =>
         {
             checkedTenants.Add(tenant);
-            return new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer);
+            return new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles);
         };
         var acknowledgement = Assert.Single(
             await scenario.Hub.Subscribe(
@@ -681,7 +681,7 @@ public sealed class RealtimeHeartbeatTests
         public RealtimeHub Hub { get; private set; } = null!;
 
         public Func<string, string, LoadTenantMemberOutcome> Membership { get; set; } = (tenant, user) =>
-            new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer);
+            new TenantMemberSnapshot(tenant, user, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles);
 
         public static async Task<Scenario> CreateAsync(bool admin = false, string[]? enabledTopics = null)
         {

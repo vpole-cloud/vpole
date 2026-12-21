@@ -16,6 +16,16 @@ public delegate Task AppendTenantAuditRecord(
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
+/// <summary>
+///     Appends several tenant audit records, such as one per grant of a batch, with one write in the caller-owned
+///     transaction. The rules of <see cref="AppendTenantAuditRecord" /> apply to each record; an empty list writes
+///     nothing.
+/// </summary>
+public delegate Task AppendTenantAuditRecords(
+    IReadOnlyList<AppendTenantAuditRecordRequest> requests,
+    IClientSessionHandle session,
+    CancellationToken cancellationToken = default);
+
 /// <summary>A record to append. The first subject is the primary one.</summary>
 public sealed record AppendTenantAuditRecordRequest(
     string TenantId,

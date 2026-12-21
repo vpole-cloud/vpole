@@ -4,7 +4,7 @@
 import type { TenantAccess } from '../types'
 
 /** Where the API grants a permission; it mirrors the backend `TenantPermissionScope`. */
-export type PermissionScope = 'Tenant' | 'ResourceGroup'
+export type PermissionScope = 'Tenant' | 'ResourceGroup' | 'AnyMember'
 
 declare const declared: unique symbol
 
@@ -38,7 +38,8 @@ export const tenantPermission = (id: string) => ({ id, scope: 'Tenant' }) as Per
 export const groupPermission = (id: string) => ({ id, scope: 'ResourceGroup' }) as Permission
 
 /**
- * Whether effective access grants a permission. A Tenant permission must be tenant-wide; a
+ * Whether effective access grants a permission. A Tenant or AnyMember permission is listed in
+ * `tenant`; a
  * ResourceGroup permission is granted in every group (`all`), in the named group, or in some group
  * when the context asks for any. Missing access grants nothing.
  */
@@ -48,7 +49,7 @@ export function accessAllows(
   context: PermissionContext = {},
 ) {
   if (!access) return false
-  if (permission.scope === 'Tenant') return access.tenant.includes(permission.id)
+  if (permission.scope !== 'ResourceGroup') return access.tenant.includes(permission.id)
   return (
     access.resourceGroups.all.includes(permission.id) ||
     (context.resourceGroupId !== undefined &&

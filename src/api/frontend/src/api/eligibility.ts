@@ -5,7 +5,7 @@ import { buildHeaders, fetchJson } from './transport'
 import type {
   AvailableComputeProfile,
   AvailableDeploymentTarget,
-  StorageProfile,
+  AvailableStorageProfile,
   PoleResourceType,
 } from '../types'
 
@@ -19,10 +19,13 @@ export async function fetchAvailableStorageProfiles(
 ) {
   const query = new URLSearchParams({ resourceType, deploymentTargetId })
 
-  return fetchJson<StorageProfile[]>(`${apiBaseUrl}/api/v1/storage-profiles?${query.toString()}`, {
-    headers: buildHeaders(token, tenantId),
-    signal,
-  })
+  return fetchJson<AvailableStorageProfile[]>(
+    `${apiBaseUrl}/api/v1/storage-profiles?${query.toString()}`,
+    {
+      headers: buildHeaders(token, tenantId),
+      signal,
+    },
+  )
 }
 
 const webServiceResourceType = 'pole/web-service'

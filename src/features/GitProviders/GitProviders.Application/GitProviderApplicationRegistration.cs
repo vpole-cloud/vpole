@@ -32,7 +32,7 @@ public static class GitProviderApplicationRegistration
         IConfiguration configuration)
     {
         services.AddTenantPermissions(GitProvidersPermissions.Set);
-        services.AddSingleton(new RealtimeTopic("git", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.TenantScoped("git", GitProvidersPermissions.Read));
         // The rest of this registration tolerates repeated calls; the audit catalog rejects duplicate actions.
         if (!services.Any(descriptor => descriptor.ServiceType == typeof(TenantAuditActions) &&
                 !descriptor.IsKeyedService &&

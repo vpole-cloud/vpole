@@ -3,7 +3,7 @@
 Audit owns two logs: who changed which resource, when, and which fields changed.
 
 - The **tenant log** holds changes to a tenant's resources. Handlers append through
-  `AppendTenantAuditRecord`; Admins and Owners read the tenant history and every member reads
+  `AppendTenantAuditRecord`, or `AppendTenantAuditRecords` for a batch; Admins and Owners read the tenant history and every member reads
   resource timelines (see [Reading records](#reading-records) for the permissions).
 - The **platform log** holds platform operations: compute and storage profiles, deployment
   targets, credential rewraps, users, tenants and quotas. Handlers append through
@@ -120,7 +120,7 @@ Tenant access is recorded with `Administrators` visibility:
 
 | Namespace                   | Actions                                               | Values stored                   |
 | --------------------------- | ----------------------------------------------------- | ------------------------------- |
-| `pole/tenant-member`        | `role-changed`, `removed`                             | `role`                          |
+| `pole/tenant-member`        | `role-changed`, `removed`                             | `role`, `resourceGroupRoles`    |
 | `pole/tenant-invitation`    | `created`, `updated`, `resent`, `revoked`, `accepted` | `role`                          |
 | `pole/private-access-grant` | `created`, `revoked`                                  | `user`, `endpoint`, `expiresAt` |
 

@@ -5586,7 +5586,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/StorageProfileDto"
+                    "$ref": "#/components/schemas/AvailableStorageProfileDto"
                   }
                 }
               }
@@ -10310,6 +10310,65 @@
           },
           "networkPolicy": {
             "$ref": "#/components/schemas/DeploymentTargetNetworkPolicyDto"
+          }
+        }
+      },
+      "AvailableStorageProfileDto": {
+        "required": [
+          "id",
+          "technicalName",
+          "displayName",
+          "description",
+          "mediaType",
+          "performanceTier",
+          "isDefault",
+          "allowedResourceTypes",
+          "sizeLimits",
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "technicalName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "performanceTier": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "allowedResourceTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sizeLimits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StorageProfileSizeLimitsDto"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },
@@ -18880,7 +18939,14 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
           },
           "tenant": {
             "type": "array",
@@ -18904,7 +18970,14 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
           },
           "isDefault": {
             "type": "boolean"
@@ -18915,7 +18988,15 @@
         "enum": ["Pending", "Revoked", "Accepted"]
       },
       "TenantMemberDto": {
-        "required": ["id", "tenantId", "userId", "email", "role", "isDefault"],
+        "required": [
+          "id",
+          "tenantId",
+          "userId",
+          "email",
+          "role",
+          "resourceGroupRoles",
+          "isDefault"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -18931,10 +19012,35 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMemberGroupRoleDto"
+            }
           },
           "isDefault": {
             "type": "boolean"
+          }
+        }
+      },
+      "TenantMemberGroupRoleDto": {
+        "required": ["resourceGroupId", "role"],
+        "type": "object",
+        "properties": {
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TenantRole"
           }
         }
       },

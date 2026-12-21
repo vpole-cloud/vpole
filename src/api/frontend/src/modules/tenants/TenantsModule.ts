@@ -3,6 +3,8 @@
 
 import { lazy } from 'react'
 import type { AppModule } from '../../shell/contracts'
+import { accessDenied } from '../../shell/permissions'
+import { tenantMemberPermissions } from './permissions'
 const MembersView = lazy(() =>
   import('./MembersView').then((module) => ({ default: module.MembersView })),
 )
@@ -12,7 +14,13 @@ const OwnerRecoveryView = lazy(() =>
 export const tenantsModule: AppModule = {
   id: 'tenant-members',
   views: [
-    { id: 'members', label: 'Members', component: MembersView, access: 'tenant' },
+    {
+      id: 'members',
+      label: 'Members',
+      component: MembersView,
+      access: 'tenant',
+      available: ({ tenant }) => !accessDenied(tenant, tenantMemberPermissions.membersRead),
+    },
     {
       id: 'owner-recovery',
       label: 'Owner recovery',

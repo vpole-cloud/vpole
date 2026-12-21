@@ -15,4 +15,4 @@ let Namespace = "pole/search"
 let Read = Namespace + ".read"
 
 let Set =
-    TenantPermissionSet(Namespace, [| TenantPermission(Read, TenantPermissionScope.Tenant, TenantRole.Viewer) |])
+    TenantPermissionSet(Namespace, [| TenantPermission(Read, TenantPermissionScope.AnyMember, TenantRole.Viewer) |])

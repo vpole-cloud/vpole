@@ -64,12 +64,6 @@ internal static class PrivateAccessFilters
             Builders<PrivateAccessGrant>.Filter.ForTenant(tenantId),
             Builders<PrivateAccessGrant>.Filter.Eq(item => item.Id, grantId));
 
-    /// <summary>A grant the caller can see: in the scope's tenant and one of its groups.</summary>
-    public static FilterDefinition<PrivateAccessGrant> VisibleGrant(TenantReadScope scope, string grantId) =>
-        Builders<PrivateAccessGrant>.Filter.And(
-            Builders<PrivateAccessGrant>.Filter.ForReadScope(scope),
-            Builders<PrivateAccessGrant>.Filter.Eq(item => item.Id, grantId));
-
     public static FilterDefinition<PrivateAccessGrant> GrantsForTenant(string tenantId) =>
         Builders<PrivateAccessGrant>.Filter.ForTenant(tenantId);
 
@@ -83,22 +77,30 @@ internal static class PrivateAccessFilters
         Builders<PrivateAccessGrant>.Filter.And(GrantsForTenant(tenantId), ActiveGrants(nowUtc));
 
     public static FilterDefinition<PrivateAccessGrant> OwnActiveGrants(
-        TenantReadScope scope,
+        string tenantId,
         string subjectUserId,
         DateTime nowUtc) => Builders<PrivateAccessGrant>.Filter.And(
-        Builders<PrivateAccessGrant>.Filter.ForReadScope(scope),
+        GrantsForTenant(tenantId),
         Builders<PrivateAccessGrant>.Filter.Eq(item => item.SubjectUserId, subjectUserId),
         Builders<PrivateAccessGrant>.Filter.Gt(item => item.ExpiresAtUtc, nowUtc),
         Builders<PrivateAccessGrant>.Filter
             .OfType<PrivateAccessGrantState, ActivePrivateAccessGrant>(item => item.State));
 
+    public static FilterDefinition<PrivateAccessGrant> OwnActiveGrantsIssuedUntil(
+        string tenantId,
+        string subjectUserId,
+        DateTime issuedUntilUtc,
+        DateTime nowUtc) => Builders<PrivateAccessGrant>.Filter.And(
+        OwnActiveGrants(tenantId, subjectUserId, nowUtc),
+        Builders<PrivateAccessGrant>.Filter.Lte(item => item.CreatedAtUtc, issuedUntilUtc));
+
     public static FilterDefinition<PrivateAccessGrant> OwnActiveResourceGrants(
-        TenantReadScope scope,
+        string tenantId,
         string subjectUserId,
         string resourceType,
         string resourceId,
         DateTime nowUtc) => Builders<PrivateAccessGrant>.Filter.And(
-        OwnActiveGrants(scope, subjectUserId, nowUtc),
+        OwnActiveGrants(tenantId, subjectUserId, nowUtc),
         Builders<PrivateAccessGrant>.Filter.Eq(item => item.ResourceType, resourceType),
         Builders<PrivateAccessGrant>.Filter.Eq(item => item.ResourceId, resourceId));
 

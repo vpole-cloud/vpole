@@ -7,18 +7,18 @@ server-owned endpoint IDs and service names through `IResourceConnectionDestinat
 ## Control-plane API
 
 Tenant routes require an authenticated user, `X-Pole-Tenant-ID` and the listed permission in
-that tenant. `grants.read` and `sessions.create` belong to every role; `grants.manage` belongs to
-Admin and Owner. Platform administrators have no tenant access without a membership.
+that tenant. `grants.read` and `sessions.create` belong to any member; `grants.manage` belongs to
+a tenant-wide Admin or Owner. Platform administrators have no tenant access without a membership.
 
 A grant stores its resource's group (`ResourceGroupId`), read from the resource registration in the
-creation transaction; it never changes. `grants.read` and `sessions.create` are resource-group
-permissions checked in that group (see the
-[resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope)): the caller's
-own list filters by `ReadScopeFor(request)`, reading a grant and issuing a session go through
-`PrivateAccessGrantGroupLocator`, and a grant in a hidden group is the same `private-access.grant-missing`
-404 as a missing one, with no session or session audit row written. Resource grant options for a
-resource in a hidden group are empty, as for a missing resource. The subject checks stay: only the
-subject opens a session, and another member's grant also needs `grants.manage`. `grants.manage` is
+creation transaction; it never changes. The group does not limit the subject: a grant is a narrow
+credential that an administrator issued, so its subject lists it, reads it and opens sessions without a
+role in that group. It opens only the endpoint and its own metadata (IDs, endpoint and dates), never the
+resource or the rest of the group. Losing a group role therefore keeps the grant; expiry, revocation and
+the end of the membership end it (`TenantMembershipEndedEvent` revokes the grants issued before it, so
+joining again does not bring them back), and an open session closes at its next lease renewal. Another member's
+grant is the same 404 as a missing one, also when issuing a session; the session audit records that
+attempt. Reading another member's grant needs `grants.manage`. `grants.manage` is
 Tenant-scoped: creating, revoking and listing every grant administers members' access in every group,
 so only a tenant-wide Admin or Owner holds it, never a group role. The platform
 status route requires a platform administrator and takes the tenant ID from its path; it does not

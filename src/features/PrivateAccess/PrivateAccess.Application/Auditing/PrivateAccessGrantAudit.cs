@@ -23,6 +23,9 @@ internal static class PrivateAccessGrantAudit
     public const string EndpointField = "endpoint";
     public const string ExpiresAtField = "expiresAt";
 
+    /// <summary>Revokes the grants of a membership that ended.</summary>
+    public static readonly AuditActor MembershipEnd = new AuditSystemActor("pole/membership-end");
+
     public static TenantAuditActions Actions { get; } = new(
         Namespace,
         [

@@ -13,11 +13,17 @@ Invitation and member-management authority requires current tenant membership, i
 platform administrator; the platform role adds nothing to a tenant role.
 
 `GET /api/v1/tenants/{tenantId}/access` (`GetTenantAccess`, a self-service operation) returns the
-caller's effective permissions in the route tenant from `TenantPermissionCatalog`: the role, its
-Tenant-scoped permissions, and its ResourceGroup-scoped permissions for every group, with an empty
-per-group map until resource-group roles exist. A non-member, platform administrators included, and
+caller's effective permissions in the route tenant: the tenant-wide role or null, the permissions
+checked without a group, the ResourceGroup-scoped permissions for every group, and those that a role in
+one group adds there. A non-member, platform administrators included, and
 an unknown tenant both receive 403 `tenant.authorization.membership-required`. The console
 authorizes every action from this response; see [multitenancy](../../../docs/multitenancy.md#effective-permissions).
+
+A membership holds a tenant-wide role, roles in single resource groups, or both; see the
+[model](../../../docs/multitenancy.md#model). `RemoveRolesOnResourceGroupDeletedConsumer` ends the roles
+assigned in a deleted group. A member left without a role is removed through the same steps as a removed
+member (default tenant, access hint, audit), recorded with the actor `pole/resource-group-deletion`. A
+repeated event changes nothing.
 
 A platform administrator restores an Owner to a tenant with none reachable through
 `POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason.
@@ -120,7 +126,8 @@ receives mail; the `http` endpoint exposes the local inbox and JSON API. E2E ins
 ports and container ownership. Mailpit is a development/test inbox, not a production relay.
 
 Accepted member and invitation changes are recorded in the tenant audit log for administrators, in
-the same transaction, with the role as the only value; tokens are never recorded. See
+the same transaction, with the changed tenant-wide and resource-group roles as the only values; tokens
+are never recorded. See
 [the audit README](../Audit/README.md#recording-a-mutation).
 
 ## Verification

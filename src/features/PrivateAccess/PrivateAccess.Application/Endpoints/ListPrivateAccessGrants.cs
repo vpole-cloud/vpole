@@ -14,12 +14,12 @@ using Pole.Mediator;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
-/// <summary>The caller's own active grants in the groups where they may read grants.</summary>
+/// <summary>The caller's own active grants in the tenant, whatever their role in each resource's group.</summary>
 [RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record ListPrivateAccessGrantsRequest(
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue SubjectUserId
-) : IMediatorRequest<ListPrivateAccessGrantsOutcome>, ITenantReadScopedOperation;
+) : IMediatorRequest<ListPrivateAccessGrantsOutcome>, ITenantOperation;
 
 public sealed record PrivateAccessGrantList(
     IReadOnlyList<PrivateAccessGrantDto> Items
@@ -30,7 +30,6 @@ public union ListPrivateAccessGrantsOutcome(PrivateAccessGrantList, PrivateAcces
 public sealed class ListPrivateAccessGrantsHandler(
     LoadOwnPrivateAccessGrants loadGrants,
     LoadTenantMember loadTenantMember,
-    ITenantPermissionEvaluator permissions,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<ListPrivateAccessGrantsRequest, ListPrivateAccessGrantsOutcome>
 {
@@ -45,7 +44,7 @@ public sealed class ListPrivateAccessGrantsHandler(
             return new PrivateAccessSubjectMembershipRequired();
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var found = await loadGrants(permissions.ReadScopeFor(request), subjectId, now, cancellationToken);
+        var found = await loadGrants(request.TenantId, subjectId, now, cancellationToken);
         return new PrivateAccessGrantList(found.Select(item => item.ToDto()).ToArray());
     }
 }

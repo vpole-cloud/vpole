@@ -42,10 +42,15 @@ public enum TenantMembershipRole
     Owner,
 }
 
+/// <summary>
+///     A current membership: its tenant-wide <paramref name="Role" />, or null for a member of selected resource groups
+///     only, and the roles it holds in single groups, by resource group ID.
+/// </summary>
 public sealed record TenantMemberSnapshot(
     string TenantId,
     string UserId,
-    TenantMembershipRole Role
+    TenantMembershipRole? Role,
+    IReadOnlyDictionary<string, TenantMembershipRole> ResourceGroupRoles
 );
 
 public sealed record TenantMemberMissing(

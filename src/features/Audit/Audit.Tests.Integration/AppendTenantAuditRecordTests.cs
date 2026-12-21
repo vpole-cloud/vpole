@@ -120,6 +120,43 @@ public sealed class AppendTenantAuditRecordTests(
     }
 
     [Fact]
+    public async Task A_batch_commits_or_rolls_back_with_the_change_and_validates_every_record_first()
+    {
+        await using var services = fixture.CreateServices();
+        var append = services.GetRequiredService<AppendTenantAuditRecords>();
+        var second = Request(TenantId) with { Changes = [AuditChange.WithValues("replicas", "2", "3")] };
+
+        await fixture.Transactions.InvokeOutcomeAsync<string>(async (transaction, ct) =>
+        {
+            await append([Request(TenantId), second], transaction.Session, ct);
+            await append([], transaction.Session, ct);
+            return transaction.Commit("committed");
+        });
+        await fixture.Transactions.InvokeOutcomeAsync<string>(async (transaction, ct) =>
+        {
+            await append([Request(TenantId)], transaction.Session, ct);
+            return transaction.Abort("conflict");
+        });
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Transactions.InvokeOutcomeAsync<string>(async (transaction, ct) =>
+            {
+                await append(
+                    [Request(TenantId), Request(TenantId) with { ActionId = "pole/test-resource.unknown" }],
+                    transaction.Session,
+                    ct);
+                return transaction.Commit("committed");
+            }));
+        using var session = await fixture.Client.StartSessionAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => append([Request(TenantId)], session));
+
+        var records = await fixture.Records.Find(FilterDefinition<TenantAuditRecord>.Empty).ToListAsync();
+        Assert.Equal(
+            ["2", "3"],
+            records.Select(record => Assert.Single(record.Changes).Values!.After!).Order());
+        Assert.Equal(2, records.Select(record => record.Id).Distinct().Count());
+    }
+
+    [Fact]
     public async Task Append_outside_a_transaction_is_rejected()
     {
         await using var services = fixture.CreateServices();

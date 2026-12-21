@@ -49,7 +49,7 @@ public static class TenantFeature
         services.TryAddSingleton<InvitationLinks>();
         services.TryAddScoped<MongoLoadInvitation>();
         services.TryAddScoped<ManageInvitation>();
-        services.AddSingleton(new RealtimeTopic("tenant-members", RealtimeScope.Tenant));
+        services.AddSingleton(RealtimeTopic.TenantScoped("tenant-members", TenantsPermissions.MembersRead));
         services.TryAddScoped<StartInvitationOnboarding>();
         AddDefaultInvitationMail(services);
         services.TryAddScoped<DeliverTenantInvitation>();
@@ -78,6 +78,11 @@ public static class TenantFeature
         services.TryAddScoped<MongoPersistTenantOwnerRecovery>();
         services.TryAddScoped<PersistTenantOwnerRecovery>(provider => provider
             .GetRequiredService<MongoPersistTenantOwnerRecovery>()
+            .InvokeAsync);
+        services.TryAddScoped<CompleteTenantMembershipRemoval>();
+        services.TryAddScoped<MongoRemoveResourceGroupRoles>();
+        services.TryAddScoped<RemoveResourceGroupRoles>(provider => provider
+            .GetRequiredService<MongoRemoveResourceGroupRoles>()
             .InvokeAsync);
         services.TryAddScoped<MongoPersistRemovedTenantMember>();
         services.TryAddScoped<PersistRemovedTenantMember>(provider => provider

@@ -23,12 +23,21 @@ Each `TenantMember` stores:
 - `TenantId`
 - `UserId`
 - `Email`
-- `Role`
+- `Role`: the tenant-wide role, or null
+- `ResourceGroupRoles`: a role in each of some resource groups
 
 `PoleUser` records are stored in the `Users` collection and use the Keycloak user id as `Id`. A user also has a `DefaultTenantId`. Explicit platform-admin user creation provisions Keycloak first, then commits the Pole user and default-tenant request outbox atomically; a consumer creates the personal tenant. Invitation acceptance instead creates the Pole user, invited membership, first default and acceptance receipt atomically, without a personal tenant.
 
-Each member has one built-in role: `Viewer`, `Member`, `Admin` or `Owner`. A role is a set of
-feature-owned permissions; see [roles and permissions](#roles-and-permissions).
+The built-in roles are `Viewer`, `Member`, `Admin` and `Owner`. A role is a set of feature-owned
+permissions; see [roles and permissions](#roles-and-permissions). A membership holds at least one role.
+The tenant-wide role applies in every resource group, including later ones. A role in one group
+(`Viewer`, `Member` or `Admin`; never `Owner`) adds to it there and never reduces it, so the higher of
+the two decides. A member without a tenant-wide role is a member of those groups only.
+
+Deleting a resource group needs a tenant-wide Admin or Owner, because it ends the roles assigned in the
+group. Tenants consumes `ResourceGroupDeletedEvent` and removes those roles in one transaction; a member
+who held no other role leaves the tenant like a removed member, keeping the account. No API assigns
+resource-group roles yet (#141).
 
 The platform admin role is separate from tenant roles. Pole checks for the `pole-platform-admin`
 role through the `roles` claim and uses it only for platform-level actions such as creating tenants
@@ -39,16 +48,24 @@ administrator who needs to support a tenant is invited like any other user.
 
 Features declare stable permission IDs in their own namespace, such as
 `pole/postgres.credentials.read`. The namespace is the feature's short product name, chosen once
-(for example `pole/redis` for RedisServices); an ID never changes after release. Each permission states its scope (`Tenant` or `ResourceGroup`) and
-the lowest built-in role that receives it. A feature exposes a `<Feature>Permissions` class or F#
+(for example `pole/redis` for RedisServices); an ID never changes after release. Each permission states its scope and
+the lowest built-in role that receives it:
+
+- `Tenant`: granted by the tenant-wide role only.
+- `ResourceGroup`: granted by the tenant-wide role in every group, or by a role in one group there.
+- `AnyMember`: granted by any membership, also one of selected groups only. It is for platform catalogs
+  and for operations that answer only from the caller's own subject or read scope. The default role must
+  be Viewer, and `TenantScopedOperationClassification.AnyMember` lists every reviewed operation.
+
+A feature exposes a `<Feature>Permissions` class or F#
 module and registers its set with `AddTenantPermissions`. At startup the catalog rejects malformed
 IDs, duplicate IDs, IDs outside the owner's namespace and a namespace declared by two owners.
-Every role assignment is currently tenant-wide; the scope prepares resource-group roles (#132).
 
 | Action                                                  | Viewer | Member | Admin | Owner |
 | ------------------------------------------------------- | :----: | :----: | :---: | :---: |
 | View resource metadata, logs and search                 |  yes   |  yes   |  yes  |  yes  |
 | Create, change, deploy and delete resources             |   no   |  yes   |  yes  |  yes  |
+| Delete a resource group (tenant-wide role only)         |   no   |   no   |  yes  |  yes  |
 | Read or rotate database and storage credentials         |   no   |   no   |  yes  |  yes  |
 | Bind a provider-managed secret to another consumer      |   no   |   no   |  yes  |  yes  |
 | Create or revoke deployment tokens                      |   no   |   no   |  yes  |  yes  |
@@ -60,7 +77,10 @@ Every role assignment is currently tenant-wide; the scope prepares resource-grou
 
 Resource deletion and runtime or build log access use their own permissions with the roles shown.
 Private Access grants and deployment tokens remain separate, narrow credentials: they authorize only
-their own operations and are never roles.
+their own operations and are never roles. A grant does not depend on a role in its resource's group: a
+tenant-wide Admin or Owner may issue one to a member who cannot see the resource, and it opens only that
+connection and its own metadata. It ends on expiry, revocation or the end of the membership:
+`TenantMembershipEndedEvent` revokes the member's grants, so joining again does not bring them back.
 
 Every Mediator request declares exactly one access classification from
 `src/shared/Multitenancy/TenantOperations.cs`:
@@ -286,7 +306,7 @@ permission there, after validation and the active-tenant checks, and handlers ne
   `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
 - `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
   group. The permission must be granted in every group of the tenant (`ReadScopeFor(permission)` is
-  `AllResourceGroups`), which today means a tenant-wide role; group roles alone, even Owner in each
+  `AllResourceGroups`), which means a tenant-wide role; group roles alone, even Admin in each
   group, get 403. Use it only for a new group or another object that no group contains.
 - `ITenantReadScopedOperation`: a group-scoped list. `ReadScopeFor(operation)` is the tenant plus only
   the readable groups whose role grants the operation's declared permission; every group stays
@@ -298,7 +318,7 @@ permission there, after validation and the active-tenant checks, and handlers ne
 A request whose `Id` is the targeted resource (or, in a nested route, its parent) declares
 `ITenantResourceByIdOperation<TResource>`, which supplies `ResourceId => Id`; a request whose resource
 ID has another name implements `ResourceId` explicitly. A declared operation gets no
-tenant-level check, so a group-only membership (#141) needs no change here. The 403 is the standard
+tenant-level check, so a member of selected groups only needs no tenant-wide role. The 403 is the standard
 `tenant.authorization.permission-required` problem; the 404 uses the `ResourceNotFoundProblem` the
 feature registers with its locator through `AddResourceGroupLocator<TResource, TLocator>` next to
 its permission set. A locator is one small query: `ForReadScope` plus the ID, projecting
@@ -327,8 +347,11 @@ resources is registered with `RealtimeTopic.GroupScoped`, naming its `ResourceGr
 permission and, when clients subscribe per resource, the resource type (or stable named type) whose
 locator finds the group. Startup and `RealtimeTopicArchitectureTests` reject a group topic whose
 permission is not group-scoped or whose type has no locator, and every production topic must be
-classified there. Tenant topics remain for tenant-wide data (members, domains, git, search,
-eligibility); `tenant-access` is a User topic and stays available after the final membership ends.
+classified there. Tenant topics remain for tenant-wide data. Members, domains and git are registered with
+`RealtimeTopic.TenantScoped`, naming the Tenant-scoped permission of their views, so a member of selected
+groups only is not covered. A read that such a member has, like a WebService's hostnames, polls instead.
+Search and eligibility name no permission and serve any member. `tenant-access` is a User topic and stays
+available after the final membership ends.
 
 The hub builds the caller's evaluator from the live membership with the same catalog and
 `IResourceGroupAccessResolver` as the HTTP pipeline. A subscription with a resource ID locates the
@@ -397,16 +420,15 @@ a feature declares, a registered locator and a resource-group permission for eve
 stored-target resolver. Every feature declares its targets: there is no pending list and no fallback to
 the tenant-level check. A group-scoped operation without a target fails closed at runtime with 500
 `authorization.operation-undeclared`. A backup policy is authorized in its source resource's group with
-its destination as an additional target, archives and operations by their stored group, a Private Access
-grant by its resource's group, a resource's Activity timeline by the group each record stored with the
+its destination as an additional target, archives and operations by their stored group, a resource's Activity timeline by the group each record stored with the
 resource, a build configuration and its jobs by the WebService group they stored, and a connection in
 both of its stored groups (see the feature READMEs). A credential operation such as the WebService
 image-tag update is not authorized by the pipeline; its signed-in path calls the same
 `ResourceGroupAuthorizer`.
 
-Until resource-group memberships exist (#141), production resolves every membership to all groups
-with the tenant role, so the group checks give the same answers as the tenant role. Tests substitute
-`IResourceGroupAccessResolver` to select groups and per-group roles; there is no production switch.
+`MembershipResourceGroupAccessResolver` answers every group check from the roles of the live membership.
+Tests may substitute `IResourceGroupAccessResolver` to limit a caller to selected groups without storing
+a membership; an operation that re-checks the stored membership needs a stored one.
 
 #### What an error may say about another resource
 
@@ -424,34 +446,33 @@ A refused request must not describe a resource the caller cannot read:
 
 #### How each read is scoped
 
-| Read                                                                                                                                        | Scope                                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope                                                        |
-| Resource connections                                                                                                                        | Both stored groups                                                                                                   |
-| Search results                                                                                                                              | The group of each result, by its type's own read permission; the request itself needs a Tenant permission until #141 |
-| A resource's Activity timeline                                                                                                              | The group stored with the record; a subject in a hidden group is redacted                                            |
-| Realtime topics of group-owned resources                                                                                                    | The group carried by each hint                                                                                       |
-| Private Access sessions and own grants                                                                                                      | The group of the grant's resource                                                                                    |
-| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members        | The whole tenant; a Tenant permission, so a group role never opens them                                              |
-| Compute, storage and deployment-target catalogs offered to a tenant                                                                         | The whole tenant today; any member with #141                                                                         |
-| Platform administration                                                                                                                     | Platform administrators only, without access to tenant data                                                          |
+| Read                                                                                                                                        | Scope                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope                      |
+| Resource connections                                                                                                                        | Both stored groups                                                                 |
+| Search results                                                                                                                              | The group of each result, by its type's own read permission; any member may search |
+| A resource's Activity timeline                                                                                                              | The group stored with the record; a subject in a hidden group is redacted          |
+| Realtime topics of group-owned resources                                                                                                    | The group carried by each hint                                                     |
+| Private Access sessions and own grants                                                                                                      | The grant's subject, as any member, whatever their role in the resource's group    |
+| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members        | The whole tenant; a Tenant permission, so a group role never opens them            |
+| Compute, storage and deployment-target catalogs offered to a tenant                                                                         | Any member                                                                         |
+| Platform administration                                                                                                                     | Platform administrators only, without access to tenant data                        |
 
 #### Tenant-scoped operations and group-only members
 
-`TenantContext.Role` is nullable: null is a member who holds roles only in resource groups (#141).
-Production always sets it until then. Without a tenant role, `ITenantPermissionEvaluator.Has` grants no
-Tenant-scoped permission and the default resolver sees no group, so a group-only member reaches only
-operations that declare a resource-group target, and only in their groups. Tests seat such a caller with
-`TestResourceGroupAccess.GrantGroupOnly`.
+`TenantContext.Role` is nullable: null is a member who holds roles only in resource groups. Without a
+tenant-wide role, `ITenantPermissionEvaluator.Has` grants no Tenant-scoped permission, so a group-only
+member reaches any-member operations, and operations that declare a resource-group target in their groups.
+Tests store such a membership, or seat the caller with `TestResourceGroupAccess.GrantGroupOnly`.
 
 Every other tenant operation requires a Tenant-scoped permission, so a group role never grants it. The
 reviewed table `TenantScopedOperationClassification` lists each one as a tenant object (domain zones,
-GitOps sources, Git provider connections and repositories, platform catalogs offered to the tenant) or a
+GitOps sources, Git provider connections and repositories) or a
 tenant-wide view that combines every group (the tenant audit history, zone bindings, GitOps runs,
 resources and lifecycle previews, adoption candidates, quota usage, Private Access grant management and
-the search request, whose results are also group-filtered). `OperationAccessArchitectureTests` fails on
+resource group deletion). `OperationAccessArchitectureTests` fails on
 an unlisted or stale entry, and `TenantWideViewsGroupOnlyTests` proves over HTTP that a group-only
-Owner is refused the tenant-wide views.
+member is refused the tenant-wide views.
 
 Hostname ownership is intentionally unique across tenants. Tenant filters protect zone and binding
 access, while a global canonical-hostname index prevents two tenants or deployment targets from
@@ -562,7 +583,7 @@ console offers the operation in the Owner recovery view to platform administrato
 
 `GET /api/v1/tenants/{tenantId}/access` is a self-service operation (`ISelfServiceOperation`): the
 caller reads only their own live membership, so the route names the tenant and no
-`X-Pole-Tenant-ID` header is needed. The response is computed from `TenantPermissionCatalog`:
+`X-Pole-Tenant-ID` header is needed. The response is computed by the evaluator the pipeline uses:
 
 ```json
 {
@@ -573,9 +594,10 @@ caller reads only their own live membership, so the route names the tenant and n
 }
 ```
 
-`tenant` lists the role's Tenant-scoped permissions, `resourceGroups.all` its ResourceGroup-scoped
-permissions in every group, and `groups` maps a group ID to permissions granted only there; it stays
-empty until resource-group roles exist (#141). Every array is sorted. A caller without a membership,
+`role` is the tenant-wide role, or null for a member of selected groups only. `tenant` lists the
+permissions checked without a group (Tenant and AnyMember), `resourceGroups.all` the ResourceGroup-scoped
+permissions granted in every group, and `groups` maps a group ID to the permissions that a role in that
+group adds to `all`. Every array is sorted. A caller without a membership,
 platform administrators included, receives 403 `tenant.authorization.membership-required`; an
 unknown tenant answers the same way, so the response does not reveal whether a tenant exists.
 
@@ -584,7 +606,7 @@ Frontend tenant behavior:
 - The SPA loads `GET /api/v1/tenants` after login.
 - It stores the active tenant id in `localStorage` under `pole.activeTenantId`.
 - It sends `X-Pole-Tenant-ID` on resource API calls.
-- It shows the active tenant and role in the top band.
+- It shows the active tenant and role in the top band, or "Selected groups" without a tenant-wide role.
 - It authorizes actions only from the access read, through `tenant.can(permission, { resourceGroupId })`.
   The console never infers permissions from a role name; roles appear only for display, role
   editing and the last-Owner rule. `can` grants nothing before a first accepted read, after a
@@ -594,7 +616,7 @@ Frontend tenant behavior:
   grants the permission: `tenant.can(permission, inAnyGroup)`. The form lists only the groups that grant
   it. Creating a resource group belongs to no group, so it is checked without a context and needs the
   permission in every group.
-- A view of the whole tenant (Domains, GitOps, Integrations) is wrapped in `TenantAccessGate` and hidden
+- A view of the whole tenant (Domains, GitOps, Integrations, Members) is wrapped in `TenantAccessGate` and hidden
   from navigation when the access read says the permission is missing. While access is still unknown
   (`tenant.accessUnknown`) nothing is denied and the view loads.
 

@@ -152,7 +152,7 @@ public sealed class WebServiceAuditTests(
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
         var context = new TenantContextAccessor
         {
-            Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member),
+            Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member, ResourceGroupRoles.None),
         };
         var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
                     Services,
@@ -161,7 +161,7 @@ public sealed class WebServiceAuditTests(
                         new TenantPermissionEvaluator(
                             context,
                             Services.GetRequiredService<TenantPermissionCatalog>(),
-                            new TenantWideResourceGroupAccessResolver()),
+                            new MembershipResourceGroupAccessResolver()),
                         Services.GetRequiredService<TenantPermissionCatalog>(),
                         Services.GetRequiredService<ResourceGroupLocators>(),
                         Services));

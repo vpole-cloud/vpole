@@ -17,7 +17,11 @@ test('a fake response must be one the server could send', () => {
   expect(contract.checkResponse('GET', '/api/v1/tenants', 200, [tenant])).toEqual([])
   expect(
     contract.checkResponse('GET', '/api/v1/tenants', 200, [{ ...tenant, role: 'Superuser' }]),
-  ).toEqual([expect.stringContaining('/0/role must be equal to one of the allowed values')])
+  ).toContainEqual(expect.stringContaining('/0/role must be equal to one of the allowed values'))
+  // Null is a member of selected resource groups only.
+  expect(
+    contract.checkResponse('GET', '/api/v1/tenants', 200, [{ ...tenant, role: null }]),
+  ).toEqual([])
   expect(
     contract.checkResponse('GET', '/api/v1/tenants', 200, [{ ...tenant, region: 'eu' }]),
   ).toEqual([expect.stringContaining("must NOT have additional properties 'region'")])

@@ -10,10 +10,13 @@ public static class PrivateAccessPermissions
 {
     public const string Namespace = "pole/private-access";
 
-    /// <summary>The caller's own grants and their metadata, in each grant's resource group.</summary>
+    /// <summary>
+    ///     The caller's own grants and their metadata. Any member has it: a grant is a narrow credential that a tenant
+    ///     administrator issued for one endpoint, so it does not depend on a role in the resource's group.
+    /// </summary>
     public const string GrantsRead = Namespace + ".grants.read";
 
-    /// <summary>Issue a session ticket for one of the caller's own grants, in the grant's resource group.</summary>
+    /// <summary>Issue a session ticket for one of the caller's own grants, like <see cref="GrantsRead" />.</summary>
     public const string SessionsCreate = Namespace + ".sessions.create";
 
     /// <summary>
@@ -25,16 +28,20 @@ public static class PrivateAccessPermissions
     public static TenantPermissionSet Set { get; } = new(
         Namespace,
         [
-            new TenantPermission(GrantsRead, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
-            new TenantPermission(SessionsCreate, TenantPermissionScope.ResourceGroup, TenantRole.Viewer),
+            new TenantPermission(GrantsRead, TenantPermissionScope.AnyMember, TenantRole.Viewer),
+            new TenantPermission(SessionsCreate, TenantPermissionScope.AnyMember, TenantRole.Viewer),
             new TenantPermission(GrantsManage, TenantPermissionScope.Tenant, TenantRole.Admin),
         ]);
 
-    /// <summary>For fences and row rules that re-check the live membership instead of the request's context.</summary>
+    /// <summary>
+    ///     For fences and row rules that re-check the live membership instead of the request's context. It answers for
+    ///     the tenant-wide role, which the Tenant-scoped <see cref="GrantsManage" /> needs.
+    /// </summary>
     internal static bool Grants(TenantMemberSnapshot member, string permissionId) =>
         Set.Grants(
             member.Role switch
             {
+                null => null,
                 TenantMembershipRole.Viewer => TenantRole.Viewer,
                 TenantMembershipRole.Member => TenantRole.Member,
                 TenantMembershipRole.Admin => TenantRole.Admin,

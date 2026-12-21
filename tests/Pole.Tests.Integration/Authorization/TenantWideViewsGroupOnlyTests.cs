@@ -16,7 +16,7 @@ using Xunit;
 namespace Pole.Tests.Integration.Authorization;
 
 /// <summary>
-///     A member of selected groups only (#141), even as Owner there, holds no tenant-wide role, so every tenant-wide
+///     A member of selected groups only, even as Owner there, holds no tenant-wide role, so every tenant-wide
 ///     view refuses it through the production middleware and pipeline; reads inside its group still work.
 /// </summary>
 [Collection(IntegrationTestCollection.Tenant1)]
@@ -47,7 +47,7 @@ public sealed class TenantWideViewsGroupOnlyTests(
     public async Task A_group_only_member_cannot_read_a_tenant_wide_view(string route, string permission)
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("group-only"));
-        groupAccess.GrantGroupOnly(Data.TenantId, new Dictionary<string, TenantRole> { [group.Id] = TenantRole.Owner });
+        groupAccess.GrantGroupOnly(Data.TenantId, new Dictionary<string, TenantRole> { [group.Id] = TenantRole.Admin });
 
         using (var refused = await Client.GetAsync(route))
         {

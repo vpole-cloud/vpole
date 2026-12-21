@@ -19,21 +19,21 @@ using Pole.Validation;
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
 /// <summary>
-///     Authorized in the grant's group. The handler re-checks the live membership: another member's grant also needs
-///     the tenant-wide <see cref="PrivateAccessPermissions.GrantsManage" />.
+///     The caller's own grant, whatever their role in the resource's group. Another member's grant needs the
+///     tenant-wide <see cref="PrivateAccessPermissions.GrantsManage" />, re-checked against the live membership;
+///     without it the answer is the same as for a missing grant.
 /// </summary>
 [RequiresTenantPermission(PrivateAccessPermissions.GrantsRead)]
 public sealed record GetPrivateAccessGrantRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue ActorUserId
-) : IMediatorRequest<GetPrivateAccessGrantOutcome>, ITenantResourceByIdOperation<PrivateAccessGrant>;
+) : IMediatorRequest<GetPrivateAccessGrantOutcome>, ITenantOperation;
 
 public union GetPrivateAccessGrantOutcome(
     PrivateAccessGrantDto,
     PrivateAccessGrantMissing,
-    PrivateAccessSubjectMembershipRequired,
-    PrivateAccessSessionSubjectMismatch);
+    PrivateAccessSubjectMembershipRequired);
 
 public sealed class GetPrivateAccessGrantHandler(
     LoadTenantMember loadTenantMember,
@@ -51,11 +51,9 @@ public sealed class GetPrivateAccessGrantHandler(
         if (member is not TenantMemberSnapshot membership)
             return new PrivateAccessSubjectMembershipRequired();
         var grant = await loadGrant(request.TenantId, request.Id, cancellationToken);
-        if (grant is null)
+        if (grant is null || (grant.SubjectUserId != actor &&
+                !PrivateAccessPermissions.Grants(membership, PrivateAccessPermissions.GrantsManage)))
             return new PrivateAccessGrantMissing();
-        if (grant.SubjectUserId != actor &&
-            !PrivateAccessPermissions.Grants(membership, PrivateAccessPermissions.GrantsManage))
-            return new PrivateAccessSessionSubjectMismatch();
         return grant.ToDto();
     }
 }
@@ -82,7 +80,6 @@ public static class GetPrivateAccessGrantEndpoint
                         PrivateAccessGrantDto grant => Results.Ok(grant),
                         PrivateAccessGrantMissing error => PrivateAccessHttpProblemMappings.Map(error),
                         PrivateAccessSubjectMembershipRequired error => PrivateAccessHttpProblemMappings.Map(error),
-                        PrivateAccessSessionSubjectMismatch error => PrivateAccessHttpProblemMappings.Map(error),
                     }))
             .WithName("GetPrivateAccessGrant")
             .Produces<PrivateAccessGrantDto>();

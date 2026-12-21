@@ -16,7 +16,9 @@ using Pole.Features.Audit.Contracts;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Events.Abstractions;
 using Pole.Features.PrivateAccess.Application;
+using Pole.Features.PrivateAccess.Application.Consumers;
 using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
@@ -27,6 +29,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Domain;
+using Pole.Features.Tenants.Events;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using PrivateAccessSessionCleaned = Pole.Features.PrivateAccess.Contracts.PrivateAccessSessionCleaned;
@@ -43,6 +46,7 @@ public sealed class GrantPersistenceTests(
     private const string ResourceId = "66a000000000000000000003";
     private const string DeploymentId = "66a000000000000000000004";
     private const string GroupId = "66a000000000000000000005";
+    private const string OtherGroupId = "66a000000000000000000006";
     private const string ActorId = "actor";
     private const string SubjectId = "subject";
     private static readonly ResourceTypeId ResourceType = ResourceTypeId.Create("pole/redis");
@@ -50,6 +54,7 @@ public sealed class GrantPersistenceTests(
     private ResourceDeploymentStatus accessPlacementStatus = ResourceDeploymentStatus.Applied;
     private long deploymentRevision = 1;
     private int placementBatchReads;
+    private int resourceBatchReads;
     private ServiceProvider provider = null!;
     private bool targetAttested = true;
 
@@ -97,6 +102,16 @@ public sealed class GrantPersistenceTests(
                     null,
                     DateTime.UtcNow,
                     DateTime.UtcNow));
+        });
+        services.AddSingleton<LoadRegisteredResources>((request, _) =>
+        {
+            resourceBatchReads++;
+            // The resource of every grant is still registered, under its display name.
+            return Task.FromResult<IReadOnlyList<RegisteredResource>>(
+                request.TenantId == TenantId &&
+                request.Resources.SequenceEqual([new RegisteredResourceIdentity(ResourceType, ResourceId)])
+                    ? [new RegisteredResource("registration", TenantId, GroupId, ResourceType, ResourceId, "Redis", null, DateTime.UtcNow, DateTime.UtcNow)]
+                    : []);
         });
         services.AddSingleton<LoadExactResourceDeploymentAccessPlacement>((
             request, session,
@@ -456,6 +471,113 @@ public sealed class GrantPersistenceTests(
         targetAttested = false;
         Assert.IsType<PrivateAccessDeploymentUnavailable>(
             (await provider.GetRequiredService<RenewPrivateAccessSession>()(second.SessionId)).Value);
+    }
+
+    /// <summary>
+    ///     A grant is its own credential: the subject needs a membership, not a role in the resource's group. Losing a
+    ///     group role keeps the session; losing the membership or the grant ends it at the next renewal.
+    /// </summary>
+    [Theory]
+    [InlineData("membership")]
+    [InlineData("grant")]
+    public async Task Session_NeedsMembershipAndGrant_ButNoRoleInTheResourceGroup(string ended)
+    {
+        await SetSubjectRolesAsync([
+            new TenantMemberGroupRole(GroupId, TenantRole.Viewer),
+            new TenantMemberGroupRole(OtherGroupId, TenantRole.Viewer),
+        ]);
+        var grant = await CreateGrantAsync();
+        await SetSubjectRolesAsync([new TenantMemberGroupRole(OtherGroupId, TenantRole.Viewer)]);
+
+        var issued = Assert.IsType<PrivateAccessSessionIssued>(
+            (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, grant.Id, SubjectId)).Value);
+        Assert.IsType<PrivateAccessLeaseSnapshot>(
+            (await provider.GetRequiredService<RedeemPrivateAccessSession>()(issued.Ticket)).Value);
+        Assert.IsType<PrivateAccessLeaseSnapshot>(
+            (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
+        Assert.IsType<PrivateAccessSessionStarted>(
+            (await provider.GetRequiredService<MarkPrivateAccessSessionStarted>()(issued.SessionId)).Value);
+
+        if (ended == "membership")
+            await Fixture.DbContext.Tenants.UpdateOneAsync(
+                tenant => tenant.Id == TenantId,
+                Builders<Tenant>.Update.PullFilter(tenant => tenant.Members, member => member.UserId == SubjectId));
+        else
+            await provider.GetRequiredService<RevokePrivateAccessGrant>()(
+                TenantId,
+                grant.Id,
+                ActorId,
+                new AuditUserActor(ActorId, "actor@example.com"));
+
+        Assert.IsNotType<PrivateAccessLeaseSnapshot>(
+            (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
+        Assert.IsType<PrivateAccessSessionUnavailable>(
+            (await provider.GetRequiredService<RenewPrivateAccessSession>()(issued.SessionId)).Value);
+    }
+
+    /// <summary>The subject has joined again before the event arrives: only grants issued since then remain.</summary>
+    [Fact]
+    public async Task MembershipEnd_RevokesTheGrantsIssuedBeforeIt_Once()
+    {
+        var other = await CreateGrantAsync();
+        var before = await CreateGrantAsync();
+        var ended = new TenantMembershipEndedEvent(
+            SubjectId,
+            EventCore.Create(TenantId) with { OccurredOn = before.CreatedAtUtc.AddMilliseconds(1) });
+        await Task.Delay(TimeSpan.FromMilliseconds(10));
+        var since = await CreateGrantAsync();
+        var consumer = new RevokeGrantsOnMembershipEndedConsumer(
+            provider.GetRequiredService<RevokeGrantsOfEndedMembership>());
+
+        await consumer.Handle(ended with { UserId = ActorId });
+        await consumer.Handle(ended with { EventCore = ended.EventCore with { TenantId = OtherTenantId } });
+        Assert.IsType<ActivePrivateAccessGrant>((await LoadGrantAsync(before.Id)).State);
+        await consumer.Handle(ended);
+        await consumer.Handle(ended);
+
+        // Both grants are revoked together, and the resource they share is read once.
+        Assert.Equal(1, resourceBatchReads);
+        foreach (var grant in new[] { other, before })
+        {
+            var revoked = await LoadGrantAsync(grant.Id);
+            Assert.Null(Assert.IsType<RevokedPrivateAccessGrant>(revoked.State).RevokedByUserId);
+            Assert.Equal(grant.Revision + 1, revoked.Revision);
+            Assert.IsNotType<PrivateAccessSessionIssued>(
+                (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, grant.Id, SubjectId)).Value);
+            var record = Assert.Single(
+                await Fixture.Database.AuditRecordsForAsync(TenantId, grant.Id),
+                item => item.ActionId == "pole/private-access-grant.revoked");
+            Assert.Equal(new SystemAuditActorRecord("pole/membership-end"), record.Actor);
+            Assert.Equal(
+                new AuditSubjectRecord(ResourceType.Value, ResourceId, "Redis", GroupId, null),
+                record.Subjects[0]);
+        }
+
+        Assert.IsType<ActivePrivateAccessGrant>((await LoadGrantAsync(since.Id)).State);
+        var events = await Fixture.DbContext.OutboxMessages
+            .Find(message => message.EventType == "pole.private-access/v1/grant-revoked")
+            .ToListAsync();
+        Assert.Equal(2, events.Count);
+        Assert.All(events, message => Assert.Equal(TenantId, message.TenantId));
+    }
+
+    private Task<PrivateAccessGrant> LoadGrantAsync(string id) => Fixture.Database
+        .GetCollection<PrivateAccessGrant>("PrivateAccessGrants")
+        .Find(grant => grant.Id == id)
+        .SingleAsync();
+
+    private Task SetSubjectRolesAsync(ImmutableList<TenantMemberGroupRole> roles)
+    {
+        var subject = TenantFactory.CreateMember(TenantId, SubjectId, "subject@example.com", TenantRole.Viewer) with
+        {
+            Role = null,
+            ResourceGroupRoles = roles,
+        };
+        return Fixture.DbContext.Tenants.UpdateOneAsync(
+            tenant => tenant.Id == TenantId,
+            Builders<Tenant>.Update.Set(
+                tenant => tenant.Members,
+                [TenantFactory.CreateMember(TenantId, ActorId, "actor@example.com", TenantRole.Admin), subject]));
     }
 
     [Fact]

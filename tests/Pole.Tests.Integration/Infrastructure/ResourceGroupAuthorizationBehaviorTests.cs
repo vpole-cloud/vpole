@@ -29,7 +29,7 @@ internal static class TenantAuthorizationPipeline
         var services = new ServiceCollection();
         services.AddSingleton(tenantContextAccessor);
         services.AddSingleton(catalog);
-        services.AddSingleton<IResourceGroupAccessResolver>(resolver ?? new TenantWideResourceGroupAccessResolver());
+        services.AddSingleton<IResourceGroupAccessResolver>(resolver ?? new MembershipResourceGroupAccessResolver());
         services.AddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
         services.AddResourceGroupLocator<Thing, ThingLocator>(ThingLocator.NotFound);
         services.AddResourceGroupLocator<Gadget, GadgetLocator>(
@@ -231,7 +231,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     [Fact]
     public async Task Production_coverage_answers_with_the_tenant_role()
     {
-        var resolver = new TenantWideResourceGroupAccessResolver();
+        var resolver = new MembershipResourceGroupAccessResolver();
 
         Assert.Equal("handled", await AllowedAsync(new ListThings(Tenant), TenantRole.Viewer, resolver));
         Assert.Equal("handled", await AllowedAsync(new WriteThing(Tenant, ThingInB), TenantRole.Member, resolver));
@@ -250,7 +250,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
         var rejection = await RejectedAsync(
             new UndeclaredWrite(Tenant),
             role,
-            new TenantWideResourceGroupAccessResolver());
+            new MembershipResourceGroupAccessResolver());
 
         Assert.Equal(nameof(UndeclaredWrite), Assert.IsType<OperationAccessUndeclared>(rejection).Operation);
     }
@@ -480,8 +480,8 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
             Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new CreateGroup(Tenant), null, access))
                 .Permission);
 
-        // The production resolver gives a membership without a tenant-wide role no group at all.
-        var production = new TenantWideResourceGroupAccessResolver();
+        // The production resolver gives a membership without any role no group at all.
+        var production = new MembershipResourceGroupAccessResolver();
         Assert.Equal(
             Read,
             Assert.IsType<TenantPermissionRequired>(await RejectedAsync(new ListThings(Tenant), null, production))
@@ -624,7 +624,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
     private static TenantAuthorizationBehavior<UnlinkThing, string> StoredBehavior(IResourceGroupAccessResolver resolver) =>
         TenantAuthorizationPipeline.Create<UnlinkThing>(
             Catalog,
-            new TenantContextAccessor { Current = new TenantContext(Tenant, "Tenant 1", TenantRole.Owner) },
+            new TenantContextAccessor { Current = new TenantContext(Tenant, "Tenant 1", TenantRole.Owner, ResourceGroupRoles.None) },
             new HttpContextAccessor
             {
                 HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([], "test")) },
@@ -662,7 +662,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
         IResourceGroupAccessResolver? resolver)
         where TRequest : IMediatorRequest<string> => TenantAuthorizationPipeline.Create<TRequest>(
         Catalog,
-        new TenantContextAccessor { Current = new TenantContext(Tenant, "Tenant 1", role) },
+        new TenantContextAccessor { Current = new TenantContext(Tenant, "Tenant 1", role, ResourceGroupRoles.None) },
         new HttpContextAccessor
         {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([], "test")) },

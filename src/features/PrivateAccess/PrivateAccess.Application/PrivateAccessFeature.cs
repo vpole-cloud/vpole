@@ -17,6 +17,7 @@ using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Domain;
+using Pole.ResultType;
 
 namespace Pole.Features.PrivateAccess.Application;
 
@@ -24,9 +25,7 @@ public static class PrivateAccessFeature
 {
     public static IServiceCollection AddPrivateAccessFeature(this IServiceCollection services)
     {
-        services.AddTenantPermissions(PrivateAccessPermissions.Set)
-            .AddResourceGroupLocator<PrivateAccessGrant, PrivateAccessGrantGroupLocator>(
-                PrivateAccessGrantGroupLocator.NotFound);
+        services.AddTenantPermissions(PrivateAccessPermissions.Set);
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<PrivateAccessGrant>("PrivateAccessGrants"));
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
@@ -93,6 +92,16 @@ public static class PrivateAccessFeature
             provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         services.TryAddScoped<PersistPrivateAccessGrant>(provider => provider
             .GetRequiredService<MongoCreatePrivateAccessGrant>()
+            .InvokeAsync);
+        services.TryAddScoped<MongoCompletePrivateAccessGrantRevocations>();
+        services.TryAddScoped<CompletePrivateAccessGrantRevocations>(provider => provider
+            .GetRequiredService<MongoCompletePrivateAccessGrantRevocations>()
+            .InvokeAsync);
+        services.TryAddSingleton<RunMongoOutcomeTransaction<Unit>>(provider =>
+            provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
+        services.TryAddScoped<MongoRevokeGrantsOfEndedMembership>();
+        services.TryAddScoped<RevokeGrantsOfEndedMembership>(provider => provider
+            .GetRequiredService<MongoRevokeGrantsOfEndedMembership>()
             .InvokeAsync);
         services.TryAddScoped<MongoRevokePrivateAccessGrant>();
         services.TryAddScoped<RunMongoOutcomeTransaction<PersistRevokePrivateAccessGrantOutcome>>(provider =>

@@ -21,10 +21,9 @@ public enum TenantScopedOperationKind
 /// <summary>
 ///     The reviewed classification of every production tenant operation whose permission is Tenant-scoped. A new
 ///     Tenant-scoped operation fails <c>OperationAccessArchitectureTests</c> until it is reviewed and listed here;
-///     every other tenant operation declares a resource-group target, so each tenant-facing read declares its scope.
-///     Group-only members (#141) hold no Tenant-scoped permission, so they are rejected from all of these operations.
-///     Subject-bound reads, such as a member's own Private Access grants, are resource-group targets that also check
-///     their subject.
+///     every other tenant operation declares a resource-group target or belongs to any member, so each tenant-facing
+///     read declares its scope. A member of selected groups only holds no Tenant-scoped permission, so these
+///     operations reject them.
 /// </summary>
 public static class TenantScopedOperationClassification
 {
@@ -35,9 +34,6 @@ public static class TenantScopedOperationClassification
         {
             // Every record of the tenant.
             [F + "Audit.Application.Endpoints.ListTenantAuditRecordsRequest"] = TenantWideView,
-            // Platform catalogs offered to the tenant.
-            [F + "ComputeProfiles.Application.Endpoints.GetAvailableComputeProfilesRequest"] = TenantObject,
-            [F + "DeploymentTargets.Application.Endpoints.GetAvailableDeploymentTargetsRequest"] = TenantObject,
             // Zones belong to the tenant.
             [F + "Domains.Application.Endpoints.CreateDomainZoneRequest"] = TenantObject,
             [F + "Domains.Application.Endpoints.DeleteDomainZoneRequest"] = TenantObject,
@@ -82,8 +78,26 @@ public static class TenantScopedOperationClassification
             [F + "PrivateAccess.Application.Endpoints.RevokePrivateAccessGrantRequest"] = TenantWideView,
             // Aggregates over every group.
             [F + "Quotas.Application.Endpoints.GetTenantQuotaUsageRequest"] = TenantWideView,
-            // Results are also filtered by each type's resource-group read scope.
-            [F + "Search.Application.Common.GetSearchRequest"] = TenantWideView,
-            [F + "StorageProfiles.Application.Endpoints.GetAvailableStorageProfilesRequest"] = TenantObject,
+            // Ends every role assigned in the group, which members of the group may not decide.
+            [F + "ResourceGroups.Application.Endpoints.DeleteResourceGroupRequest"] = TenantWideView,
         };
+
+    /// <summary>
+    ///     The reviewed operations any membership may use, also one of selected resource groups only. Each answers
+    ///     from platform data that names no tenant resource, or only from the caller's own subject or read scope.
+    /// </summary>
+    public static IReadOnlySet<string> AnyMember { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        // Platform catalogs that placing a resource in any group needs.
+        F + "ComputeProfiles.Application.Endpoints.GetAvailableComputeProfilesRequest",
+        F + "DeploymentTargets.Application.Endpoints.GetAvailableDeploymentTargetsRequest",
+        F + "StorageProfiles.Application.Endpoints.GetAvailableStorageProfilesRequest",
+        // The caller's own Private Access grants, which do not depend on a role in the resource's group.
+        F + "PrivateAccess.Application.Endpoints.CreatePrivateAccessSessionRequest",
+        F + "PrivateAccess.Application.Endpoints.GetPrivateAccessGrantRequest",
+        F + "PrivateAccess.Application.Endpoints.ListPrivateAccessGrantsRequest",
+        F + "PrivateAccess.Application.Endpoints.ListPrivateAccessResourceGrantsRequest",
+        // Results are filtered by each type's resource-group read scope.
+        F + "Search.Application.Common.GetSearchRequest",
+    };
 }

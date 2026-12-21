@@ -30,7 +30,7 @@ export function WithTenantAccess({
   children,
 }: {
   services: AppServices
-  role: TenantRole
+  role: TenantRole | null
   onRefetch?: (refetch: () => Promise<void>) => void
   children: ReactNode
 }) {

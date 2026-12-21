@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Realtime.Application;
+using Pole.Features.Tenants.Contracts;
 using Pole.Features.Realtime.Contracts;
 
 namespace Pole.Features.Realtime.Tests;
@@ -134,6 +135,12 @@ internal sealed class MemorySubscriptions : IRealtimeSubscriptions
     }
 }
 
+internal static class TestMembership
+{
+    public static IReadOnlyDictionary<string, TenantMembershipRole> NoGroupRoles { get; } =
+        new Dictionary<string, TenantMembershipRole>();
+}
+
 internal static class IdentityFixture
 {
     public static ClaimsPrincipal User(string id = "viewer", bool admin = false) => new(
@@ -150,7 +157,7 @@ internal static class RealtimeAccessFixture
 {
     /// <summary>Resource-group services for registries without resource-group topics.</summary>
     public static RealtimeResourceGroupAccess NoResourceGroups { get; } = new(
-        new TenantPermissionEvaluatorFactory(new TenantPermissionCatalog([]), new TenantWideResourceGroupAccessResolver()),
+        new TenantPermissionEvaluatorFactory(new TenantPermissionCatalog([]), new MembershipResourceGroupAccessResolver()),
         new ResourceGroupLocators([]),
         new ServiceCollection().BuildServiceProvider());
 

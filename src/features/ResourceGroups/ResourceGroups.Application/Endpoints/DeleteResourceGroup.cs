@@ -53,7 +53,7 @@ public sealed record DeleteResourceGroupRequest(
     [FromRoute] string Id,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantResourceByIdOperation<ResourceGroup>;
+) : IMediatorRequest<DeleteResourceGroupOutcome>, ITenantOperation;
 
 public sealed class DeleteResourceGroupRequestValidator : AbstractValidator<DeleteResourceGroupRequest>
 {

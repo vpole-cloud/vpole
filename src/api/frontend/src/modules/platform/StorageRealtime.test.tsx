@@ -22,7 +22,7 @@ import { createAppRegistry } from '../../shell/moduleRegistry'
 import { immediateWebCrypto } from '../../test/crypto'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
 import { deferred, strictFetch } from '../../test/http'
-import type { StorageProfile } from '../../types'
+import type { AvailableStorageProfile, StorageProfile } from '../../types'
 import { StorageView } from './PlatformViews'
 
 vi.mock('../../realtime/connection', () => ({ createRealtimeConnection: vi.fn() }))
@@ -60,7 +60,7 @@ let readSignal: AbortSignal | undefined
 let writeSignal: AbortSignal | undefined
 let controller!: RealtimeController
 let session!: QuerySession
-let publicState!: ReturnType<typeof useScopedQuery<StorageProfile[]>>
+let publicState!: ReturnType<typeof useScopedQuery<AvailableStorageProfile[]>>
 let tenantDraft = ''
 let editTenant!: (value: string) => void
 let hidden = false

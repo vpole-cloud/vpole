@@ -26,6 +26,12 @@ public sealed class ResourceGroupsRoleMatrixTests(
             "DELETE",
             $"/api/v1/resource-groups/{GroupPlaceholder}",
             ResourceGroupsPermissions.Delete,
+            TenantRole.Admin),
+        new GuardedAction(
+            "delete isolation scope",
+            "DELETE",
+            $"/api/v1/resource-groups/{GroupPlaceholder}/isolation-scopes/{GuardedAction.NewId()}",
+            ResourceGroupsPermissions.DeleteIsolationScope,
             TenantRole.Member),
     };
 

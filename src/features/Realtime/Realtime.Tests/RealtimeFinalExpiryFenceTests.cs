@@ -603,7 +603,7 @@ public sealed class RealtimeFinalExpiryFenceTests
                     if (value.BeforeMemberForUser is { } beforeUser)
                         await beforeUser(request.UserId);
                     return value.MemberAllowed
-                        ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer)
+                        ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
                         : new TenantMemberMissing(request.TenantId, request.UserId);
                 },
                 registry,

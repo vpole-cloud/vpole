@@ -40,7 +40,7 @@ export function TopBandPlaceholder({
           ) : (
             tenants.map((tenant) => (
               <option key={tenant.id} value={tenant.id}>
-                {tenant.name} · {tenant.role}
+                {tenant.name} · {tenant.role ?? 'Selected groups'}
                 {tenant.isDefault ? ' · Default' : ''}
               </option>
             ))

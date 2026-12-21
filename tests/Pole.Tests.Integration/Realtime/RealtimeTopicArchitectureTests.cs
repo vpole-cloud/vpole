@@ -50,6 +50,13 @@ public sealed class RealtimeTopicArchitectureTests
     /// <summary>Group topics whose resource IDs are list filters over several resource types, not one located resource.</summary>
     private static readonly string[] FilterTopics = ["operations", "resource-connections", "workspace-inventory"];
 
+    /// <summary>
+    ///     Tenant topics that also members of selected groups only may subscribe to. Their hints refresh reads that
+    ///     every member has; another tenant topic names the Tenant-scoped permission of its view.
+    /// </summary>
+    private static readonly string[] AnyMemberTopics =
+        ["compute-eligibility", "deployment-target-eligibility", "search", "storage-eligibility"];
+
     private static IReadOnlyList<RealtimeTopic> Topics { get; } = ProductionFeatures.ProductionRegistrations
         .Where(descriptor => descriptor.ServiceType == typeof(RealtimeTopic))
         .Select(descriptor => descriptor.ImplementationInstance)
@@ -66,7 +73,7 @@ public sealed class RealtimeTopicArchitectureTests
     }
 
     [Fact]
-    public void Every_group_topic_declares_a_resource_group_permission_and_a_located_resource_type()
+    public void Every_topic_declares_its_read_permission_and_located_resource_type()
     {
         var registry = new RealtimeTopicRegistry(Topics, new RealtimeOptions());
         var errors = registry.Validate(
@@ -76,6 +83,11 @@ public sealed class RealtimeTopicArchitectureTests
         Assert.Equal(
             FilterTopics,
             Topics.Where(topic => topic.Scope == RealtimeScope.ResourceGroup && !topic.LocatesResources)
+                .Select(topic => topic.Name)
+                .Order(StringComparer.Ordinal));
+        Assert.Equal(
+            AnyMemberTopics,
+            Topics.Where(topic => topic is { Scope: RealtimeScope.Tenant, ReadPermission: null })
                 .Select(topic => topic.Name)
                 .Order(StringComparer.Ordinal));
     }

@@ -13,6 +13,7 @@
         <ProjectReference Include="../PrivateAccess.Events/PrivateAccess.Events.csproj"/>
         <ProjectReference Include="../../Audit/Audit.Contracts/Audit.Contracts.csproj"/>
         <ProjectReference Include="../../Tenants/Tenants.Contracts/Tenants.Contracts.csproj"/>
+        <ProjectReference Include="../../Tenants/Tenants.Events/Tenants.Events.csproj"/>
         <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
         <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>
         <ProjectReference Include="../../ResourceDeployments/ResourceDeployments.Contracts/ResourceDeployments.Contracts.csproj"/>

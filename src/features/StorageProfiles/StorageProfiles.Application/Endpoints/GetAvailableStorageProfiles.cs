@@ -26,7 +26,7 @@ public sealed record GetAvailableStorageProfilesRequest(
 ) : IMediatorRequest<GetAvailableStorageProfilesOutcome>, ITenantOperation;
 
 public union GetAvailableStorageProfilesOutcome(
-    IReadOnlyCollection<StorageProfileDto>,
+    IReadOnlyCollection<AvailableStorageProfileDto>,
     KubernetesStorageDiscoveryUnavailable);
 
 public sealed class GetAvailableStorageProfilesHandler(
@@ -52,7 +52,7 @@ public sealed class GetAvailableStorageProfilesHandler(
         return profiles.Where(profile => profile.TargetMappings.Any(mapping =>
                 string.Equals(mapping.DeploymentTargetId, deploymentTargetId, StringComparison.Ordinal) &&
                 knownStorageClassNames.Contains(mapping.StorageClassName)))
-            .Select(profile => profile.ToDto())
+            .Select(profile => profile.ToAvailableDto())
             .ToArray();
     }
 }
@@ -82,12 +82,12 @@ public static class GetAvailableStorageProfilesEndpoint
                     var result = await mediator.Send(request, cancellationToken);
                     return result.ToHttpResult(outcome => outcome switch
                     {
-                        IReadOnlyCollection<StorageProfileDto> profiles => Results.Ok(profiles),
+                        IReadOnlyCollection<AvailableStorageProfileDto> profiles => Results.Ok(profiles),
                         KubernetesStorageDiscoveryUnavailable error => MapDiscoveryUnavailable(error),
                     });
                 })
             .WithName("GetAvailableStorageProfiles")
-            .Produces<IReadOnlyCollection<StorageProfileDto>>()
+            .Produces<IReadOnlyCollection<AvailableStorageProfileDto>>()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         return app;
     }

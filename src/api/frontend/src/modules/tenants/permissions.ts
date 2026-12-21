@@ -5,6 +5,7 @@ import { tenantPermission } from '../../shell/permissions'
 
 // Mirrors the backend TenantsPermissions IDs; see shell/permissions.ts.
 export const tenantMemberPermissions = {
+  membersRead: tenantPermission('pole/tenants.members.read'),
   membersManage: tenantPermission('pole/tenants.members.manage'),
   ownersManage: tenantPermission('pole/tenants.owners.manage'),
 }

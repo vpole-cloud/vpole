@@ -146,7 +146,7 @@ public static class OperationAccess
         var groupScoped = catalog.ScopeOf(permission) == TenantPermissionScope.ResourceGroup;
         if (declarations.Count == 1 && !groupScoped)
             return $"Operation '{operationType.FullName}' declares a resource-group target, but permission " +
-                $"'{permission}' is tenant-scoped.";
+                $"'{permission}' is not resource-group-scoped.";
 
         if (declarations.Count == 0)
             return groupScoped

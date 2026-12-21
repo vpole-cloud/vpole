@@ -15,5 +15,5 @@ public static class DeploymentTargetsPermissions
 
     public static TenantPermissionSet Set { get; } = new(
         Namespace,
-        [new TenantPermission(Read, TenantPermissionScope.Tenant, TenantRole.Viewer)]);
+        [new TenantPermission(Read, TenantPermissionScope.AnyMember, TenantRole.Viewer)]);
 }

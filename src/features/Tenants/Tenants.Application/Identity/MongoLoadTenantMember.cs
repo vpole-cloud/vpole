@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Frozen;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Mongo;
@@ -47,13 +48,19 @@ internal sealed class MongoLoadTenantMember(
             : new TenantMemberSnapshot(
                 request.TenantId,
                 request.UserId,
-                member.Role switch
-                {
-                    TenantRole.Viewer => TenantMembershipRole.Viewer,
-                    TenantRole.Member => TenantMembershipRole.Member,
-                    TenantRole.Admin => TenantMembershipRole.Admin,
-                    TenantRole.Owner => TenantMembershipRole.Owner,
-                    _ => throw new InvalidOperationException("Unexpected tenant membership role."),
-                });
+                member.Role is { } role ? ToContract(role) : null,
+                member.ResourceGroupRoles.ToFrozenDictionary(
+                    item => item.ResourceGroupId,
+                    item => ToContract(item.Role),
+                    StringComparer.Ordinal));
     }
+
+    private static TenantMembershipRole ToContract(TenantRole role) => role switch
+    {
+        TenantRole.Viewer => TenantMembershipRole.Viewer,
+        TenantRole.Member => TenantMembershipRole.Member,
+        TenantRole.Admin => TenantMembershipRole.Admin,
+        TenantRole.Owner => TenantMembershipRole.Owner,
+        _ => throw new InvalidOperationException("Unexpected tenant membership role."),
+    };
 }

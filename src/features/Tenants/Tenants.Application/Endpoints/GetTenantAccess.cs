@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Common;
+using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Application.Tenants;
 using Pole.Mediator;
 using static Pole.Features.Tenants.Application.TenantMemberAuthorizationHttpProblemMappings;
@@ -25,19 +26,20 @@ public sealed record GetTenantAccessRequest(
 ) : IMediatorRequest<GetTenantAccessOutcome>, ISelfServiceOperation;
 
 /// <summary>
-///     The permissions the caller's membership grants. <see cref="Tenant" /> holds Tenant-scoped permissions;
-///     <see cref="ResourceGroups" /> holds ResourceGroup-scoped ones.
+///     The permissions the caller's membership grants. <see cref="Tenant" /> holds the permissions checked without a
+///     group: Tenant-scoped ones, and those any member has. <see cref="ResourceGroups" /> holds ResourceGroup-scoped
+///     ones. A null <see cref="Role" /> is a member of selected resource groups only.
 /// </summary>
 public sealed record TenantAccessDto(
     string TenantId,
-    TenantRole Role,
+    TenantRole? Role,
     IReadOnlyList<string> Tenant,
     TenantResourceGroupAccessDto ResourceGroups
 );
 
 /// <summary>
-///     <see cref="All" /> applies in every resource group; <see cref="Groups" /> adds permissions granted in one
-///     group. Every role is currently tenant-wide, so <see cref="Groups" /> is empty.
+///     <see cref="All" /> applies in every resource group; <see cref="Groups" /> adds the permissions that a role in
+///     one group grants there beyond <see cref="All" />.
 /// </summary>
 public sealed record TenantResourceGroupAccessDto(
     IReadOnlyList<string> All,
@@ -54,7 +56,8 @@ public sealed class GetTenantAccessValidator : AbstractValidator<GetTenantAccess
 
 public sealed class GetTenantAccessHandler(
     LoadTenant loadTenant,
-    TenantPermissionCatalog catalog
+    TenantPermissionCatalog catalog,
+    TenantPermissionEvaluatorFactory evaluators
 ) : IMediatorOutcomeHandler<GetTenantAccessRequest, GetTenantAccessOutcome>
 {
     public async Task<GetTenantAccessOutcome> HandleAsync(
@@ -66,18 +69,26 @@ public sealed class GetTenantAccessHandler(
         if (member is null)
             return new TenantMembershipRequired(request.TenantId);
 
+        // The evaluator is what TenantAuthorizationBehavior uses, so the answer cannot drift from enforcement.
+        var context = member.ToContext(tenant!);
+        var evaluator = evaluators.For(context);
+        var all = Granted(permission => permission.Scope == TenantPermissionScope.ResourceGroup &&
+            evaluator.ReadScopeFor(permission.Id).Groups is AllResourceGroups);
+        var groups = context.ResourceGroupRoles.ByGroup.Keys
+            .Order(StringComparer.Ordinal)
+            .Select(group => (Group: group, Permissions: Granted(permission =>
+                evaluator.Has(permission.Id, group) && !all.Contains(permission.Id, StringComparer.Ordinal))))
+            .Where(entry => entry.Permissions.Count > 0)
+            .ToDictionary(entry => entry.Group, entry => entry.Permissions, StringComparer.Ordinal);
         return new TenantAccessDto(
             request.TenantId,
             member.Role,
-            Granted(member.Role, TenantPermissionScope.Tenant),
-            new TenantResourceGroupAccessDto(
-                Granted(member.Role, TenantPermissionScope.ResourceGroup),
-                new Dictionary<string, IReadOnlyList<string>>()));
+            Granted(permission => permission.Scope != TenantPermissionScope.ResourceGroup && evaluator.Has(permission.Id)),
+            new TenantResourceGroupAccessDto(all, groups));
     }
 
-    // The catalog is what TenantAuthorizationBehavior evaluates, so the answer cannot drift from enforcement.
-    private string[] Granted(TenantRole role, TenantPermissionScope scope) => catalog.Permissions
-        .Where(permission => permission.Scope == scope && catalog.Grants(role, permission.Id))
+    private IReadOnlyList<string> Granted(Func<TenantPermission, bool> granted) => catalog.Permissions
+        .Where(granted)
         .Select(permission => permission.Id)
         .Order(StringComparer.Ordinal)
         .ToArray();

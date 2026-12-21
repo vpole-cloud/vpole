@@ -51,7 +51,7 @@ export const groupMemberOf = (
   tenant: Tenant,
   roles: Readonly<Record<string, TenantRole>>,
 ) => {
-  memberOf(api, { ...tenant, role: 'Viewer' })
+  memberOf(api, { ...tenant, role: null })
   api.json('GET', `/api/v1/tenants/${tenant.id}/access`, groupAccessFor(tenant.id, roles))
 }
 

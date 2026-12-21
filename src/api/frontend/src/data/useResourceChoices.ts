@@ -125,12 +125,7 @@ export function useResourceChoices(
     selection.computeProfileId ||
     compute.resource?.find((item) => item.isDefault)?.id ||
     (compute.resource?.length === 1 ? compute.resource[0].id : '')
-  const profiles =
-    storage.resource?.filter(
-      (item) =>
-        !item.targetMappings ||
-        item.targetMappings.some((mapping) => mapping.deploymentTargetId === target),
-    ) ?? []
+  const profiles = storage.resource ?? []
   const storageProfile =
     selection.storageProfileId ||
     profiles.find((item) => item.isDefault)?.id ||

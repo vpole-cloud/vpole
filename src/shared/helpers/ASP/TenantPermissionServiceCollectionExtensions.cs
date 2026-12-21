@@ -122,7 +122,7 @@ public static class TenantPermissionServiceCollectionExtensions
         {
             services.TryAddSingleton(provider =>
                 new TenantPermissionCatalog(provider.GetServices<TenantPermissionSet>()));
-            services.TryAddSingleton<IResourceGroupAccessResolver, TenantWideResourceGroupAccessResolver>();
+            services.TryAddSingleton<IResourceGroupAccessResolver, MembershipResourceGroupAccessResolver>();
             services.TryAddSingleton(provider => new ResourceGroupLocators(
                 provider.GetServices<ResourceGroupLocatorRegistration>(),
                 provider.GetServices<StoredResourceTargetsRegistration>()));

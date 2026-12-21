@@ -16,7 +16,7 @@ import { createTestApp } from '../../test/TestApp'
 import type {
   AvailableComputeProfile,
   AvailableDeploymentTarget,
-  StorageProfile,
+  AvailableStorageProfile,
 } from '../../types'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { AppContext } from '../../shell/AppContext'
@@ -56,19 +56,16 @@ const profile: AvailableComputeProfile = {
   isDefault: true,
   revision: 1,
 }
-const disk: StorageProfile = {
+const disk: AvailableStorageProfile = {
   technicalName: 'test-disk',
   id: 'disk',
   displayName: 'Disk',
   description: '',
   mediaType: 'SSD',
   performanceTier: 'Standard',
-  isEnabled: true,
   isDefault: true,
-  targetMappings: [{ deploymentTargetId: 'target', storageClassName: 'standard' }],
   revision: 1,
   allowedResourceTypes: ['pole/postgresql'],
-  tenantAccess: { mode: 'AllTenants', tenantIds: [] },
 }
 let root: Root
 let connection: FakeConnection

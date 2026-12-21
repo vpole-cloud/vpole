@@ -17,6 +17,7 @@ import {
   Notice,
   StatusBadge,
 } from '../../ui/components'
+import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import {
   changeTenantInvitation,
   fetchTenantInvitations,
@@ -36,13 +37,14 @@ function RoleActions({
   label,
   save,
 }: {
-  current: TenantRole
+  /** Null for a member without a tenant-wide role; saving one grants it. */
+  current: TenantRole | null
   canManageOwners: boolean
   disabled: boolean
   label: string
   save: (role: TenantRole) => void
 }) {
-  const [role, setRole] = useState(current)
+  const [role, setRole] = useState<TenantRole>(current ?? 'Viewer')
   return (
     <>
       <select
@@ -70,11 +72,13 @@ export function MembersView() {
   const canManageOwners = app.tenant.can(tenantMemberPermissions.ownersManage)
   // A permission change starts over, so no draft or confirmation outlives the authority it needed.
   return (
-    <MembersContent
-      key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}`}
-      canManageMembers={canManageMembers}
-      canManageOwners={canManageOwners}
-    />
+    <TenantAccessGate title="Members" permission={tenantMemberPermissions.membersRead}>
+      <MembersContent
+        key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}`}
+        canManageMembers={canManageMembers}
+        canManageOwners={canManageOwners}
+      />
+    </TenantAccessGate>
   )
 }
 /**
@@ -251,7 +255,7 @@ function MembersContent({
           rowTestId={(member) => `tenant-member-${member.id}`}
           columns={[
             { id: 'email', label: 'Email address', render: (member) => member.email },
-            { id: 'role', label: 'Role', render: (member) => member.role },
+            { id: 'role', label: 'Role', render: (member) => member.role ?? 'Selected groups' },
             {
               id: 'default',
               label: 'Default tenant',

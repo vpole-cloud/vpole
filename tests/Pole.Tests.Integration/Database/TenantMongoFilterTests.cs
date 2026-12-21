@@ -55,7 +55,7 @@ public sealed class TenantMongoFilterTests
     [Fact]
     public void Resolved_context_filters_use_the_same_concrete_mapping()
     {
-        var context = new TenantContext(TenantId, "tenant", TenantRole.Owner);
+        var context = new TenantContext(TenantId, "tenant", TenantRole.Owner, ResourceGroupRoles.None);
         var filter = Builders<ObjectIdDocument>.Filter.ForTenant(context);
         Assert.Equal(Render<ObjectIdDocument>(), Render(filter));
     }
@@ -74,7 +74,7 @@ public sealed class TenantMongoFilterTests
         Assert.Throws<ArgumentNullException>(() => MongoFilterExtensions.ForTenant<OrdinaryDocument>(null!, TenantId));
         Assert.Throws<ArgumentNullException>(() => MongoFilterExtensions.ForTenant<OrdinaryDocument>(
             null!,
-            new TenantContext(TenantId, "tenant", TenantRole.Owner)));
+            new TenantContext(TenantId, "tenant", TenantRole.Owner, ResourceGroupRoles.None)));
     }
 
     [Fact]

@@ -285,7 +285,7 @@ public sealed class WebServicePlacementQuotaTests(
             default:
                 var context = new TenantContextAccessor
                 {
-                    Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member),
+                    Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member, ResourceGroupRoles.None),
                 };
                 var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
                     Services,
@@ -294,7 +294,7 @@ public sealed class WebServicePlacementQuotaTests(
                         new TenantPermissionEvaluator(
                             context,
                             Services.GetRequiredService<TenantPermissionCatalog>(),
-                            new TenantWideResourceGroupAccessResolver()),
+                            new MembershipResourceGroupAccessResolver()),
                         Services.GetRequiredService<TenantPermissionCatalog>(),
                         Services.GetRequiredService<ResourceGroupLocators>(),
                         Services));
@@ -352,7 +352,7 @@ public sealed class WebServicePlacementQuotaTests(
         // The handlers run without the Mediator pipeline, which would establish the caller's active tenant.
         foreach (var scope in new[] { firstScope, secondScope })
             scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current =
-                new TenantContext(Data.TenantId, "Test", TenantRole.Member);
+                new TenantContext(Data.TenantId, "Test", TenantRole.Member, ResourceGroupRoles.None);
         var first = ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(
             firstScope.ServiceProvider,
             synchronizedLoad);

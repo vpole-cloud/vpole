@@ -165,6 +165,8 @@ describe('tenant role normalization', () => {
 
   it('preserves a string role and rejects an unknown enum value', () => {
     expect(normalizeTenantRole('Admin')).toBe('Admin')
+    expect(normalizeTenantRole(null)).toBeNull()
+    expect(() => normalizeTenantRole(undefined)).toThrow('Unknown tenant role value: undefined')
     expect(() => normalizeTenantRole('Unknown')).toThrow('Unknown tenant role value: Unknown')
     expect(() => normalizeTenantRole(99)).toThrow('Unknown tenant role value: 99')
   })

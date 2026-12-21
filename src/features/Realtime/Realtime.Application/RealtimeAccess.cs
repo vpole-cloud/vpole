@@ -22,9 +22,10 @@ public enum RealtimeAccessDecision
     ScopeDenied,
 
     /// <summary>
-    ///     The membership remains, but this subscription is not authorized: the caller's role grants the topic's
-    ///     permission in no group, or the subscribed resource is missing or outside the caller's read scope. Only this
-    ///     subscription ends; missing and hidden resources are indistinguishable.
+    ///     The membership remains, but this subscription is not authorized: the caller lacks the tenant topic's
+    ///     permission, holds the group topic's permission in no group, or the subscribed resource is missing or
+    ///     outside the caller's read scope. Only this subscription ends; missing and hidden resources are
+    ///     indistinguishable.
     /// </summary>
     SubscriptionDenied,
 
@@ -67,8 +68,9 @@ public sealed class RealtimeResourceGroupAccess(
 
 /// <summary>
 ///     Authorizes topic subscriptions and deliveries. Tenant and resource-group topics require current membership for
-///     every caller; resource-group topics also require the topic's read permission in the subscribed resource's group
-///     and in each delivered change's group. The platform administrator role grants only platform topics.
+///     every caller. A tenant topic that names a read permission also requires it, and a resource-group topic requires
+///     its read permission in the subscribed resource's group and in each delivered change's group. The platform
+///     administrator role grants only platform topics.
 /// </summary>
 public sealed class RealtimeAccess(
     LoadTenantMember loadMember,
@@ -130,12 +132,16 @@ public sealed class RealtimeAccess(
                 new LoadTenantMemberRequest(request.TenantId!, principal.FindFirstValue(Claims.UserId)!),
                 cancellationToken: cancellationToken) is not TenantMemberSnapshot member)
             return (RealtimeAccessDecision.ScopeDenied, null, topic);
-        if (topic.Scope != RealtimeScope.ResourceGroup)
+        if (topic.ReadPermission is null)
             return (RealtimeAccessDecision.Granted, null, topic);
 
-        // Platform administration grants nothing here: the role comes from the live membership only.
-        var evaluator = resourceGroups.For(new TenantContext(tenantId.ToString(), string.Empty, Role(member.Role)));
-        var scope = evaluator.ReadScopeFor(topic.ReadPermission!);
+        // Platform administration grants nothing here: the roles come from the live membership only.
+        var evaluator = resourceGroups.For(Context(tenantId.ToString(), member));
+        if (topic.Scope == RealtimeScope.Tenant)
+            return (evaluator.Has(topic.ReadPermission)
+                ? RealtimeAccessDecision.Granted
+                : RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
+        var scope = evaluator.ReadScopeFor(topic.ReadPermission);
         if (scope.IsEmpty)
             return (RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
         if (!topic.LocatesResources || request.ResourceId is null)
@@ -150,6 +156,12 @@ public sealed class RealtimeAccess(
 
     private static RealtimeAccessDecision Decide(bool allowed) =>
         allowed ? RealtimeAccessDecision.Granted : RealtimeAccessDecision.ScopeDenied;
+
+    private static TenantContext Context(string tenantId, TenantMemberSnapshot member) => new(
+        tenantId,
+        string.Empty,
+        member.Role is { } role ? Role(role) : null,
+        new ResourceGroupRoles(member.ResourceGroupRoles.Select(item => KeyValuePair.Create(item.Key, Role(item.Value)))));
 
     private static TenantRole Role(TenantMembershipRole role) => role switch
     {

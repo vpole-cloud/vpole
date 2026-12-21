@@ -276,10 +276,58 @@ public sealed class RealtimeResourceGroupTests
             scenario.Subscriptions.Connections["viewer"].Select(value => value.Request.Topic));
     }
 
+    /// <summary>The stored group roles through the production resolver, for a member without a tenant-wide role.</summary>
+    [Fact]
+    public async Task AGroupRoleCoversItsGroupAndNoTenantWideTopicUntilItEnds()
+    {
+        var roles = new Dictionary<string, TenantMembershipRole> { [GroupA] = TenantMembershipRole.Viewer };
+        var catalog = Catalog();
+        var locators = Locators(new Dictionary<string, string> { [Visible] = GroupA, [Hidden] = GroupB });
+        var access = new RealtimeAccess(
+            (request, _, _) => Task.FromResult<LoadTenantMemberOutcome>(
+                new TenantMemberSnapshot(request.TenantId, request.UserId, null, roles)),
+            Registry(
+                RealtimeTopic.GroupScoped<FakeResource>("resources", Read),
+                RealtimeTopic.TenantScoped("members", "test/fake.tenant"),
+                new RealtimeTopic("any-member", RealtimeScope.Tenant)),
+            new RealtimeResourceGroupAccess(
+                new TenantPermissionEvaluatorFactory(catalog, new MembershipResourceGroupAccessResolver()),
+                locators,
+                new ServiceCollection().BuildServiceProvider()));
+        var user = IdentityFixture.User();
+        var all = new RealtimeSubscriptionRequest("resources", Tenant);
+        Task<RealtimeAccessDecision> Subscribe(RealtimeSubscriptionRequest request) =>
+            access.AuthorizeAsync(user, request, CancellationToken.None);
+        Task<RealtimeAccessDecision> Deliver(string group) => access.AuthorizeDeliveryAsync(
+            user,
+            all,
+            new RealtimeChange("resources", Tenant, ResourceGroupId: group),
+            CancellationToken.None);
+
+        Assert.Equal(RealtimeAccessDecision.Granted, await Subscribe(all));
+        Assert.Equal(RealtimeAccessDecision.Granted, await Subscribe(Resource(Visible)));
+        Assert.Equal(RealtimeAccessDecision.SubscriptionDenied, await Subscribe(Resource(Hidden)));
+        Assert.Equal(RealtimeAccessDecision.Granted, await Deliver(GroupA));
+        Assert.Equal(RealtimeAccessDecision.ChangeHidden, await Deliver(GroupB));
+        Assert.Equal(
+            RealtimeAccessDecision.SubscriptionDenied,
+            await Subscribe(new RealtimeSubscriptionRequest("members", Tenant)));
+        Assert.Equal(
+            RealtimeAccessDecision.Granted,
+            await Subscribe(new RealtimeSubscriptionRequest("any-member", Tenant)));
+
+        roles.Remove(GroupA);
+
+        Assert.Equal(RealtimeAccessDecision.SubscriptionDenied, await Deliver(GroupA));
+    }
+
     [Fact]
     public void TopicsAreClassifiedAndGroupTopicsNameAResourceGroupPermissionAndALocatedType()
     {
-        Assert.Throws<InvalidOperationException>(() => Registry(new RealtimeTopic("t", RealtimeScope.Tenant, Read)));
+        Assert.Throws<InvalidOperationException>(() => Registry(new RealtimeTopic("t", RealtimeScope.Platform, Read)));
+        Assert.Throws<InvalidOperationException>(() => Registry(RealtimeTopic.TenantScoped("t", " ")));
+        Assert.Throws<InvalidOperationException>(() =>
+            Registry(new RealtimeTopic("t", RealtimeScope.Tenant, Read, typeof(FakeResource))));
         Assert.Throws<InvalidOperationException>(() =>
             Registry(new RealtimeTopic("t", RealtimeScope.Platform, ResourceType: typeof(FakeResource))));
         Assert.Throws<InvalidOperationException>(() => Registry(new RealtimeTopic("t", RealtimeScope.ResourceGroup)));
@@ -290,6 +338,8 @@ public sealed class RealtimeResourceGroupTests
         var (catalog, locators) = (Catalog(), Locators(new Dictionary<string, string>()));
         Assert.Empty(Registry(RealtimeTopic.GroupScoped<FakeResource>("ok", Read)).Validate(catalog, locators));
         Assert.Empty(Registry(RealtimeTopic.GroupScoped("named", Read, "pole/fake")).Validate(catalog, locators));
+        Assert.Empty(Registry(RealtimeTopic.TenantScoped("tenant", "test/fake.tenant")).Validate(catalog, locators));
+        Assert.Single(Registry(RealtimeTopic.TenantScoped("group-scoped", Read)).Validate(catalog, locators));
         Assert.Single(Registry(RealtimeTopic.GroupScoped("undeclared", "test/fake.unknown")).Validate(catalog, locators));
         Assert.Single(Registry(RealtimeTopic.GroupScoped("tenant-scoped", "test/fake.tenant")).Validate(catalog, locators));
         Assert.Single(Registry(RealtimeTopic.GroupScoped<string>("unlocated", Read)).Validate(catalog, locators));
@@ -310,7 +360,7 @@ public sealed class RealtimeResourceGroupTests
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             StartAsync(RealtimeTopic.GroupScoped("tenant-scoped", "test/fake.tenant")));
         Assert.Contains("tenant-scoped", failure.Message, StringComparison.Ordinal);
-        // Without a group topic, realtime starts without multitenancy services.
+        // Without a topic that names a permission, realtime starts without multitenancy services.
         await new RealtimeTopicStartupValidation(
                 new ServiceCollection()
                     .AddSingleton(Registry(new RealtimeTopic("tenant-wide", RealtimeScope.Tenant)))
@@ -345,7 +395,7 @@ public sealed class RealtimeResourceGroupTests
 
     private sealed record FakeResource;
 
-    /// <summary>Limits a role to selected groups, as group memberships (#141) will; other roles see every group.</summary>
+    /// <summary>Limits a role to selected groups without storing group roles; other roles see every group.</summary>
     private sealed class GroupAccess : IResourceGroupAccessResolver
     {
         private readonly Dictionary<TenantRole, string[]> limits = [];
@@ -428,7 +478,7 @@ public sealed class RealtimeResourceGroupTests
                     scenario.OnMemberLoad?.Invoke(++scenario.MemberLoads);
                     return Task.FromResult<LoadTenantMemberOutcome>(
                         request.TenantId == Tenant && scenario.Members.TryGetValue(request.UserId, out var role)
-                            ? new TenantMemberSnapshot(request.TenantId, request.UserId, role)
+                            ? new TenantMemberSnapshot(request.TenantId, request.UserId, role, TestMembership.NoGroupRoles)
                             : new TenantMemberMissing(request.TenantId, request.UserId));
                 },
                 scenario.Registry,

@@ -165,8 +165,8 @@ public sealed class PrivateAccessGrantApiTests(
 
         await SetRoleAsync(TenantRole.Member);
         using var member = await Client.GetAsync($"/api/v1/private-access/grants/{other.Id}");
-        Assert.Equal(HttpStatusCode.Forbidden, member.StatusCode);
-        Assert.Contains("private-access.subject-mismatch", await member.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, member.StatusCode);
+        Assert.Contains("private-access.grant-missing", await member.Content.ReadAsStringAsync());
 
         await SetRoleAsync(TenantRole.Admin);
         using var admin = await Client.GetAsync($"/api/v1/private-access/grants/{other.Id}");
@@ -183,9 +183,16 @@ public sealed class PrivateAccessGrantApiTests(
 
         var response = await Client.PostAsync($"/api/v1/private-access/grants/{other.Id}/sessions", null);
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        // The answer matches a missing grant; only the session audit records that another member tried to use it.
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
-        Assert.Contains("private-access.subject-mismatch", await response.Content.ReadAsStringAsync());
+        Assert.Contains("private-access.grant-unavailable", await response.Content.ReadAsStringAsync());
+        var denied = await Fixture.Database.GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
+            .Find(item => item.GrantId == other.Id)
+            .SingleAsync();
+        Assert.Equal(
+            PrivateAccessAuditReason.SubjectMismatch,
+            Assert.IsType<PrivateAccessSessionIssueDeniedAudit>(denied.State).Reason);
     }
 
     [Fact]
