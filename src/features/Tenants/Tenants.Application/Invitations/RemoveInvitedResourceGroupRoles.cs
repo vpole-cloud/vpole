@@ -12,52 +12,67 @@ using Pole.Features.Tenants.Domain;
 namespace Pole.Features.Tenants.Application.Invitations;
 
 /// <summary>
-///     Ends the roles that pending invitations offer in a deleted group. An invitation with another role keeps its
-///     link and revision, to which the protected delivery token is bound; one without another role is revoked.
+///     Ends the roles that pending invitations offer in a deleted group, inside the caller's transaction and with a
+///     fixed number of database calls. An invitation with another role keeps its link and revision, to which the
+///     protected delivery token is bound; one without another role is revoked.
 /// </summary>
-internal sealed class RemoveInvitedResourceGroupRoles(
+internal delegate Task RemoveInvitedResourceGroupRoles(
+    RemoveResourceGroupRolesRequest request,
+    IClientSessionHandle session,
+    CancellationToken cancellationToken);
+
+internal sealed class MongoRemoveInvitedResourceGroupRoles(
     IMongoCollection<TenantInvitation> invitations,
     StoreOutboxWrites storeOutboxWrites,
-    AppendTenantAuditRecord appendAuditRecord
+    AppendTenantAuditRecords appendAuditRecords
 )
 {
     public async Task InvokeAsync(
-        IClientSessionHandle session,
         RemoveResourceGroupRolesRequest request,
+        IClientSessionHandle session,
         CancellationToken ct)
     {
         var affected = await invitations
             .Find(session, InvitationFilters.PendingInGroup(request.TenantId, request.ResourceGroupId))
             .ToListAsync(ct);
-        foreach (var invitation in affected)
-        {
-            var remaining = invitation.ResourceGroupRoles.RemoveAll(role =>
-                role.ResourceGroupId == request.ResourceGroupId);
-            var revoked = invitation.Role is null && remaining.IsEmpty;
-            var updated = revoked
-                ? invitation with { Status = TenantInvitationStatus.Revoked }
-                : invitation with { ResourceGroupRoles = remaining };
-            await invitations.ReplaceOneAsync(
-                session,
-                InvitationFilters.AtRevision(invitation.Id, invitation.Revision),
-                updated,
-                cancellationToken: ct);
-            await appendAuditRecord(
-                revoked
+        if (affected.Count == 0)
+            return;
+
+        var changes = affected.Select(invitation => (Before: invitation, After: WithoutGroup(invitation, request)))
+            .ToArray();
+        var replaced = await invitations.BulkWriteAsync(
+            session,
+            changes.Select(change => new ReplaceOneModel<TenantInvitation>(
+                InvitationFilters.AtRevision(change.Before.Id, change.Before.Revision),
+                change.After)),
+            new BulkWriteOptions { IsOrdered = true },
+            ct);
+        // The transaction read these invitations, so a write conflict, not a missing match, is the only race.
+        if (replaced.MatchedCount != changes.Length)
+            throw new InvalidOperationException("A pending invitation changed during the resource-group deletion.");
+
+        await appendAuditRecords(
+            changes.Select(change => change.After.Status == TenantInvitationStatus.Revoked
                     ? TenantAccessAudit.InvitationRevokedWithGroupRecord(
-                        updated,
+                        change.After,
                         request.ResourceGroupId,
                         request.ResourceGroupName)
                     : TenantAccessAudit.InvitationGroupRoleEndedRecord(
-                        invitation,
-                        updated,
+                        change.Before,
+                        change.After,
                         request.ResourceGroupId,
-                        request.ResourceGroupName),
-                session,
-                ct);
-        }
+                        request.ResourceGroupName))
+                .ToArray(),
+            session,
+            ct);
+        await storeOutboxWrites(session, [ManageInvitation.Changed(request.TenantId)], ct);
+    }
 
-        if (affected.Count > 0)
-            await storeOutboxWrites(session, [ManageInvitation.Changed(request.TenantId)], ct);
+    private static TenantInvitation WithoutGroup(TenantInvitation invitation, RemoveResourceGroupRolesRequest request)
+    {
+        var remaining = invitation.ResourceGroupRoles.RemoveAll(role => role.ResourceGroupId == request.ResourceGroupId);
+        return invitation.Role is null && remaining.IsEmpty
+            ? invitation with { Status = TenantInvitationStatus.Revoked }
+            : invitation with { ResourceGroupRoles = remaining };
     }
 }

@@ -55,7 +55,7 @@ internal sealed class MongoRemoveResourceGroupRoles(
                     await RemoveRoleAsync(member, member with { ResourceGroupRoles = remaining }, request, session, ct);
             }
 
-            await removeInvitedRoles.InvokeAsync(session, request, ct);
+            await removeInvitedRoles(request, session, ct);
             return transaction.Commit(Unit.Value);
         },
         cancellationToken);
