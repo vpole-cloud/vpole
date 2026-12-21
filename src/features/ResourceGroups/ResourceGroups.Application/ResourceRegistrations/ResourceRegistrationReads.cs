@@ -41,19 +41,32 @@ internal sealed class MongoResourceRegistrationReads(
         var registration = await registrations
             .Find(ResourceRegistrationFilters.ByIdentity(request.TenantId, request.ResourceTypeId, request.ResourceId))
             .FirstOrDefaultAsync(cancellationToken);
-        return registration is null
-            ? null
-            : new RegisteredResource(
-                registration.Id,
-                registration.TenantId,
-                registration.ResourceGroupId,
-                ResourceTypeId.Create(registration.ResourceTypeId),
-                registration.ResourceId,
-                registration.DisplayName,
-                registration.OwningPluginId,
-                registration.CreatedAtUtc,
-                registration.UpdatedAtUtc);
+        return registration is null ? null : ToContract(registration);
     }
+
+    public async Task<IReadOnlyList<RegisteredResource>> LoadManyAsync(
+        LoadRegisteredResourcesRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Resources.Count == 0)
+            return [];
+
+        var found = await registrations
+            .Find(ResourceRegistrationFilters.ByIdentities(request.TenantId, request.Resources))
+            .ToListAsync(cancellationToken);
+        return found.Select(ToContract).ToArray();
+    }
+
+    private static RegisteredResource ToContract(ResourceRegistration registration) => new(
+        registration.Id,
+        registration.TenantId,
+        registration.ResourceGroupId,
+        ResourceTypeId.Create(registration.ResourceTypeId),
+        registration.ResourceId,
+        registration.DisplayName,
+        registration.OwningPluginId,
+        registration.CreatedAtUtc,
+        registration.UpdatedAtUtc);
 
     public async Task<ResourceRegistrationPage> LoadPageAsync(
         ResourceRegistrationPageQuery query,

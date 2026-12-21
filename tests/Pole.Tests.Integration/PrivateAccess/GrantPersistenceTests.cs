@@ -54,6 +54,7 @@ public sealed class GrantPersistenceTests(
     private ResourceDeploymentStatus accessPlacementStatus = ResourceDeploymentStatus.Applied;
     private long deploymentRevision = 1;
     private int placementBatchReads;
+    private int resourceBatchReads;
     private ServiceProvider provider = null!;
     private bool targetAttested = true;
 
@@ -102,7 +103,16 @@ public sealed class GrantPersistenceTests(
                     DateTime.UtcNow,
                     DateTime.UtcNow));
         });
-        services.AddSingleton<LoadRegisteredResource>((_, _) => Task.FromResult<RegisteredResource?>(null));
+        services.AddSingleton<LoadRegisteredResources>((request, _) =>
+        {
+            resourceBatchReads++;
+            // The resource of every grant is still registered, under its display name.
+            return Task.FromResult<IReadOnlyList<RegisteredResource>>(
+                request.TenantId == TenantId &&
+                request.Resources.SequenceEqual([new RegisteredResourceIdentity(ResourceType, ResourceId)])
+                    ? [new RegisteredResource("registration", TenantId, GroupId, ResourceType, ResourceId, "Redis", null, DateTime.UtcNow, DateTime.UtcNow)]
+                    : []);
+        });
         services.AddSingleton<LoadExactResourceDeploymentAccessPlacement>((
             request, session,
             _) =>
@@ -509,6 +519,7 @@ public sealed class GrantPersistenceTests(
     [Fact]
     public async Task MembershipEnd_RevokesTheGrantsIssuedBeforeIt_Once()
     {
+        var other = await CreateGrantAsync();
         var before = await CreateGrantAsync();
         var ended = new TenantMembershipEndedEvent(
             SubjectId,
@@ -524,17 +535,30 @@ public sealed class GrantPersistenceTests(
         await consumer.Handle(ended);
         await consumer.Handle(ended);
 
-        var revoked = await LoadGrantAsync(before.Id);
-        Assert.Null(Assert.IsType<RevokedPrivateAccessGrant>(revoked.State).RevokedByUserId);
-        Assert.Equal(before.Revision + 1, revoked.Revision);
+        // Both grants are revoked together, and the resource they share is read once.
+        Assert.Equal(1, resourceBatchReads);
+        foreach (var grant in new[] { other, before })
+        {
+            var revoked = await LoadGrantAsync(grant.Id);
+            Assert.Null(Assert.IsType<RevokedPrivateAccessGrant>(revoked.State).RevokedByUserId);
+            Assert.Equal(grant.Revision + 1, revoked.Revision);
+            Assert.IsNotType<PrivateAccessSessionIssued>(
+                (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, grant.Id, SubjectId)).Value);
+            var record = Assert.Single(
+                await Fixture.Database.AuditRecordsForAsync(TenantId, grant.Id),
+                item => item.ActionId == "pole/private-access-grant.revoked");
+            Assert.Equal(new SystemAuditActorRecord("pole/membership-end"), record.Actor);
+            Assert.Equal(
+                new AuditSubjectRecord(ResourceType.Value, ResourceId, "Redis", GroupId, null),
+                record.Subjects[0]);
+        }
+
         Assert.IsType<ActivePrivateAccessGrant>((await LoadGrantAsync(since.Id)).State);
-        Assert.IsNotType<PrivateAccessSessionIssued>(
-            (await provider.GetRequiredService<IssuePrivateAccessSession>()(TenantId, before.Id, SubjectId)).Value);
-        Assert.Equal(1, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.private-access/v1/grant-revoked"));
-        var record = Assert.Single(
-            await Fixture.Database.AuditRecordsForAsync(TenantId, before.Id),
-            item => item.ActionId == "pole/private-access-grant.revoked");
-        Assert.Equal(new SystemAuditActorRecord("pole/membership-end"), record.Actor);
+        var events = await Fixture.DbContext.OutboxMessages
+            .Find(message => message.EventType == "pole.private-access/v1/grant-revoked")
+            .ToListAsync();
+        Assert.Equal(2, events.Count);
+        Assert.All(events, message => Assert.Equal(TenantId, message.TenantId));
     }
 
     private Task<PrivateAccessGrant> LoadGrantAsync(string id) => Fixture.Database

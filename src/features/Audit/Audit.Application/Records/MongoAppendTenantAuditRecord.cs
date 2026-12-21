@@ -21,12 +21,38 @@ internal sealed class MongoAppendTenantAuditRecord(
         IClientSessionHandle session,
         CancellationToken cancellationToken = default)
     {
+        RequireTransaction(session);
+        return records.InsertOneAsync(session, Create(request), cancellationToken: cancellationToken);
+    }
+
+    public Task InvokeManyAsync(
+        IReadOnlyList<AppendTenantAuditRecordRequest> requests,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken = default)
+    {
+        RequireTransaction(session);
+        // Every record is validated before anything is written.
+        var created = requests.Select(Create).ToArray();
+        return created.Length == 0
+            ? Task.CompletedTask
+            : records.InsertManyAsync(
+                session,
+                created,
+                new InsertManyOptions { IsOrdered = true },
+                cancellationToken);
+    }
+
+    private static void RequireTransaction(IClientSessionHandle session)
+    {
         if (!session.IsInTransaction)
             throw new InvalidOperationException("A tenant audit record must be appended inside a transaction.");
+    }
 
+    private TenantAuditRecord Create(AppendTenantAuditRecordRequest request)
+    {
         var action = catalog.Resolve(request.ActionId);
         var occurredAtUtc = timeProvider.GetUtcNow().UtcDateTime;
-        var record = TenantAuditRecordFactory.Create(
+        return TenantAuditRecordFactory.Create(
             request,
             action,
             new AuditRecordStamp(
@@ -36,6 +62,5 @@ internal sealed class MongoAppendTenantAuditRecord(
                 TraceContext.CurrentTraceId,
                 TraceContext.CurrentCorrelationId,
                 requestContext.Read(request.Actor)));
-        return records.InsertOneAsync(session, record, cancellationToken: cancellationToken);
     }
 }

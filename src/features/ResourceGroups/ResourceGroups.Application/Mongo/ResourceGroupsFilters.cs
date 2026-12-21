@@ -148,6 +148,12 @@ internal static class ResourceRegistrationFilters
         Builders<ResourceRegistration>.Filter.Eq(registration => registration.ResourceTypeId, resourceTypeId.Value),
         Builders<ResourceRegistration>.Filter.Eq(registration => registration.ResourceId, resourceId));
 
+    /// <summary>Any of the identities in the tenant; each branch is served by the unique identity index.</summary>
+    public static FilterDefinition<ResourceRegistration> ByIdentities(
+        string tenantId,
+        IEnumerable<RegisteredResourceIdentity> identities) => Builders<ResourceRegistration>.Filter.Or(
+        identities.Select(identity => ByIdentity(tenantId, identity.ResourceTypeId, identity.ResourceId)));
+
     public static FilterDefinition<ResourceRegistration> Exact(
         string tenantId,
         string resourceGroupId,

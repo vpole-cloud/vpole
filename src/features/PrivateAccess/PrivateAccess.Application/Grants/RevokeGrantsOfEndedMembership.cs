@@ -25,7 +25,7 @@ public delegate Task RevokeGrantsOfEndedMembership(
 
 internal sealed class MongoRevokeGrantsOfEndedMembership(
     IMongoCollection<PrivateAccessGrant> grants,
-    CompletePrivateAccessGrantRevocation completeRevocation,
+    CompletePrivateAccessGrantRevocations completeRevocations,
     RunMongoOutcomeTransaction<Unit> transactions,
     TimeProvider timeProvider
 )
@@ -43,13 +43,14 @@ internal sealed class MongoRevokeGrantsOfEndedMembership(
                         request.EndedAtUtc,
                         timeProvider.GetUtcNow().UtcDateTime))
                 .ToListAsync(ct);
-            foreach (var grant in issued)
-                await completeRevocation.InvokeAsync(
-                    transaction.Session,
-                    grant,
+            await completeRevocations(
+                new CompletePrivateAccessGrantRevocationsRequest(
+                    request.TenantId,
+                    issued,
                     null,
-                    PrivateAccessGrantAudit.MembershipEnd,
-                    ct);
+                    PrivateAccessGrantAudit.MembershipEnd),
+                transaction.Session,
+                ct);
             return transaction.Commit(Unit.Value);
         },
         cancellationToken);

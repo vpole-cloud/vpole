@@ -84,6 +84,11 @@ public delegate Task<RegisteredResource?> LoadRegisteredResource(
     LoadRegisteredResourceRequest request,
     CancellationToken cancellationToken = default);
 
+/// <summary>Tenant-scoped advisory identity read of several resources; one that is not registered is left out.</summary>
+public delegate Task<IReadOnlyList<RegisteredResource>> LoadRegisteredResources(
+    LoadRegisteredResourcesRequest request,
+    CancellationToken cancellationToken = default);
+
 public sealed record RegisterResourceRequest(
     string TenantId,
     string ResourceGroupId,
@@ -113,6 +118,16 @@ public sealed record LoadRegisteredResourceRequest(
     string TenantId,
     ResourceTypeId ResourceTypeId,
     string ResourceId
+);
+
+public sealed record RegisteredResourceIdentity(
+    ResourceTypeId ResourceTypeId,
+    string ResourceId
+);
+
+public sealed record LoadRegisteredResourcesRequest(
+    string TenantId,
+    IReadOnlyCollection<RegisteredResourceIdentity> Resources
 );
 
 public sealed record ResourceRegistrationPlanningSnapshot(

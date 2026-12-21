@@ -93,7 +93,10 @@ public static class PrivateAccessFeature
         services.TryAddScoped<PersistPrivateAccessGrant>(provider => provider
             .GetRequiredService<MongoCreatePrivateAccessGrant>()
             .InvokeAsync);
-        services.TryAddScoped<CompletePrivateAccessGrantRevocation>();
+        services.TryAddScoped<MongoCompletePrivateAccessGrantRevocations>();
+        services.TryAddScoped<CompletePrivateAccessGrantRevocations>(provider => provider
+            .GetRequiredService<MongoCompletePrivateAccessGrantRevocations>()
+            .InvokeAsync);
         services.TryAddSingleton<RunMongoOutcomeTransaction<Unit>>(provider =>
             provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         services.TryAddScoped<MongoRevokeGrantsOfEndedMembership>();

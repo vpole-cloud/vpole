@@ -316,6 +316,40 @@ public sealed class ResourceRegistrationIntegrationTests(
     }
 
     [Fact]
+    public async Task LoadRegisteredResources_ReturnsTheRegisteredOnesOfTheTenantOnly()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("batch"));
+        var foreign = await DbContext.InsertResourceGroupAsync(
+            Data.SeedResourceGroup("batch-foreign", ObjectId.GenerateNewId().ToString()));
+        var registrar = Services.GetRequiredService<IResourceRegistrar>();
+        foreach (var (owner, resourceId) in new[] { (group, "first"), (group, "second"), (foreign, "foreign") })
+            await InTransactionAsync((session, cancellationToken) => registrar.RegisterAsync(
+                new RegisterResourceRequest(
+                    TenantId: owner.TenantId,
+                    ResourceGroupId: owner.Id,
+                    Resource: new ResourceRegistrationDescriptor(WebServiceType, resourceId, resourceId.ToUpperInvariant())),
+                session: session,
+                cancellationToken: cancellationToken));
+        var load = Services.GetRequiredService<LoadRegisteredResources>();
+
+        var found = await load(
+            new LoadRegisteredResourcesRequest(
+                group.TenantId,
+                [
+                    new RegisteredResourceIdentity(WebServiceType, "first"),
+                    new RegisteredResourceIdentity(WebServiceType, "second"),
+                    new RegisteredResourceIdentity(ResourceTypeId.Create("pole/redis"), "first"),
+                    new RegisteredResourceIdentity(WebServiceType, "foreign"),
+                    new RegisteredResourceIdentity(WebServiceType, "missing"),
+                ]));
+
+        Assert.Equal(
+            [("FIRST", group.Id), ("SECOND", group.Id)],
+            found.Select(item => (item.DisplayName, item.ResourceGroupId)).Order());
+        Assert.Empty(await load(new LoadRegisteredResourcesRequest(group.TenantId, [])));
+    }
+
+    [Fact]
     public async Task ResourceGroupReads_ReturnBatchedCount_AndPaginatedRegistrations()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());

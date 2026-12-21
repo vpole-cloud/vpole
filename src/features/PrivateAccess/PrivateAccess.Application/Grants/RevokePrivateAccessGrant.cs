@@ -29,7 +29,7 @@ internal sealed class MongoRevokePrivateAccessGrant(
     RunMongoOutcomeTransaction<PersistRevokePrivateAccessGrantOutcome> transactions,
     LoadTenantMember loadTenantMember,
     IMongoCollection<PrivateAccessGrant> grants,
-    CompletePrivateAccessGrantRevocation completeRevocation
+    CompletePrivateAccessGrantRevocations completeRevocations
 )
 {
     public Task<PersistRevokePrivateAccessGrantOutcome> InvokeAsync(
@@ -56,7 +56,10 @@ internal sealed class MongoRevokePrivateAccessGrant(
             if (grant.State is RevokedPrivateAccessGrant)
                 return transaction.Abort(new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessGrantRevoked()));
 
-            await completeRevocation.InvokeAsync(transaction.Session, grant, actorUserId, actor, ct);
+            await completeRevocations(
+                new CompletePrivateAccessGrantRevocationsRequest(tenantId, [grant], actorUserId, actor),
+                transaction.Session,
+                ct);
             return transaction.Commit(new PersistRevokePrivateAccessGrantOutcome(new PrivateAccessGrantRevoked()));
         },
         cancellationToken);
