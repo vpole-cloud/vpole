@@ -1,0 +1,74 @@
+# Container images
+
+vPole publishes its components as container images on GitHub Container Registry. They are the
+building blocks for running vPole in a cluster. vPole has no production installer yet (see
+[installation](installation.md)), so you write the Deployments, Services and Ingress yourself.
+
+| Image                               | Built from                       | Contains                         |
+| ----------------------------------- | -------------------------------- | -------------------------------- |
+| `ghcr.io/vpole-cloud/vpole-server`  | `src/api/Pole.Server/Dockerfile` | API server and functions gateway |
+| `ghcr.io/vpole-cloud/vpole-console` | `src/api/frontend/Dockerfile`    | Web console served by nginx      |
+
+The Private Access gateway image is built separately; see
+[Private Access operations](private-access.md).
+
+## Tags
+
+The [Images workflow](../.github/workflows/images.yml) builds both images for `linux/amd64`.
+
+| Event            | Tags                         |
+| ---------------- | ---------------------------- |
+| Push to `master` | `sha-<short commit>`, `edge` |
+| Tag `v1.2.3`     | `1.2.3`, `1.2`               |
+| Pull request     | Built, not published         |
+
+Deploy a `sha-` or version tag, or the image digest, not `edge`. Every published image has an SBOM
+and SLSA build provenance. Verify the provenance with
+`gh attestation verify oci://ghcr.io/vpole-cloud/vpole-server:<tag> --owner vpole-cloud`.
+
+## vpole-server
+
+The server listens on three HTTP ports as an unprivileged user:
+
+| Port | Serves                                      |
+| ---- | ------------------------------------------- |
+| 8080 | API, realtime hub and functions control API |
+| 8081 | Public functions gateway                    |
+| 8082 | Internal functions gateway                  |
+
+Its configuration is the same as in the Aspire composition: MongoDB, RabbitMQ, Keycloak, the
+envelope encryption key and the deployment target. Pass it as environment variables in the
+`Section__Key` form.
+
+## vpole-console
+
+The console is a static application. nginx serves it on port 8080 as an unprivileged user, and the
+root file system can be read-only when `/tmp` is writable.
+
+At start-up the container writes `/config.js` from these variables, so one image serves any domain:
+
+| Variable                   | Default                 | Meaning                                                    |
+| -------------------------- | ----------------------- | ---------------------------------------------------------- |
+| `VPOLE_API_BASE_URL`       | empty                   | API origin. Empty means the console's own origin.          |
+| `VPOLE_KEYCLOAK_URL`       | none, required          | Keycloak base URL, for example `https://auth.example.com`. |
+| `VPOLE_KEYCLOAK_REALM`     | `pole.control-plane`    | Realm of the control plane.                                |
+| `VPOLE_KEYCLOAK_CLIENT_ID` | `pole.control-plane.ui` | Public client of the console.                              |
+| `VPOLE_REALTIME_ENABLED`   | `true`                  | `false` turns off the realtime connection.                 |
+
+With the default empty `VPOLE_API_BASE_URL`, route the API to `vpole-server` on the console's
+origin: the path `/api`, which includes the realtime hub, goes to the server port 8080, everything
+else to the console.
+The console then needs no CORS configuration. `/healthz` answers the probes.
+
+In development the console keeps using the build-time `VITE_*` variables that Aspire supplies:
+`public/config.js` is empty there. See `src/api/frontend/src/config/consoleConfig.ts`.
+
+## Building locally
+
+Build from the repository root, so the build sees `global.json`, `NuGet.Config` and the central
+package versions:
+
+```sh
+docker build -f src/api/Pole.Server/Dockerfile -t vpole-server .
+docker build -f src/api/frontend/Dockerfile -t vpole-console .
+```

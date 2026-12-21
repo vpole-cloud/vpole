@@ -30,3 +30,7 @@ CLAUDE.md
 .mcp.json
 packages
 **/testsettings.local.json
+src/api/frontend/dist
+src/api/frontend/dist-ui-test
+src/api/frontend/coverage
+src/api/frontend/test-results
