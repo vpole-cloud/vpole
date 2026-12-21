@@ -15,13 +15,22 @@ public sealed class TestCoverageCiContractTests
     {
         var workflow = ReadRepositoryFile(".github", "workflows", "kubernetes-lab.yml");
 
+        // The selection job derives one backend matrix per profile; each job runs its own lane of it.
         Assert.Contains(
-            "--profile \"${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}\"",
+            "matrix: ${{ fromJSON(needs.selection.outputs.backend_matrix) }}",
             workflow,
             StringComparison.Ordinal);
+        Assert.Contains("GATE_PROFILE: ${{ matrix.profile }}", workflow, StringComparison.Ordinal);
+        Assert.Contains("--profile \"$GATE_PROFILE\" --lane \"$GATE_LANE\"", workflow, StringComparison.Ordinal);
         // Collector and bounded execution arguments are exercised by test_quality_gate.py.
         Assert.Contains(
-            "run: python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw",
+            "python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw",
+            workflow,
+            StringComparison.Ordinal);
+        // Lanes upload Cobertura beside their receipts; the report job merges every lane.
+        Assert.Contains("check-backend-lanes", workflow, StringComparison.Ordinal);
+        Assert.Contains(
+            "-reports:.artifacts/coverage/backend/lanes/**/*.cobertura.xml",
             workflow,
             StringComparison.Ordinal);
         Assert.Contains("dotnet tool run reportgenerator", workflow, StringComparison.Ordinal);

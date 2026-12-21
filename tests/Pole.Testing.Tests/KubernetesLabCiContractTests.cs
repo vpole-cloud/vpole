@@ -15,18 +15,21 @@ public sealed class KubernetesLabCiContractTests
     {
         var workflow = ReadRepositoryFile(".github", "workflows", "kubernetes-lab.yml");
 
+        // The selection job derives one backend matrix per profile; each job runs its own lane of it.
         Assert.Contains(
-            "--profile \"${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}\"",
+            "matrix: ${{ fromJSON(needs.selection.outputs.backend_matrix) }}",
             workflow,
             StringComparison.Ordinal);
+        Assert.Contains("GATE_PROFILE: ${{ matrix.profile }}", workflow, StringComparison.Ordinal);
+        Assert.Contains("--profile \"$GATE_PROFILE\" --lane \"$GATE_LANE\"", workflow, StringComparison.Ordinal);
         Assert.Contains(
-            "timeout-minutes: ${{ needs.selection.outputs.full == 'true' && 240 || 120 }}",
+            "timeout-minutes: ${{ matrix.profile == 'full' && 240 || 60 }}",
             workflow,
             StringComparison.Ordinal);
         Assert.Contains("Reclaim runner disk space", workflow, StringComparison.Ordinal);
         Assert.Contains("/usr/local/lib/android", workflow, StringComparison.Ordinal);
         Assert.Contains(
-            "run: python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw",
+            "python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw",
             workflow,
             StringComparison.Ordinal);
         Assert.DoesNotContain("run: dotnet test\n", workflow, StringComparison.Ordinal);
