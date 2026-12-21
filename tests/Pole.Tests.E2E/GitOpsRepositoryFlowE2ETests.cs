@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -193,13 +194,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests(
         string source,
         Func<JsonElement, bool> ready,
         CancellationToken ct,
-        string timingPhase = "e2e.gitops.wait")
+        string timingPhase = "e2e.gitops.wait",
+        TimeSpan? timeout = null)
     {
         using var timing = _timings.Measure(timingPhase);
+        var elapsed = Stopwatch.StartNew();
         while (true)
         {
             var current = await JsonAsync(HttpMethod.Get, $"{Root}/{source}", null, ct);
-            if (ready(current))
+            // With a timeout, the caller receives the last observed state and owns the failure diagnostics.
+            if (ready(current) || elapsed.Elapsed >= timeout)
                 return current;
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
         }
