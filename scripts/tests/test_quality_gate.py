@@ -512,7 +512,7 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(("passed", lane, expected), (manifest["status"], manifest["lane"], manifest["projects"]))
 
     def test_e2e_shard_must_execute_exactly_its_planned_scenarios(self):
-        with self.assertRaisesRegex(gate.GateError, "exactly the unexcluded scenarios"):
+        with self.assertRaisesRegex(gate.GateError, "run shard 2/2 of .* exactly the unexcluded scenarios it planned"):
             self.sharded_run("2/2", ("Pole.E2E.Light.B",))
 
     def lane_receipts(self):

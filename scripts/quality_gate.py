@@ -618,7 +618,8 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
             execute(name, command, directory, steps, lane_environment)
             result = read_trx(output / "results.trx")
             if planned is not None and executed_tests(output / "results.trx") != planned:
-                raise GateError(f"The {e2e_lane['mode']} E2E run of {project} did not execute exactly the unexcluded scenarios")
+                scope = f" shard {shard}" if shard_count > 1 else ""
+                raise GateError(f"The {e2e_lane['mode']} E2E run{scope} of {project} did not execute exactly the unexcluded scenarios it planned")
             manifest["e2e"] = evidence
             modules = read_coverage_reports(output, coverage_evidence["assemblies"])
             return result, modules
