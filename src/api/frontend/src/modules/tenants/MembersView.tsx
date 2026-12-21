@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -111,6 +111,26 @@ function MembersContent({
   const [removal, setRemoval] = useState<TenantMember | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [stranded, setStranded] = useState<StrandedGrants | null>(null)
+  /** A failed save from the access dialog, shown inside it because the modal hides the page. */
+  const [editFailure, setEditFailure] = useState<string | null>(null)
+  const strandedHeading = useRef<HTMLHeadingElement>(null)
+  const strandedFor = stranded?.email
+  useEffect(() => {
+    if (strandedFor) strandedHeading.current?.focus()
+  }, [strandedFor])
+  const openEditor = (next: Editing | null) => {
+    setEditFailure(null)
+    setEditing(next)
+  }
+  /** Keeps the draft but bases it on the record just read, so saving again names the current revision. */
+  const rebase = (fresh: TenantMember | TenantInvitation | undefined) =>
+    setEditing((current) =>
+      current && fresh && current.item.id === fresh.id
+        ? ({ ...current, item: fresh } as Editing)
+        : current,
+    )
+  const failureText = (failure: unknown) =>
+    failure instanceof Error ? failure.message : 'The action could not be completed.'
   const healthy = hasHealthyCurrentQueryData(members)
   const inviteHealthy = hasHealthyCurrentQueryData(invitations)
   const registerUnsavedChanges = navigation.registerUnsavedChanges
@@ -174,7 +194,12 @@ function MembersContent({
           Date.parse(grant.expiresAtUtc) > now &&
           losesGroup(before, after, grant.resourceGroupId),
       )
-      if (origin.isCurrent() && grants.length) setStranded({ email: member.email, grants })
+      if (origin.isCurrent() && grants.length) {
+        setStranded({ email: member.email, grants })
+        notifications.publish(
+          `${grants.length} Private Access grant${grants.length === 1 ? '' : 's'} of ${member.email} stay. Review them at the top of Members.`,
+        )
+      }
     } catch {
       if (origin.isCurrent())
         notifications.publish(
@@ -191,6 +216,9 @@ function MembersContent({
     )
       return
     let before: AssignedRoles | null = null
+    // A later change makes the listed grants stale: giving a role back, or removal revoking them.
+    setStranded(null)
+    setEditFailure(null)
     void mutation
       .run(
         async (signal) => {
@@ -198,8 +226,12 @@ function MembersContent({
           if (!origin.isCurrent() || !current)
             throw new Error('Refresh members before changing access.')
           const selected = current.find((item) => item.id === member.id)
-          if (!selected || selected.revision !== member.revision)
-            throw new Error('This membership changed. Review the current role before continuing.')
+          if (!selected || selected.revision !== member.revision) {
+            rebase(selected)
+            throw new Error(
+              'This membership changed. Review the current access before saving again.',
+            )
+          }
           if (
             selected.role === 'Owner' &&
             (next === 'remove' || next.role !== 'Owner') &&
@@ -229,7 +261,14 @@ function MembersContent({
           }
         },
       )
-      .catch(() => {})
+      .catch(async (failure: unknown) => {
+        if (next === 'remove' || !origin.isCurrent()) return
+        setEditFailure(failureText(failure))
+        // A refused save (for example a 409) re-reads the member so the next save names its revision.
+        rebase(
+          (await members.refresh().catch(() => undefined))?.find((item) => item.id === member.id),
+        )
+      })
   }
   const changeInvitation = (
     invitation: TenantInvitation,
@@ -249,6 +288,7 @@ function MembersContent({
       groups: JSON.stringify(invitation.resourceGroupRoles),
       action,
     }
+    setEditFailure(null)
     void mutation
       .run(
         async (signal) => {
@@ -263,8 +303,10 @@ function MembersContent({
             // Deleting a group ends its roles here without a new revision.
             JSON.stringify(selected.resourceGroupRoles) !== command.groups ||
             selected.status !== 'Pending'
-          )
+          ) {
+            if (selected?.status === 'Pending') rebase(selected)
             throw new Error('This invitation changed. Review it before continuing.')
+          }
           return changeTenantInvitation(
             api.baseUrl,
             id,
@@ -280,7 +322,14 @@ function MembersContent({
           await afterWrite()
         },
       )
-      .catch(() => {})
+      .catch(async (failure: unknown) => {
+        if (typeof action === 'string' || !origin.isCurrent()) return
+        setEditFailure(failureText(failure))
+        const fresh = (await invitations.refresh().catch(() => undefined))?.find(
+          (item) => item.id === command.id,
+        )
+        if (fresh?.status === 'Pending') rebase(fresh)
+      })
   }
   const revokeGrant = (grant: ManagedPrivateAccessGrant) => {
     if (!canManageGrants) return
@@ -321,6 +370,56 @@ function MembersContent({
             : 'The action could not be completed.'}
         </Notice>
       )}
+      {stranded && (
+        <section aria-labelledby="stranded-grants-title">
+          <h2 id="stranded-grants-title" ref={strandedHeading} tabIndex={-1}>
+            Private Access grants that stay
+          </h2>
+          <Notice>
+            {stranded.email} no longer has a role in the groups below. Their Private Access grants
+            there remain valid until they expire or are revoked.
+          </Notice>
+          <DataTable
+            label="Grants of the member that stay"
+            items={stranded.grants}
+            itemKey={(grant) => grant.id}
+            rowTestId={(grant) => `stranded-grant-${grant.id}`}
+            columns={[
+              {
+                id: 'resource',
+                label: 'Resource',
+                render: (grant) => grant.resourceName ?? grant.resourceId,
+              },
+              {
+                id: 'group',
+                label: 'Resource group',
+                render: (grant) => groupNames.get(grant.resourceGroupId) ?? 'Unlisted group',
+              },
+              { id: 'endpoint', label: 'Endpoint', render: (grant) => grant.endpointId },
+              {
+                id: 'expires',
+                label: 'Expires',
+                render: (grant) => new Date(grant.expiresAtUtc).toLocaleString(),
+              },
+              {
+                id: 'actions',
+                label: 'Actions',
+                render: (grant) => (
+                  <Button
+                    variant="danger"
+                    aria-label={`Revoke the grant to ${grant.resourceName ?? grant.resourceId}`}
+                    disabled={mutation.busy}
+                    onClick={() => revokeGrant(grant)}
+                  >
+                    Revoke
+                  </Button>
+                ),
+              },
+            ]}
+          />
+          <Button onClick={() => setStranded(null)}>Keep these grants</Button>
+        </section>
+      )}
       {members.isInitialLoading ? (
         <EmptyState title="Loading members…" />
       ) : (
@@ -353,7 +452,7 @@ function MembersContent({
                     <Button
                       aria-label={`Edit access of ${member.email}`}
                       disabled={mutation.busy || !healthy}
-                      onClick={() => setEditing({ kind: 'member', item: member, draft: member })}
+                      onClick={() => openEditor({ kind: 'member', item: member, draft: member })}
                     >
                       Edit access
                     </Button>
@@ -477,7 +576,7 @@ function MembersContent({
                         aria-label={`Edit access of the invitation for ${invitation.email}`}
                         disabled={mutation.busy || !inviteHealthy}
                         onClick={() =>
-                          setEditing({ kind: 'invitation', item: invitation, draft: invitation })
+                          openEditor({ kind: 'invitation', item: invitation, draft: invitation })
                         }
                       >
                         Edit access
@@ -491,61 +590,13 @@ function MembersContent({
           />
         </>
       )}
-      {stranded && (
-        <section aria-labelledby="stranded-grants-title">
-          <h2 id="stranded-grants-title">Private Access grants that stay</h2>
-          <Notice>
-            {stranded.email} no longer has a role in the groups below. Their Private Access grants
-            there remain valid until they expire or are revoked.
-          </Notice>
-          <DataTable
-            label="Grants of the member that stay"
-            items={stranded.grants}
-            itemKey={(grant) => grant.id}
-            rowTestId={(grant) => `stranded-grant-${grant.id}`}
-            columns={[
-              {
-                id: 'resource',
-                label: 'Resource',
-                render: (grant) => grant.resourceName ?? grant.resourceId,
-              },
-              {
-                id: 'group',
-                label: 'Resource group',
-                render: (grant) => groupNames.get(grant.resourceGroupId) ?? 'Unlisted group',
-              },
-              { id: 'endpoint', label: 'Endpoint', render: (grant) => grant.endpointId },
-              {
-                id: 'expires',
-                label: 'Expires',
-                render: (grant) => new Date(grant.expiresAtUtc).toLocaleString(),
-              },
-              {
-                id: 'actions',
-                label: 'Actions',
-                render: (grant) => (
-                  <Button
-                    variant="danger"
-                    aria-label={`Revoke the grant to ${grant.resourceName ?? grant.resourceId}`}
-                    disabled={mutation.busy}
-                    onClick={() => revokeGrant(grant)}
-                  >
-                    Revoke
-                  </Button>
-                ),
-              },
-            ]}
-          />
-          <Button onClick={() => setStranded(null)}>Keep these grants</Button>
-        </section>
-      )}
       {editing && (
         <ConfirmationDialog
           title={`Access of ${editing.item.email}`}
           confirmLabel="Save access"
           busy={mutation.busy}
           confirmDisabled={Boolean(editProblem) || sameAccess(editing.draft, editing.item)}
-          onCancel={() => setEditing(null)}
+          onCancel={() => openEditor(null)}
           onConfirm={() =>
             editing.kind === 'member'
               ? changeMember(editing.item, editing.draft)
@@ -563,6 +614,7 @@ function MembersContent({
             onChange={(draft) => setEditing({ ...editing, draft })}
           />
           {editProblem && <Notice tone="error">{editProblem}</Notice>}
+          {editFailure && <Notice tone="error">{editFailure}</Notice>}
         </ConfirmationDialog>
       )}
       {removal && (

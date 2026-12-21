@@ -58,18 +58,18 @@ public sealed class ResourceGroupRolesJourney(
             Assert.Equal(HttpStatusCode.OK, await UpdateAsBetaAsync(member, ct));
             Assert.Equal(HttpStatusCode.Forbidden, await UpdateAsBetaAsync(viewer, ct));
 
-            // Search finds both visible groups by name once indexed, and never the hidden one.
+            // Search finds both visible groups by name once indexed. The hidden group is checked only once the
+            // owner finds it, so its absence proves the read scope rather than a late index.
             await TestWait.UntilAsync(
                 async token =>
-                {
-                    Assert.DoesNotContain(hidden, await SearchAsBetaAsync($"{prefix}-hidden", token));
-                    return (await SearchAsBetaAsync($"{prefix}-member", token)).Contains(member) &&
-                        (await SearchAsBetaAsync($"{prefix}-viewer", token)).Contains(viewer);
-                },
+                    (await SearchAsync(fixture.Alpha, $"{prefix}-hidden", token)).Contains(hidden) &&
+                    (await SearchAsync(fixture.Beta, $"{prefix}-member", token)).Contains(member) &&
+                    (await SearchAsync(fixture.Beta, $"{prefix}-viewer", token)).Contains(viewer),
                 TimeSpan.FromMinutes(1),
-                "Search did not return both groups the member has a role in.",
+                "Search did not index the three groups.",
                 ct,
                 TimeSpan.FromSeconds(1));
+            Assert.DoesNotContain(hidden, await SearchAsync(fixture.Beta, $"{prefix}-hidden", ct));
 
             using var playwright = await Playwright.CreateAsync();
             await using var browser = await playwright.Chromium.ConnectAsync(
@@ -209,12 +209,12 @@ public sealed class ResourceGroupRolesJourney(
             .ToArray();
     }
 
-    private async Task<HashSet<string>> SearchAsBetaAsync(string query, CancellationToken ct)
+    private async Task<HashSet<string>> SearchAsync(TestUser user, string query, CancellationToken ct)
     {
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,
             $"/api/v1/search?query={Uri.EscapeDataString(query)}&pageNumber=1&pageSize=20",
-            fixture.Beta,
+            user,
             fixture.Alpha.DefaultTenantId);
         using var response = await fixture.Api.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();

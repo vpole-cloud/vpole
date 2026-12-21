@@ -18,4 +18,18 @@ internal static class PrivateAccessGrantDtoExtensions
         grant.CreatedAtUtc,
         grant.ExpiresAtUtc,
         grant.State is RevokedPrivateAccessGrant);
+
+    public static ManagedPrivateAccessGrantDto ToManagedDto(this PrivateAccessGrant grant, string? resourceName) => new(
+        grant.Id,
+        grant.TenantId,
+        grant.SubjectUserId,
+        grant.ResourceGroupId,
+        grant.ResourceType,
+        grant.ResourceId,
+        resourceName,
+        grant.ResourceDeploymentId,
+        grant.EndpointId,
+        grant.CreatedAtUtc,
+        grant.ExpiresAtUtc,
+        grant.State is RevokedPrivateAccessGrant);
 }

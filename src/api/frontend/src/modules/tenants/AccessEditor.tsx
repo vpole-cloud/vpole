@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useRef } from 'react'
 import type { TenantRole } from '../../api/types'
 import { Button, Field } from '../../ui/components'
 import { maxGroupRoles, type GroupChoice } from './access'
@@ -32,6 +33,7 @@ export function AccessEditor({
   const known = new Set(groups.map((group) => group.id))
   const setRows = (resourceGroupRoles: ResourceGroupRole[]) =>
     onChange({ ...value, resourceGroupRoles })
+  const add = useRef<HTMLButtonElement>(null)
   return (
     <fieldset className="access-editor" disabled={disabled}>
       <legend>Access</legend>
@@ -53,7 +55,8 @@ export function AccessEditor({
         </select>
       </Field>
       {rows.map((row, index) => (
-        <div className="access-editor__group" key={index}>
+        // A row's group is unique in the editor, so it keys the row through removals.
+        <div className="access-editor__group" key={row.resourceGroupId || `row-${index}`}>
           <Field label={`Group ${index + 1}`}>
             <select
               value={row.resourceGroupId}
@@ -94,12 +97,19 @@ export function AccessEditor({
               ))}
             </select>
           </Field>
-          <Button onClick={() => setRows(rows.filter((_, at) => at !== index))}>
+          <Button
+            onClick={() => {
+              setRows(rows.filter((_, at) => at !== index))
+              // The removed button takes focus with it; keep it in the editor.
+              add.current?.focus()
+            }}
+          >
             Remove group {index + 1}
           </Button>
         </div>
       ))}
       <Button
+        ref={add}
         disabled={!unused.length || rows.length >= maxGroupRoles}
         onClick={() => setRows([...rows, { resourceGroupId: unused[0]!.id, role: 'Viewer' }])}
       >

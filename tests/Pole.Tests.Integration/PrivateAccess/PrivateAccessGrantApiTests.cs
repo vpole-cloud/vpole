@@ -11,12 +11,12 @@ using Pole.Features.PrivateAccess.Application.Endpoints;
 using Pole.Features.PrivateAccess.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Domain;
-using Pole.Workloads;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Tenants.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.ResourceDeployments;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Tests.Integration.PrivateAccess;

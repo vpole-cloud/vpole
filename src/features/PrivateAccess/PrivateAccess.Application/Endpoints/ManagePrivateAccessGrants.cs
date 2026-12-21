@@ -8,10 +8,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
-using Pole.Workloads;
 using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Mediator;
+using Pole.Workloads;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
@@ -70,23 +70,7 @@ public sealed class ManagePrivateAccessGrantsHandler(
             resource => (resource.ResourceTypeId.Value, resource.ResourceId),
             resource => resource.DisplayName);
         return new ManagedPrivateAccessGrantList(grants
-            .Select(grant =>
-            {
-                var dto = grant.ToDto();
-                return new ManagedPrivateAccessGrantDto(
-                    dto.Id,
-                    dto.TenantId,
-                    dto.SubjectUserId,
-                    grant.ResourceGroupId,
-                    dto.ResourceType,
-                    dto.ResourceId,
-                    names.GetValueOrDefault((grant.ResourceType, grant.ResourceId)),
-                    dto.ResourceDeploymentId,
-                    dto.EndpointId,
-                    dto.CreatedAtUtc,
-                    dto.ExpiresAtUtc,
-                    dto.Revoked);
-            })
+            .Select(grant => grant.ToManagedDto(names.GetValueOrDefault((grant.ResourceType, grant.ResourceId))))
             .ToArray());
     }
 }

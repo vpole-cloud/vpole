@@ -202,10 +202,41 @@ test('a role change is refused when the roster changed meanwhile', async ({ page
   api.json('GET', members, [adaOwner, { ...grace, role: 'Viewer', revision: 2 }])
   await dialog.getByRole('button', { name: 'Save access' }).click()
 
+  // The modal hides the page, so the refusal is shown in the dialog, which keeps the draft.
   await expect(
-    page.getByText('This membership changed. Review the current role before continuing.'),
+    dialog.getByText('This membership changed. Review the current access before saving again.'),
   ).toBeVisible()
   expect(api.requestsTo('PUT', `${members}/${grace.id}`)).toEqual([])
+  await expect(dialog.getByLabel('Tenant-wide role')).toHaveValue('Admin')
+
+  // Saving again names the revision just read.
+  api.json('PUT', `${members}/${grace.id}`, { ...grace, role: 'Admin', revision: 3 })
+  await dialog.getByRole('button', { name: 'Save access' }).click()
+  await expect.poll(() => api.requestsTo('PUT', `${members}/${grace.id}`).length).toBe(1)
+  expect(api.requestsTo('PUT', `${members}/${grace.id}`)[0].body).toMatchObject({
+    role: 'Admin',
+    expectedRevision: 2,
+  })
+})
+
+test('a save refused by the server is shown in the dialog', async ({ page, api }) => {
+  memberOf(api, alpha)
+  withGroups(api)
+  directory(api)
+  api.problem('PUT', `${members}/${grace.id}`, 400, {
+    detail: 'A role can be granted only in an available resource group.',
+  })
+
+  await page.goto(view)
+  await page.getByRole('button', { name: `Edit access of ${grace.email}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Access of ${grace.email}` })
+  await dialog.getByRole('button', { name: 'Add group role' }).click()
+  await dialog.getByRole('button', { name: 'Save access' }).click()
+
+  await expect(
+    dialog.getByText('A role can be granted only in an available resource group.'),
+  ).toBeVisible()
+  await expect(dialog.getByLabel('Group 1', { exact: true })).toHaveValue(payments.id)
 })
 
 test('a role change is saved after re-reading the roster', async ({ page, api }) => {
@@ -337,6 +368,10 @@ test('ending a group role lists the grants that stay and revokes one on request'
   await dialog.getByRole('button', { name: 'Save access' }).click()
 
   const panel = page.getByRole('region', { name: 'Private Access grants that stay' })
+  // The panel takes focus so a keyboard or screen reader user learns about it.
+  await expect(
+    panel.getByRole('heading', { name: 'Private Access grants that stay' }),
+  ).toBeFocused()
   await expect(panel).toContainText('group@example.com no longer has a role in the groups below.')
   await expect(panel.getByTestId(`stranded-grant-${kept.id}`)).toContainText('cache-kept')
   await expect(panel.getByTestId(`stranded-grant-${kept.id}`)).toContainText('Payments')
