@@ -178,9 +178,9 @@ def check_e2e_lane(directory, profile, root=ROOT, lane="all"):
     if not any(project_group(project) == "e2e" for project in selected_projects(profile, root, lane)):
         return
     manifest = directory / "backend-manifest.json"
-    lane = json.loads(manifest.read_text()).get("e2e") if manifest.exists() else None
+    evidence = json.loads(manifest.read_text()).get("e2e") if manifest.exists() else None
     expected = E2E_LANES[profile]
-    if not lane or lane.get("mode") != expected["mode"] or lane.get("filter") != expected.get("filter"):
+    if not evidence or evidence.get("mode") != expected["mode"] or evidence.get("filter") != expected.get("filter"):
         raise GateError(f"E2E evidence does not record the {expected['mode']} cluster mode the {profile} profile requires")
 
 
