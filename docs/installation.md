@@ -7,6 +7,9 @@ workloads into a Kubernetes cluster that you provide.
 The Helm chart in `infrastructure/chart` is not an installer. It contains only the Let's Encrypt
 `ClusterIssuer` that workloads use for HTTPS.
 
+The server and the web console are also published as [container images](container-images.md) for
+running the control plane in a cluster, but you write its manifests yourself.
+
 ## How the pieces fit
 
 | Part          | Runs where                      | Contains                                                  |

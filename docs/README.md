@@ -36,6 +36,7 @@ requirement when adding or changing one feature.
 ## Getting started
 
 - [Installation](installation.md)
+- [Container images](container-images.md)
 - [Architecture overview](architecture_overview.md)
 - [Aspire local development](aspire-local-development.md)
 
