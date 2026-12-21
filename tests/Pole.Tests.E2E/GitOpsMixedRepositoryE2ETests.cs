@@ -290,13 +290,14 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 .GetProperty("diagnostics")
                 .EnumerateArray()
                 .Select(diagnostic => diagnostic.GetProperty("code").GetString());
+            // Record the evidence before reading operations, which can fail when the server is unhealthy.
+            var metadata = await fixture.WriteGitOpsLifecycleFailureMetadataAsync(source, run, ct);
             var pending = (await OperationsAsync(source, run, ct)).GetProperty("items")
                 .EnumerateArray()
                 .Where(operation => operation.GetProperty("status").GetString() != "Succeeded")
                 .Select(operation => operation.GetProperty("kind").GetString() + "=" +
                     operation.GetProperty("status").GetString() + "/" +
                     operation.GetProperty("blocker").GetString());
-            var metadata = await fixture.WriteGitOpsLifecycleFailureMetadataAsync(source, run, ct);
             Assert.Fail(
                 "Reviewed cleanup stopped in " + cleaned.GetProperty("status").GetString() + " with " +
                 cleaned.GetProperty("inventory").GetProperty("owned").GetInt64() + " owned declarations; run=" +
