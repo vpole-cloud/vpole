@@ -298,8 +298,11 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 .Select(operation => operation.GetProperty("kind").GetString() + "=" +
                     operation.GetProperty("status").GetString() + "/" +
                     operation.GetProperty("blocker").GetString());
+            var status = cleaned.GetProperty("status").GetString();
             Assert.Fail(
-                "Reviewed cleanup stopped in " + cleaned.GetProperty("status").GetString() + " with " +
+                (status is "Blocked" or "Failed"
+                    ? "Reviewed cleanup stopped in "
+                    : "Reviewed cleanup did not finish within 10 minutes; last status ") + status + " with " +
                 cleaned.GetProperty("inventory").GetProperty("owned").GetInt64() + " owned declarations; run=" +
                 run + "; diagnostics=" + string.Join(", ", codes) + "; operations=" + string.Join(", ", pending) +
                 "; metadata=" + metadata);
