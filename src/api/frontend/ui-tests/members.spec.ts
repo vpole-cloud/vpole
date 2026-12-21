@@ -5,7 +5,8 @@ import type { TenantRole } from '../src/api/types'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { ada, alpha, memberOf, noResourceGroups } from './support/world'
+import { resourceGroup } from './support/resources'
+import { ada, alpha, memberOf, noResourceGroups, page as groupPage } from './support/world'
 
 const members = `/api/v1/tenants/${alpha.id}/members`
 const invitations = `/api/v1/tenants/${alpha.id}/invitations`
@@ -42,6 +43,29 @@ const invitation = (id: string, email: string, changes = {}) => ({
   ...changes,
 })
 
+const payments = resourceGroup('group-a', { name: 'Payments' })
+const reports = resourceGroup('group-b', { name: 'Reports' })
+const withGroups = (api: FakePoleApi) =>
+  api.on('GET', '/api/v1/resource-groups', (request) => ({
+    body: groupPage(request, [payments, reports]),
+  }))
+const managedGrants = '/api/v1/private-access/grants/manage'
+const grant = (id: string, resourceGroupId: string, changes = {}) => ({
+  id,
+  tenantId: alpha.id,
+  subjectUserId: 'user-m-group',
+  resourceGroupId,
+  resourceType: 'pole/redis',
+  resourceId: `redis-${id}`,
+  resourceName: `cache-${id}`,
+  resourceDeploymentId: `deployment-${id}`,
+  endpointId: 'redis',
+  createdAtUtc: '2026-11-01T09:00:00Z',
+  expiresAtUtc: '2099-01-01T00:00:00Z',
+  revoked: false,
+  ...changes,
+})
+
 const directory = (api: FakePoleApi, rows = [adaOwner, grace], pending: unknown[] = []) => {
   api.json('GET', members, rows)
   api.json('GET', invitations, pending)
@@ -61,13 +85,23 @@ test('an owner manages roles but cannot demote or remove the last owner', async 
   const owner = page.getByTestId(`tenant-member-${adaOwner.id}`)
   await expect(owner.getByText('Last owner')).toBeVisible()
   await expect(owner.getByRole('button', { name: 'Remove' })).toBeDisabled()
-  await expect(page.getByLabel(`Role for ${grace.email}`)).toBeEnabled()
-  await expect(page.getByLabel(`Role for ${grace.email}`).getByRole('option')).toHaveText([
+  await page.getByRole('button', { name: `Edit access of ${grace.email}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Access of ${grace.email}` })
+  await expect(dialog.getByLabel('Tenant-wide role').getByRole('option')).toHaveText([
+    'None: selected groups only',
     'Viewer',
     'Member',
     'Admin',
     'Owner',
   ])
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // The last owner may change their group roles, never give up ownership.
+  await page.getByRole('button', { name: `Edit access of ${adaOwner.email}` }).click()
+  const own = page.getByRole('dialog', { name: `Access of ${adaOwner.email}` })
+  await own.getByLabel('Tenant-wide role').selectOption('Admin')
+  await expect(own.getByText('A tenant must retain at least one owner.')).toBeVisible()
+  await expect(own.getByRole('button', { name: 'Save access' })).toBeDisabled()
 })
 
 test('an admin cannot grant or change ownership', async ({ page, api }) => {
@@ -77,14 +111,14 @@ test('an admin cannot grant or change ownership', async ({ page, api }) => {
   await page.goto(view)
 
   await expect(page.getByTestId(`tenant-member-${adaOwner.id}`)).toContainText('—')
-  await expect(page.getByLabel(`Role for ${grace.email}`).getByRole('option')).toHaveText([
-    'Viewer',
-    'Member',
-    'Admin',
-  ])
-  await expect(page.getByLabel('Role', { exact: true }).getByRole('option')).not.toContainText([
-    'Owner',
-  ])
+  await expect(page.getByLabel('Tenant-wide role').getByRole('option')).not.toContainText(['Owner'])
+  await page.getByRole('button', { name: `Edit access of ${grace.email}` }).click()
+  await expect(
+    page
+      .getByRole('dialog', { name: `Access of ${grace.email}` })
+      .getByLabel('Tenant-wide role')
+      .getByRole('option'),
+  ).toHaveText(['None: selected groups only', 'Viewer', 'Member', 'Admin'])
 })
 
 test('a member sees the roster read-only and no invitations', async ({ page, api }) => {
@@ -107,11 +141,14 @@ test('a member of selected groups only is listed without a tenant-wide role', as
     { resourceGroupId: 'group-a', role: 'Member' },
   ])
   memberOf(api, { ...alpha, role: 'Viewer' })
+  withGroups(api)
   api.json('GET', members, [adaOwner, group])
 
   await page.goto(view)
 
-  await expect(page.getByTestId(`tenant-member-${group.id}`)).toContainText('Selected groups')
+  await expect(page.getByTestId(`tenant-member-${group.id}`)).toContainText(
+    'Selected groups · Payments: Member',
+  )
 })
 
 test('a platform administrator has only the controls of their tenant role', async ({
@@ -140,7 +177,7 @@ test('an invitation is sent with the trimmed address and listed', async ({ page,
 
   await page.goto(view)
   await page.getByLabel('Email address').fill('  linus@example.com ')
-  await page.getByLabel('Role', { exact: true }).selectOption('Member')
+  await page.getByLabel('Tenant-wide role').selectOption('Member')
   api.json('GET', invitations, [sent])
   await page.getByRole('button', { name: 'Send invitation' }).click()
 
@@ -158,18 +195,48 @@ test('a role change is refused when the roster changed meanwhile', async ({ page
   directory(api)
 
   await page.goto(view)
-  await page.getByLabel(`Role for ${grace.email}`).selectOption('Admin')
+  await page.getByRole('button', { name: `Edit access of ${grace.email}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Access of ${grace.email}` })
+  await dialog.getByLabel('Tenant-wide role').selectOption('Admin')
   // Someone else made Grace a viewer after the page loaded.
   api.json('GET', members, [adaOwner, { ...grace, role: 'Viewer', revision: 2 }])
-  await page
-    .getByTestId(`tenant-member-${grace.id}`)
-    .getByRole('button', { name: 'Change role' })
-    .click()
+  await dialog.getByRole('button', { name: 'Save access' }).click()
 
+  // The modal hides the page, so the refusal is shown in the dialog, which keeps the draft.
   await expect(
-    page.getByText('This membership changed. Review the current role before continuing.'),
+    dialog.getByText('This membership changed. Review the current access before saving again.'),
   ).toBeVisible()
   expect(api.requestsTo('PUT', `${members}/${grace.id}`)).toEqual([])
+  await expect(dialog.getByLabel('Tenant-wide role')).toHaveValue('Admin')
+
+  // Saving again names the revision just read.
+  api.json('PUT', `${members}/${grace.id}`, { ...grace, role: 'Admin', revision: 3 })
+  await dialog.getByRole('button', { name: 'Save access' }).click()
+  await expect.poll(() => api.requestsTo('PUT', `${members}/${grace.id}`).length).toBe(1)
+  expect(api.requestsTo('PUT', `${members}/${grace.id}`)[0].body).toMatchObject({
+    role: 'Admin',
+    expectedRevision: 2,
+  })
+})
+
+test('a save refused by the server is shown in the dialog', async ({ page, api }) => {
+  memberOf(api, alpha)
+  withGroups(api)
+  directory(api)
+  api.problem('PUT', `${members}/${grace.id}`, 400, {
+    detail: 'A role can be granted only in an available resource group.',
+  })
+
+  await page.goto(view)
+  await page.getByRole('button', { name: `Edit access of ${grace.email}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Access of ${grace.email}` })
+  await dialog.getByRole('button', { name: 'Add group role' }).click()
+  await dialog.getByRole('button', { name: 'Save access' }).click()
+
+  await expect(
+    dialog.getByText('A role can be granted only in an available resource group.'),
+  ).toBeVisible()
+  await expect(dialog.getByLabel('Group 1', { exact: true })).toHaveValue(payments.id)
 })
 
 test('a role change is saved after re-reading the roster', async ({ page, api }) => {
@@ -178,11 +245,10 @@ test('a role change is saved after re-reading the roster', async ({ page, api })
   api.json('PUT', `${members}/${grace.id}`, { ...grace, role: 'Admin' })
 
   await page.goto(view)
-  await page.getByLabel(`Role for ${grace.email}`).selectOption('Admin')
-  await page
-    .getByTestId(`tenant-member-${grace.id}`)
-    .getByRole('button', { name: 'Change role' })
-    .click()
+  await page.getByRole('button', { name: `Edit access of ${grace.email}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Access of ${grace.email}` })
+  await dialog.getByLabel('Tenant-wide role').selectOption('Admin')
+  await dialog.getByRole('button', { name: 'Save access' }).click()
 
   await expect.poll(() => api.requestsTo('PUT', `${members}/${grace.id}`).length).toBe(1)
   expect(api.requestsTo('PUT', `${members}/${grace.id}`)[0].body).toEqual({
@@ -205,17 +271,125 @@ test('a tenant-wide role change keeps the roles in single groups', async ({ page
   api.json('PUT', `${invitations}/${pending.id}`, { ...pending, role: 'Viewer', revision: 2 })
 
   await page.goto(view)
-  const memberRow = page.getByTestId(`tenant-member-${group.id}`)
-  await memberRow.getByRole('button', { name: 'Change role' }).click()
+  await page.getByRole('button', { name: `Edit access of ${group.email}` }).click()
+  const memberDialog = page.getByRole('dialog', { name: `Access of ${group.email}` })
+  await memberDialog.getByLabel('Tenant-wide role').selectOption('Viewer')
+  await memberDialog.getByRole('button', { name: 'Save access' }).click()
   await expect.poll(() => api.requestsTo('PUT', `${members}/${group.id}`).length).toBe(1)
-  const invitationRow = page.getByTestId(`tenant-invitation-${pending.id}`)
-  await expect(invitationRow).toContainText('Selected groups')
-  await invitationRow.getByRole('button', { name: 'Change role' }).click()
+  await expect(page.getByTestId(`tenant-invitation-${pending.id}`)).toContainText('Selected groups')
+  await page
+    .getByRole('button', { name: `Edit access of the invitation for ${pending.email}` })
+    .click()
+  const invitationDialog = page.getByRole('dialog', { name: `Access of ${pending.email}` })
+  await invitationDialog.getByLabel('Tenant-wide role').selectOption('Viewer')
+  await invitationDialog.getByRole('button', { name: 'Save access' }).click()
   await expect.poll(() => api.requestsTo('PUT', `${invitations}/${pending.id}`).length).toBe(1)
 
   const body = { role: 'Viewer', resourceGroupRoles: roles, expectedRevision: 1 }
   expect(api.requestsTo('PUT', `${members}/${group.id}`)[0].body).toEqual(body)
   expect(api.requestsTo('PUT', `${invitations}/${pending.id}`)[0].body).toEqual(body)
+})
+
+test('an invitation can grant roles in selected groups only', async ({ page, api }) => {
+  memberOf(api, alpha)
+  withGroups(api)
+  directory(api)
+  api.json(
+    'POST',
+    invitations,
+    invitation('inv-2', 'linus@example.com', {
+      role: null,
+      resourceGroupRoles: [{ resourceGroupId: reports.id, role: 'Admin' }],
+    }),
+    201,
+  )
+
+  await page.goto(view)
+  await page.getByLabel('Email address').fill('linus@example.com')
+  await page.getByLabel('Tenant-wide role').selectOption('')
+  await expect(
+    page.getByText('Choose a tenant-wide role or a role in at least one group.'),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send invitation' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Add group role' }).click()
+  await page.getByLabel('Group 1', { exact: true }).selectOption({ label: 'Reports' })
+  await page.getByLabel('Role in group 1').selectOption('Admin')
+  await page.getByRole('button', { name: 'Send invitation' }).click()
+
+  await expect.poll(() => api.requestsTo('POST', invitations).length).toBe(1)
+  expect(api.requestsTo('POST', invitations)[0].body).toEqual({
+    email: 'linus@example.com',
+    role: null,
+    resourceGroupRoles: [{ resourceGroupId: reports.id, role: 'Admin' }],
+  })
+})
+
+test('ending a group role lists the grants that stay and revokes one on request', async ({
+  page,
+  api,
+}) => {
+  const roles = [
+    { resourceGroupId: payments.id, role: 'Member' as TenantRole },
+    { resourceGroupId: reports.id, role: 'Viewer' as TenantRole },
+  ]
+  const group = member('m-group', 'group@example.com', null, roles)
+  memberOf(api, alpha)
+  withGroups(api)
+  directory(api, [adaOwner, group])
+  api.json('PUT', `${members}/${group.id}`, {
+    ...group,
+    resourceGroupRoles: [roles[1]],
+    revision: 2,
+  })
+  const kept = grant('kept', payments.id)
+  api.onlyFor(
+    'GET',
+    managedGrants,
+    (request) => request.query.get('subjectUserId') === group.userId,
+    () => ({
+      body: [
+        kept,
+        // Grants in a group the member keeps, revoked or expired ones are not listed.
+        grant('still-reached', reports.id),
+        grant('revoked', payments.id, { revoked: true }),
+        grant('expired', payments.id, { expiresAtUtc: '2020-01-01T00:00:00Z' }),
+      ],
+    }),
+  )
+  api.on('DELETE', `/api/v1/private-access/grants/${kept.id}`, () => ({ status: 204 }))
+
+  await page.goto(view)
+  await expect(page.getByTestId(`tenant-member-${group.id}`)).toContainText(
+    'Payments: Member · Reports: Viewer',
+  )
+  await page.getByRole('button', { name: `Edit access of ${group.email}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Access of ${group.email}` })
+  await dialog.getByRole('button', { name: 'Remove group 1' }).click()
+  await dialog.getByRole('button', { name: 'Save access' }).click()
+
+  const panel = page.getByRole('region', { name: 'Private Access grants that stay' })
+  // The panel takes focus so a keyboard or screen reader user learns about it.
+  await expect(
+    panel.getByRole('heading', { name: 'Private Access grants that stay' }),
+  ).toBeFocused()
+  await expect(panel).toContainText('group@example.com no longer has a role in the groups below.')
+  await expect(panel.getByTestId(`stranded-grant-${kept.id}`)).toContainText('cache-kept')
+  await expect(panel.getByTestId(`stranded-grant-${kept.id}`)).toContainText('Payments')
+  await expect(panel.getByRole('row')).toHaveCount(2)
+  expect(api.requestsTo('PUT', `${members}/${group.id}`)[0].body).toEqual({
+    role: null,
+    resourceGroupRoles: [roles[1]],
+    expectedRevision: 1,
+  })
+  await panel.getByRole('button', { name: 'Revoke the grant to cache-kept' }).click()
+
+  await expect(panel).toHaveCount(0)
+  expect(api.requestsTo('DELETE', `/api/v1/private-access/grants/${kept.id}`)).toHaveLength(1)
+  expect(
+    api.requestsTo('DELETE', `/api/v1/private-access/grants/${kept.id}`)[0].headers,
+  ).toMatchObject({
+    'x-pole-tenant-id': alpha.id,
+  })
 })
 
 test('removing a member asks for confirmation', async ({ page, api }) => {

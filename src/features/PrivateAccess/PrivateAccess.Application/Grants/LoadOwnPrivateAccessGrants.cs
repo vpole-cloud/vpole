@@ -23,8 +23,10 @@ public delegate Task<IReadOnlyList<PrivateAccessGrant>> LoadOwnPrivateAccessReso
     DateTime nowUtc,
     CancellationToken cancellationToken = default);
 
+/// <summary>Every grant of the tenant, or only those of one subject when <paramref name="subjectUserId" /> is given.</summary>
 public delegate Task<IReadOnlyList<PrivateAccessGrant>> LoadTenantPrivateAccessGrants(
     string tenantId,
+    string? subjectUserId,
     CancellationToken cancellationToken = default);
 
 public delegate Task<PrivateAccessGrant?> LoadPrivateAccessGrant(
@@ -65,8 +67,12 @@ internal sealed class MongoLoadOwnPrivateAccessGrants(
 
     public async Task<IReadOnlyList<PrivateAccessGrant>> LoadTenantAsync(
         string tenantId,
+        string? subjectUserId,
         CancellationToken cancellationToken = default) => await grants
-        .Find(PrivateAccessFilters.GrantsForTenant(tenantId))
+        .Find(
+            subjectUserId is null
+                ? PrivateAccessFilters.GrantsForTenant(tenantId)
+                : PrivateAccessFilters.GrantsForSubject(tenantId, subjectUserId))
         .SortByDescending(item => item.CreatedAtUtc)
         .ToListAsync(cancellationToken);
 

@@ -11,10 +11,12 @@ using Pole.Features.PrivateAccess.Application.Endpoints;
 using Pole.Features.PrivateAccess.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Tenants.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.ResourceDeployments;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Tests.Integration.PrivateAccess;
@@ -172,6 +174,52 @@ public sealed class PrivateAccessGrantApiTests(
         using var admin = await Client.GetAsync($"/api/v1/private-access/grants/{other.Id}");
         Assert.Equal(HttpStatusCode.OK, admin.StatusCode);
         Assert.Equal(other.Id, (await admin.Content.ReadFromJsonAsync<PrivateAccessGrantDto>())!.Id);
+    }
+
+    [Fact]
+    public async Task Grant_management_lists_one_members_grants_with_their_group_and_resource_name()
+    {
+        var named = Grant(Data.TenantId, "member-a");
+        var unregistered = Grant(Data.TenantId, "member-a");
+        await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertManyAsync(
+        [
+            named,
+            unregistered,
+            Grant(Data.TenantId, "member-b"),
+            Grant(ObjectId.GenerateNewId().ToString(), "member-a"),
+        ]);
+        await Fixture.DbContext.ResourceRegistrations.InsertManyAsync(
+        [
+            ResourceRegistrationFactory.Create(
+                Data.TenantId,
+                named.ResourceGroupId,
+                ResourceTypeId.Create(named.ResourceType),
+                named.ResourceId,
+                "orders-cache",
+                owningPluginId: null,
+                new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)),
+            // The same resource ID registered in another tenant lends no name.
+            ResourceRegistrationFactory.Create(
+                ObjectId.GenerateNewId().ToString(),
+                unregistered.ResourceGroupId,
+                ResourceTypeId.Create(unregistered.ResourceType),
+                unregistered.ResourceId,
+                "foreign",
+                owningPluginId: null,
+                new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)),
+        ]);
+
+        using var response = await Client.GetAsync("/api/v1/private-access/grants/manage?subjectUserId=member-a");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var grants = (await response.Content.ReadFromJsonAsync<ManagedPrivateAccessGrantDto[]>())!
+            .OrderBy(item => item.ResourceName is null)
+            .ToArray();
+        Assert.Equal([named.Id, unregistered.Id], grants.Select(item => item.Id));
+        Assert.Equal([named.ResourceGroupId, unregistered.ResourceGroupId], grants.Select(item => item.ResourceGroupId));
+        Assert.Equal(["orders-cache", null], grants.Select(item => item.ResourceName));
+        using var all = await Client.GetAsync("/api/v1/private-access/grants/manage");
+        Assert.Equal(3, (await all.Content.ReadFromJsonAsync<ManagedPrivateAccessGrantDto[]>())!.Length);
     }
 
     [Fact]

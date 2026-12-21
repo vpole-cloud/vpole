@@ -14,11 +14,20 @@ namespace Pole.Tests.E2E.Infrastructure;
 
 public sealed partial class PoleE2EFixture
 {
-    public async Task<JsonElement> InviteAndJoinAsync(
+    public Task<JsonElement> InviteAndJoinAsync(
         string tenantId,
         TestUser issuer,
         TestUser recipient,
         TenantRole role,
+        CancellationToken ct) => InviteAndJoinAsync(tenantId, issuer, recipient, role, [], ct);
+
+    /// <summary>Invites the recipient with a tenant-wide role or none and roles in single groups, and accepts.</summary>
+    public async Task<JsonElement> InviteAndJoinAsync(
+        string tenantId,
+        TestUser issuer,
+        TestUser recipient,
+        TenantRole? role,
+        IReadOnlyList<(string ResourceGroupId, TenantRole Role)> resourceGroupRoles,
         CancellationToken ct)
     {
         var previous = await ReadMailIdsAsync(recipient.Email, ct);
@@ -29,8 +38,10 @@ public sealed partial class PoleE2EFixture
         create.Content = JsonContent.Create(new
         {
             recipient.Email,
-            role = role.ToString(),
-            resourceGroupRoles = Array.Empty<object>(),
+            role = role?.ToString(),
+            resourceGroupRoles = resourceGroupRoles
+                .Select(item => new { resourceGroupId = item.ResourceGroupId, role = item.Role.ToString() })
+                .ToArray(),
         });
         using var created = await Api.SendAsync(create, ct);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);

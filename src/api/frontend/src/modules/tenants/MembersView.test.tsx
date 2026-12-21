@@ -18,7 +18,9 @@ const requests = strictFetch()
 let root: Root
 let container: HTMLDivElement
 let current: AppServices
+let groups: { id: string; name: string }[]
 beforeEach(() => {
+  groups = []
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   requests.reset()
   vi.stubGlobal('fetch', requests.fetch)
@@ -66,6 +68,13 @@ beforeEach(() => {
         },
       ])
     if (path.endsWith('/invitations')) return jsonResponse([])
+    if (path.includes('/api/v1/resource-groups?'))
+      return jsonResponse({
+        items: groups,
+        totalCount: groups.length,
+        pageNumber: 1,
+        pageSize: 200,
+      })
     return requests.unhandled(url, init)
   })
 })

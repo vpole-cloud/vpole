@@ -192,7 +192,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
         Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
     }
 
-    /// <summary>A group-scoped operation has no tenant-level check, so a group role alone suffices (#141).</summary>
+    /// <summary>A group-scoped operation has no tenant-level check, so a group role alone suffices.</summary>
     [Fact]
     public async Task The_group_role_decides_without_a_tenant_level_check()
     {
@@ -462,7 +462,7 @@ public sealed class ResourceGroupAuthorizationBehaviorTests
             OperationAccess.Validate(typeof(NamedAndCreate), Catalog));
     }
 
-    /// <summary>A membership of selected groups only has no tenant-wide role (#141): group roles still decide.</summary>
+    /// <summary>A membership of selected groups only has no tenant-wide role: group roles still decide.</summary>
     [Fact]
     public async Task A_group_only_member_holds_group_permissions_and_no_tenant_permission()
     {

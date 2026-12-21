@@ -4,39 +4,86 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.PrivateAccess.Application.Grants;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Mediator;
+using Pole.Workloads;
 
 namespace Pole.Features.PrivateAccess.Application.Endpoints;
 
+/// <summary>Every grant of the tenant for its administrators, or the grants of one member.</summary>
 [RequiresTenantPermission(PrivateAccessPermissions.GrantsManage)]
 public sealed record ManagePrivateAccessGrantsRequest(
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    [FromQuery] string? SubjectUserId
 ) : IMediatorRequest<ManagePrivateAccessGrantsOutcome>, ITenantOperation;
 
+/// <summary>
+///     A grant with the resource group it was issued in and the resource's current name, or null once the resource is
+///     no longer registered.
+/// </summary>
+public sealed record ManagedPrivateAccessGrantDto(
+    string Id,
+    string TenantId,
+    string SubjectUserId,
+    string ResourceGroupId,
+    string ResourceType,
+    string ResourceId,
+    string? ResourceName,
+    string ResourceDeploymentId,
+    string EndpointId,
+    DateTime CreatedAtUtc,
+    DateTime ExpiresAtUtc,
+    bool Revoked
+);
+
 public sealed record ManagedPrivateAccessGrantList(
-    IReadOnlyList<PrivateAccessGrantDto> Items
+    IReadOnlyList<ManagedPrivateAccessGrantDto> Items
 );
 
 public union ManagePrivateAccessGrantsOutcome(ManagedPrivateAccessGrantList);
 
 public sealed class ManagePrivateAccessGrantsHandler(
-    LoadTenantPrivateAccessGrants loadGrants
+    LoadTenantPrivateAccessGrants loadGrants,
+    LoadRegisteredResources loadResources
 ) : IMediatorOutcomeHandler<ManagePrivateAccessGrantsRequest, ManagePrivateAccessGrantsOutcome>
 {
     public async Task<ManagePrivateAccessGrantsOutcome> HandleAsync(
         ManagePrivateAccessGrantsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var grants = await loadGrants(request.TenantId, cancellationToken);
-        return new ManagedPrivateAccessGrantList(grants.Select(item => item.ToDto()).ToArray());
+        var grants = await loadGrants(request.TenantId, request.SubjectUserId, cancellationToken);
+        var resources = await loadResources(
+            new LoadRegisteredResourcesRequest(
+                request.TenantId,
+                grants.Select(grant => new RegisteredResourceIdentity(
+                        ResourceTypeId.Create(grant.ResourceType),
+                        grant.ResourceId))
+                    .Distinct()
+                    .ToArray()),
+            cancellationToken);
+        var names = resources.ToDictionary(
+            resource => (resource.ResourceTypeId.Value, resource.ResourceId),
+            resource => resource.DisplayName);
+        return new ManagedPrivateAccessGrantList(grants
+            .Select(grant => grant.ToManagedDto(names.GetValueOrDefault((grant.ResourceType, grant.ResourceId))))
+            .ToArray());
     }
 }
 
-public sealed class ManagePrivateAccessGrantsValidator : AbstractValidator<ManagePrivateAccessGrantsRequest>;
+public sealed class ManagePrivateAccessGrantsValidator : AbstractValidator<ManagePrivateAccessGrantsRequest>
+{
+    public ManagePrivateAccessGrantsValidator()
+    {
+        When(
+            item => item.SubjectUserId is not null,
+            () => RuleFor(item => item.SubjectUserId).NotEmpty().MaximumLength(120));
+    }
+}
 
 public static class ManagePrivateAccessGrantsEndpoint
 {
@@ -52,7 +99,7 @@ public static class ManagePrivateAccessGrantsEndpoint
                         ManagedPrivateAccessGrantList list => Results.Ok(list.Items),
                     }))
             .WithName("ManagePrivateAccessGrants")
-            .Produces<IReadOnlyList<PrivateAccessGrantDto>>();
+            .Produces<IReadOnlyList<ManagedPrivateAccessGrantDto>>();
         return app;
     }
 }

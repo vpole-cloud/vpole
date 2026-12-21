@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef } from 'react'
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react'
+import type { ComponentProps, HTMLAttributes, ReactNode } from 'react'
 
 export function Button({
   variant = 'default',
   className = '',
   type = 'button',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'danger' }) {
+}: ComponentProps<'button'> & { variant?: 'default' | 'primary' | 'danger' }) {
   return (
     <button
       {...props}
