@@ -11,6 +11,7 @@ using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
+using Pole.Features.ResourceGroups.Application;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Application.Realtime;
@@ -64,11 +65,12 @@ public sealed class TenantMembershipOutboxTests(
         await Services.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User);
         var eventsBefore = await DbContext.CountAllOutboxMessagesAsync(EventType);
 
-        var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRole>()(
-            new UpdateTenantMemberRole(
+        var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRoles>()(
+            new UpdateTenantMemberRoles(
                 tenant.Id,
                 selected.Id,
-                TenantRole.Admin,
+                TenantRoleAssignment.TenantWide(TenantRole.Admin),
+                1,
                 new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
 
@@ -92,21 +94,24 @@ public sealed class TenantMembershipOutboxTests(
         await DbContext.Tenants.ReplaceOneAsync(
             item => item.Id == tenant.Id,
             tenant with { Members = tenant.Members.Add(member) });
-        var update = Services.GetRequiredService<PersistUpdatedTenantMemberRole>();
+        var update = Services.GetRequiredService<PersistUpdatedTenantMemberRoles>();
         await update(
-            new UpdateTenantMemberRole(
+            new UpdateTenantMemberRoles(
                 tenant.Id,
                 member.Id,
-                TenantRole.Viewer,
+                TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                1,
                 new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
-        await update(
-            new UpdateTenantMemberRole(
+        var repeated = await update(
+            new UpdateTenantMemberRoles(
                 tenant.Id,
                 member.Id,
-                TenantRole.Viewer,
+                TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                2,
                 new TenantMemberActor("owner-subject"),
                 TestAuditActors.User));
+        Assert.Equal(2, Assert.IsType<TenantMember>(repeated.Value).Revision);
         await Services.GetRequiredService<PersistRemovedTenantMember>()(
             new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("owner-subject"), TestAuditActors.User));
         var records = await DbContext.OutboxMessages.Find(message => message.EventType == EventType).ToListAsync();
@@ -174,6 +179,7 @@ public sealed class TenantMembershipOutboxTests(
         services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddUsersFeature(new ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddResourceGroupsFeature(new ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
         Func<Task> mutate = operation switch
@@ -182,11 +188,12 @@ public sealed class TenantMembershipOutboxTests(
                 scope.ServiceProvider.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User),
             "update" => async () =>
             {
-                await scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>()(
-                    new UpdateTenantMemberRole(
+                await scope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRoles>()(
+                    new UpdateTenantMemberRoles(
                         tenant.Id,
                         member.Id,
-                        TenantRole.Viewer,
+                        TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                        1,
                         new TenantMemberActor("owner-subject"),
                         TestAuditActors.User));
             },
@@ -221,18 +228,20 @@ public sealed class TenantMembershipOutboxTests(
         using var firstScope = Services.CreateScope();
         using var secondScope = Services.CreateScope();
         var outcomes = await Task.WhenAll(
-            firstScope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>()(
-                new UpdateTenantMemberRole(
+            firstScope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRoles>()(
+                new UpdateTenantMemberRoles(
                     tenant.Id,
                     tenant.Members[0].Id,
-                    TenantRole.Viewer,
+                    TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                    1,
                     new TenantMemberActor(tenant.Members[0].UserId),
                     TestAuditActors.User)),
-            secondScope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRole>()(
-                new UpdateTenantMemberRole(
+            secondScope.ServiceProvider.GetRequiredService<PersistUpdatedTenantMemberRoles>()(
+                new UpdateTenantMemberRoles(
                     tenant.Id,
                     second.Id,
-                    TenantRole.Viewer,
+                    TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                    1,
                     new TenantMemberActor(second.UserId),
                     TestAuditActors.User)));
         Assert.Single(outcomes, outcome => outcome.Value is TenantMember);

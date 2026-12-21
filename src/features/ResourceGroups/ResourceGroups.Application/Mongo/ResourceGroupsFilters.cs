@@ -109,6 +109,13 @@ internal static class ResourceGroupFilters
             Builders<ResourceGroup>.Filter
                 .OfType<ResourceGroupLifecycleState, ActiveResourceGroupLifecycleState>(group => group.Lifecycle));
 
+    public static FilterDefinition<ResourceGroup> Active(string tenantId, IReadOnlyCollection<string> resourceGroupIds) =>
+        Builders<ResourceGroup>.Filter.And(
+            Builders<ResourceGroup>.Filter.ForTenant(tenantId),
+            Builders<ResourceGroup>.Filter.In(group => group.Id, resourceGroupIds),
+            Builders<ResourceGroup>.Filter
+                .OfType<ResourceGroupLifecycleState, ActiveResourceGroupLifecycleState>(group => group.Lifecycle));
+
     public static FilterDefinition<ResourceGroup> Deleting(string tenantId, string resourceGroupId) =>
         Builders<ResourceGroup>.Filter.And(
             ByTenantAndId(tenantId, resourceGroupId),

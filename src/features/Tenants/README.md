@@ -22,8 +22,13 @@ authorizes every action from this response; see [multitenancy](../../../docs/mul
 A membership holds a tenant-wide role, roles in single resource groups, or both; see the
 [model](../../../docs/multitenancy.md#model). `RemoveRolesOnResourceGroupDeletedConsumer` ends the roles
 assigned in a deleted group. A member left without a role is removed through the same steps as a removed
-member (default tenant, access hint, audit), recorded with the actor `pole/resource-group-deletion`. A
-repeated event changes nothing.
+member (default tenant, access hint, audit), recorded with the actor `pole/resource-group-deletion`. The
+same transaction ends the group's roles in pending invitations and revokes those left without a role; an
+invitation that keeps a role also keeps its link and revision. A repeated event changes nothing.
+
+Member updates and invitations carry one complete `TenantRoleAssignment`; see
+[assigning roles](../../../docs/multitenancy.md#assigning-roles). `AdmitResourceGroups` from
+ResourceGroups Contracts confirms and fences the groups inside the transaction.
 
 A platform administrator restores an Owner to a tenant with none reachable through
 `POST /api/v1/platform/tenants/{tenantId}/owner-recovery` with an email and a mandatory reason.
@@ -40,7 +45,7 @@ the tenant audit log record it with the reason and any replacement. See [Owner r
 `POST /api/v1/tenants/{tenantId}/invitations` creates a seven-day invitation. Each tenant and
 normalized email has one durable slot, with at most one active invitation. A duplicate active
 invitation returns 409. List invitations with GET on the same route; POST `/{id}/resend` rotates
-the secret and expiry, POST `/{id}/revoke` invalidates it, and PUT `/{id}` changes its role and
+the secret and expiry, POST `/{id}/revoke` invalidates it, and PUT `/{id}` replaces its roles and
 sends a replacement link. Each management request includes positive `expectedRevision` from the
 listed invitation `revision`; a stale revision returns safe `409 tenants.invitation.revision-conflict`
 before mutation or outbox writes, including after resend or reuse of the tenant/email slot.
@@ -58,8 +63,8 @@ sessionStorage handoff supports OIDC login, is cleared on initialization, and ne
 tokens. Reopen the original invitation email after finishing the separate Keycloak actions email.
 
 Acceptance requires the invited verified email and OIDC subject, live invitation state, and the
-issuer's current authority for its current role. Issuer removal or downgrade therefore invalidates
-unacceptable grants. An existing member who accepts keeps their role, except that an Owner-recovery
+issuer's current authority for its current roles and active groups. Issuer removal or downgrade therefore invalidates
+unacceptable grants. An existing member who accepts keeps their roles, except that an Owner-recovery
 invitation makes them Owner in the same transaction. Identity collisions with existing Pole accounts return a safe `409` with
 `tenants.invitation.identity-conflict`; a wrong or unverified recipient receives `403`.
 A tenant-document write fences concurrent authority changes. Membership,
@@ -133,7 +138,8 @@ are never recorded. See
 ## Verification
 
 `TenantInvitationTransactionTests` proves Mongo acceptance, retries, concurrent first joins,
-identity checks, live issuer authority and rollback. HTTP tests prove public capability boundaries,
+identity checks, live issuer authority and rollback. `ResourceGroupRoleAssignmentTests` proves group
+roles for members and invitations, including concurrent editors and group deletion. HTTP tests prove public capability boundaries,
 route scoping and actual management authorization. `TenantAccessHttpTests` proves that every role
 receives exactly the permissions the evaluator allows. Frontend tests cover permission restrictions,
 origin changes and capability handoff. The real Aspire browser journeys exercise Keycloak,

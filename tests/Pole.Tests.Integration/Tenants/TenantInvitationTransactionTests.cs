@@ -11,6 +11,7 @@ using Pole.Encryption;
 using Pole.Features.Audit.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.ResourceGroups.Application;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Endpoints;
 using Pole.Features.Tenants.Application.Invitations;
@@ -124,7 +125,7 @@ public sealed class TenantInvitationTransactionTests(
     {
         var tenant = await CreateTenant(issuerRole);
         var result = await Services.GetRequiredService<PersistTenantInvitation>()(
-            new CreateTenantInvitation(tenant.Id, "new@example.test", grantRole, new InvitationActor("issuer"), TestAuditActors.User));
+            new CreateTenantInvitation(tenant.Id, "new@example.test", TenantRoleAssignment.TenantWide(grantRole), new InvitationActor("issuer"), TestAuditActors.User));
         Assert.Equal(allowed, result.Value is InvitationDto);
         if (!allowed)
             Assert.IsType<InvitationForbidden>(result.Value);
@@ -192,6 +193,7 @@ public sealed class TenantInvitationTransactionTests(
             _) => throw new InvalidOperationException("outbox unavailable"));
         services.AddAuditFeature(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         services.AddTenantsFeature();
+        services.AddResourceGroupsFeature(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         services.AddUsersFeature(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -379,7 +381,7 @@ public sealed class TenantInvitationTransactionTests(
                 new CreateTenantInvitation(
                     tenant.Id,
                     "new@example.test",
-                    TenantRole.Viewer,
+                    TenantRoleAssignment.TenantWide(TenantRole.Viewer),
                     new InvitationActor("issuer"),
                     TestAuditActors.User)));
         Assert.False(await Invitations.Find(item => item.TenantId == tenant.Id).AnyAsync());
@@ -455,6 +457,19 @@ public sealed class TenantInvitationTransactionTests(
             Assert.Equal(121, validation.WriteError.Code);
         }
 
+        foreach (var role in new BsonDocument[]
+                 {
+                     new() { ["ResourceGroupId"] = ObjectId.GenerateNewId(), ["Role"] = (int)TenantRole.Owner },
+                     new() { ["ResourceGroupId"] = "not-an-object-id", ["Role"] = (int)TenantRole.Viewer },
+                 })
+        {
+            var invalidRole = bson.DeepClone().AsBsonDocument;
+            invalidRole["_id"] = new string('A', 64);
+            invalidRole["ResourceGroupRoles"] = new BsonArray { role };
+            validation = await Assert.ThrowsAsync<MongoWriteException>(() => raw.InsertOneAsync(invalidRole));
+            Assert.Equal(121, validation.WriteError.Code);
+        }
+
         var paddedHash = bson.DeepClone().AsBsonDocument;
         paddedHash["_id"] = new string('A', 64);
         paddedHash["TokenHash"] = new string('C', 64) + "\n";
@@ -495,6 +510,25 @@ public sealed class TenantInvitationTransactionTests(
         Assert.Equal(TenantInvitationIssuerKind.Member, migrated.IssuerKind);
     }
 
+    [Fact]
+    public async Task ResourceGroupRolesMigrationGivesExistingInvitationsNoGroupRoles()
+    {
+        await ApplyInvitationMigrationsAsync();
+        var tenant = await CreateTenant();
+        await Invite(tenant);
+        var raw = DbContext.Database.GetCollection<BsonDocument>("TenantInvitations");
+        await raw.UpdateManyAsync(
+            FilterDefinition<BsonDocument>.Empty,
+            Builders<BsonDocument>.Update.Unset("ResourceGroupRoles"),
+            new UpdateOptions { BypassDocumentValidation = true });
+
+        await new TenantInvitationResourceGroupRolesMigration().Up(DbContext.Database);
+
+        var migrated = await Invitations.Find(item => item.TenantId == tenant.Id).SingleAsync();
+        Assert.Equal(TenantRole.Viewer, migrated.Role);
+        Assert.Empty(migrated.ResourceGroupRoles);
+    }
+
     [Theory]
     [InlineData(TenantRole.Viewer, TenantRole.Member, false)]
     [InlineData(TenantRole.Admin, TenantRole.Owner, false)]
@@ -509,8 +543,8 @@ public sealed class TenantInvitationTransactionTests(
         tenant = tenant with { Members = tenant.Members.Add(target) };
         await DbContext.Tenants.ReplaceOneAsync(item => item.Id == tenant.Id, tenant);
         var actor = new TenantMemberActor("issuer");
-        var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRole>()(
-            new UpdateTenantMemberRole(tenant.Id, target.Id, TenantRole.Viewer, actor, TestAuditActors.User));
+        var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRoles>()(
+            new UpdateTenantMemberRoles(tenant.Id, target.Id, TenantRoleAssignment.TenantWide(TenantRole.Viewer), 1, actor, TestAuditActors.User));
         Assert.Equal(allowed, result.Value is TenantMember);
         if (!allowed)
             Assert.IsType<TenantMemberManagementForbidden>(result.Value);
@@ -530,7 +564,7 @@ public sealed class TenantInvitationTransactionTests(
             new CreateTenantInvitation(
                 tenant.Id.ToUpperInvariant(),
                 "new@example.test",
-                TenantRole.Viewer,
+                TenantRoleAssignment.TenantWide(TenantRole.Viewer),
                 new InvitationActor("issuer"),
                 TestAuditActors.User));
         Assert.IsType<InvitationDto>(created.Value);
@@ -549,7 +583,7 @@ public sealed class TenantInvitationTransactionTests(
             new CreateTenantInvitation(
                 tenant.Id,
                 "new@example.test",
-                TenantRole.Viewer,
+                TenantRoleAssignment.TenantWide(TenantRole.Viewer),
                 new InvitationActor("issuer"),
                 TestAuditActors.User));
         Assert.IsType<InvitationAlreadyPending>(duplicate.Value);
@@ -608,6 +642,7 @@ public sealed class TenantInvitationTransactionTests(
     {
         await new TenantInvitationIndexesMigration().Up(DbContext.Database);
         await new TenantInvitationIssuerKindMigration().Up(DbContext.Database);
+        await new TenantInvitationResourceGroupRolesMigration().Up(DbContext.Database);
     }
 
     private async Task<Tenant> CreateTenant(TenantRole role = TenantRole.Owner)
@@ -624,7 +659,7 @@ public sealed class TenantInvitationTransactionTests(
     private async Task<string> Invite(Tenant tenant, string email = "new@example.test")
     {
         var outcome = await Services.GetRequiredService<PersistTenantInvitation>()(
-            new CreateTenantInvitation(tenant.Id, email, TenantRole.Viewer, new InvitationActor("issuer"), TestAuditActors.User));
+            new CreateTenantInvitation(tenant.Id, email, TenantRoleAssignment.TenantWide(TenantRole.Viewer), new InvitationActor("issuer"), TestAuditActors.User));
         var invitation = Assert.IsType<InvitationDto>(outcome.Value);
         var stored = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
         var token = await DeliveryToken(stored);

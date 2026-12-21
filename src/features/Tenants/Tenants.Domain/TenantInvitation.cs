@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Pole.Encryption;
 using Pole.Features.Core.Multitenancy;
 
@@ -21,7 +22,8 @@ public sealed record TenantInvitation(
     string Id,
     string TenantId,
     string Email,
-    TenantRole Role,
+    TenantRole? Role,
+    ImmutableList<TenantMemberGroupRole> ResourceGroupRoles,
     string IssuerId,
     TenantInvitationIssuerKind IssuerKind,
     string TokenHash,
@@ -36,11 +38,13 @@ public sealed record TenantInvitation(
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
+    public TenantRoleAssignment Assignment() => new(Role, ResourceGroupRoles);
+
     public static TenantInvitation CreatePending(
         string id,
         string tenantId,
         string email,
-        TenantRole role,
+        TenantRoleAssignment roles,
         string issuerId,
         TenantInvitationIssuerKind issuerKind,
         string tokenHash,
@@ -50,7 +54,8 @@ public sealed record TenantInvitation(
         id,
         tenantId,
         email,
-        role,
+        roles.Role,
+        roles.ResourceGroupRoles,
         issuerId,
         issuerKind,
         tokenHash,

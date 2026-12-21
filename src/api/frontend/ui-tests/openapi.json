@@ -4585,6 +4585,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -12129,14 +12139,27 @@
         }
       },
       "CreateTenantInvitationBody": {
-        "required": ["email", "role"],
+        "required": ["email", "role", "resourceGroupRoles"],
         "type": "object",
         "properties": {
           "email": {
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMemberGroupRoleDto"
+            }
           }
         }
       },
@@ -14208,6 +14231,7 @@
           "tenantId",
           "email",
           "role",
+          "resourceGroupRoles",
           "revision",
           "expiresAtUtc",
           "status",
@@ -14225,7 +14249,20 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMemberGroupRoleDto"
+            }
           },
           "revision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -14254,7 +14291,7 @@
         }
       },
       "InvitationPreviewDto": {
-        "required": ["tenantName", "email", "role", "expiresAtUtc"],
+        "required": ["tenantName", "email", "role", "resourceGroupRoles", "expiresAtUtc"],
         "type": "object",
         "properties": {
           "tenantName": {
@@ -14264,11 +14301,36 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvitationPreviewGroupRoleDto"
+            }
           },
           "expiresAtUtc": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "InvitationPreviewGroupRoleDto": {
+        "required": ["resourceGroupName", "role"],
+        "type": "object",
+        "properties": {
+          "resourceGroupName": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TenantRole"
           }
         }
       },
@@ -18995,7 +19057,8 @@
           "email",
           "role",
           "resourceGroupRoles",
-          "isDefault"
+          "isDefault",
+          "revision"
         ],
         "type": "object",
         "properties": {
@@ -19029,6 +19092,11 @@
           },
           "isDefault": {
             "type": "boolean"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },
@@ -19170,7 +19238,7 @@
         }
       },
       "TenantRole": {
-        "enum": ["Viewer", "Member", "Admin", "Owner"]
+        "enum": ["Viewer", "Member", "Admin", "Owner", null]
       },
       "TimerConcurrencyPolicy": {
         "enum": ["Allow", "Forbid"]
@@ -19640,11 +19708,24 @@
         }
       },
       "UpdateTenantInvitationBody": {
-        "required": ["role", "expectedRevision"],
+        "required": ["role", "resourceGroupRoles", "expectedRevision"],
         "type": "object",
         "properties": {
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMemberGroupRoleDto"
+            }
           },
           "expectedRevision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -19654,11 +19735,29 @@
         }
       },
       "UpdateTenantMemberRequestBody": {
-        "required": ["role"],
+        "required": ["role", "resourceGroupRoles", "expectedRevision"],
         "type": "object",
         "properties": {
           "role": {
-            "$ref": "#/components/schemas/TenantRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TenantRole"
+              }
+            ]
+          },
+          "resourceGroupRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMemberGroupRoleDto"
+            }
+          },
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },

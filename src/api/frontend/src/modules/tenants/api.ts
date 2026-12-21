@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
-import type { TenantRole } from '../../api/types'
 import type {
+  AssignedRoles,
   InvitationAccepted,
   InvitationPreview,
   TenantInvitation,
@@ -11,6 +11,11 @@ import type {
   TenantOwnerRecovery,
 } from './types'
 
+/** The body names both fields explicitly: the API refuses a write that leaves one out. */
+const assignedRoles = ({ role, resourceGroupRoles }: AssignedRoles): AssignedRoles => ({
+  role,
+  resourceGroupRoles,
+})
 const tenantRoute = (baseUrl: string, tenantId: string) =>
   `${baseUrl}/api/v1/tenants/${encodeURIComponent(tenantId)}`
 export const fetchTenantMembers = (
@@ -37,32 +42,32 @@ export const inviteTenantMember = (
   baseUrl: string,
   tenantId: string,
   email: string,
-  role: TenantRole,
+  roles: AssignedRoles,
   token?: string,
   signal?: AbortSignal,
 ) =>
   sendJson<TenantInvitation>(`${tenantRoute(baseUrl, tenantId)}/invitations`, {
     method: 'POST',
     headers: buildHeaders(token),
-    body: JSON.stringify({ email, role }),
+    body: JSON.stringify({ email, ...assignedRoles(roles) }),
     signal,
   })
 export const changeTenantInvitation = (
   baseUrl: string,
   tenantId: string,
   invitationId: string,
-  action: 'resend' | 'revoke' | TenantRole,
+  action: 'resend' | 'revoke' | AssignedRoles,
   expectedRevision: number,
   token?: string,
   signal?: AbortSignal,
 ) => {
-  const roleUpdate = action !== 'resend' && action !== 'revoke'
+  const roles = typeof action === 'string' ? null : action
   return sendJson<TenantInvitation>(
-    `${tenantRoute(baseUrl, tenantId)}/invitations/${encodeURIComponent(invitationId)}${roleUpdate ? '' : `/${action}`}`,
+    `${tenantRoute(baseUrl, tenantId)}/invitations/${encodeURIComponent(invitationId)}${roles ? '' : `/${action as string}`}`,
     {
-      method: roleUpdate ? 'PUT' : 'POST',
+      method: roles ? 'PUT' : 'POST',
       headers: buildHeaders(token),
-      body: JSON.stringify(roleUpdate ? { role: action, expectedRevision } : { expectedRevision }),
+      body: JSON.stringify({ ...(roles && assignedRoles(roles)), expectedRevision }),
       signal,
     },
   )
@@ -71,7 +76,8 @@ export const updateTenantMember = (
   baseUrl: string,
   tenantId: string,
   memberId: string,
-  role: TenantRole,
+  roles: AssignedRoles,
+  expectedRevision: number,
   token?: string,
   signal?: AbortSignal,
 ) =>
@@ -80,7 +86,7 @@ export const updateTenantMember = (
     {
       method: 'PUT',
       headers: buildHeaders(token),
-      body: JSON.stringify({ role }),
+      body: JSON.stringify({ ...assignedRoles(roles), expectedRevision }),
       signal,
     },
   )

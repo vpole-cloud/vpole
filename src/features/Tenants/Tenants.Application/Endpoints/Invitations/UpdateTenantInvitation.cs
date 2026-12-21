@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Mediator;
@@ -16,9 +17,10 @@ using Pole.Mediator;
 namespace Pole.Features.Tenants.Application.Endpoints.Invitations;
 
 public sealed record UpdateTenantInvitationBody(
-    [property: JsonRequired] TenantRole Role,
+    [property: JsonRequired] TenantRole? Role,
+    [property: JsonRequired] IReadOnlyList<TenantMemberGroupRoleDto> ResourceGroupRoles,
     long ExpectedRevision
-);
+) : IAssignedRoles;
 
 public sealed record UpdateTenantInvitationRequest(
     [FromRoute] string TenantId,
@@ -27,7 +29,7 @@ public sealed record UpdateTenantInvitationRequest(
     CurrentUser User
 ) : IMediatorRequest<UpdateTenantInvitationOutcome>, ITenantMemberRoleOperation
 {
-    public TenantRole Role => Body.Role;
+    public TenantRole? Role => Body.Role;
 }
 
 public union UpdateTenantInvitationOutcome(
@@ -36,13 +38,14 @@ public union UpdateTenantInvitationOutcome(
     InvitationRevisionConflict,
     InvitationForbidden,
     InvitationUnavailable,
+    ResourceGroupsUnavailable,
     InvitationEncryptionUnavailable);
 
 public sealed class UpdateTenantInvitationValidator : AbstractValidator<UpdateTenantInvitationRequest>
 {
     public UpdateTenantInvitationValidator()
     {
-        RuleFor(request => request.Body.Role).IsInEnum();
+        RuleFor(request => request.Body).AssignedRoles();
         RuleFor(request => request.TenantId).RouteObjectId();
         RuleFor(request => request.InvitationId).InvitationId();
         RuleFor(request => request.Body.ExpectedRevision).GreaterThan(0);
@@ -64,7 +67,7 @@ public sealed class UpdateTenantInvitationHandler(
                 request.Body.ExpectedRevision,
                 new InvitationActor(request.User.UserId),
                 TenantAccessAudit.User(request.User)),
-            request.Role,
+            request.Body.ToAssignment(),
             cancellationToken);
         return result switch
         {
@@ -73,6 +76,7 @@ public sealed class UpdateTenantInvitationHandler(
             InvitationRevisionConflict error => error,
             InvitationForbidden error => error,
             InvitationUnavailable error => error,
+            ResourceGroupsUnavailable error => error,
             InvitationEncryptionUnavailable error => error,
         };
     }
@@ -96,6 +100,8 @@ public static class UpdateTenantInvitationEndpoint
                         InvitationRevisionConflict error => InvitationHttpProblems.RevisionConflict(error),
                         InvitationForbidden error => InvitationHttpProblems.Forbidden(error),
                         InvitationUnavailable error => InvitationHttpProblems.Unavailable(error),
+                        ResourceGroupsUnavailable error =>
+                            TenantMemberAuthorizationHttpProblemMappings.MapResourceGroupsUnavailable(error),
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })

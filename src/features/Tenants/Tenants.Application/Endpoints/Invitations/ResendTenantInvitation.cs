@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Mediator;
@@ -27,6 +28,7 @@ public union ResendTenantInvitationOutcome(
     InvitationRevisionConflict,
     InvitationForbidden,
     InvitationUnavailable,
+    ResourceGroupsUnavailable,
     InvitationEncryptionUnavailable);
 
 public sealed class ResendTenantInvitationValidator : AbstractValidator<ResendTenantInvitationRequest>
@@ -73,6 +75,8 @@ public static class ResendTenantInvitationEndpoint
                         InvitationRevisionConflict error => InvitationHttpProblems.RevisionConflict(error),
                         InvitationForbidden error => InvitationHttpProblems.Forbidden(error),
                         InvitationUnavailable error => InvitationHttpProblems.Unavailable(error),
+                        ResourceGroupsUnavailable error =>
+                            TenantMemberAuthorizationHttpProblemMappings.MapResourceGroupsUnavailable(error),
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })

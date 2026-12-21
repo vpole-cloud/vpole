@@ -163,7 +163,7 @@ public sealed class TenantInvitationHttpTests(
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         using var result = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenant.Id}/invitations",
-            new CreateTenantInvitationBody("invited@example.test", grant));
+            new CreateTenantInvitationBody("invited@example.test", grant, []));
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
     }
 
@@ -224,7 +224,7 @@ public sealed class TenantInvitationHttpTests(
         {
             var path = $"/api/v1/tenants/{tenant.Id}/invitations/{id}";
             using var response = operation == "update"
-                ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Member, 1))
+                ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Member, [], 1))
                 : await Client.PostAsJsonAsync(path + "/" + operation, new InvitationRevisionBody(1));
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
@@ -364,7 +364,14 @@ public sealed class TenantInvitationHttpTests(
         var path = $"/api/v1/tenants/{Data.TenantId}/members/{member.Id}";
         using var update = await Client.PutAsJsonAsync(
             path,
-            new { role = "Viewer", currentUserId = "spoofed", currentRoles = new[] { "spoofed" } });
+            new
+            {
+                role = "Viewer",
+                resourceGroupRoles = Array.Empty<object>(),
+                expectedRevision = 1,
+                currentUserId = "spoofed",
+                currentRoles = new[] { "spoofed" },
+            });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         using var delete = await Client.DeleteAsync(path + "?CurrentUserId=spoofed&CurrentRoles=spoofed");
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
@@ -378,7 +385,7 @@ public sealed class TenantInvitationHttpTests(
     {
         using var created = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
-            new CreateTenantInvitationBody("owner-invited@example.test", TenantRole.Owner));
+            new CreateTenantInvitationBody("owner-invited@example.test", TenantRole.Owner, []));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitation = (await created.Content.ReadFromJsonAsync<InvitationDto>())!;
         var tenant = await Fixture.DbContext.Tenants.Find(item => item.Id == Data.TenantId).SingleAsync();
@@ -391,7 +398,7 @@ public sealed class TenantInvitationHttpTests(
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         var path = $"/api/v1/tenants/{tenant.Id}/invitations/{invitation.Id}";
         using var response = operation == "update"
-            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Member, 1))
+            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Member, [], 1))
             : await Client.PostAsJsonAsync(path + "/" + operation, new InvitationRevisionBody(1));
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -419,7 +426,7 @@ public sealed class TenantInvitationHttpTests(
         Assert.True(current.Revision > original.Revision);
         var before = await Fixture.DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
         using var response = operation == "update"
-            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Admin, original.Revision))
+            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Admin, [], original.Revision))
             : await Client.PostAsJsonAsync(path + "/" + operation, new InvitationRevisionBody(original.Revision));
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("tenants.invitation.revision-conflict", await response.Content.ReadAsStringAsync());
@@ -444,7 +451,7 @@ public sealed class TenantInvitationHttpTests(
             .SingleAsync();
         var path = $"/api/v1/tenants/{Data.TenantId}/invitations/{invitation.Id}";
         using var response = operation == "update"
-            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Member, revision))
+            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Member, [], revision))
             : await Client.PostAsJsonAsync(path + "/" + operation, new InvitationRevisionBody(revision));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -481,7 +488,7 @@ public sealed class TenantInvitationHttpTests(
         };
         var path = $"/api/v1/tenants/{Data.TenantId}/invitations/{original.Id}";
         using var response = operation == "update"
-            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Admin, original.Revision))
+            ? await Client.PutAsJsonAsync(path, new UpdateTenantInvitationBody(TenantRole.Admin, [], original.Revision))
             : await Client.PostAsJsonAsync(path + "/resend", new InvitationRevisionBody(original.Revision));
         Assert.True(triggered);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
@@ -518,7 +525,7 @@ public sealed class TenantInvitationHttpTests(
         using var list = await Client.GetAsync(path);
         using var update = await Client.PutAsJsonAsync(
             $"{path}/{target.Id}",
-            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+            new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
         using var delete = await Client.DeleteAsync($"{path}/{target.Id}");
 
         foreach (var response in new[] { list, update, delete })
@@ -556,10 +563,10 @@ public sealed class TenantInvitationHttpTests(
         using var list = await Client.GetAsync(path);
         using var member = await Client.PutAsJsonAsync(
             $"{path}/{target.Id}",
-            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+            new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
         using var demoteOwner = await Client.PutAsJsonAsync(
             $"{path}/{owner.Id}",
-            new UpdateTenantMemberRequestBody(TenantRole.Admin));
+            new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
 
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         Assert.Equal(manageMembers ? HttpStatusCode.OK : HttpStatusCode.Forbidden, member.StatusCode);
@@ -570,7 +577,7 @@ public sealed class TenantInvitationHttpTests(
     {
         using var result = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
-            new CreateTenantInvitationBody("invited@example.test", TenantRole.Member));
+            new CreateTenantInvitationBody("invited@example.test", TenantRole.Member, []));
         Assert.Equal(HttpStatusCode.Created, result.StatusCode);
         Assert.DoesNotContain("TokenHash", await result.Content.ReadAsStringAsync());
         var invitation = await Fixture.Database

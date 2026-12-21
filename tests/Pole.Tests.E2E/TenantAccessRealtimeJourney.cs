@@ -288,7 +288,12 @@ public sealed class TenantAccessRealtimeJourney(
                         $"/api/v1/tenants/{tenantId}/members/{memberId}",
                         fixture.Alpha,
                         null,
-                        new { role = TenantRole.Viewer.ToString() },
+                        new
+                        {
+                            role = TenantRole.Viewer.ToString(),
+                            resourceGroupRoles = Array.Empty<object>(),
+                            expectedRevision = 1,
+                        },
                         ct);
                     await WaitUntilAsync(
                         () => journal.OwnHints > previousHints,

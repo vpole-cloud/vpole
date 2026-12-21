@@ -121,13 +121,16 @@ Tenant access is recorded with `Administrators` visibility:
 | Namespace                   | Actions                                               | Values stored                   |
 | --------------------------- | ----------------------------------------------------- | ------------------------------- |
 | `pole/tenant-member`        | `role-changed`, `removed`                             | `role`, `resourceGroupRoles`    |
-| `pole/tenant-invitation`    | `created`, `updated`, `resent`, `revoked`, `accepted` | `role`                          |
+| `pole/tenant-invitation`    | `created`, `updated`, `resent`, `revoked`, `accepted` | `role`, `resourceGroupRoles`    |
 | `pole/private-access-grant` | `created`, `revoked`                                  | `user`, `endpoint`, `expiresAt` |
 
 Members and invitations belong to the tenant, not a group, and are named by email. Updating an
-invitation without changing its role only issues a new link, so it is recorded as `resent`. The
+invitation without changing its roles only issues a new link, so it is recorded as `resent`. The
 accepting user is the actor of `accepted`, whose record also names the member and, when the
-acceptance adds them, their role; an existing member keeps their role and no role is stored. Invitation
+acceptance adds them, their roles; an existing member keeps their roles and none is stored. Deleting a
+resource group records `updated` for a pending invitation that loses a role and `revoked` for one left
+without any, with the actor `pole/resource-group-deletion`. `resourceGroupRoles` stores only the group
+roles that ended or were granted, by group ID; a list of more than 14 ends with the number of the rest. Invitation
 tokens and their hashes are never stored. Unchanged roles, the last-Owner refusal, stale revisions,
 repeated acceptance and the realtime session, invitation preview and onboarding endpoints record
 nothing. A grant record names the target resource (by its ID once no longer registered) and then
@@ -348,8 +351,8 @@ What is recorded:
   records nothing.
 - `pole/tenant.owner-recovered`, in both logs, when a platform administrator restores an Owner: it
   names the tenant and the promoted member or the Owner invitation, with the previous role (none
-  for a new invitation) and the stated `reason`; replacing a pending invitation adds an
-  `invitation` change from `Pending` to `Replaced`. A recovery for a member who already is an
+  for a new invitation) and the stated `reason`; replacing a pending invitation adds the group roles
+  it offered and an `invitation` change from `Pending` to `Replaced`. A recovery for a member who already is an
   Owner is recorded in the platform log only, with the reason and no role change. An existing
   member who accepts a recovery invitation has the role change in `pole/tenant-invitation.accepted`.
 - `pole/tenant-quota.updated`, in both logs, with the old and new value of each changed limit

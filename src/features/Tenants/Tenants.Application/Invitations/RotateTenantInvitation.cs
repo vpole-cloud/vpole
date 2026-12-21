@@ -31,7 +31,7 @@ public sealed class RotateTenantInvitation(
     public async Task<RotatedTenantInvitation> InvokeAsync(
         IClientSessionHandle session,
         TenantInvitation invitation,
-        TenantRole role,
+        TenantRoleAssignment roles,
         InvitationIssuer issuer,
         CancellationToken ct)
     {
@@ -50,7 +50,8 @@ public sealed class RotateTenantInvitation(
             return new InvitationEncryptionUnavailable();
         var updated = invitation with
         {
-            Role = role, IssuerId = issuer.Subject, IssuerKind = issuer.Kind,
+            Role = roles.Role, ResourceGroupRoles = roles.ResourceGroupRoles,
+            IssuerId = issuer.Subject, IssuerKind = issuer.Kind,
             TokenHash = InvitationIdentity.Hash(token),
             DeliveryToken = encrypted, Revision = revision,
             ExpiresAtUtc = timeProvider.GetUtcNow().UtcDateTime + TenantInvitation.Lifetime,

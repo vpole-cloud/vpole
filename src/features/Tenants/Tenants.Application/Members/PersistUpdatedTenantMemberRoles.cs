@@ -5,40 +5,45 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Mongo;
 using Pole.Features.Tenants.Domain;
 
 namespace Pole.Features.Tenants.Application.Members;
 
-public sealed record UpdateTenantMemberRole(
+public sealed record UpdateTenantMemberRoles(
     string TenantId,
     string MemberId,
-    TenantRole Role,
+    TenantRoleAssignment Roles,
+    long ExpectedRevision,
     TenantMemberActor Actor,
     AuditActor AuditActor
 );
 
-public union PersistUpdatedTenantMemberRoleOutcome(
+public union PersistUpdatedTenantMemberRolesOutcome(
     TenantMember,
     TenantNotFound,
     TenantMemberNotFound,
     TenantLastOwner,
-    TenantMemberManagementForbidden);
+    TenantMemberManagementForbidden,
+    TenantMemberRevisionConflict,
+    ResourceGroupsUnavailable);
 
-public delegate Task<PersistUpdatedTenantMemberRoleOutcome> PersistUpdatedTenantMemberRole(
-    UpdateTenantMemberRole request,
+public delegate Task<PersistUpdatedTenantMemberRolesOutcome> PersistUpdatedTenantMemberRoles(
+    UpdateTenantMemberRoles request,
     CancellationToken cancellationToken = default);
 
-internal sealed class MongoPersistUpdatedTenantMemberRole(
+internal sealed class MongoPersistUpdatedTenantMemberRoles(
     IMongoCollection<Tenant> _tenants,
+    AdmitResourceGroups admitResourceGroups,
     StoreOutboxWrites storeOutboxWrites,
     AppendTenantAuditRecord appendAuditRecord,
-    RunMongoOutcomeTransaction<PersistUpdatedTenantMemberRoleOutcome> runTransaction
+    RunMongoOutcomeTransaction<PersistUpdatedTenantMemberRolesOutcome> runTransaction
 )
 {
-    public Task<PersistUpdatedTenantMemberRoleOutcome> InvokeAsync(
-        UpdateTenantMemberRole request,
+    public Task<PersistUpdatedTenantMemberRolesOutcome> InvokeAsync(
+        UpdateTenantMemberRoles request,
         CancellationToken cancellationToken = default) => runTransaction(
         async (transaction, ct) =>
         {
@@ -51,23 +56,36 @@ internal sealed class MongoPersistUpdatedTenantMemberRole(
             if (existingMember is null)
                 return transaction.Abort(new TenantMemberNotFound(request.TenantId, request.MemberId));
 
-            if (!request.Actor.CanManage(tenant, existingMember, request.Role))
+            if (!request.Actor.CanManage(tenant, existingMember, request.Roles.Role))
                 return transaction.Abort(new TenantMemberManagementForbidden());
 
-            if (existingMember.Role == request.Role)
+            if (existingMember.Revision != request.ExpectedRevision)
+                return transaction.Abort(new TenantMemberRevisionConflict(request.TenantId, request.MemberId));
+
+            if (existingMember.Assignment().IsSameAs(request.Roles))
                 return transaction.Abort(existingMember);
 
-            var removesOwner = request.Role != TenantRole.Owner;
+            var removesOwner = request.Roles.Role != TenantRole.Owner;
             if (existingMember.Role == TenantRole.Owner && removesOwner &&
                 tenant.Members.Count(member => member.Role == TenantRole.Owner) == 1)
                 return transaction.Abort(new TenantLastOwner(request.TenantId, request.MemberId));
+
+            // A role kept in a group that is being deleted ends with the group, so only new grants are admitted.
+            var granted = request.Roles.ResourceGroupRoles.Except(existingMember.ResourceGroupRoles)
+                .Select(role => role.ResourceGroupId)
+                .ToArray();
+            if (await admitResourceGroups(
+                    new AdmitResourceGroupsRequest(tenant.Id, granted),
+                    transaction.Session,
+                    ct) is ResourceGroupsUnavailable unavailable)
+                return transaction.Abort(unavailable);
 
             var updatedTenant = await _tenants.FindOneAndUpdateAsync(
                 transaction.Session,
                 removesOwner
                     ? TenantFilters.ByIdWithMemberAndOwnerCanBeRemoved(request.TenantId, request.MemberId)
                     : TenantFilters.ByIdWithMember(request.TenantId, request.MemberId),
-                TenantUpdates.SetMemberRole(request.Role),
+                TenantUpdates.SetMemberRoles(request.Roles),
                 new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
                 ct);
             var updatedMember = updatedTenant?.Members.FirstOrDefault(member => member.Id == request.MemberId);
@@ -90,7 +108,7 @@ internal sealed class MongoPersistUpdatedTenantMemberRole(
                 request.TenantId,
                 request.MemberId,
                 ct);
-            PersistUpdatedTenantMemberRoleOutcome outcome = failure switch
+            PersistUpdatedTenantMemberRolesOutcome outcome = failure switch
             {
                 TenantNotFound error => error,
                 TenantMemberNotFound error => error,

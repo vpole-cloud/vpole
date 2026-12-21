@@ -77,7 +77,7 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 var updatedTenant = await tenants.FindOneAndUpdateAsync(
                     context.Session,
                     TenantFilters.ByIdWithMember(tenant.Id, member.Id),
-                    TenantUpdates.SetMemberRole(TenantRole.Owner),
+                    TenantUpdates.SetMemberRoles(member.Assignment() with { Role = TenantRole.Owner }),
                     new FindOneAndUpdateOptions<Tenant> { ReturnDocument = ReturnDocument.After },
                     ct);
                 // The transaction read this member, so a write conflict, not a missing match, is the only race.
@@ -92,7 +92,11 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 await AppendAuditAsync(
                     request,
                     tenant,
-                    new TenantAudit.OwnerRecovery(TenantAccessAudit.Subject(promoted), member.Role, false),
+                    new TenantAudit.OwnerRecovery(
+                        TenantAccessAudit.Subject(promoted),
+                        member.Assignment(),
+                        promoted.Assignment(),
+                        false),
                     context.Session,
                     ct);
                 return context.Commit(TenantOwnerRecoveryDto.Promoted(tenant.Id, email, promoted));
@@ -103,7 +107,7 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                 context.Session,
                 tenant,
                 email,
-                TenantRole.Owner,
+                TenantRoleAssignment.TenantWide(TenantRole.Owner),
                 new InvitationIssuer(request.AdministratorId, TenantInvitationIssuerKind.PlatformRecovery),
                 ct);
             return issued switch
@@ -123,7 +127,8 @@ internal sealed class MongoPersistTenantOwnerRecovery(
                     tenant,
                     new TenantAudit.OwnerRecovery(
                         TenantAccessAudit.Subject(invitation),
-                        previous?.Role,
+                        previous?.Assignment(),
+                        invitation.Assignment(),
                         previous is not null),
                     context.Session,
                     ct);

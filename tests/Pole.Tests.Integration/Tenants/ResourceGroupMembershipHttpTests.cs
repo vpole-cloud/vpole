@@ -74,11 +74,11 @@ public sealed class ResourceGroupMembershipHttpTests(
         foreach (var (method, route, body) in new (HttpMethod, string, object?)[]
                  {
                      (HttpMethod.Get, members, null),
-                     (HttpMethod.Put, own, new { role = "Owner" }),
+                     (HttpMethod.Put, own, new { role = "Owner", resourceGroupRoles = Array.Empty<object>(), expectedRevision = 1 }),
                      (HttpMethod.Delete, own, null),
                      (HttpMethod.Get, $"/api/v1/tenants/{Data.TenantId}/invitations", null),
                      (HttpMethod.Post, $"/api/v1/tenants/{Data.TenantId}/invitations",
-                         new { email = "new@example.test", role = "Admin" }),
+                         new { email = "new@example.test", role = "Admin", resourceGroupRoles = Array.Empty<object>() }),
                      (HttpMethod.Delete, $"/api/v1/resource-groups/{assigned.Id}", null),
                  })
         {

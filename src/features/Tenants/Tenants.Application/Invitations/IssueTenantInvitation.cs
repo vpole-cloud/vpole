@@ -52,14 +52,14 @@ internal sealed class IssueTenantInvitation(
         IClientSessionHandle session,
         Tenant tenant,
         string normalizedEmail,
-        TenantRole role,
+        TenantRoleAssignment roles,
         InvitationIssuer issuer,
         CancellationToken ct)
     {
         var existing = await FindSlotAsync(session, tenant, normalizedEmail, ct);
         if (IsLive(existing))
             return new InvitationAlreadyPending();
-        return await CreateAsync(session, tenant, normalizedEmail, role, issuer, existing, ct) switch
+        return await CreateAsync(session, tenant, normalizedEmail, roles, issuer, existing, ct) switch
         {
             TenantInvitation invitation => invitation,
             InvitationEncryptionUnavailable unavailable => unavailable,
@@ -68,20 +68,20 @@ internal sealed class IssueTenantInvitation(
 
     /// <summary>
     ///     Issues an invitation, rotating one that is still pending for the recipient: its earlier links stop
-    ///     working and it takes the given role, issuer and a full lifetime.
+    ///     working and it takes the given roles, issuer and a full lifetime.
     /// </summary>
     public async Task<ReissuedTenantInvitation> ReissueAsync(
         IClientSessionHandle session,
         Tenant tenant,
         string normalizedEmail,
-        TenantRole role,
+        TenantRoleAssignment roles,
         InvitationIssuer issuer,
         CancellationToken ct)
     {
         var existing = await FindSlotAsync(session, tenant, normalizedEmail, ct);
         if (IsLive(existing))
         {
-            return await rotate.InvokeAsync(session, existing, role, issuer, ct) switch
+            return await rotate.InvokeAsync(session, existing, roles, issuer, ct) switch
             {
                 TenantInvitation current => new ReplacedTenantInvitation(existing, current),
                 InvitationRevisionConflict conflict => conflict,
@@ -89,7 +89,7 @@ internal sealed class IssueTenantInvitation(
             };
         }
 
-        return await CreateAsync(session, tenant, normalizedEmail, role, issuer, existing, ct) switch
+        return await CreateAsync(session, tenant, normalizedEmail, roles, issuer, existing, ct) switch
         {
             TenantInvitation invitation => invitation,
             InvitationEncryptionUnavailable unavailable => unavailable,
@@ -111,7 +111,7 @@ internal sealed class IssueTenantInvitation(
         IClientSessionHandle session,
         Tenant tenant,
         string normalizedEmail,
-        TenantRole role,
+        TenantRoleAssignment roles,
         InvitationIssuer issuer,
         TenantInvitation? existing,
         CancellationToken ct)
@@ -130,7 +130,7 @@ internal sealed class IssueTenantInvitation(
             id,
             tenant.Id,
             normalizedEmail,
-            role,
+            roles,
             issuer.Subject,
             issuer.Kind,
             InvitationIdentity.Hash(token),

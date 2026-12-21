@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Tenants.Domain;
@@ -24,19 +25,24 @@ public sealed record UpdateTenantMemberRequest(
     CurrentUser User
 ) : IMediatorRequest<UpdateTenantMemberOutcome>, ITenantMemberRoleOperation, ITenantMemberTargetOperation
 {
-    public TenantRole Role => Body.Role;
+    public TenantRole? Role => Body.Role;
 }
 
+/// <summary>Replaces every role of the member.</summary>
 public sealed record UpdateTenantMemberRequestBody(
-    [property: JsonRequired] TenantRole Role
-);
+    [property: JsonRequired] TenantRole? Role,
+    [property: JsonRequired] IReadOnlyList<TenantMemberGroupRoleDto> ResourceGroupRoles,
+    long ExpectedRevision
+) : IAssignedRoles;
 
 public union UpdateTenantMemberOutcome(
     TenantMemberDto,
     TenantNotFound,
     TenantMemberNotFound,
     TenantLastOwner,
-    TenantMemberManagementForbidden);
+    TenantMemberManagementForbidden,
+    TenantMemberRevisionConflict,
+    ResourceGroupsUnavailable);
 
 public sealed class UpdateTenantMemberValidator : AbstractValidator<UpdateTenantMemberRequest>
 {
@@ -44,23 +50,25 @@ public sealed class UpdateTenantMemberValidator : AbstractValidator<UpdateTenant
     {
         RuleFor(request => request.TenantId).RouteObjectId();
         RuleFor(request => request.MemberId).RouteObjectId();
-        RuleFor(request => request.Body.Role).IsInEnum();
+        RuleFor(request => request.Body).AssignedRoles();
+        RuleFor(request => request.Body.ExpectedRevision).GreaterThan(0);
     }
 }
 
 public sealed class UpdateTenantMemberHandler(
-    PersistUpdatedTenantMemberRole persistUpdatedTenantMemberRole
+    PersistUpdatedTenantMemberRoles persistUpdatedTenantMemberRoles
 ) : IMediatorOutcomeHandler<UpdateTenantMemberRequest, UpdateTenantMemberOutcome>
 {
     public async Task<UpdateTenantMemberOutcome> HandleAsync(
         UpdateTenantMemberRequest request,
         CancellationToken cancellationToken = default)
     {
-        var persisted = await persistUpdatedTenantMemberRole(
-            new UpdateTenantMemberRole(
+        var persisted = await persistUpdatedTenantMemberRoles(
+            new UpdateTenantMemberRoles(
                 request.TenantId,
                 request.MemberId,
-                request.Body.Role,
+                request.Body.ToAssignment(),
+                request.Body.ExpectedRevision,
                 new TenantMemberActor(request.User.UserId),
                 TenantAccessAudit.User(request.User)),
             cancellationToken);
@@ -71,6 +79,8 @@ public sealed class UpdateTenantMemberHandler(
             TenantMemberNotFound error => error,
             TenantLastOwner error => error,
             TenantMemberManagementForbidden error => error,
+            TenantMemberRevisionConflict error => error,
+            ResourceGroupsUnavailable error => error,
         };
     }
 }
@@ -93,11 +103,14 @@ public static class UpdateTenantMemberEndpoint
                         TenantMemberNotFound error => MapMemberNotFound(error),
                         TenantLastOwner error => MapLastOwner(error),
                         TenantMemberManagementForbidden error => MapMemberManagementForbidden(error),
+                        TenantMemberRevisionConflict error => MapMemberRevisionConflict(error),
+                        ResourceGroupsUnavailable error => MapResourceGroupsUnavailable(error),
                     });
                 })
             .WithName("UpdateTenantMember")
             .WithAuditActions(TenantAccessAudit.MemberRoleChanged)
             .Produces<TenantMemberDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
         return app;

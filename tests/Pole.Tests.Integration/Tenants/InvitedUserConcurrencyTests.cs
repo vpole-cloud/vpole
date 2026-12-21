@@ -31,7 +31,7 @@ public sealed class InvitedUserConcurrencyTests(
     {
         using var created = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
-            new CreateTenantInvitationBody("racing@example.test", TenantRole.Member));
+            new CreateTenantInvitationBody("racing@example.test", TenantRole.Member, []));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitations = Fixture.Database.GetCollection<TenantInvitation>("TenantInvitations");
         var invitation = await invitations.Find(item => item.TenantId == Data.TenantId).SingleAsync();

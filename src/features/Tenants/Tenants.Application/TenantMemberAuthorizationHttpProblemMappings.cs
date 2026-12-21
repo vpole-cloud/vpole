@@ -3,6 +3,7 @@
 
 using System.Net;
 using Pole.ASP.Helpers;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Tenants.Application.Members;
 
 namespace Pole.Features.Tenants.Application;
@@ -73,6 +74,27 @@ public static class TenantMemberAuthorizationHttpProblemMappings
         HttpStatusCode.Forbidden,
         "Tenant member management forbidden",
         "tenants.member.management-forbidden");
+
+    public static HttpProblem MapMemberRevisionConflict(TenantMemberRevisionConflict conflict) => Problem(
+        HttpStatusCode.Conflict,
+        "Tenant member changed",
+        "tenants.member.revision-conflict",
+        "This membership changed. Refresh and review it before continuing.",
+        new Dictionary<string, object>
+        {
+            ["tenantId"] = conflict.TenantId,
+            ["memberId"] = conflict.MemberId,
+        });
+
+    public static HttpProblem MapResourceGroupsUnavailable(ResourceGroupsUnavailable unavailable) => Problem(
+        HttpStatusCode.BadRequest,
+        "Resource groups unavailable",
+        "tenants.resource-groups.unavailable",
+        "A role can be assigned only in an active resource group of this tenant.",
+        new Dictionary<string, object>
+        {
+            ["resourceGroupIds"] = unavailable.ResourceGroupIds,
+        });
 
     public static HttpProblem MapLastOwner(TenantLastOwner conflict) => Problem(
         HttpStatusCode.Conflict,

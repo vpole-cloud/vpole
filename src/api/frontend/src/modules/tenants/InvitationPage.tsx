@@ -134,8 +134,18 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
       ) : (
         <>
           <p>
-            You are invited to <strong>{preview.tenantName}</strong> as {preview.role}.
+            You are invited to <strong>{preview.tenantName}</strong>
+            {preview.role ? ` as ${preview.role}` : ' with access to selected resource groups'}.
           </p>
+          {preview.resourceGroupRoles.length > 0 && (
+            <ul aria-label="Resource group roles">
+              {preview.resourceGroupRoles.map(({ resourceGroupName, role }) => (
+                <li key={resourceGroupName}>
+                  {resourceGroupName}: {role}
+                </li>
+              ))}
+            </ul>
+          )}
           <p>Invited email: {preview.email}</p>
           <p>Expires: {new Date(preview.expiresAtUtc).toLocaleString()}</p>
           {message && <Notice>{message}</Notice>}

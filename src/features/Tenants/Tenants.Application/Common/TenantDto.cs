@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Domain;
 
@@ -13,8 +14,11 @@ public sealed record TenantDto(
     bool IsDefault
 );
 
+/// <summary>Both fields are required in a request: an omitted role would otherwise be read as Viewer.</summary>
 public sealed record TenantMemberGroupRoleDto(
+    [property: JsonRequired]
     string ResourceGroupId,
+    [property: JsonRequired]
     TenantRole Role
 );
 
@@ -26,7 +30,8 @@ public sealed record TenantMemberDto(
     string Email,
     TenantRole? Role,
     IReadOnlyList<TenantMemberGroupRoleDto> ResourceGroupRoles,
-    bool IsDefault
+    bool IsDefault,
+    long Revision
 );
 
 public static class TenantDtoExtensions
@@ -42,6 +47,10 @@ public static class TenantDtoExtensions
         member.UserId,
         member.Email,
         member.Role,
-        member.ResourceGroupRoles.Select(item => new TenantMemberGroupRoleDto(item.ResourceGroupId, item.Role)).ToArray(),
-        member.IsDefault);
+        member.ResourceGroupRoles.ToDtos(),
+        member.IsDefault,
+        member.Revision);
+
+    public static TenantMemberGroupRoleDto[] ToDtos(this IEnumerable<TenantMemberGroupRole> roles) =>
+        roles.Select(item => new TenantMemberGroupRoleDto(item.ResourceGroupId, item.Role)).ToArray();
 }

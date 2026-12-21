@@ -57,6 +57,7 @@ it.each(['server', 'network'])(
         tenantName: 'Recovered tenant',
         email: 'invited@example.test',
         role: 'Viewer',
+        resourceGroupRoles: [],
         expiresAtUtc: '2030-01-01',
       })
     })
@@ -85,6 +86,7 @@ const preview = (name: string) => ({
   tenantName: name,
   email: 'invited@example.test',
   role: 'Viewer',
+  resourceGroupRoles: [],
   expiresAtUtc: '2030-01-01',
 })
 async function openNewInvitation() {
@@ -185,4 +187,23 @@ it('retains new setup state when obsolete onboarding completes despite ignored a
   await act(async () => old.resolve(await jsonResponse({ setupEmailSent: false })))
   expect(container.textContent).toContain('Check your email to finish account setup')
   expect(container.textContent).not.toContain('Your account is ready.')
+})
+it('names every group that the invitation opens', async () => {
+  requests.fetch.mockImplementation(() =>
+    jsonResponse({
+      ...preview('Group tenant'),
+      role: null,
+      resourceGroupRoles: [
+        { resourceGroupName: 'alpha', role: 'Member' },
+        { resourceGroupName: 'beta', role: 'Viewer' },
+      ],
+    }),
+  )
+  await act(async () => root.render(<InvitationPage />))
+  expect(container.textContent).toContain('Group tenant with access to selected resource groups.')
+  expect(
+    [...container.querySelectorAll('[aria-label="Resource group roles"] li')].map(
+      (item) => item.textContent,
+    ),
+  ).toEqual(['alpha: Member', 'beta: Viewer'])
 })

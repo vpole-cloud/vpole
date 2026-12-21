@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pole.Encryption;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Tenants.Application.Common;
 using Pole.Features.Tenants.Application.Endpoints;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
 using Pole.Features.Tenants.Application.Invitations;
@@ -38,7 +39,11 @@ public sealed class TenantOwnerRecoveryTests(
     [Fact]
     public async Task A_current_member_is_promoted_and_recorded_in_both_logs_with_the_reason()
     {
-        var member = await AddMemberAsync("recover-" + TestScope.UniqueSuffix + "@example.test", TenantRole.Member);
+        var group = new TenantMemberGroupRole(ObjectId.GenerateNewId().ToString(), TenantRole.Admin);
+        var member = await AddMemberAsync(
+            "recover-" + TestScope.UniqueSuffix + "@example.test",
+            TenantRole.Member,
+            group);
         ActAsPlatformAdministrator();
 
         using var response = await Client.PostAsJsonAsync(
@@ -51,7 +56,7 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(member.Id, recovery.MemberId);
         Assert.Null(recovery.InvitationId);
         var tenant = await LoadTenantAsync();
-        Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.Id == member.Id).Role);
+        AssertPromoted(tenant, member);
         Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.UserId == Data.UserId).Role);
         Assert.Equal(2, tenant.Members.Count);
         Assert.DoesNotContain(tenant.Members, item => item.UserId == AdministratorId);
@@ -157,7 +162,8 @@ public sealed class TenantOwnerRecoveryTests(
     public async Task A_pending_member_invitation_is_replaced_so_only_the_new_owner_link_works()
     {
         var email = "pending-" + TestScope.UniqueSuffix + "@example.test";
-        var previous = await InviteAsOwnerAsync(email, TenantRole.Member);
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("replaced-group"));
+        var previous = await InviteAsOwnerAsync(email, null, new TenantMemberGroupRoleDto(group.Id, TenantRole.Admin));
         var previousToken = await DeliveryTokenAsync(previous);
         ActAsPlatformAdministrator();
 
@@ -194,7 +200,10 @@ public sealed class TenantOwnerRecoveryTests(
         var tenantRecord = Assert.Single(await TenantRecordsAsync(current.Id));
         Assert.Equal(
             [
-                new AuditChangeRecord("role", new AuditChangeValuesRecord("Member", "Owner")),
+                new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Owner")),
+                new AuditChangeRecord(
+                    "resourceGroupRoles",
+                    new AuditChangeValuesRecord($"{group.Id}: Admin", null)),
                 new AuditChangeRecord("reason", new AuditChangeValuesRecord(null, Reason)),
                 new AuditChangeRecord("invitation", new AuditChangeValuesRecord("Pending", "Replaced")),
             ],
@@ -281,7 +290,11 @@ public sealed class TenantOwnerRecoveryTests(
     [Fact]
     public async Task A_member_under_an_older_email_becomes_owner_by_accepting_a_recovery_invitation()
     {
-        var member = await AddMemberAsync("stale-" + TestScope.UniqueSuffix + "@example.test", TenantRole.Member);
+        var group = new TenantMemberGroupRole(ObjectId.GenerateNewId().ToString(), TenantRole.Admin);
+        var member = await AddMemberAsync(
+            "stale-" + TestScope.UniqueSuffix + "@example.test",
+            TenantRole.Member,
+            group);
         var current = "current-" + TestScope.UniqueSuffix + "@example.test";
         ActAsPlatformAdministrator();
         using var recovered = await Client.PostAsJsonAsync(Path, new RecoverTenantOwnerBody(current, Reason));
@@ -293,7 +306,7 @@ public sealed class TenantOwnerRecoveryTests(
 
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         var tenant = await LoadTenantAsync();
-        Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.Id == member.Id).Role);
+        AssertPromoted(tenant, member);
         Assert.Single(tenant.Members, item => item.UserId == member.UserId);
         Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.UserId == Data.UserId).Role);
         Assert.Equal(
@@ -493,21 +506,40 @@ public sealed class TenantOwnerRecoveryTests(
         Client.DefaultRequestHeaders.Add(TestAuthenticationHandler.EmailHeader, email);
     }
 
-    private async Task<TenantMember> AddMemberAsync(string email, TenantRole role)
+    /// <summary>Recovery adds the Owner role; the roles in single groups stay.</summary>
+    private static void AssertPromoted(Tenant tenant, TenantMember before)
     {
-        var member = TenantFactory.CreateMember(Data.TenantId, "member-" + TestScope.UniqueSuffix, email, role);
+        Assert.NotEmpty(before.ResourceGroupRoles);
+        var promoted = tenant.Members.Single(item => item.Id == before.Id);
+        Assert.Equal((TenantRole.Owner, before.Revision + 1), (promoted.Role, promoted.Revision));
+        Assert.Equal(before.ResourceGroupRoles, promoted.ResourceGroupRoles);
+    }
+
+    private async Task<TenantMember> AddMemberAsync(
+        string email,
+        TenantRole role,
+        params TenantMemberGroupRole[] groupRoles)
+    {
+        var member = TenantFactory.CreateMember(
+            Data.TenantId,
+            "member-" + TestScope.UniqueSuffix,
+            email,
+            TenantRoleAssignment.Create(role, groupRoles));
         await Fixture.DbContext.Tenants.UpdateOneAsync(
             item => item.Id == Data.TenantId,
             Builders<Tenant>.Update.Push(item => item.Members, member));
         return member;
     }
 
-    private async Task<TenantInvitation> InviteAsOwnerAsync(string email, TenantRole role)
+    private async Task<TenantInvitation> InviteAsOwnerAsync(
+        string email,
+        TenantRole? role,
+        params TenantMemberGroupRoleDto[] groupRoles)
     {
         ActAs(Data.UserId, Data.UserEmail);
         using var created = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
-            new CreateTenantInvitationBody(email, role));
+            new CreateTenantInvitationBody(email, role, groupRoles));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         return await Invitations.Find(item => item.TenantId == Data.TenantId && item.Email == email).SingleAsync();
     }

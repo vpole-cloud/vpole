@@ -10,6 +10,7 @@ using Pole.Encryption;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Tenants.Application.Endpoints.Invitations;
+using Pole.Features.Tenants.Application.Endpoints.Members;
 using Pole.Features.Tenants.Application.Invitations;
 using Pole.Features.Tenants.Domain;
 using Pole.Features.Users.Contracts;
@@ -44,7 +45,7 @@ public sealed class TenantAccessAuditTests(
         var path = $"/api/v1/tenants/{Data.TenantId}/invitations";
         using var created = await Client.PostAsJsonAsync(
             path,
-            new CreateTenantInvitationBody(InvitedEmail, TenantRole.Member));
+            new CreateTenantInvitationBody(InvitedEmail, TenantRole.Member, []));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitation = (await created.Content.ReadFromJsonAsync<InvitationDto>())!;
         var tokens = new List<string> { await TokenAsync(invitation.Id) };
@@ -52,10 +53,10 @@ public sealed class TenantAccessAuditTests(
         var revision = await ChangeAsync(
             Client.PutAsJsonAsync(
                 $"{path}/{invitation.Id}",
-                new UpdateTenantInvitationBody(TenantRole.Member, invitation.Revision)));
+                new UpdateTenantInvitationBody(TenantRole.Member, [], invitation.Revision)));
         tokens.Add(await TokenAsync(invitation.Id));
         revision = await ChangeAsync(
-            Client.PutAsJsonAsync($"{path}/{invitation.Id}", new UpdateTenantInvitationBody(TenantRole.Admin, revision)));
+            Client.PutAsJsonAsync($"{path}/{invitation.Id}", new UpdateTenantInvitationBody(TenantRole.Admin, [], revision)));
         tokens.Add(await TokenAsync(invitation.Id));
         using var stale = await Client.PostAsJsonAsync(
             $"{path}/{invitation.Id}/resend",
@@ -113,7 +114,7 @@ public sealed class TenantAccessAuditTests(
     {
         using var created = await Client.PostAsJsonAsync(
             $"/api/v1/tenants/{Data.TenantId}/invitations",
-            new CreateTenantInvitationBody(InvitedEmail, TenantRole.Viewer));
+            new CreateTenantInvitationBody(InvitedEmail, TenantRole.Viewer, []));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitation = (await created.Content.ReadFromJsonAsync<InvitationDto>())!;
         var token = await TokenAsync(invitation.Id);
@@ -168,11 +169,11 @@ public sealed class TenantAccessAuditTests(
         var owner = tenant.Members.Single(item => item.UserId == Data.UserId);
         var path = $"/api/v1/tenants/{Data.TenantId}/members";
 
-        using var unchanged = await Client.PutAsJsonAsync($"{path}/{member.Id}", new { role = "Member" });
+        using var unchanged = await Client.PutAsJsonAsync($"{path}/{member.Id}", new UpdateTenantMemberRequestBody(TenantRole.Member, [], 1));
         Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
-        using var changed = await Client.PutAsJsonAsync($"{path}/{member.Id}", new { role = "Admin" });
+        using var changed = await Client.PutAsJsonAsync($"{path}/{member.Id}", new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-        using var lastOwner = await Client.PutAsJsonAsync($"{path}/{owner.Id}", new { role = "Viewer" });
+        using var lastOwner = await Client.PutAsJsonAsync($"{path}/{owner.Id}", new UpdateTenantMemberRequestBody(TenantRole.Viewer, [], 1));
         Assert.Equal(HttpStatusCode.Conflict, lastOwner.StatusCode);
         using var removed = await Client.DeleteAsync($"{path}/{member.Id}");
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
