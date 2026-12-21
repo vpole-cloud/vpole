@@ -434,6 +434,8 @@ class EvidenceTests(unittest.TestCase):
         projects, calls, execute = self.e2e_fixture(executed=executed, excluded=("Pole.E2E.Heavy.Lab(case: 1)",),
                                                     listed=self.SHARDED)
         weights = {"Pole.E2E.Heavy": 100}
+        # Other lanes' projects stay in the inventory: a shard must check only its own reports.
+        projects = ["tests/A.csproj", "tests/Pole.Tests.Integration.csproj", *projects]
         with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
                 patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"), \
                 patch.object(gate, "load_shard_weights", return_value=lambda name: weights.get(name, 1)):
@@ -495,6 +497,19 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(["Pole.E2E.Light.B", "Pole.E2E.Other.C"], evidence["planned"])
         self.assertEqual((4, ["Pole.E2E.Heavy.Lab"], "Requires!=DataPlane"),
                          (evidence["listed"], evidence["excluded"], evidence["filter"]))
+
+    def test_fast_and_integration_lanes_run_and_check_only_their_own_projects(self):
+        projects, calls, execute = self.backend_fixture(names=("A", "Pole.Tests.Integration", "Pole.Tests.E2E"))
+        for lane, expected in (("fast", projects[:1]), ("integration", projects[1:2])):
+            with self.subTest(lane=lane), patch.object(gate, "ROOT", self.root), \
+                    patch.object(gate, "test_projects", return_value=projects), \
+                    patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"):
+                calls.clear()
+                output = self.root / f"output-{lane}"
+                self.assertEqual(expected, list(gate.run_backend(output, profile="pr", lane=lane)))
+                self.assertEqual(expected, [command[2] for _, command, _ in calls])
+                manifest = json.loads((output / "backend-manifest.json").read_text())
+                self.assertEqual(("passed", lane, expected), (manifest["status"], manifest["lane"], manifest["projects"]))
 
     def test_e2e_shard_must_execute_exactly_its_planned_scenarios(self):
         with self.assertRaisesRegex(gate.GateError, "exactly the unexcluded scenarios"):

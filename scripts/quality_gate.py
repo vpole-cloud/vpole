@@ -640,7 +640,7 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
                     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
             if failures:
                 raise GateError("\n".join(failures))
-        check_backend_reports(directory, ROOT, profile)
+        check_backend_reports(directory, ROOT, profile, lane)
         manifest["status"] = "passed"
         return tests
     finally:
