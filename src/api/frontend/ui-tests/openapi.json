@@ -1628,6 +1628,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "SubjectUserId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1638,7 +1645,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/PrivateAccessGrantDto"
+                    "$ref": "#/components/schemas/ManagedPrivateAccessGrantDto"
                   }
                 }
               }
@@ -14882,6 +14889,63 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          }
+        }
+      },
+      "ManagedPrivateAccessGrantDto": {
+        "required": [
+          "id",
+          "tenantId",
+          "subjectUserId",
+          "resourceGroupId",
+          "resourceType",
+          "resourceId",
+          "resourceName",
+          "resourceDeploymentId",
+          "endpointId",
+          "createdAtUtc",
+          "expiresAtUtc",
+          "revoked"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "subjectUserId": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "resourceName": {
+            "type": ["null", "string"]
+          },
+          "resourceDeploymentId": {
+            "type": "string"
+          },
+          "endpointId": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked": {
+            "type": "boolean"
           }
         }
       },

@@ -183,6 +183,10 @@ export function ResourceGroupsPage({
             A group can be deleted only after its resources and deployments are removed. An open
             metadata draft will be discarded.
           </p>
+          <p>
+            Roles in this group end. A member without another role leaves the tenant and keeps their
+            account, and a pending invitation without another role is revoked.
+          </p>
           {deleteError && (
             <EmptyState title="Deletion failed." error>
               {deleteError}

@@ -566,6 +566,16 @@ most one role in each group, at most 100 groups and no `Owner` in a group; anyth
   An email that was due in between is not sent: the delivery shows as failed and an administrator resends
   the invitation after the deletion.
 
+In the console, Members shows each member's and invitation's access with the group names, and an
+administrator changes it with "Edit access": a tenant-wide role or none, and a role in each chosen group.
+The invitation form takes the same access. When a change ends a member's last role in a group, the
+console lists that member's active Private Access grants to resources of those groups and offers to
+revoke each; it reads them from `GET /api/v1/private-access/grants/manage?subjectUserId=` when the
+administrator has `pole/private-access.grants.manage`. The grants stay otherwise: a Private Access grant
+does not depend on a group role and ends on expiry, revocation or the end of the membership. The
+group deletion dialog states that the group's roles end, that a member left without a role leaves the
+tenant and keeps their account, and that a pending invitation left without a role is revoked.
+
 ### Owner recovery
 
 A tenant whose Owners are all unreachable is recovered by a platform administrator with

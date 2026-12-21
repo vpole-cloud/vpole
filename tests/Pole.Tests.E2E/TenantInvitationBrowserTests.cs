@@ -44,7 +44,7 @@ public sealed class TenantInvitationBrowserTests(
         await Assertions.Expect(ownerPage.GetByRole(AriaRole.Heading, new() { Name = "Invite member" }))
             .ToBeVisibleAsync();
         await ownerPage.GetByLabel("Email address").FillAsync(email);
-        await ownerPage.GetByLabel("Role", new() { Exact = true }).SelectOptionAsync("Viewer");
+        await ownerPage.GetByLabel("Tenant-wide role").SelectOptionAsync("Viewer");
         var issued = await ownerPage.RunAndWaitForResponseAsync(
             () => Button(ownerPage, "Send invitation").ClickAsync(),
             response => response.Request.Method == "POST" &&

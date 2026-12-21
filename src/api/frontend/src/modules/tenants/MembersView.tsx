@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState } from 'react'
-import type { TenantRole } from '../../api/types'
+import { useEffect, useMemo, useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
+import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
@@ -26,77 +26,71 @@ import {
   removeTenantMember,
   updateTenantMember,
 } from './api'
+import { fetchMemberPrivateAccessGrants, revokePrivateAccessGrant } from '../private-access/api'
+import { privateAccessPermissions } from '../private-access/permissions'
+import type { ManagedPrivateAccessGrant } from '../private-access/types'
 import { tenantMemberPermissions } from './permissions'
 import type { AssignedRoles, TenantInvitation, TenantMember } from './types'
+import { AccessEditor } from './AccessEditor'
+import { accessProblem, describeAccess, losesGroup, narrowsAccess, sameAccess } from './access'
 
-const roles: TenantRole[] = ['Viewer', 'Member', 'Admin', 'Owner']
-function RoleActions({
-  current,
-  canManageOwners,
-  disabled,
-  label,
-  save,
-}: {
-  /** Null without a tenant-wide role; saving one grants it and keeps the roles in single groups. */
-  current: TenantRole | null
-  canManageOwners: boolean
-  disabled: boolean
-  label: string
-  save: (role: TenantRole) => void
-}) {
-  const [role, setRole] = useState<TenantRole>(current ?? 'Viewer')
-  return (
-    <>
-      <select
-        aria-label={label}
-        value={role}
-        disabled={disabled}
-        onChange={(event) => setRole(event.target.value as TenantRole)}
-      >
-        {roles
-          .filter((item) => canManageOwners || item !== 'Owner')
-          .map((item) => (
-            <option key={item}>{item}</option>
-          ))}
-      </select>
-      <Button disabled={disabled || role === current} onClick={() => save(role)}>
-        Change role
-      </Button>
-    </>
-  )
+const newInvitation: AssignedRoles = { role: 'Viewer', resourceGroupRoles: [] }
+type Editing =
+  | { kind: 'member'; item: TenantMember; draft: AssignedRoles }
+  | { kind: 'invitation'; item: TenantInvitation; draft: AssignedRoles }
+/** Active grants of a member in groups where a change ended their roles; the grants stay until revoked. */
+interface StrandedGrants {
+  email: string
+  grants: ManagedPrivateAccessGrant[]
 }
 export function MembersView() {
   const app = useAppServices()
   if (!app.tenant.active) return <EmptyState title="Select an available tenant." />
   const canManageMembers = app.tenant.can(tenantMemberPermissions.membersManage)
   const canManageOwners = app.tenant.can(tenantMemberPermissions.ownersManage)
+  const canManageGrants = app.tenant.can(privateAccessPermissions.grantsManage)
   // A permission change starts over, so no draft or confirmation outlives the authority it needed.
   return (
     <TenantAccessGate title="Members" permission={tenantMemberPermissions.membersRead}>
       <MembersContent
-        key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}`}
+        key={`${app.auth.userId}:${app.tenant.active.id}:${canManageMembers}:${canManageOwners}:${canManageGrants}`}
         canManageMembers={canManageMembers}
         canManageOwners={canManageOwners}
+        canManageGrants={canManageGrants}
       />
     </TenantAccessGate>
   )
 }
 /**
  * `canManageMembers` and `canManageOwners` are the `pole/tenants.members.manage` and `pole/tenants.owners.manage`
- * permissions. Member roles are shown and edited here, and the last-Owner rule is a domain rule;
- * neither authorizes the reader.
+ * permissions, `canManageGrants` is `pole/private-access.grants.manage`. Member roles are shown and edited here,
+ * and the last-Owner rule is a domain rule; neither authorizes the reader.
  */
 function MembersContent({
   canManageMembers,
   canManageOwners,
+  canManageGrants,
 }: {
   canManageMembers: boolean
   canManageOwners: boolean
+  canManageGrants: boolean
 }) {
   const { api, tenant, notifications, navigation } = useAppServices()
   const id = tenant.active!.id
   const origin = useProviderInvalidation(api)
-  const mutation = useScopedMutation(`${origin.identity}:${canManageMembers}:${canManageOwners}`)
+  const mutation = useScopedMutation(
+    `${origin.identity}:${canManageMembers}:${canManageOwners}:${canManageGrants}`,
+  )
+  const groups = useResourceGroupChoices({
+    apiBaseUrl: api.baseUrl,
+    token: api.token,
+    tenantId: id,
+    enabled: true,
+  })
+  const groupNames = useMemo(
+    () => new Map(groups.items.map((group) => [group.id, group.name])),
+    [groups.items],
+  )
   const members = useScopedQuery<TenantMember[]>({
     scope: [api.baseUrl, id],
     key: ['tenant-members', 'members'],
@@ -113,14 +107,19 @@ function MembersContent({
     load: (signal) => fetchTenantInvitations(api.baseUrl, id, origin.credential(), signal),
   })
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<TenantRole>('Viewer')
+  const [access, setAccess] = useState<AssignedRoles>(newInvitation)
   const [removal, setRemoval] = useState<TenantMember | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const [stranded, setStranded] = useState<StrandedGrants | null>(null)
   const healthy = hasHealthyCurrentQueryData(members)
   const inviteHealthy = hasHealthyCurrentQueryData(invitations)
   const registerUnsavedChanges = navigation.registerUnsavedChanges
   useEffect(
-    () => (email.trim() ? registerUnsavedChanges('member invitation') : undefined),
-    [email, registerUnsavedChanges],
+    () =>
+      email.trim() || !sameAccess(access, newInvitation)
+        ? registerUnsavedChanges('member invitation')
+        : undefined,
+    [email, access, registerUnsavedChanges],
   )
   const { key, session } = origin
   useEffect(() => {
@@ -136,8 +135,8 @@ function MembersContent({
     if (origin.isCurrent()) notifications.publish('Membership updated.')
   }
   const submit = () => {
-    if (!canManageMembers || !healthy || !inviteHealthy) return
-    const command = { email: email.trim(), role }
+    if (!canManageMembers || !healthy || !inviteHealthy || accessProblem(access)) return
+    const command = { email: email.trim(), access }
     void mutation
       .run(
         (signal) =>
@@ -145,26 +144,53 @@ function MembersContent({
             api.baseUrl,
             id,
             command.email,
-            { role: command.role, resourceGroupRoles: [] },
+            command.access,
             origin.credential(),
             signal,
           ),
         async () => {
           if (!origin.isCurrent()) return
           setEmail('')
-          setRole('Viewer')
+          setAccess(newInvitation)
           await afterWrite()
         },
       )
       .catch(() => {})
   }
-  const changeMember = (member: TenantMember, next: TenantRole | 'remove') => {
+  /** Lists the member's active grants in the groups the change took from them, for the administrator to review. */
+  const reviewGrants = async (
+    member: TenantMember,
+    before: AssignedRoles,
+    after: AssignedRoles,
+  ) => {
+    if (!canManageGrants || !origin.isCurrent() || !narrowsAccess(before, after)) return
+    try {
+      const now = Date.now()
+      const grants = (
+        await fetchMemberPrivateAccessGrants(api.baseUrl, id, member.userId, origin.credential())
+      ).filter(
+        (grant) =>
+          !grant.revoked &&
+          Date.parse(grant.expiresAtUtc) > now &&
+          losesGroup(before, after, grant.resourceGroupId),
+      )
+      if (origin.isCurrent() && grants.length) setStranded({ email: member.email, grants })
+    } catch {
+      if (origin.isCurrent())
+        notifications.publish(
+          `Private Access grants of ${member.email} could not be read. Review them before relying on the change.`,
+        )
+    }
+  }
+  const changeMember = (member: TenantMember, next: AssignedRoles | 'remove') => {
     if (
       !canManageMembers ||
       !healthy ||
-      (!canManageOwners && (member.role === 'Owner' || next === 'Owner'))
+      (!canManageOwners &&
+        (member.role === 'Owner' || (next !== 'remove' && next.role === 'Owner')))
     )
       return
+    let before: AssignedRoles | null = null
     void mutation
       .run(
         async (signal) => {
@@ -176,16 +202,18 @@ function MembersContent({
             throw new Error('This membership changed. Review the current role before continuing.')
           if (
             selected.role === 'Owner' &&
+            (next === 'remove' || next.role !== 'Owner') &&
             current.filter((item) => item.role === 'Owner').length === 1
           )
             throw new Error('A tenant must retain at least one owner.')
+          before = selected
           return next === 'remove'
             ? removeTenantMember(api.baseUrl, id, member.id, origin.credential(), signal)
             : updateTenantMember(
                 api.baseUrl,
                 id,
                 member.id,
-                { ...selected, role: next },
+                next,
                 selected.revision,
                 origin.credential(),
                 signal,
@@ -194,7 +222,10 @@ function MembersContent({
         async () => {
           if (origin.isCurrent()) {
             setRemoval(null)
+            setEditing(null)
             await afterWrite()
+            // Ending the membership ends its grants as well; only a narrower access leaves grants behind.
+            if (before && next !== 'remove') await reviewGrants(member, before, next)
           }
         },
       )
@@ -219,32 +250,65 @@ function MembersContent({
       action,
     }
     void mutation
-      .run(async (signal) => {
-        const current = await invitations.refresh()
-        if (!origin.isCurrent() || !current)
-          throw new Error('Refresh invitations before changing them.')
-        const selected = current.find((item) => item.id === command.id)
-        if (
-          !selected ||
-          selected.revision !== command.revision ||
-          selected.role !== command.role ||
-          // Deleting a group ends its roles here without a new revision.
-          JSON.stringify(selected.resourceGroupRoles) !== command.groups ||
-          selected.status !== 'Pending'
-        )
-          throw new Error('This invitation changed. Review it before continuing.')
-        return changeTenantInvitation(
-          api.baseUrl,
-          id,
-          command.id,
-          command.action,
-          command.revision,
-          origin.credential(),
-          signal,
-        )
-      }, afterWrite)
+      .run(
+        async (signal) => {
+          const current = await invitations.refresh()
+          if (!origin.isCurrent() || !current)
+            throw new Error('Refresh invitations before changing them.')
+          const selected = current.find((item) => item.id === command.id)
+          if (
+            !selected ||
+            selected.revision !== command.revision ||
+            selected.role !== command.role ||
+            // Deleting a group ends its roles here without a new revision.
+            JSON.stringify(selected.resourceGroupRoles) !== command.groups ||
+            selected.status !== 'Pending'
+          )
+            throw new Error('This invitation changed. Review it before continuing.')
+          return changeTenantInvitation(
+            api.baseUrl,
+            id,
+            command.id,
+            command.action,
+            command.revision,
+            origin.credential(),
+            signal,
+          )
+        },
+        async () => {
+          if (origin.isCurrent()) setEditing(null)
+          await afterWrite()
+        },
+      )
       .catch(() => {})
   }
+  const revokeGrant = (grant: ManagedPrivateAccessGrant) => {
+    if (!canManageGrants) return
+    void mutation
+      .run(
+        (signal) =>
+          revokePrivateAccessGrant(api.baseUrl, id, grant.id, origin.credential(), signal),
+        () => {
+          if (!origin.isCurrent()) return
+          setStranded((current) => {
+            const grants = current?.grants.filter((item) => item.id !== grant.id) ?? []
+            return current && grants.length ? { ...current, grants } : null
+          })
+          notifications.publish('Private Access grant revoked.')
+        },
+      )
+      .catch(() => {})
+  }
+  const owners = (members.resource ?? []).filter((item) => item.role === 'Owner').length
+  const editProblem =
+    editing &&
+    (accessProblem(editing.draft) ??
+      (editing.kind === 'member' &&
+      editing.item.role === 'Owner' &&
+      editing.draft.role !== 'Owner' &&
+      owners === 1
+        ? 'A tenant must retain at least one owner.'
+        : null))
   const rows = members.resource ?? []
   return (
     <section>
@@ -267,7 +331,11 @@ function MembersContent({
           rowTestId={(member) => `tenant-member-${member.id}`}
           columns={[
             { id: 'email', label: 'Email address', render: (member) => member.email },
-            { id: 'role', label: 'Role', render: (member) => member.role ?? 'Selected groups' },
+            {
+              id: 'access',
+              label: 'Access',
+              render: (member) => describeAccess(member, groupNames),
+            },
             {
               id: 'default',
               label: 'Default tenant',
@@ -282,14 +350,13 @@ function MembersContent({
                   rows.filter((item) => item.role === 'Owner').length === 1
                 return canManageMembers && (canManageOwners || member.role !== 'Owner') ? (
                   <div className="row-actions">
-                    <RoleActions
-                      key={`${member.id}:${member.revision}`}
-                      current={member.role}
-                      canManageOwners={canManageOwners}
-                      label={`Role for ${member.email}`}
-                      disabled={mutation.busy || !healthy || lastOwner}
-                      save={(next) => changeMember(member, next)}
-                    />
+                    <Button
+                      aria-label={`Edit access of ${member.email}`}
+                      disabled={mutation.busy || !healthy}
+                      onClick={() => setEditing({ kind: 'member', item: member, draft: member })}
+                    >
+                      Edit access
+                    </Button>
                     <Button
                       variant="danger"
                       disabled={mutation.busy || !healthy || lastOwner}
@@ -326,23 +393,26 @@ function MembersContent({
                 disabled={mutation.busy}
               />
             </Field>
-            <Field label="Role">
-              <select
-                value={role}
-                onChange={(event) => setRole(event.target.value as TenantRole)}
-                disabled={mutation.busy}
-              >
-                {roles
-                  .filter((item) => canManageOwners || item !== 'Owner')
-                  .map((item) => (
-                    <option key={item}>{item}</option>
-                  ))}
-              </select>
-            </Field>
+            <AccessEditor
+              value={access}
+              groups={groups.items}
+              canManageOwners={canManageOwners}
+              disabled={mutation.busy}
+              onChange={setAccess}
+            />
+            {(email.trim() || !sameAccess(access, newInvitation)) && accessProblem(access) && (
+              <Notice tone="error">{accessProblem(access)}</Notice>
+            )}
             <Button
               type="submit"
               variant="primary"
-              disabled={mutation.busy || !healthy || !inviteHealthy || !email.trim()}
+              disabled={
+                mutation.busy ||
+                !healthy ||
+                !inviteHealthy ||
+                !email.trim() ||
+                Boolean(accessProblem(access))
+              }
             >
               Send invitation
             </Button>
@@ -357,9 +427,9 @@ function MembersContent({
             columns={[
               { id: 'email', label: 'Email address', render: (invitation) => invitation.email },
               {
-                id: 'role',
-                label: 'Role',
-                render: (invitation) => invitation.role ?? 'Selected groups',
+                id: 'access',
+                label: 'Access',
+                render: (invitation) => describeAccess(invitation, groupNames),
               },
               {
                 id: 'status',
@@ -403,14 +473,15 @@ function MembersContent({
                       >
                         Revoke
                       </Button>
-                      <RoleActions
-                        key={`${invitation.id}:${invitation.revision}`}
-                        current={invitation.role}
-                        canManageOwners={canManageOwners}
-                        label={`Invitation role for ${invitation.email}`}
+                      <Button
+                        aria-label={`Edit access of the invitation for ${invitation.email}`}
                         disabled={mutation.busy || !inviteHealthy}
-                        save={(next) => changeInvitation(invitation, { ...invitation, role: next })}
-                      />
+                        onClick={() =>
+                          setEditing({ kind: 'invitation', item: invitation, draft: invitation })
+                        }
+                      >
+                        Edit access
+                      </Button>
                     </div>
                   ) : (
                     '—'
@@ -419,6 +490,80 @@ function MembersContent({
             ]}
           />
         </>
+      )}
+      {stranded && (
+        <section aria-labelledby="stranded-grants-title">
+          <h2 id="stranded-grants-title">Private Access grants that stay</h2>
+          <Notice>
+            {stranded.email} no longer has a role in the groups below. Their Private Access grants
+            there remain valid until they expire or are revoked.
+          </Notice>
+          <DataTable
+            label="Grants of the member that stay"
+            items={stranded.grants}
+            itemKey={(grant) => grant.id}
+            rowTestId={(grant) => `stranded-grant-${grant.id}`}
+            columns={[
+              {
+                id: 'resource',
+                label: 'Resource',
+                render: (grant) => grant.resourceName ?? grant.resourceId,
+              },
+              {
+                id: 'group',
+                label: 'Resource group',
+                render: (grant) => groupNames.get(grant.resourceGroupId) ?? 'Unlisted group',
+              },
+              { id: 'endpoint', label: 'Endpoint', render: (grant) => grant.endpointId },
+              {
+                id: 'expires',
+                label: 'Expires',
+                render: (grant) => new Date(grant.expiresAtUtc).toLocaleString(),
+              },
+              {
+                id: 'actions',
+                label: 'Actions',
+                render: (grant) => (
+                  <Button
+                    variant="danger"
+                    aria-label={`Revoke the grant to ${grant.resourceName ?? grant.resourceId}`}
+                    disabled={mutation.busy}
+                    onClick={() => revokeGrant(grant)}
+                  >
+                    Revoke
+                  </Button>
+                ),
+              },
+            ]}
+          />
+          <Button onClick={() => setStranded(null)}>Keep these grants</Button>
+        </section>
+      )}
+      {editing && (
+        <ConfirmationDialog
+          title={`Access of ${editing.item.email}`}
+          confirmLabel="Save access"
+          busy={mutation.busy}
+          confirmDisabled={Boolean(editProblem) || sameAccess(editing.draft, editing.item)}
+          onCancel={() => setEditing(null)}
+          onConfirm={() =>
+            editing.kind === 'member'
+              ? changeMember(editing.item, editing.draft)
+              : changeInvitation(editing.item, editing.draft)
+          }
+        >
+          <p>
+            Roles add up: in each group the higher of the tenant-wide role and its role applies.
+          </p>
+          <AccessEditor
+            value={editing.draft}
+            groups={groups.items}
+            canManageOwners={canManageOwners}
+            disabled={mutation.busy}
+            onChange={(draft) => setEditing({ ...editing, draft })}
+          />
+          {editProblem && <Notice tone="error">{editProblem}</Notice>}
+        </ConfirmationDialog>
       )}
       {removal && (
         <ConfirmationDialog

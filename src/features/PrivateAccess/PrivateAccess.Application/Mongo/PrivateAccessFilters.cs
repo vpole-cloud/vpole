@@ -67,6 +67,11 @@ internal static class PrivateAccessFilters
     public static FilterDefinition<PrivateAccessGrant> GrantsForTenant(string tenantId) =>
         Builders<PrivateAccessGrant>.Filter.ForTenant(tenantId);
 
+    public static FilterDefinition<PrivateAccessGrant> GrantsForSubject(string tenantId, string subjectUserId) =>
+        Builders<PrivateAccessGrant>.Filter.And(
+            GrantsForTenant(tenantId),
+            Builders<PrivateAccessGrant>.Filter.Eq(item => item.SubjectUserId, subjectUserId));
+
     public static FilterDefinition<PrivateAccessGrant> ActiveGrants(DateTime nowUtc) =>
         Builders<PrivateAccessGrant>.Filter.And(
             Builders<PrivateAccessGrant>.Filter.Gt(item => item.ExpiresAtUtc, nowUtc),
