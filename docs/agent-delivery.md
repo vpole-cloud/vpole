@@ -187,7 +187,8 @@ that their receipts cover every selected project and unexcluded E2E scenario exa
 A local ignored `.quality-gate.local.json` or explicit `--config path.json` overrides limits.
 For example `{"fast": 8, "services": 2, "buildMaxCpuCount": 8, "integrationMaxParallelThreads": 4}`.
 Build workers default to `"auto"` locally and 2 in CI; central Integration xUnit workers default
-to 4 locally and 2 in CI (4 in the dedicated PR Integration job). Numeric limits must be positive integers. Build scheduling remains one
+to 4 locally and 2 in CI (4 in the dedicated PR Integration job). Numeric limits must be positive
+integers. Build scheduling remains one
 MSBuild dependency graph; concurrent project tests use existing outputs without rebuilding.
 
 After build, the standalone backend lane is
