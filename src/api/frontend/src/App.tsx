@@ -12,6 +12,7 @@ import { useTenants } from './hooks/useTenants'
 import { readIntegrationNavigation } from './modules/platform/integrationsState'
 import { appRegistry } from './modules'
 import { RealtimeProvider } from './realtime/RealtimeProvider'
+import { consoleConfig } from './config/consoleConfig'
 import { realtimeEnabled } from './realtime/enabled'
 import { useRealtime } from './realtime/context'
 
@@ -35,11 +36,11 @@ const initialViewId = readIntegrationNavigation(
 function App() {
   useContext(CredentialVersionContext)
   const { keycloak } = useKeycloak()
-  const identity = `${import.meta.env.VITE_API_BASE_URL}:${Boolean(keycloak.authenticated)}:${keycloak.subject ?? ''}`
+  const identity = `${consoleConfig().apiBaseUrl}:${Boolean(keycloak.authenticated)}:${keycloak.subject ?? ''}`
   return (
     <SessionQueries identity={identity}>
       <RealtimeProvider
-        baseUrl={import.meta.env.VITE_API_BASE_URL as string}
+        baseUrl={consoleConfig().apiBaseUrl}
         token={keycloak.authenticated ? keycloak.token : undefined}
         userId={keycloak.subject}
         platformAdminClaim={hasPlatformAdminClaim(keycloak.tokenParsed as RoleClaims | undefined)}
@@ -59,7 +60,7 @@ function AuthenticatedWorkspace() {
   const realtime = useRealtime()
   const { keycloak, initialized } = useKeycloak()
   const authenticated = Boolean(keycloak.authenticated)
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL as string
+  const apiBaseUrl = consoleConfig().apiBaseUrl
   const token = authenticated ? keycloak.token : undefined
   const tenants = useTenants(
     apiBaseUrl,

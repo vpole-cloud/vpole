@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { useKeycloak } from '@react-keycloak/web'
 import { ApiError } from '../../api/transport'
+import { consoleConfig } from '../../config/consoleConfig'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { acceptTenantInvitation, invitationAction, previewTenantInvitation } from './api'
@@ -31,7 +32,7 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
   const [message, setMessage] = useState('')
   const [previewError, setPreviewError] = useState('')
   const [previewAttempt, setPreviewAttempt] = useState(0)
-  const baseUrl = import.meta.env.VITE_API_BASE_URL as string
+  const baseUrl = consoleConfig().apiBaseUrl
   const mutation = useScopedMutation(
     `invitation:${capability.epoch}:${keycloak.subject ?? 'guest'}`,
   )
