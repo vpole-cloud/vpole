@@ -293,9 +293,9 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             var pending = (await OperationsAsync(source, run, ct)).GetProperty("items")
                 .EnumerateArray()
                 .Where(operation => operation.GetProperty("status").GetString() != "Succeeded")
-                .Select(operation => operation.GetProperty("kind").GetString() + "/" +
-                    operation.GetProperty("plan").GetProperty("action").GetString() + "=" +
-                    operation.GetProperty("status").GetString());
+                .Select(operation => operation.GetProperty("kind").GetString() + "=" +
+                    operation.GetProperty("status").GetString() + "/" +
+                    operation.GetProperty("blocker").GetString());
             var metadata = await fixture.WriteGitOpsLifecycleFailureMetadataAsync(source, run, ct);
             Assert.Fail(
                 "Reviewed cleanup stopped in " + cleaned.GetProperty("status").GetString() + " with " +
