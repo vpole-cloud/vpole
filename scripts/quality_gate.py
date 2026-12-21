@@ -71,6 +71,17 @@ E2E_LANES = {"pr": {"mode": "stub", "filter": "Requires!=DataPlane", "excluded":
              "full": {"mode": "lab"}}
 
 
+# CI splits one profile into independent jobs. A lane is a disjoint slice of the selected projects;
+# "all" keeps the single-process behavior that local runs and the full CI profile use.
+LANES = ("all", "fast", "integration", "e2e")
+CENTRAL_INTEGRATION = "Pole.Tests.Integration"
+CI_E2E_SHARDS = 3
+CI_INTEGRATION_MAX_PARALLEL_THREADS = 4
+SHARD_WEIGHTS = ROOT / "scripts" / "e2e_shard_weights.json"
+LANE_RECEIPT = "backend-lane.json"
+CLASS_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[.+][A-Za-z_][A-Za-z0-9_]*)*")
+
+
 def project_group(project):
     name = Path(project).stem
     if "E2E" in name:
@@ -82,10 +93,68 @@ def project_group(project):
     return "fast"
 
 
-def selected_projects(profile, root=ROOT):
+def project_lane(project):
+    if project_group(project) == "e2e":
+        return "e2e"
+    return "integration" if Path(project).stem == CENTRAL_INTEGRATION else "fast"
+
+
+def selected_projects(profile, root=ROOT, lane="all"):
     if profile not in PROFILES:
         raise GateError(f"Unknown test profile: {profile}")
-    return [project for project in test_projects(root) if project_group(project) in PROFILES[profile]]
+    if lane not in LANES:
+        raise GateError(f"Unknown backend lane: {lane}")
+    return [project for project in test_projects(root) if project_group(project) in PROFILES[profile]
+            and lane in ("all", project_lane(project))]
+
+
+def parse_shard(value):
+    match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
+    if not match or int(match[1]) > int(match[2]):
+        raise GateError(f"Invalid shard '{value}'; use INDEX/COUNT such as 2/3")
+    return int(match[1]), int(match[2])
+
+
+def ci_matrix(profile, shards=CI_E2E_SHARDS):
+    """The backend CI jobs for a profile; check-backend-lanes requires exactly these receipts."""
+    if profile == "full":
+        return [{"name": "all", "profile": profile, "lane": "all", "shard": "1/1", "args": ""}]
+    threads = f"--integration-max-parallel-threads {CI_INTEGRATION_MAX_PARALLEL_THREADS}"
+    return [{"name": "fast", "profile": profile, "lane": "fast", "shard": "1/1", "args": ""},
+            {"name": "integration", "profile": profile, "lane": "integration", "shard": "1/1", "args": threads},
+            *({"name": f"e2e-{index}", "profile": profile, "lane": "e2e", "shard": f"{index}/{shards}", "args": ""}
+              for index in range(1, shards + 1))]
+
+
+def test_class(test):
+    return test.rsplit(".", 1)[0]
+
+
+def load_shard_weights(path=None):
+    data = json.loads(Path(path or SHARD_WEIGHTS).read_text())
+    default, weights = data["defaultSeconds"], data["seconds"]
+    if any(type(value) is not int or value < 0 for value in (default, *weights.values())):
+        raise GateError("E2E shard weights must be non-negative integers")
+    return lambda name: weights.get(name, default)
+
+
+def assign_shards(classes, count, weight):
+    """Deterministic longest-first assignment of whole test classes; weights balance, never select."""
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for name in sorted(classes, key=lambda item: (-weight(item), item)):
+        target = min(range(count), key=lambda index: (loads[index], index))
+        shards[target].append(name)
+        loads[target] += weight(name)
+    return [sorted(shard) for shard in shards]
+
+
+def class_filter(classes):
+    invalid = [name for name in classes if not CLASS_NAME.fullmatch(name)]
+    if invalid:
+        raise GateError(f"Cannot filter E2E classes with unsupported names: {invalid}")
+    # The trailing dot keeps one class name from matching another that merely shares its prefix.
+    return "|".join(f"FullyQualifiedName~{name}." for name in sorted(classes))
 
 
 def listed_tests(log):
@@ -104,9 +173,9 @@ def executed_tests(path):
             for method in ET.parse(path).findall(".//t:TestMethod", namespace)}
 
 
-def check_e2e_lane(directory, profile, root=ROOT):
+def check_e2e_lane(directory, profile, root=ROOT, lane="all"):
     """A selected E2E project must record the cluster mode and filter its profile requires."""
-    if not any(project_group(project) == "e2e" for project in selected_projects(profile, root)):
+    if not any(project_group(project) == "e2e" for project in selected_projects(profile, root, lane)):
         return
     manifest = directory / "backend-manifest.json"
     lane = json.loads(manifest.read_text()).get("e2e") if manifest.exists() else None
@@ -259,9 +328,9 @@ def read_ui_junit(path):
     return {"total": counts["tests"], "passed": counts["tests"]}
 
 
-def check_backend_reports(directory, root=ROOT, profile="full"):
+def check_backend_reports(directory, root=ROOT, profile="full", lane="all"):
     expected = set()
-    for project in selected_projects(profile, root):
+    for project in selected_projects(profile, root, lane):
         path = root / project
         assembly = ET.parse(path).findtext(".//AssemblyName") or path.stem
         expected.add(assembly.lower())
@@ -276,8 +345,70 @@ def check_backend_reports(directory, root=ROOT, profile="full"):
                 observed.add(Path(codebase).stem.lower())
     if observed != expected:
         raise GateError(f"Backend report inventory differs: missing={sorted(expected - observed)}, unexpected={sorted(observed - expected)}")
-    check_e2e_lane(directory, profile, root)
+    check_e2e_lane(directory, profile, root, lane)
     print(f"Validated zero failures/skips in {len(reports)} backend reports.")
+
+
+def write_lane_receipt(directory, destination, profile, lane):
+    """Publishable lane evidence: inventory, counters and E2E plan only, never TRX output or logs."""
+    manifest = json.loads((directory / "backend-manifest.json").read_text())
+    if manifest.get("status") != "passed" or manifest.get("profile") != profile or manifest.get("lane", "all") != lane:
+        raise GateError("The backend manifest does not record a passed run of this profile and lane")
+    receipt = {"version": 1, "head": os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD"), "profile": profile,
+               "lane": lane, "shard": manifest.get("shard", "1/1"), "status": "passed",
+               "projects": manifest["projects"], "tests": manifest["tests"]}
+    if "e2e" in manifest:
+        receipt["e2e"] = manifest["e2e"]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(receipt, indent=2) + "\n")
+
+
+def check_backend_lanes(directory, root=ROOT, profile="pr", shards=CI_E2E_SHARDS):
+    """Every CI backend job of the profile passed once, together covering exactly the selected projects."""
+    receipts = [json.loads(path.read_text()) for path in sorted(directory.rglob(LANE_RECEIPT))]
+    observed = sorted((receipt.get("lane"), receipt.get("shard")) for receipt in receipts)
+    expected = sorted((job["lane"], job["shard"]) for job in ci_matrix(profile, shards))
+    if observed != expected:
+        raise GateError(f"Backend lane receipts differ from the {profile} CI jobs: expected={expected}, observed={observed}")
+    if len({receipt.get("head") for receipt in receipts}) != 1:
+        raise GateError("Backend lane receipts come from different commits")
+    covered = []
+    for receipt in receipts:
+        if receipt.get("version") != 1 or receipt.get("profile") != profile or receipt.get("status") != "passed":
+            raise GateError(f"Backend lane {receipt.get('lane')} {receipt.get('shard')} did not pass the {profile} profile")
+        if set(receipt["projects"]) != set(selected_projects(profile, root, receipt["lane"])):
+            raise GateError(f"Backend lane {receipt['lane']} ran a different project inventory")
+        for project in receipt["projects"]:
+            counts = receipt["tests"].get(project) or {}
+            if not counts.get("total") or counts.get("passed") != counts["total"]:
+                raise GateError(f"Backend lane {receipt['lane']} has no successful counters for {project}")
+        if receipt["lane"] != "e2e" or receipt["shard"] == "1/1":
+            covered.extend(receipt["projects"])
+    e2e = [receipt for receipt in receipts if receipt["lane"] == "e2e" and receipt["shard"] != "1/1"]
+    if e2e:
+        check_e2e_shards([receipt.get("e2e") or {} for receipt in e2e], profile)
+        covered.extend(e2e[0]["projects"])
+    if len(covered) != len(set(covered)) or set(covered) != set(selected_projects(profile, root)):
+        raise GateError("Backend lanes do not cover each selected project exactly once")
+    print(f"Validated {len(receipts)} backend lane receipts for the {profile} profile.")
+
+
+def check_e2e_shards(lanes, profile):
+    """Shards of one listed suite must plan disjoint classes and together run every unexcluded scenario."""
+    expected = E2E_LANES[profile]
+    if any(lane.get("mode") != expected["mode"] or lane.get("filter") != expected.get("filter") for lane in lanes):
+        raise GateError(f"E2E shards do not record the {expected['mode']} cluster mode the {profile} profile requires")
+    identities = {(lane.get("suite"), lane.get("listed"), tuple(lane.get("excluded", ()))) for lane in lanes}
+    if len(identities) != 1 or None in next(iter(identities))[:2]:
+        raise GateError("E2E shards were planned from different scenario listings")
+    classes = [name for lane in lanes for name in lane.get("classes", ())]
+    planned = [test for lane in lanes for test in lane.get("planned", ())]
+    if len(classes) != len(set(classes)) or len(planned) != len(set(planned)):
+        raise GateError("E2E shards overlap")
+    if any(test_class(test) not in lane.get("classes", ()) for lane in lanes for test in lane.get("planned", ())):
+        raise GateError("An E2E shard planned a scenario outside its classes")
+    if len(planned) != lanes[0]["listed"] - len(lanes[0].get("excluded", ())):
+        raise GateError("E2E shards do not cover every unexcluded scenario")
 
 
 def changed_csharp(base):
@@ -404,8 +535,11 @@ def sample_host_memory(stop, samples):
 
 
 def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
-                integration_max_parallel_threads=None):
-    """Run every selected project with bounded per-group concurrency and coverage."""
+                integration_max_parallel_threads=None, lane="all", shard="1/1"):
+    """Run every selected project of the lane with bounded per-group concurrency and coverage."""
+    shard_index, shard_count = parse_shard(shard)
+    if shard_count > 1 and lane != "e2e":
+        raise GateError("Only the e2e lane can be sharded")
     directory = directory.resolve()
     if not directory.is_relative_to(ROOT):
         raise GateError("Backend results must be inside the workspace")
@@ -415,11 +549,15 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
         raise GateError("Backend results require a fresh directory; previous evidence must be retained")
     steps = steps if steps is not None else []
     tests = tests if tests is not None else {}
-    projects = selected_projects(profile)
+    projects = selected_projects(profile, lane=lane)
+    if not projects:
+        raise GateError(f"The {lane} lane selects no {profile} projects")
     limits = limits or dict.fromkeys(GROUPS, 1)
     if integration_max_parallel_threads is None:
         integration_max_parallel_threads = gate_settings()["integrationMaxParallelThreads"]
     manifest = {"status": "running", "coverage": True, "profile": profile, "parallelism": limits, "projects": projects, "steps": steps, "tests": tests}
+    if lane != "all" or shard_count > 1:
+        manifest.update(lane=lane, shard=shard)
     manifest["integrationMaxParallelThreads"] = integration_max_parallel_threads
     stop_sampling = threading.Event()
     manifest["host_memory"] = {"peak_used_bytes": 0, "minimum_available_bytes": 0}
@@ -443,26 +581,44 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
             if project_group(project) != "e2e":
                 execute(name, command, directory, steps, environment)
                 return read_trx(output / "results.trx"), read_coverage_reports(output, coverage_evidence["assemblies"])
-            lane = E2E_LANES[profile]
-            lane_environment = {**environment, E2E_MODE_VARIABLE: lane["mode"]}
-            evidence = {"mode": lane["mode"]}
-            if "filter" in lane:
+            e2e_lane = E2E_LANES[profile]
+            lane_environment = {**environment, E2E_MODE_VARIABLE: e2e_lane["mode"]}
+            evidence = {"mode": e2e_lane["mode"]}
+            planned = None
+            filters = []
+            if "filter" in e2e_lane or shard_count > 1:
                 listing = ["dotnet", "test", project, "--no-build", "--no-restore", "--nologo", "--list-tests"]
                 execute(f"{name}-list", listing, directory, steps, lane_environment)
-                execute(f"{name}-list-excluded", [*listing, "--filter", lane["excluded"]], directory, steps, lane_environment)
                 listed = listed_tests(directory / f"{name}-list.log")
-                excluded = listed_tests(directory / f"{name}-list-excluded.log")
-                if not listed or not excluded <= listed:
+                if not listed:
                     raise GateError(f"Could not list the E2E scenarios of {project}")
-                if not excluded:
-                    # Data-plane scenarios exist by design; an empty match means the trait or filter broke.
-                    raise GateError(f"The {lane['excluded']} filter matched no E2E scenarios of {project}")
-                command[3:3] = ["--filter", lane["filter"]]
-                evidence.update(filter=lane["filter"], listed=len(listed), excluded=sorted(excluded))
+                excluded = set()
+                if "filter" in e2e_lane:
+                    execute(f"{name}-list-excluded", [*listing, "--filter", e2e_lane["excluded"]], directory, steps, lane_environment)
+                    excluded = listed_tests(directory / f"{name}-list-excluded.log")
+                    if not excluded <= listed:
+                        raise GateError(f"Could not list the E2E scenarios of {project}")
+                    if not excluded:
+                        # Data-plane scenarios exist by design; an empty match means the trait or filter broke.
+                        raise GateError(f"The {e2e_lane['excluded']} filter matched no E2E scenarios of {project}")
+                    filters.append(e2e_lane["filter"])
+                    evidence.update(filter=e2e_lane["filter"], listed=len(listed), excluded=sorted(excluded))
+                planned = listed - excluded
+                if shard_count > 1:
+                    classes = assign_shards({test_class(test) for test in listed}, shard_count, load_shard_weights())[shard_index - 1]
+                    planned = {test for test in planned if test_class(test) in classes}
+                    if not planned:
+                        raise GateError(f"E2E shard {shard} of {project} plans no scenarios")
+                    filters.append(class_filter(classes))
+                    evidence.update(listed=len(listed), shard=shard, classes=classes, planned=sorted(planned),
+                                    suite=hashlib.sha256("\n".join(sorted(listed)).encode()).hexdigest())
+                    evidence.setdefault("excluded", sorted(excluded))
+            if filters:
+                command[3:3] = ["--filter", filters[0] if len(filters) == 1 else "&".join(f"({item})" for item in filters)]
             execute(name, command, directory, steps, lane_environment)
             result = read_trx(output / "results.trx")
-            if "filter" in lane and executed_tests(output / "results.trx") != listed - excluded:
-                raise GateError(f"The {lane['mode']} E2E run of {project} did not execute exactly the unexcluded scenarios")
+            if planned is not None and executed_tests(output / "results.trx") != planned:
+                raise GateError(f"The {e2e_lane['mode']} E2E run of {project} did not execute exactly the unexcluded scenarios")
             manifest["e2e"] = evidence
             modules = read_coverage_reports(output, coverage_evidence["assemblies"])
             return result, modules
@@ -702,12 +858,20 @@ def main():
     backend_lane.add_argument("--results-directory", type=Path, required=True)
     backend_lane.add_argument("--profile", choices=PROFILES, default="full")
     backend_lane.add_argument("--config", type=Path)
+    backend_lane.add_argument("--lane", choices=LANES, default="all")
+    backend_lane.add_argument("--shard", default="1/1")
+    backend_lane.add_argument("--integration-max-parallel-threads", type=int)
     headroom = commands.add_parser("headroom")
     headroom.add_argument("--results-directory", type=Path, required=True)
     headroom.add_argument("--phase", choices=("before-lab", "after-lab", "failed-run"), required=True)
     backend = commands.add_parser("check-backend-reports")
     backend.add_argument("--directory", type=Path, required=True)
     backend.add_argument("--profile", choices=PROFILES, default="full")
+    backend.add_argument("--lane", choices=LANES, default="all")
+    backend.add_argument("--receipt", type=Path)
+    lanes = commands.add_parser("check-backend-lanes")
+    lanes.add_argument("--directory", type=Path, required=True)
+    lanes.add_argument("--profile", choices=PROFILES, required=True)
     template = commands.add_parser("check-template-report")
     template.add_argument("--report", type=Path, required=True)
     template.add_argument("--mode", choices=("complete", "format-only"), required=True)
@@ -741,6 +905,8 @@ def main():
                     with args.github_output.open("a") as stream:
                         for key in ("behavioral", "template", "template_format", "automation"):
                             stream.write(f"{key}={str(selection[key]).lower()}\n")
+                        matrix = ci_matrix("full" if args.force_full else "pr")
+                        stream.write(f"backend_matrix={json.dumps({'include': matrix}, separators=(',', ':'))}\n")
             else:
                 directory = ARTIFACTS / str(time.time_ns())
                 directory.mkdir(parents=True)
@@ -756,9 +922,13 @@ def main():
             run_shell_tests(args.profile, directory, [])
         elif args.command == "backend":
             settings = gate_settings(args.config)
+            threads = args.integration_max_parallel_threads
+            threads = settings["integrationMaxParallelThreads"] if threads is None else threads
+            if threads < 1:
+                raise GateError("Integration parallelism must be a positive integer")
             run_backend(args.results_directory, profile=args.profile,
                         limits={group: settings[group] for group in GROUPS},
-                        integration_max_parallel_threads=settings["integrationMaxParallelThreads"])
+                        integration_max_parallel_threads=threads, lane=args.lane, shard=args.shard)
         elif args.command == "coverage-settings":
             directory = args.results_directory.resolve()
             if not directory.is_relative_to(ROOT):
@@ -777,7 +947,11 @@ def main():
                 if result.returncode:
                     raise GateError("CleanupCode formatting failed; inspect the output and .artifacts/cleanupcode/")
         elif args.command == "check-backend-reports":
-            check_backend_reports(args.directory, profile=args.profile)
+            check_backend_reports(args.directory, profile=args.profile, lane=args.lane)
+            if args.receipt:
+                write_lane_receipt(args.directory, args.receipt, args.profile, args.lane)
+        elif args.command == "check-backend-lanes":
+            check_backend_lanes(args.directory, profile=args.profile)
         elif args.command == "check-template-report":
             report = load_template_report(args.report, args.mode, source_fingerprint())
             print(f"Validated generated {report['mode']} evidence for the current source.")

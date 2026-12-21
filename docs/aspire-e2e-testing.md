@@ -393,7 +393,8 @@ must not be added together as wall time.
 The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab and the complete
 backend test set, including Kubernetes and Aspire E2E on the lab, on GitHub-hosted Ubuntu every night
 at 00:23 UTC on `master` and on manual `workflow_dispatch`. Pull requests and pushes to `master` run the
-PR profile selected from their diff, without the lab; it runs E2E on stub clusters. A full run
+PR profile selected from their diff, without the lab; it runs E2E on stub clusters in three parallel
+class shards beside separate fast and central Integration jobs (see [testing](testing.md)). A full run
 removes the unused preinstalled Android SDK to retain enough disk for the nested clusters, restores
 and builds once, then runs the shared `quality_gate.py backend --results-directory` executor with
 coverage and a fresh results directory. The complete local gate uses that same project inventory,

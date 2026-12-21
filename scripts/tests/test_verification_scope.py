@@ -173,11 +173,13 @@ class ScopeTests(unittest.TestCase):
 
     def test_selected_ci_jobs_cannot_be_skipped_failed_cancelled_or_missing(self):
         selection = {"result": "success", "outputs": {"behavioral": "true", "template": "true", "template_format": "false", "automation": "true"}}
-        valid = {"selection": selection, **{name: {"result": "success"} for name in ("backend", "frontend", "feature-template")}}
+        valid = {"selection": selection, **{name: {"result": "success"} for name in ("backend", "backend-report", "frontend", "feature-template")}}
         scope.validate_ci_needs(valid)
         for status in ("skipped", "failure", "cancelled"):
             with self.subTest(status=status), self.assertRaises(ValueError):
                 scope.validate_ci_needs({**valid, "backend": {"result": status}})
+            with self.subTest(status=status, job="backend-report"), self.assertRaises(ValueError):
+                scope.validate_ci_needs({**valid, "backend-report": {"result": status}})
         with self.assertRaises(KeyError):
             scope.validate_ci_needs({"selection": selection})
         selection["outputs"] = {"behavioral": "false", "template": "false", "template_format": "false", "automation": "false"}

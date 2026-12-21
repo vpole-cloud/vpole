@@ -29,6 +29,7 @@ jobs:
       automation: ${{ steps.scope.outputs.automation }}
       template: ${{ steps.scope.outputs.template }}
       template_format: ${{ steps.scope.outputs.template_format }}
+      backend_matrix: ${{ steps.scope.outputs.backend_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,23 +95,33 @@ jobs:
           path: .artifacts/feature-template/ci/result.json
           retention-days: 14
 
+  # PRs split the backend suites across parallel jobs: fast and service projects, the central
+  # Integration suite, and E2E shards. Full runs keep one job because every lane needs the lab.
   backend:
     needs: selection
     if: needs.selection.outputs.behavioral == 'true'
-    name: Backend
+    name: Backend (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ needs.selection.outputs.full == 'true' && 240 || 120 }}
+    timeout-minutes: ${{ matrix.profile == 'full' && 240 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.selection.outputs.backend_matrix) }}
     env:
       POLE_K8S_LAB_RUNTIME: docker
       POLE_TEST_WORKTREE_ID: ci-${{ github.run_id }}
       POLE_TEST_RUN_ID: attempt-${{ github.run_attempt }}
       POLE_TEST_EVIDENCE_DIRECTORY: ${{ github.workspace }}/.artifacts/test-phases
+      GATE_PROFILE: ${{ matrix.profile }}
+      GATE_LANE: ${{ matrix.lane }}
+      GATE_SHARD: ${{ matrix.shard }}
+      GATE_BACKEND_ARGS: ${{ matrix.args }}
+      CHECKS_LANE: ${{ matrix.lane == 'fast' || matrix.lane == 'all' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # PR runs also pull the Aspire E2E images (Keycloak, Playwright, Mongo, RabbitMQ), not only full runs.
+      # Test containers and the Aspire E2E images (Keycloak, Playwright, Mongo, RabbitMQ) need the space.
       - name: Reclaim runner disk space
         run: |
           sudo rm -rf -- /usr/local/lib/android
@@ -146,18 +157,21 @@ jobs:
 
       # UI tests validate their fake API against this snapshot of the server's OpenAPI document.
       - name: Check the OpenAPI snapshot
+        if: env.CHECKS_LANE == 'true'
         run: python3 scripts/openapi_snapshot.py --check
 
       - name: Restore .NET tools
+        if: env.CHECKS_LANE == 'true'
         run: dotnet tool restore
 
       - name: Check source formatting
+        if: env.CHECKS_LANE == 'true'
         env:
           FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/master' }}
         run: python3 scripts/quality_gate.py check-format --base "$FORMAT_BASE"
 
       - name: Upload CleanupCode report
-        if: always()
+        if: always() && env.CHECKS_LANE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: cleanupcode-formatting
@@ -166,10 +180,11 @@ jobs:
           retention-days: 14
 
       - name: Test delivery automation
+        if: env.CHECKS_LANE == 'true'
         run: python3 scripts/run_script_tests.py
 
       - name: Start and verify the full lab
-        if: needs.selection.outputs.full == 'true'
+        if: matrix.profile == 'full'
         run: |
           python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase before-lab
           ./infrastructure/kubernetes-lab/lab.sh up
@@ -177,38 +192,35 @@ jobs:
           python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase after-lab
 
       - name: Run shell tests for the selected profile
+        if: env.CHECKS_LANE == 'true'
         run: python3 scripts/quality_gate.py shell-tests --profile "${{ github.event_name == 'workflow_dispatch' && 'full' || 'pr' }}"
 
       - name: Run selected backend suites with coverage
-        run: python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw --profile "${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}"
+        run: |
+          read -ra extra <<< "$GATE_BACKEND_ARGS"
+          python3 scripts/quality_gate.py backend --results-directory .artifacts/coverage/backend/raw \
+            --profile "$GATE_PROFILE" --lane "$GATE_LANE" --shard "$GATE_SHARD" "${extra[@]}"
 
       - name: Reject failed, skipped, or missing backend suites
         if: ${{ !cancelled() }}
-        run: python3 scripts/quality_gate.py check-backend-reports --profile "${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}" --directory .artifacts/coverage/backend/raw
+        run: >-
+          python3 scripts/quality_gate.py check-backend-reports --profile "$GATE_PROFILE" --lane "$GATE_LANE"
+          --directory .artifacts/coverage/backend/raw --receipt .artifacts/backend-lane/backend-lane.json
 
-      - name: Generate backend coverage report
-        run: |
-          dotnet tool run reportgenerator \
-            "-reports:.artifacts/coverage/backend/raw/**/*.cobertura.xml" \
-            "-targetdir:.artifacts/coverage/backend/report" \
-            "-reporttypes:Html;Cobertura;MarkdownAssembliesSummary" \
-            "-filefilters:-**/obj/**;-**/*.g.cs;-**/*.generated.cs" \
-            "-title:Pole backend coverage"
-          {
-            cat .artifacts/coverage/backend/report/Summary.md
-            echo
-            echo "> Aspire workloads that execute outside the test host are not included in this report."
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Upload backend coverage report
+      # Only the lane receipt (inventory, counters, E2E plan) and Cobertura line data leave the
+      # runner; TRX files and logs can contain captured output and stay on it.
+      - name: Upload backend lane evidence
         uses: actions/upload-artifact@v4
         with:
-          name: backend-coverage
-          path: .artifacts/coverage/backend/report
+          name: backend-lane-${{ matrix.name }}
+          path: |
+            .artifacts/backend-lane/backend-lane.json
+            .artifacts/coverage/backend/raw/**/*.cobertura.xml
+          if-no-files-found: error
           retention-days: 14
 
       - name: Reject leaked test resources
-        if: always() && needs.selection.outputs.full == 'true'
+        if: always() && matrix.profile == 'full'
         run: ./infrastructure/kubernetes-lab/lab.sh audit-tests
 
       - name: Snapshot failed runner headroom
@@ -227,12 +239,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: backend-test-evidence
+          name: backend-test-evidence-${{ matrix.name }}
           path: .artifacts/ci-safe
           retention-days: 14
 
       - name: Lab diagnostics
-        if: failure() && needs.selection.outputs.full == 'true'
+        if: failure() && matrix.profile == 'full'
         run: |
           set +e
           df -h
@@ -259,6 +271,56 @@ jobs:
               get events --all-namespaces --sort-by=.metadata.creationTimestamp
             echo "::endgroup::"
           done < <(jq --raw-output '.targets[] | [.key, .kubeconfigPath, .context] | @tsv' "${state}")
+
+  backend-report:
+    needs: [selection, backend]
+    if: needs.selection.outputs.behavioral == 'true'
+    name: Backend report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GATE_PROFILE: ${{ needs.selection.outputs.full == 'true' && 'full' || 'pr' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.100
+
+      - name: Download backend lane evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: backend-lane-*
+          path: .artifacts/coverage/backend/lanes
+
+      - name: Require every backend lane exactly once
+        run: python3 scripts/quality_gate.py check-backend-lanes --profile "$GATE_PROFILE" --directory .artifacts/coverage/backend/lanes
+
+      - name: Restore .NET tools
+        run: dotnet tool restore
+
+      - name: Generate backend coverage report
+        run: |
+          dotnet tool run reportgenerator \
+            "-reports:.artifacts/coverage/backend/lanes/**/*.cobertura.xml" \
+            "-targetdir:.artifacts/coverage/backend/report" \
+            "-reporttypes:Html;Cobertura;MarkdownAssembliesSummary" \
+            "-filefilters:-**/obj/**;-**/*.g.cs;-**/*.generated.cs" \
+            "-title:Pole backend coverage"
+          {
+            cat .artifacts/coverage/backend/report/Summary.md
+            echo
+            echo "> Aspire workloads that execute outside the test host are not included in this report."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload backend coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: .artifacts/coverage/backend/report
+          retention-days: 14
 
   frontend:
     needs: selection
@@ -352,7 +414,7 @@ jobs:
   verification:
     name: Required verification
     if: always()
-    needs: [selection, feature-template, backend, frontend]
+    needs: [selection, feature-template, backend, backend-report, frontend]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
