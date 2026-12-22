@@ -26,7 +26,7 @@ Each `TenantMember` stores:
 - `Role`: the tenant-wide role, or null
 - `ResourceGroupRoles`: a role in each of some resource groups
 
-`PoleUser` records are stored in the `Users` collection and use the Keycloak user id as `Id`. A user also has a `DefaultTenantId`. Explicit platform-admin user creation provisions Keycloak first, then commits the Pole user and default-tenant request outbox atomically; a consumer creates the personal tenant. Invitation acceptance instead creates the Pole user, invited membership, first default and acceptance receipt atomically, without a personal tenant.
+`PoleUser` records are stored in the `Users` collection and use the Keycloak user id as `Id`. A user also has a `DefaultTenantId`. Explicit platform-admin user creation provisions Keycloak first, then commits the Pole user and its outbox messages atomically; one consumer creates the personal tenant and another requests the [account setup email](#account-setup-email). Invitation acceptance instead creates the Pole user, invited membership, first default and acceptance receipt atomically, without a personal tenant.
 
 The built-in roles are `Viewer`, `Member`, `Admin` and `Owner`. A role is a set of feature-owned
 permissions; see [roles and permissions](#roles-and-permissions). A membership holds at least one role.
@@ -554,7 +554,10 @@ Tenant and user control-plane endpoints:
 - `DELETE /api/v1/tenants/{tenantId}/members/{memberId}`: removes a member.
 - `POST /api/v1/platform/tenants/{tenantId}/owner-recovery`: restores an Owner; requires platform admin
   policy. See [Owner recovery](#owner-recovery).
-- `POST /api/v1/users`: creates a Keycloak user, Pole user, and personal default tenant.
+- `POST /api/v1/users`: creates a Keycloak user, Pole user, and personal default tenant, and emails the
+  user a link to set a password and verify the address. Requires platform admin policy.
+- `POST /api/v1/users/{userId}/setup-email`: sends that email again; requires platform admin policy. See
+  [Account setup email](#account-setup-email).
 
 Tenant member endpoints are protected by mediator authorization:
 
@@ -565,6 +568,18 @@ Tenant member endpoints are protected by mediator authorization:
   request returns 403, and with one they have exactly that role's authority. No request removes or
   demotes the last Owner. Invitation issuance, resend and acceptance recheck live tenant Owner/Admin
   authority for the current grant.
+
+### Account setup email
+
+User creation stores an account setup request in the same transaction as the user. An outbox consumer then
+asks Keycloak to send the email, so a mail failure is retried and never undoes the user. The link is valid
+for seven days and leads to the console root, taken from `Invitations:FrontendUrl`.
+
+The email asks only for what the account misses: a password, a verified address or both. It never resets an
+existing password, and an account that has a password and a verified address receives nothing. When the link
+has expired, or every delivery retry failed, a platform administrator requests the email again. The API
+answers `202` once the request is stored; delivery errors appear in the server log and the message bus error
+queue. Delivery is at least once, so a user can occasionally receive the email twice.
 
 ### Assigning roles
 

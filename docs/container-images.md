@@ -42,7 +42,7 @@ Its configuration is the same as in the Aspire composition: MongoDB, RabbitMQ, K
 envelope encryption key and the deployment target. Pass it as environment variables in the
 `Section__Key` form. Settings that depend on the console's public origin:
 
-- `Invitations__FrontendUrl`: the console origin, used in invitation links.
+- `Invitations__FrontendUrl`: the console origin, used in invitation and account setup links.
 - `Realtime__Enabled=true` and `Realtime__AllowedOrigins__0`: the console origin. The realtime hub
   rejects connections from any origin outside this list, including its own. It also needs the
   key-protection certificate from [realtime hosting](realtime-hosting.md). Without realtime, start

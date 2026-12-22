@@ -15,10 +15,11 @@ internal static class UserAudit
 {
     public const string Namespace = "pole/user";
     public const string Created = Namespace + ".created";
+    public const string AccountSetupRequested = Namespace + ".account-setup-requested";
 
     public static PlatformAuditActions Actions { get; } = new(
         Namespace,
-        [new PlatformAuditAction(Created, ["email"])]);
+        [new PlatformAuditAction(Created, ["email"]), new PlatformAuditAction(AccountSetupRequested, [])]);
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
@@ -29,6 +30,11 @@ internal static class UserAudit
             changes.Add(AuditChange.Named("firstName"));
         if (!string.IsNullOrEmpty(user.LastName))
             changes.Add(AuditChange.Named("lastName"));
-        return new(Created, actor, [new AuditSubject(Namespace, user.Id, user.Email, null)], changes);
+        return new(Created, actor, [Subject(user)], changes);
     }
+
+    public static AppendPlatformAuditRecordRequest AccountSetupRequestedRecord(PoleUser user, AuditActor actor) =>
+        new(AccountSetupRequested, actor, [Subject(user)], []);
+
+    private static AuditSubject Subject(PoleUser user) => new(Namespace, user.Id, user.Email, null);
 }

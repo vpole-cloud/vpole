@@ -15,6 +15,7 @@ using Pole.Features.Tenants.Application.Consumers;
 using Pole.Features.Tenants.Application.Tenants;
 using Pole.Features.Tenants.Domain;
 using Pole.Features.Users.Application;
+using Pole.Features.Users.Application.AccountSetup;
 using Pole.Features.Users.Application.Common;
 using Pole.Features.Users.Application.Endpoints;
 using Pole.Features.Users.Application.Identity;
@@ -103,6 +104,7 @@ public sealed class UserControlPlaneTests(
 
         var storedUser = await Fixture.DbContext.Users.Find(stored => stored.Id == "keycloak-user-1").FirstAsync();
         Assert.Equal(1L, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.users/v1/user-created"));
+        Assert.Equal(1L, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.users/v1/account-setup-requested"));
 
         using var consumerScope = Services.CreateScope();
         var consumer = new CreateDefaultTenantOnUserCreatedConsumer(
@@ -349,6 +351,36 @@ public sealed class UserControlPlaneTests(
         Assert.Equal(0L, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.users/v1/user-created"));
     }
 
+    [Fact]
+    public async Task RequestAccountSetup_StoresTheRequestAndItsAuditRecordTogether()
+    {
+        await Fixture.DbContext.Users.InsertOneAsync(
+            PoleUserFactory.Create("user-1", "user@example.com", null, null, "tenant-1", DateTime.UtcNow));
+        using var scope = Services.CreateScope();
+        var request = scope.ServiceProvider.GetRequiredService<RequestAccountSetup>();
+
+        var outcome = await request("user-1", TestAuditActors.User);
+
+        Assert.True(outcome is AccountSetupRequested);
+        Assert.Equal(1L, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.users/v1/account-setup-requested"));
+        var record = Assert.Single(await Database.PlatformAuditRecordsAsync("pole/user.account-setup-requested"));
+        Assert.Equal(("pole/user", "user-1", "user@example.com"),
+            (record.Subjects[0].Type, record.Subjects[0].Id, record.Subjects[0].Name));
+    }
+
+    [Fact]
+    public async Task RequestAccountSetup_UnknownUserStoresNothing()
+    {
+        using var scope = Services.CreateScope();
+        var request = scope.ServiceProvider.GetRequiredService<RequestAccountSetup>();
+
+        var outcome = await request("missing", TestAuditActors.User);
+
+        Assert.True(outcome is AccountSetupUserNotFound { UserId: "missing" });
+        Assert.Equal(0L, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.users/v1/account-setup-requested"));
+        Assert.Empty(await Database.PlatformAuditRecordsAsync("pole/user.account-setup-requested"));
+    }
+
     private static CreateUserHandler CreateHandler(IServiceProvider provider, IIdentityProvider identityProvider) =>
         new(
             provider.GetRequiredService<EnsureUserEmailAvailable>(),
@@ -383,6 +415,10 @@ public sealed class UserControlPlaneTests(
             return Task.FromResult<CreateIdentityUserOutcome>(
                 CreateError is null ? new IdentityUserCreated(userId) : CreateError);
         }
+
+        public Task<SendAccountSetupOutcome> SendAccountSetupAsync(
+            SendAccountSetupRequest request,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Exception? DeleteError { get; init; }
 

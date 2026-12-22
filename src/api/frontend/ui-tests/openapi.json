@@ -4798,6 +4798,37 @@
         }
       }
     },
+    "/api/v1/users/{UserId}/setup-email": {
+      "post": {
+        "tags": ["Users"],
+        "operationId": "ResendAccountSetup",
+        "parameters": [
+          {
+            "name": "UserId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/resource-deployments": {
       "get": {
         "tags": ["ResourceDeployments"],
