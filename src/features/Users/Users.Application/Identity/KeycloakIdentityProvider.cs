@@ -102,17 +102,56 @@ public sealed class KeycloakIdentityProvider(
         var actions = unfinishedInvitationSetup
             ? new[] { "VERIFY_EMAIL", "UPDATE_PASSWORD" }
             : new[] { "VERIFY_EMAIL" };
+        return await SendActionsEmailAsync(identity.Id, actions, invitation.RedirectUri, token, cancellationToken)
+            ? new InvitedIdentityStarted(identity.Id, true)
+            : new InvitedIdentityUnavailable();
+    }
+
+    public async Task<SendAccountSetupOutcome> SendAccountSetupAsync(
+        SendAccountSetupRequest setup,
+        CancellationToken cancellationToken)
+    {
+        var token = await GetAccessTokenAsync(cancellationToken);
+        if (token is null)
+            return new AccountSetupEmailUnavailable();
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{AdminUsersPath()}/{Uri.EscapeDataString(setup.UserId)}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return new AccountSetupNotRequired();
+        response.EnsureSuccessStatusCode();
+        var account = await response.Content.ReadFromJsonAsync<KeycloakAccount>(cancellationToken) ??
+            throw new HttpRequestException("The identity provider returned an empty account.");
+
+        var hasPassword = await HasPasswordAsync(setup.UserId, token, cancellationToken);
+        if (hasPassword && account.EmailVerified)
+            return new AccountSetupNotRequired();
+
+        string[] actions = hasPassword ? ["VERIFY_EMAIL"] : ["VERIFY_EMAIL", "UPDATE_PASSWORD"];
+        return await SendActionsEmailAsync(setup.UserId, actions, setup.RedirectUri, token, cancellationToken)
+            ? new AccountSetupEmailSent()
+            : new AccountSetupEmailUnavailable();
+    }
+
+    private async Task<bool> SendActionsEmailAsync(
+        string userId,
+        string[] actions,
+        string redirectUri,
+        string token,
+        CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(
             HttpMethod.Put,
-            $"{AdminUsersPath()}/{Uri.EscapeDataString(identity.Id)}/execute-actions-email" +
+            $"{AdminUsersPath()}/{Uri.EscapeDataString(userId)}/execute-actions-email" +
             $"?client_id={Uri.EscapeDataString(_options.FrontendClientId)}" +
-            $"&redirect_uri={Uri.EscapeDataString(invitation.RedirectUri)}&lifespan=604800");
+            $"&redirect_uri={Uri.EscapeDataString(redirectUri)}&lifespan=604800");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Content = JsonContent.Create(actions);
         using var response = await httpClient.SendAsync(request, cancellationToken);
-        return response.IsSuccessStatusCode
-            ? new InvitedIdentityStarted(identity.Id, true)
-            : new InvitedIdentityUnavailable();
+        return response.IsSuccessStatusCode;
     }
 
     private async Task<bool> HasPasswordAsync(
@@ -221,6 +260,11 @@ public sealed class KeycloakIdentityProvider(
         IReadOnlyDictionary<string, string[]>? Attributes,
         [property: JsonPropertyName("requiredActions")]
         IReadOnlyList<string>? RequiredActions
+    );
+
+    private sealed record KeycloakAccount(
+        [property: JsonPropertyName("emailVerified")]
+        bool EmailVerified
     );
 
     private sealed record KeycloakTokenResponse(

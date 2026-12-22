@@ -3,6 +3,9 @@
 Users owns Pole user records and the Keycloak Admin API integration. Explicit platform-admin
 `POST /api/v1/users` remains an administrative provisioning flow and creates a personal default
 tenant through the UserCreated event. Tenant invitations never call that flow or emit that event.
+It also stores an AccountSetupRequested event, and a consumer asks Keycloak to email a link for the
+missing password and address verification. `POST /api/v1/users/{userId}/setup-email` stores that event
+again; see [account setup email](../../../docs/multitenancy.md#account-setup-email).
 
 Invited identities are created only after a recipient explicitly starts onboarding. Public
 Keycloak registration stays disabled. The provider looks up existing identities by normalized

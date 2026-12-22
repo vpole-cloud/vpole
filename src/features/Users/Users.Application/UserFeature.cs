@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
+using Pole.Features.Users.Application.AccountSetup;
 using Pole.Features.Users.Application.Auditing;
 using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
@@ -20,6 +21,8 @@ public static class UserFeature
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<PoleUser>("Users"));
         services.Configure<KeycloakOptions>(configuration.GetSection(KeycloakOptions.SectionName));
+        services.Configure<AccountSetupOptions>(configuration.GetSection(AccountSetupOptions.SectionName));
+        services.TryAddSingleton<AccountSetupLinks>();
         services.AddHttpClient<IIdentityProvider, KeycloakIdentityProvider>();
         services.AddHttpClient<KeycloakIdentityProvider>();
         services.TryAddScoped<StartInvitedIdentity>(provider => provider
@@ -43,6 +46,10 @@ public static class UserFeature
         services.TryAddScoped<MongoPersistCreatedUser>();
         services.TryAddScoped<PersistCreatedUser>(provider => provider
             .GetRequiredService<MongoPersistCreatedUser>()
+            .InvokeAsync);
+        services.TryAddScoped<MongoRequestAccountSetup>();
+        services.TryAddScoped<RequestAccountSetup>(provider => provider
+            .GetRequiredService<MongoRequestAccountSetup>()
             .InvokeAsync);
 
         return services;

@@ -67,6 +67,7 @@ internal sealed class MongoPersistCreatedUser(
                                 {
                                     EventCore = EventCore.Create(),
                                 }),
+                            OutboxWrite.Create(new AccountSetupRequestedEvent(request.User.Id, EventCore.Create())),
                         ],
                         transactionCancellationToken);
                     await appendAuditRecord(

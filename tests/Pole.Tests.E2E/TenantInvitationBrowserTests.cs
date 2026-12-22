@@ -186,6 +186,50 @@ public sealed class TenantInvitationBrowserTests(
         });
     }
 
+    [Fact]
+    public async Task User_created_by_a_platform_administrator_sets_a_password_from_the_email_and_signs_in()
+    {
+        using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var ct = budget.Token;
+        using var evidence = new TestPhaseJournal(
+            nameof(User_created_by_a_platform_administrator_sets_a_password_from_the_email_and_signs_in)).Activate();
+        var email = $"created-{Guid.NewGuid():N}@e2e.pole.test";
+        var password = $"Pole-{Guid.NewGuid():N}-1!";
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.ConnectAsync(
+            await fixture.GetBrowserEndpointAsync(ct),
+            new BrowserTypeConnectOptions { ExposeNetwork = "<loopback>" });
+        using (var create = fixture.CreateAuthenticatedRequest(
+                   HttpMethod.Post,
+                   "/api/v1/users",
+                   fixture.PlatformAdminUser))
+        {
+            create.Content = JsonContent.Create(new { email, firstName = "Created", lastName = "User" });
+            using var created = await fixture.Api.SendAsync(create, ct);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        await using var setupContext = await browser.NewContextAsync();
+        var setup = await BrowserEvidence.NewPageAsync(setupContext);
+        await OpenLinkAsync(setup, await fixture.WaitForMailLinkAsync(email, [], true, ct));
+        var proceed = setup.GetByRole(AriaRole.Link, new() { Name = "Click here to proceed" });
+        if (await proceed.IsVisibleAsync())
+            await proceed.ClickAsync();
+        await setup.Locator("#password-new").FillAsync(password);
+        await setup.Locator("#password-confirm").FillAsync(password);
+        await setup.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+
+        await using var consoleContext = await browser.NewContextAsync();
+        var console = await BrowserEvidence.NewPageAsync(consoleContext);
+        await console.GotoAsync(fixture.FrontendBaseAddress.AbsoluteUri);
+        await Button(console, "Log in").ClickAsync();
+        await SignInAsync(console, email, password);
+        await Assertions.Expect(
+                console.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true })
+                    .Locator("option[value]:not([value=''])"))
+            .ToHaveCountAsync(1);
+    }
+
     private static ILocator Button(IPage page, string name) =>
         page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
 

@@ -129,7 +129,8 @@ public sealed class TenantContextHttpTests
                         authorization.Count > 0 || endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is not null,
                         route);
                 if (route.StartsWith("/api/v1/platform/", StringComparison.Ordinal) ||
-                    (method, route.TrimEnd('/')) is ("POST", "/api/v1/users" or "/api/v1/tenants"))
+                    route.StartsWith("/api/v1/users", StringComparison.Ordinal) ||
+                    (method, route.TrimEnd('/')) is ("POST", "/api/v1/tenants"))
                     Assert.Contains(authorization, requirement => requirement.Policy == Policy.Admin);
                 if (route.StartsWith("/api/v1/tenants/{TenantId}/members", StringComparison.OrdinalIgnoreCase))
                 {

@@ -351,6 +351,8 @@ What is recorded:
   records nothing. Each rewrapped credential is not recorded.
 - `pole/user.created`, with the email; first and last name are recorded by name only, and
   nothing from the identity provider is stored.
+- `pole/user.account-setup-requested`, when a platform administrator requests the account setup email
+  again. The email sent on user creation has no record of its own.
 - `pole/tenant.created`, naming the tenant and its owner, also written to the new tenant's own log
   with `Administrators` visibility in the same transaction. A personal tenant is recorded with the System actor
   `pole/personal-tenants` and the correlation ID of the user-creation event; a redelivered event
