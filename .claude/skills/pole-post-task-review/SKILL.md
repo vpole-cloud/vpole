@@ -1,6 +1,6 @@
 ---
 name: pole-post-task-review
-description: Review a completed Pole diff for correctness and verification gaps, either as self-review or as an independent read-only pre-publish review.
+description: Review a completed Pole diff for correctness and verification gaps, either as self-review or as an independent read-only review of a draft pull request.
 ---
 
 # Pole Post-task Review
@@ -10,7 +10,7 @@ Use this skill after implementation and targeted verification, before final resp
 ## Review Mode
 
 - **Self-review:** The implementing agent inspects and corrects its own completed change before handoff.
-- **Independent pre-publish review:** A fresh built-in agent reviews a non-trivial code change before a push or pull request. It is read-only, makes no fixes, and must not delegate to another agent. Launch it with the Agent tool as a `general-purpose` subagent (no `isolation`, so it inspects the shared checkout), tell it to use this skill in independent mode, and pass the bounded context below in the prompt. Do not add a persistent reviewer under `.claude/agents/`.
+- **Independent draft-PR review:** A fresh built-in agent reviews a non-trivial code change after its draft pull request opens, before it is marked ready. It is read-only, makes no fixes, and must not delegate to another agent. Launch it with the Agent tool as a `general-purpose` subagent (no `isolation`, so it inspects the shared checkout), tell it to use this skill in independent mode, and pass the bounded context below in the prompt. Do not add a persistent reviewer under `.claude/agents/`.
 - **Review-only request:** When the user asks only for review, report findings without changing files.
 
 For independent review, use the supplied request or issue, approved plan when present, base branch or commit, diff target, test results, skipped checks, and known risks. Verify claims against the shared checkout and actual diff; treat the supplied summary as context rather than proof. If essential context is missing, resolve it read-only from the repository when possible and state any remaining uncertainty.
@@ -75,6 +75,6 @@ Do not edit files, commit, push, publish, or spawn more agents. Provide findings
 
 ## Delivery Gate
 
-Follow `docs/agent-delivery.md` for selection from the complete PR diff. Run `python3 scripts/quality_gate.py plan` and `run --profile pr`: docs/proven formatting use structural checks; templates use generated-code checks; behavioral or unproven changes retain complete PR suites. Use `--profile full` for broad/infrastructure work or explicitly fresh all-lane evidence. Selected tests require zero failures/skips; unavailable unselected infrastructure does not block reduced verification. Reuse behavioral results only through the gate's committed same-base safe-delta proof, recording both SHAs; never relabel stale results manually. Use `record-review`, `verify` and the authorized publication wrapper.
+Follow `docs/agent-delivery.md` for selection from the complete PR diff. Run `python3 scripts/quality_gate.py plan` and `run --profile draft`: docs/proven formatting use structural checks; templates use generated-code checks; behavioral or unproven changes run every fast project, the touched features' own tests and changed frontend checks, while PR CI runs the complete `pr` profile. Use `--profile full` for broad/infrastructure work or explicitly fresh all-lane evidence, and `--profile pr` only to reproduce CI. Selected tests require zero failures/skips; unavailable unselected infrastructure does not block reduced verification. Reuse behavioral results only through the gate's committed same-base safe-delta proof, recording both SHAs; never relabel stale results manually. Use `verify` and the publication wrapper, which opens a draft; mark it ready once the independent review confirms that no findings remain.
 
 If tests fail, the first sentence of every summary must identify the failing tests and explain the known cause (or say it is still unknown). Report unavailable selected infrastructure as a blocker, never as a passed test.

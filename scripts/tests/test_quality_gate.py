@@ -289,7 +289,7 @@ class EvidenceTests(unittest.TestCase):
             }
             return outputs[args]
 
-        receipt = {"base_sha": "parent-sha", "review": {"agent": "reviewer"}}
+        receipt = {"base_sha": "parent-sha"}
         with patch.object(gate.sys, "argv", argv), \
                 patch.object(gate, "require_current_receipt", return_value=receipt), \
                 patch.object(gate, "git", side_effect=git), \
@@ -307,6 +307,98 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(0, result)
         command = publish.call_args.args[0]
         self.assertEqual("parent", command[command.index("--base") + 1])
+
+    def test_publication_opens_a_draft_without_a_recorded_review(self):
+        result, publish = self.publication_attempt("parent")
+        self.assertEqual(0, result)
+        self.assertIn("--draft", publish.call_args.args[0])
+        with patch.object(gate.sys, "argv", ["quality_gate.py", "record-review", "--agent", "a", "--summary-file", "s"]), \
+                patch.object(gate.sys, "stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            gate.main()
+
+    @staticmethod
+    def selection(*files, behavioral=True):
+        return {"behavioral": behavioral, "template": False, "template_format": False, "automation": False,
+                "base_sha": "base", "diff_base_sha": "base", "fingerprint": "unchanged",
+                "files": [{"path": path, "kind": kind} for path, kind in files]}
+
+    DRAFT_INVENTORY = ["tests/Pole.Tests.Architecture/Pole.Tests.Architecture.csproj",
+                       "src/features/Redis/Redis.Tests/Redis.Tests.csproj",
+                       "src/features/Redis/Redis.Tests.Integration/Redis.Tests.Integration.csproj",
+                       "src/features/Postgres/Postgres.Tests.Integration/Postgres.Tests.Integration.csproj",
+                       "tests/Pole.Tests.Integration/Pole.Tests.Integration.csproj",
+                       "tests/Pole.Tests.Kubernetes/Pole.Tests.Kubernetes.csproj",
+                       "tests/Pole.Tests.E2E/Pole.Tests.E2E.csproj"]
+
+    def test_draft_runs_fast_projects_and_the_touched_features_own_service_tests(self):
+        inventory = self.DRAFT_INVENTORY
+        with patch.object(gate, "test_projects", return_value=inventory):
+            changed = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
+                                     ("src/features/Postgres/README.md", "documentation"),
+                                     ("tests/Pole.Tests.Integration/Redis/RedisTests.cs", "behavioral"))
+            self.assertEqual(inventory[:3], gate.draft_projects(changed))
+            self.assertEqual(inventory[:2], gate.draft_projects(self.selection(("docs/testing.md", "documentation"))))
+        self.assertTrue(gate.frontend_changed(self.selection(("src/api/frontend/src/api.ts", "behavioral"))))
+        self.assertFalse(gate.frontend_changed(self.selection(("src/api/Pole.Server/Program.cs", "behavioral"))))
+
+    def test_draft_backend_runs_explicit_projects_without_coverage(self):
+        projects, calls, execute = self.backend_fixture()
+        output = self.root / "output"
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"):
+            result = gate.run_backend(output, profile="draft", projects=projects[:1], coverage=False)
+        self.assertEqual(projects[:1], list(result))
+        self.assertEqual(["backend-0"], [name for name, _, _ in calls])
+        self.assertFalse(any(argument.startswith("--collect") for argument in calls[0][1]))
+        manifest = json.loads((output / "backend-manifest.json").read_text())
+        self.assertEqual((False, "passed"), (manifest["coverage"], manifest["status"]))
+        self.assertNotIn("coverage_settings", manifest)
+        with patch.object(gate, "ROOT", self.root), self.assertRaisesRegex(gate.GateError, "one unsharded lane"):
+            gate.run_backend(self.root / "other", profile="draft", projects=projects, lane="fast")
+
+    def test_draft_run_uses_the_fast_runner_and_records_draft_evidence(self):
+        selection = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
+                                   ("src/api/frontend/src/api.ts", "behavioral"))
+        receipt_path = self.root / "receipt.json"
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "ARTIFACTS", self.root / "quality"), \
+                patch.object(gate, "RECEIPT", receipt_path), patch.object(gate.scope, "plan", return_value=selection), \
+                patch.object(gate, "git", return_value="head"), patch.object(gate, "source_fingerprint", return_value="unchanged"), \
+                patch.object(gate, "test_projects", return_value=self.DRAFT_INVENTORY), \
+                patch.object(gate, "run_structural_checks"), patch.object(gate, "run_full") as full, \
+                patch.object(gate, "execute") as execute, patch.object(gate, "run_backend") as backend, \
+                patch.object(gate, "read_vitest", return_value={"total": 1, "passed": 1}), patch("builtins.print"):
+            gate.run_selected("origin/master", "draft")
+            full.assert_not_called()
+            names = [call.args[0] for call in execute.call_args_list]
+            self.assertTrue({"build", "openapi-snapshot", "frontend-tests", "frontend-lint", "frontend-build"} <= set(names))
+            self.assertNotIn("frontend-ui-tests", names)
+            self.assertNotIn("feature-template", names)
+            self.assertEqual((self.DRAFT_INVENTORY[:3], False),
+                             (backend.call_args.kwargs["projects"], backend.call_args.kwargs["coverage"]))
+            receipt = json.loads(receipt_path.read_text())
+            self.assertEqual(("passed", "draft", "draft"), (receipt["status"], receipt["mode"], receipt["profile"]))
+            self.assertEqual(self.DRAFT_INVENTORY[:3], receipt["projects"])
+            receipt["tests"]["frontend"] = {"total": 1, "passed": 1}
+            receipt_path.write_text(json.dumps({**receipt, "base": "origin/master", "base_sha": "head"}))
+            self.assertEqual("draft", gate.require_current_receipt()["mode"])
+            widened = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
+                                     ("src/features/Postgres/Postgres.Application/Create.fs", "behavioral"),
+                                     ("src/api/frontend/src/api.ts", "behavioral"))
+            with patch.object(gate.scope, "plan", return_value=widened), \
+                    self.assertRaisesRegex(gate.GateError, "no longer matches"):
+                gate.require_current_receipt()
+
+    def test_reuse_never_upgrades_weaker_profile_evidence(self):
+        selection = {"behavioral": True, "template": False, "base_sha": "base"}
+        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "head",
+                    "fingerprint": "tested", "validated": {"behavioral": True}, "profile": "draft"}
+        with patch.object(gate.scope, "committed_tree", return_value={}), \
+                patch.object(gate.scope, "fingerprint", return_value="tested"), \
+                patch.object(gate.scope, "working_tree", return_value={}), \
+                patch.object(gate.scope, "classify_trees", return_value={"files": []}):
+            self.assertIsNotNone(gate.reusable_receipt(previous, selection, "draft"))
+            self.assertIsNone(gate.reusable_receipt(previous, selection, "pr"))
+            self.assertIsNotNone(gate.reusable_receipt({**previous, "profile": "pr"}, selection, "draft"))
 
     def test_stale_or_failed_receipt_cannot_authorize_publication(self):
         path = self.root / "receipt.json"

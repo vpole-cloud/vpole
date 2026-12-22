@@ -139,10 +139,16 @@ selected lanes. Unknown or unproven changes retain behavioral verification.
 | Formatting              | Existing regular files, unchanged executable mode; supported syntax/structured-value proof | Proof, current formatter, diff check and self-review; no behavioral suites                                           |
 | Templates/generator     | Starter inputs or owned generator/checker and their tests                                  | Generated solution build, formatting, full architecture and generated unit/Mongo suites; automation for tool changes |
 | Template formatting     | Proven unchanged generated C# tokens or project XML values                                 | Generate output and run its formatting checks; no Mongo rerun                                                        |
-| Behavioral or uncertain | Runtime/build/dependencies, analyzers, gate/CI mechanisms, unsupported proofs              | All PR-profile suites; full profile for broad/infrastructure changes                                                 |
+| Behavioral or uncertain | Runtime/build/dependencies, analyzers, gate/CI mechanisms, unsupported proofs              | Local `draft` profile, then every PR-profile suite in PR CI; local full profile for broad/infrastructure changes     |
 
-The default `python3 scripts/quality_gate.py run --profile pr` selects these obligations; mixed
-changes take their union. `--profile full` explicitly forces every lane, including Kubernetes and
+The default `python3 scripts/quality_gate.py run` (`--profile draft`) selects these obligations; mixed
+changes take their union. For behavioral changes the draft profile runs restore/build, the OpenAPI
+snapshot, the PR shell tests, every Fast project and every Fast or Services test project under a
+touched `src/features/<Feature>/`, without coverage. It adds frontend Vitest, lint and build only when
+`src/api/frontend` changed. Central `Pole.Tests.Integration`, Kubernetes, E2E and browser UI tests
+stay in PR CI; when a change edits those tests, run the affected classes with the `pole-test-runner`
+skill while developing. `--profile pr` runs the complete PR profile locally, for example to reproduce
+a CI failure. `--profile full` explicitly forces every lane, including Kubernetes and
 Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
 PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
 Unselected jobs are **not required**, not passed tests. The stable `Required verification` CI job rejects failed, cancelled, missing or
@@ -241,33 +247,37 @@ environment or report the blocker; do not open even a draft PR while it remains.
 The gate stops on failure, so a failed run may leave later suites unexecuted.
 Only a subsequent complete successful run authorizes publication.
 
-After selected verification, complete self-review and, for non-trivial code changes, a fresh
-independent read-only review as required by `AGENTS.md`. For its documented
-documentation/mechanical exemptions, record the primary agent’s self-review instead.
-Record the actual review result:
+After selected verification and self-review, publish the draft PR:
 
 ```bash
-python3 scripts/quality_gate.py record-review --agent <reviewer-id> --summary-file <review-summary>
 python3 scripts/quality_gate.py verify
 # Commit and push the task branch. AGENTS.md lists the Git actions that need the user's approval.
 python3 scripts/quality_gate.py open-pr --title '<title>' --body-file <description>
 ```
 
-The wrapper also requires a clean task branch whose pushed commit matches local HEAD.
-The receipt binds current structural checks, selected suites, source fingerprint, review target and
-project inventory. `record-review`, `verify` and `open-pr` accept reduced evidence only when it covers
-the complete current diff. They do not accept a user-selected category flag or a forged "docs" label.
+PR CI starts on the draft. For non-trivial code changes, a fresh independent read-only review then
+inspects the PR diff as required by `AGENTS.md`; documentation/mechanical exemptions use the primary
+agent's self-review. Fix findings in new commits under the usual evidence rules and push them. As soon
+as the review confirms that no findings remain, mark the PR ready with `gh pr ready`, without waiting
+for CI. Keep watching CI and fix its failures; merge requires the green `Required verification` check
+and the user's approval.
+
+The wrapper also requires a clean task branch whose pushed commit matches local HEAD, and it always
+opens a draft. The receipt binds current structural checks, selected suites, source fingerprint,
+review target and project inventory. `verify` and `open-pr` accept reduced or draft evidence only when
+it covers the complete current diff; draft evidence must still match the touched features and frontend. They do not accept a user-selected category flag or a forged "docs" label.
 
 After a successful **committed, clean** tested state, `run` may reuse its behavioral results if the
 review target is unchanged and the entire additional diff is documentation or proven formatting.
 The receipt records the previous tested SHA/fingerprint, current SHA and exact delta proofs; new
-structural/generated-format checks still run and review must be recorded again. No reuse is allowed
+structural/generated-format checks still run. Evidence is never reused for a stronger profile than it
+proved: a `draft` receipt cannot seed `pr` or `full`. No reuse is allowed
 from failed/interrupted evidence, dirty tested inputs, insufficient selected lanes, changed base,
 semantic/template changes or changed project inventory. Test and gate source changes receive no
 special exemption. Explicit `--profile full` always runs freshly. Uncommitted runs can be verified
 unchanged but cannot seed reuse. A rebase changing the review base requires fresh evidence.
 
-The receipt is local evidence, not a substitute for CI or required independent review. Do not
+The receipt is local evidence, not a substitute for PR CI or the required independent review. Do not
 fabricate one or bypass the wrapper with direct PR creation. Publication still requires a clean
 task branch, matching pushed HEAD and matching target base; no gate grants permission to merge.
 

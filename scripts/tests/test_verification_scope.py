@@ -188,7 +188,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_reuse_requires_success_committed_identity_same_base_and_sufficient_evidence(self):
         tree = {"docs/a.md": self.item("old")}
-        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "tested",
+        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "tested", "profile": "pr",
                     "fingerprint": scope.fingerprint(tree), "validated": {"behavioral": True, "template": True}}
         selection = {"base_sha": "base", "behavioral": True, "template": True}
         with patch.object(gate, "ROOT", Path('/unused')), patch.object(scope, "committed_tree", return_value=tree), \
