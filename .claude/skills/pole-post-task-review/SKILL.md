@@ -91,14 +91,17 @@ account, through `scripts/pr_review.py` only. Run it after the review is complet
     ```
 
     Use `request-changes` while any finding must be fixed; otherwise `approve`, listing optional
-    notes in the summary. Use `comment` only when you cannot reach a verdict, and say why. An approval also marks the draft ready; the script
-    refuses if the head moved. Do not wait for CI. An approval covers only that commit: when the
-    primary agent pushes later commits, review them and publish a new review for the new head.
+    notes in the summary. Use `comment` only when you cannot reach a verdict, and say why. Do not
+    wait for CI and do not mark the PR ready: the bot token cannot, and readiness belongs to the
+    primary agent. An approval covers only that commit: when the primary agent pushes later
+    commits, review them and publish a new review for the new head.
 
 The script reads the token from `~/.config/pole/review-bot-token` and passes it to one `gh` process
-at a time; never read, print or copy the token yourself. Only the reviewer runs this script. The
+at a time; never read, print or copy the token yourself. Only the reviewer runs `check` and `submit`. The
 primary agent never uses the bot token or approves its own pull request. Return the same findings
-and the posted review link to the primary agent.
+and the posted review link to the primary agent. After an approval, the primary agent runs
+`python3 scripts/pr_review.py mark-ready --pr <n>` with its own account; the command marks the
+draft ready only when the bot's latest review approves the current head.
 
 ## Independent Or Review-only
 
@@ -106,6 +109,6 @@ Do not edit files, commit, push, or spawn more agents. Publish only the PR revie
 
 ## Delivery Gate
 
-Follow `docs/agent-delivery.md` for selection from the complete PR diff. Run `python3 scripts/quality_gate.py plan` and `run --profile draft`: docs/proven formatting use structural checks; templates use generated-code checks; behavioral or unproven changes run every fast project, the touched features' own tests and changed frontend checks, while PR CI runs the complete `pr` profile. Use `--profile full` for broad/infrastructure work or explicitly fresh all-lane evidence, and `--profile pr` only to reproduce CI. Selected tests require zero failures/skips; unavailable unselected infrastructure does not block reduced verification. Reuse behavioral results only through the gate's committed same-base safe-delta proof, recording both SHAs; never relabel stale results manually. Use `verify` and the publication wrapper, which opens a draft; the independent reviewer's bot approval marks it ready once no findings remain.
+Follow `docs/agent-delivery.md` for selection from the complete PR diff. Run `python3 scripts/quality_gate.py plan` and `run --profile draft`: docs/proven formatting use structural checks; templates use generated-code checks; behavioral or unproven changes run every fast project, the touched features' own tests and changed frontend checks, while PR CI runs the complete `pr` profile. Use `--profile full` for broad/infrastructure work or explicitly fresh all-lane evidence, and `--profile pr` only to reproduce CI. Selected tests require zero failures/skips; unavailable unselected infrastructure does not block reduced verification. Reuse behavioral results only through the gate's committed same-base safe-delta proof, recording both SHAs; never relabel stale results manually. Use `verify` and the publication wrapper, which opens a draft; after the independent reviewer's bot approval, `pr_review.py mark-ready` marks it ready.
 
 If tests fail, the first sentence of every summary must identify the failing tests and explain the known cause (or say it is still unknown). Report unavailable selected infrastructure as a blocker, never as a passed test.

@@ -2,11 +2,14 @@
 # Copyright (C) 2026 Victor Shnaider and vPole contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Publish an independent pull request review as the review bot account.
+"""Publish an independent pull request review as the review bot account, and mark approved drafts ready.
 
-Only the independent reviewer runs this. The bot token is read from its local file and passed to one
-`gh` process at a time through its environment; it never appears in arguments, output or review text.
-Any problem with the token or account fails closed: nothing is published and no other account is used.
+Only the independent reviewer runs `check` and `submit`. The bot token is read from its local file and
+passed to one `gh` process at a time through its environment; it never appears in arguments, output or
+review text. Any problem with the token or account fails closed: nothing is published and no other
+account is used. The fine-grained bot token cannot mark a draft ready, so the primary agent runs
+`mark-ready` with its own account; it never reads the bot token and requires the bot's approval of the
+current head.
 """
 
 import argparse
@@ -106,33 +109,57 @@ def submit(number, verdict, head, body, comments, token_file=None):
             raise
         posted = gh(token, "api", endpoint, "--method", "POST", "--input", "-", payload={**review, "body": fold(body, comments)})
     print(f"Posted {VERDICTS[verdict]} review as {BOT}: {json.loads(posted).get('html_url', '')}")
-    if verdict != "approve":
-        return
-    latest = pull_request(token, repository, number)
-    if latest["head"]["sha"] != head:
-        raise ReviewError(f"Pull request #{number} moved to {latest['head']['sha']} after approval; it stays a draft")
-    if latest.get("draft"):
-        gh(token, "pr", "ready", str(number), "--repo", repository)
-        print(f"Marked pull request #{number} ready for review.")
-    else:
+
+
+def own_gh(*args):
+    """Run gh as the caller's own account. This path never reads or passes the bot token."""
+    result = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ReviewError(f"gh {' '.join(args[:2])} failed: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
+
+
+def mark_ready(number):
+    """Mark a draft ready only when the bot's latest review approves the pull request's current head."""
+    if own_gh("api", "user", "--jq", ".login").strip() == BOT:
+        raise ReviewError(f"mark-ready runs with the primary agent's own account, not {BOT}")
+    repository = own_gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
+    current = json.loads(own_gh("api", f"repos/{repository}/pulls/{number}"))
+    if current.get("state") != "open":
+        raise ReviewError(f"Pull request #{number} is not open")
+    head = current["head"]["sha"]
+    reviews = [json.loads(line) for line in own_gh(
+        "api", "--paginate", f"repos/{repository}/pulls/{number}/reviews?per_page=100",
+        "--jq", f'.[] | select(.user.login == "{BOT}") | {{state, commit_id}}').splitlines() if line.strip()]
+    if not reviews or reviews[-1] != {"state": "APPROVED", "commit_id": head}:
+        latest = reviews[-1] if reviews else "none"
+        raise ReviewError(f"The latest {BOT} review ({latest}) does not approve head {head}; request a follow-up review")
+    if not current.get("draft"):
         print(f"Pull request #{number} is already ready for review.")
+        return
+    own_gh("pr", "ready", str(number), "--repo", repository)
+    print(f"Marked pull request #{number} ready: {BOT} approved head {head}.")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="Verify the bot token and account without publishing anything")
-    post = commands.add_parser("submit", help="Post one review; an approval also marks the draft ready")
+    post = commands.add_parser("submit", help="Post one review as the bot")
     post.add_argument("--pr", type=int, required=True)
     post.add_argument("--verdict", choices=VERDICTS, required=True)
     post.add_argument("--head", required=True, help="The exact head commit the review inspected")
     post.add_argument("--body-file", type=Path, required=True)
     post.add_argument("--comments-file", type=Path, help="JSON list of {path, line, body} line comments")
+    ready = commands.add_parser("mark-ready", help="Primary agent: mark the draft ready after the bot approved its head")
+    ready.add_argument("--pr", type=int, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
             repository = authenticate(read_token())
             print(f"The review bot token is valid for {BOT} on {repository}.")
+        elif args.command == "mark-ready":
+            mark_ready(args.pr)
         else:
             submit(args.pr, args.verdict, args.head, args.body_file.read_text(), load_comments(args.comments_file))
     except (ReviewError, OSError, ValueError) as error:

@@ -264,13 +264,15 @@ machine account, bound to the head commit it inspected:
 python3 scripts/pr_review.py check
 python3 scripts/pr_review.py submit --pr <n> --head <sha> --verdict approve|request-changes|comment \
   --body-file <summary> [--comments-file <line-comments.json>]
+# Primary agent, with its own account, after the approval:
+python3 scripts/pr_review.py mark-ready --pr <n>
 ```
 
 The script reads the bot token from `~/.config/pole/review-bot-token` (mode 600, outside the
 repository) and passes it only to the environment of each `gh` process. It verifies the account,
 refuses a review of a superseded head or text containing the token, and fails closed with `BLOCKED`
 when the token is missing, expired or rejected. Line comments that GitHub cannot place on the diff move
-into the review body. Only the reviewer agent runs it; the primary agent never uses the token. The
+into the review body. Only the reviewer agent runs `check` and `submit`; the primary agent never uses the token. The
 token expires on 2027-03-22: renewing it is a maintainer action.
 
 Fix findings in new commits under the usual evidence rules and push them, then continue the same
@@ -278,8 +280,10 @@ reviewer: after every review that requests changes it checks the fixes and publi
 new head, so every PR can reach the required approval. It re-reviews the whole PR at most once more,
 when fixes materially change behavior; if a follow-up review still requests changes, report its
 findings to the user before another round. The reviewer requests changes while any finding must be
-fixed and otherwise approves, listing optional notes in the approval. The approval makes the
-script mark the draft ready, without waiting for CI. Every PR gets this review, because `master`
+fixed and otherwise approves, listing optional notes in the approval. The fine-grained bot token
+cannot mark a draft ready, so the primary agent then runs `mark-ready` with its own account, without
+waiting for CI. It never reads the bot token and refuses unless the bot's latest review approves the
+current head. Every PR gets this review, because `master`
 requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
 lightweight review of intent, commands, links and authority wording. Keep watching CI and
 fix its failures; merge requires the green `Required verification` check and the user's approval.

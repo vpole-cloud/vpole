@@ -23,14 +23,16 @@ class FakeGitHub:
     """Answers gh calls like GitHub and records every argv, environment token and payload."""
 
     def __init__(self, login="vpole-bot", heads=(HEAD,), draft=True, reject_comments=False, fail_user=False,
-                 review_error=None, fail_ready=False):
+                 review_error=None, fail_ready=False, bot_reviews=()):
         self.login, self.heads, self.draft = login, list(heads), draft
         self.reject_comments, self.fail_user = reject_comments, fail_user
         self.review_error, self.fail_ready = review_error, fail_ready
+        self.bot_reviews = list(bot_reviews)
         self.calls = []
 
     def __call__(self, argv, cwd=None, env=None, capture_output=None, text=None, input=None):
         payload = json.loads(input) if input else None
+        env = env or {}
         self.calls.append({"argv": argv, "token": env.get("GH_TOKEN"), "payload": payload,
                            "overrides": sorted(key for key in pr_review.GH_OVERRIDES if key in env and key != "GH_TOKEN")})
         args = argv[1:]
@@ -42,6 +44,9 @@ class FakeGitHub:
             return answer(stderr=f"HTTP 401 Bad credentials {TOKEN}", code=1) if self.fail_user else answer(self.login + "\n")
         if args[:2] == ["repo", "view"]:
             return answer("vpole-cloud/vpole\n")
+        if args[:2] == ["api", "--paginate"]:
+            return answer("".join(json.dumps({"state": state, "commit_id": commit}) + "\n"
+                                  for state, commit in self.bot_reviews))
         if args[0] == "api" and args[1].endswith("/reviews"):
             if self.reject_comments and payload.get("comments"):
                 return answer(stderr="HTTP 422 Line could not be resolved", code=1)
@@ -56,7 +61,7 @@ class FakeGitHub:
         raise AssertionError(f"unexpected gh call {args}")
 
     def posted(self):
-        return [call["payload"] for call in self.calls if call["argv"][2].endswith("/reviews")]
+        return [call["payload"] for call in self.calls if call["argv"][1] == "api" and call["argv"][2].endswith("/reviews")]
 
     def readied(self):
         return any(call["argv"][1:3] == ["pr", "ready"] for call in self.calls)
@@ -93,28 +98,52 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertNotIn(TOKEN, output.getvalue() + errors.getvalue())
         return result, errors.getvalue()
 
-    def test_approval_is_bound_to_the_reviewed_head_and_marks_the_draft_ready(self):
+    def test_approval_is_bound_to_the_reviewed_head_and_leaves_readiness_to_the_primary_agent(self):
         github = FakeGitHub()
         self.assertEqual((0, ""), self.submit(github))
         [review] = github.posted()
         self.assertEqual(("APPROVE", HEAD, []), (review["event"], review["commit_id"], review["comments"]))
         self.assertIn(f"Reviewed head: `{HEAD}`", review["body"])
-        self.assertTrue(github.readied())
-        ready = next(call["argv"] for call in github.calls if call["argv"][1:3] == ["pr", "ready"])
-        self.assertEqual(["--repo", "vpole-cloud/vpole"], ready[-2:])
-
-    def test_an_already_ready_pull_request_is_only_approved(self):
-        github = FakeGitHub(draft=False)
-        self.assertEqual(0, self.submit(github)[0])
-        self.assertEqual("APPROVE", github.posted()[0]["event"])
         self.assertFalse(github.readied())
 
-    def test_a_failed_ready_after_approval_is_reported(self):
-        github = FakeGitHub(fail_ready=True)
-        result, errors = self.submit(github)
+    def mark_ready(self, github):
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(pr_review, "read_token", side_effect=AssertionError("mark-ready read the bot token")), \
+                patch.object(pr_review.subprocess, "run", side_effect=github), \
+                redirect_stdout(output), redirect_stderr(errors):
+            result = pr_review.main(["mark-ready", "--pr", "7"])
+        self.assertTrue(all(call["token"] is None for call in github.calls))
+        return result, output.getvalue() + errors.getvalue()
+
+    def test_mark_ready_requires_the_bots_latest_review_to_approve_the_current_head(self):
+        github = FakeGitHub(login="maintainer", bot_reviews=[("CHANGES_REQUESTED", "b" * 40), ("APPROVED", HEAD)])
+        result, output = self.mark_ready(github)
+        self.assertEqual(0, result, output)
+        ready = next(call["argv"] for call in github.calls if call["argv"][1:3] == ["pr", "ready"])
+        self.assertEqual(["--repo", "vpole-cloud/vpole"], ready[-2:])
+        for reviews in ([], [("APPROVED", "b" * 40)], [("APPROVED", HEAD), ("CHANGES_REQUESTED", HEAD)],
+                        [("DISMISSED", HEAD)]):
+            github = FakeGitHub(login="maintainer", bot_reviews=reviews)
+            result, output = self.mark_ready(github)
+            self.assertEqual(1, result)
+            self.assertIn("does not approve head", output)
+            self.assertFalse(github.readied())
+
+    def test_mark_ready_runs_only_with_the_primary_agents_account(self):
+        github = FakeGitHub(bot_reviews=[("APPROVED", HEAD)])
+        result, output = self.mark_ready(github)
         self.assertEqual(1, result)
-        self.assertIn("gh pr ready failed: HTTP 403", errors)
-        self.assertEqual(1, len(github.posted()))
+        self.assertIn("primary agent's own account", output)
+        self.assertFalse(github.readied())
+
+    def test_mark_ready_reports_an_already_ready_or_failed_transition(self):
+        github = FakeGitHub(login="maintainer", draft=False, bot_reviews=[("APPROVED", HEAD)])
+        self.assertEqual((0, "Pull request #7 is already ready for review.\n"), self.mark_ready(github))
+        self.assertFalse(github.readied())
+        github = FakeGitHub(login="maintainer", fail_ready=True, bot_reviews=[("APPROVED", HEAD)])
+        result, output = self.mark_ready(github)
+        self.assertEqual(1, result)
+        self.assertIn("gh pr ready failed: HTTP 403", output)
 
     def test_check_verifies_the_account_without_publishing(self):
         github = FakeGitHub()
@@ -173,14 +202,6 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertEqual(1, result)
         self.assertIn("review the current head", errors)
         self.assertEqual([], github.posted())
-
-    def test_a_head_pushed_after_approval_keeps_the_draft(self):
-        github = FakeGitHub(heads=(HEAD, "c" * 40))
-        result, errors = self.submit(github)
-        self.assertEqual(1, result)
-        self.assertIn("stays a draft", errors)
-        self.assertEqual(1, len(github.posted()))
-        self.assertFalse(github.readied())
 
     def test_review_text_containing_the_token_is_refused(self):
         github = FakeGitHub()
