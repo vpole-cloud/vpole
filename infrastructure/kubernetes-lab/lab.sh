@@ -956,6 +956,11 @@ ensure_registry() {
         validate_registry_container_ownership
         if [[ "$(container_running "${LAB_REGISTRY_CONTAINER_ID}")" != true ]]; then
             info "Starting the existing owned registry"
+            if [[ "${CONTAINER_RUNTIME}" == podman ]]; then
+                local address
+                address="$(lab_network_prefix).199" && pin_address "${LAB_REGISTRY_CONTAINER}" "${address}" \
+                    || die "The registry could not get a fixed address."
+            fi
             run_container start "${LAB_REGISTRY_CONTAINER_ID}" >/dev/null
         fi
         return
@@ -1024,28 +1029,41 @@ cluster_runtime_status() {
     fi
 }
 
-# Print "<container> <address>" for every cluster node of this lab. The addresses are at the end of the lab
-# network, away from the ones that Podman hands out in order to the registry and k3d's helper containers.
-lab_node_addresses() {
+# Podman gives a container the next address of the network on every start and wraps around at the end. K3s exits
+# when its address differs from the one in its Node object, so without a fixed address a restarting node chases
+# its own address. The registry gets .199 and the cluster nodes get .200 and up, so neither can take the other's.
+# Only k3d's helper containers keep changing addresses; k3d removes them before it starts nodes.
+lab_network_prefix() {
     local subnet
     subnet="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{(index .Subnets 0).Subnet}}')"
     [[ "${subnet}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.0/24$ ]] \
         || die "Container network '${LAB_NETWORK_NAME}' uses '${subnet}' instead of an IPv4 /24 subnet."
-    run_container ps --all --filter "label=${LAB_INSTANCE_LABEL}=${LAB_INSTANCE_ID}" --format '{{.Names}}' \
-        | LC_ALL=C sort | awk -v prefix="${BASH_REMATCH[1]}" '{ print $1, prefix "." 199 + NR }'
+    printf '%s' "${BASH_REMATCH[1]}"
 }
 
-# Podman gives a container a new address on every start. K3s exits when its address differs from the one in
-# its Node object, so without fixed addresses a restarting node chases its own address.
+# Takes effect only while the container is stopped.
+pin_address() {
+    local container_name="$1" address="$2"
+    # An interrupted run can leave the container disconnected already; connect reports real problems.
+    run_container network disconnect "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null 2>&1 || true
+    run_container network connect --ip "${address}" --alias "${container_name}" \
+        "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null
+}
+
+# Print "<container> <address>" for every cluster node of this lab.
+lab_node_addresses() {
+    local prefix
+    prefix="$(lab_network_prefix)" || return 1
+    run_container ps --all --filter "label=${LAB_INSTANCE_LABEL}=${LAB_INSTANCE_ID}" --format '{{.Names}}' \
+        | LC_ALL=C sort | awk -v prefix="${prefix}" '{ print $1, prefix "." 199 + NR }'
+}
+
 pin_node_addresses() {
     local cluster_name="$1" addresses container_name address
     addresses="$(lab_node_addresses)" || return 1
     while read -r container_name address; do
         [[ "${container_name}" == "k3d-${cluster_name}-"* ]] || continue
-        # An interrupted run can leave the container disconnected already; connect reports real problems.
-        run_container network disconnect "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null 2>&1 || true
-        run_container network connect --ip "${address}" --alias "${container_name}" \
-            "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null || return 1
+        pin_address "${container_name}" "${address}" || return 1
     done <<<"${addresses}"
 }
 

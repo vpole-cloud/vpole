@@ -167,9 +167,10 @@ Run `lab.sh up` to resume stopped existing resources after validating their reco
 It resumes the recorded registry and named lab clusters without resetting them. A missing recorded
 registry remains an explicit error; normal provisioning creates any absent profile clusters. Follow with `lab.sh verify` before running tests.
 
-With Podman, `up` gives the cluster nodes fixed addresses at the end of the lab network, because K3s nodes keep
-restarting when their address changes. The first `up` that resumes a stopped cluster starts it twice to record
-these addresses.
+With Podman, `up` gives the registry and the cluster nodes fixed addresses at the end of the lab network, because
+K3s nodes keep restarting when their address changes. The first `up` that resumes a stopped cluster starts it
+twice to record these addresses. If that run is interrupted and nodes keep restarting, run `lab.sh stop` and
+then `lab.sh up`.
 
 Rootless Podman containers may remain stopped after reboot even when its API socket is active.
 A temporary inotify adjustment also resets at reboot. To persist the required capacity, have an

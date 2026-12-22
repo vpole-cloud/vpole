@@ -18,7 +18,9 @@ run_container() {
         network)
             case "$2" in
                 inspect) printf '%s' "${SUBNET}" ;;
-                disconnect | connect) printf 'container %s\n' "$*" >>"${CALLS}" ;;
+                disconnect | connect)
+                    printf 'container %s\n' "$*" >>"${CALLS}"
+                    [[ "$2" != "${FAILED_NETWORK_CALL}" ]] ;;
                 *) printf 'Unexpected network call: %s\n' "$*" >&2; return 90 ;;
             esac ;;
         inspect)
@@ -51,9 +53,11 @@ run_k3d() {
 }
 kubectl_nodes() { printf '%s\n' "${NODE_RECORDS}"; }
 KUBECTL_BIN=kubectl_nodes
+CASES=0
 reset_case() {
+    CASES=$((CASES + 1))
     : >"${CALLS}"
-    CONTAINER_RUNTIME=docker STARTS=0 FAILED_STARTS=0 SUBNET=10.89.1.0/24
+    CONTAINER_RUNTIME=docker STARTS=0 FAILED_STARTS=0 FAILED_NETWORK_CALL='' SUBNET=10.89.1.0/24
     NAMES=(k3d-pole-lab-default-serverlb k3d-pole-lab-default-server-0 k3d-pole-lab-workload-a-server-0)
     NODE_RECORDS='k3d-pole-lab-default-server-0 10.89.1.200'
     IDS=$'node-a\nnode-b'
@@ -111,6 +115,15 @@ for failed_starts in 0 1; do
     resume_owned_cluster pole-lab-default
     assert_equal "$(cat "${CALLS}")" "${PINNED}"$'\n'"${START}"$'\n'"${RESTART}"
 done
+# An interrupted run can leave a node disconnected, so only a failed connect stops the resume.
+reset_case
+CONTAINER_RUNTIME=podman FAILED_NETWORK_CALL=disconnect
+resume_owned_cluster pole-lab-default
+assert_equal "$(cat "${CALLS}")" "${PINNED}"$'\n'"${START}"
+reset_case
+CONTAINER_RUNTIME=podman FAILED_NETWORK_CALL=connect
+if ( resume_owned_cluster pole-lab-default ) 2>/dev/null; then printf 'Expected the failed connect\n' >&2; exit 1; fi
+assert_equal "$(cat "${CALLS}")" "$(head -2 <<<"${PINNED}")"
 # Any other failed start is reported.
 reset_case
 CONTAINER_RUNTIME=podman FAILED_STARTS=1
@@ -133,6 +146,17 @@ reset_case
 assert_equal "$(registry_runtime_status)" stopped
 ensure_registry
 assert_equal "$(cat "${CALLS}")" "container start ${LAB_REGISTRY_CONTAINER_ID}"
+# The registry also gets a fixed address with Podman; otherwise it could take a node's address.
+PINNED_REGISTRY="container network disconnect pole-lab ${LAB_REGISTRY_CONTAINER}
+container network connect --ip 10.89.1.199 --alias ${LAB_REGISTRY_CONTAINER} pole-lab ${LAB_REGISTRY_CONTAINER}"
+reset_case
+CONTAINER_RUNTIME=podman
+ensure_registry
+assert_equal "$(cat "${CALLS}")" "${PINNED_REGISTRY}"$'\n'"container start ${LAB_REGISTRY_CONTAINER_ID}"
+reset_case
+CONTAINER_RUNTIME=podman FAILED_NETWORK_CALL=connect
+if ( ensure_registry ) 2>/dev/null; then printf 'Expected the failed registry connect\n' >&2; exit 1; fi
+assert_equal "$(cat "${CALLS}")" "${PINNED_REGISTRY}"
 reset_case
 RUNNING=true
 assert_equal "$(registry_runtime_status)" running
@@ -148,4 +172,4 @@ assert_rejected ensure_registry
 reset_case
 REGISTRY_ROLE=server
 assert_rejected ensure_registry
-printf 'Lab recovery regression tests passed (11 cases).\n'
+printf 'Lab recovery regression tests passed (%s cases).\n' "${CASES}"
