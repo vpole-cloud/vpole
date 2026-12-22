@@ -55,6 +55,7 @@ npm run build
 npm run lint
 ```
 
+`npm run dev:sandbox` serves the whole console on fake data and needs only Node.
 `npm run test:ui` runs the console in a real browser against a fake API and needs podman or docker for
 the pinned browser container. All four run in PR CI and in the
 `pr`/`full` profiles; the local `draft` profile runs Vitest, lint and build when the frontend changed. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
