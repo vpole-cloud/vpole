@@ -218,8 +218,10 @@ public sealed class PrivateAccessGatewayStatusApiTests(
                 Id = deploymentId,
                 CreatedAtUtc = now,
             });
+        // As Complete leaves it: generation 1 applied and observed.
         return deployment with
         {
+            ObservedGeneration = 1,
             State = new AppliedResourceDeploymentState(1, now),
         };
     }

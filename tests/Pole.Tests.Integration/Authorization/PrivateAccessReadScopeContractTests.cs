@@ -215,7 +215,7 @@ public sealed class PrivateAccessReadScopeContractTests(
                 Id = deploymentId,
                 CreatedAtUtc = now,
             });
-        return deployment with { State = new AppliedResourceDeploymentState(1, now) };
+        return deployment with { ObservedGeneration = 1, State = new AppliedResourceDeploymentState(1, now) };
     }
 
     private IMongoCollection<PrivateAccessGrant> Grants() =>
