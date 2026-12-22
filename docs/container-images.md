@@ -67,8 +67,9 @@ At start-up the container writes `/config.js` from these variables, so one image
 | `VPOLE_REALTIME_ENABLED`   | `true`                  | `false` turns off the realtime connection.                 |
 
 With the default empty `VPOLE_API_BASE_URL`, route the API to `vpole-server` on the console's
-origin: `/api`, which includes the realtime hub, and `/.well-known/pole-cli` go to the server port
-8080, everything else to the console. The API then needs no CORS configuration. The console
+origin: `/api`, which includes the realtime hub, `/.well-known/pole-cli` and, with Private Access,
+`/private-access/streams` (a WebSocket per `pole forward` connection) go to the server port 8080,
+everything else to the console. The API then needs no CORS configuration. The console
 answers `/.well-known/` paths with 404, so a missing route fails visibly. `/healthz` answers the
 console's probes.
 

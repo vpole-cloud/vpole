@@ -69,12 +69,26 @@ public sealed class TrustedProxyTests
         Assert.Equal("https", await SchemeAsync(app, Ingress, "https"));
     }
 
-    [Fact]
-    public async Task A_sender_that_is_not_a_trusted_proxy_cannot_choose_the_scheme()
+    // Traefik forwards a WebSocket upgrade received over TLS as wss; it is still an HTTPS request.
+    [Theory]
+    [InlineData("wss", "https")]
+    [InlineData("WSS", "https")]
+    [InlineData("ws", "http")]
+    public async Task A_forwarded_websocket_scheme_is_the_matching_http_scheme(string forwarded, string expected)
     {
         await using var app = await StartAsync(Ingress);
 
-        Assert.Equal("http", await SchemeAsync(app, "198.51.100.4", "https"));
+        Assert.Equal(expected, await SchemeAsync(app, Ingress, forwarded));
+    }
+
+    [Theory]
+    [InlineData("https")]
+    [InlineData("wss")]
+    public async Task A_sender_that_is_not_a_trusted_proxy_cannot_choose_the_scheme(string forwarded)
+    {
+        await using var app = await StartAsync(Ingress);
+
+        Assert.Equal("http", await SchemeAsync(app, "198.51.100.4", forwarded));
     }
 
     [Theory]

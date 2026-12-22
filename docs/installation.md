@@ -98,7 +98,8 @@ vPole then reads the client from `X-Forwarded-For` and the scheme the client use
 `X-Forwarded-Proto`, walking back only through listed proxies. A client cannot choose its recorded
 address or scheme as long as each listed proxy sets these headers rather than passing on the ones it
 received. A proxy that terminates TLS must set `X-Forwarded-Proto: https`; vPole needs it for HTTPS
-redirection and Private Access sessions. Without entries, the connection's address is used and
+redirection and Private Access sessions. A forwarded `wss` or `ws`, which Traefik sends for WebSocket
+requests, counts as `https` or `http`. Without entries, the connection's address is used and
 forwarded headers are ignored. An invalid entry stops vPole at startup, including a network with
 host bits set: write `10.42.0.0/16`, not `10.42.0.7/16`. List only addresses that
 belong to your proxies: any listed address can name any client address and scheme.
