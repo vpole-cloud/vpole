@@ -11,8 +11,9 @@ when all of these hold:
 - the event is a push, so pull requests, manual and nightly runs always verify for themselves;
 - the pushed commit is the single squash commit of one merged pull request;
 - the head tree equals the pushed tree, and the head already contained the previous master commit;
-- the latest `Test` run of that head succeeded and executed the behavioral suites. The last part rejects
-  a run that selected fewer checks, for example while the pull request targeted another branch.
+- the latest `Test` run of that head succeeded and executed the behavioral suites against `master`. A
+  pull request run tests the merge of its head and base. That merge equals the head tree only for a base
+  the head contains, so a run made while the pull request targeted another branch proves nothing here.
 
 Anything else, including an unavailable API, selects the normal run. Identity comes from Git objects and
 GitHub's run records, never from artifacts that a pull request's own workflow produced.
@@ -26,7 +27,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "kubernetes-lab.yml"
-# This job runs only when every behavioral suite was selected, and needs all backend lanes.
+# This job runs only when every behavioral suite was selected, and needs all backend lanes. The workflow
+# gives it another name when the pull request targets a branch other than master.
 BEHAVIORAL_JOB = "Backend report"
 TIMEOUT_SECONDS = 60
 
@@ -80,7 +82,7 @@ def successful_run(head):
         raise NotVerified(f"the latest Test run of the pull request head is {latest['conclusion'] or latest['status']}")
     jobs = api(f"actions/runs/{latest['id']}/jobs?filter=latest&per_page=100")["jobs"]
     if [job["conclusion"] for job in jobs if job["name"] == BEHAVIORAL_JOB] != ["success"]:
-        raise NotVerified("the pull request run did not execute the behavioral suites")
+        raise NotVerified("the pull request run did not execute the behavioral suites against master")
     return latest
 
 

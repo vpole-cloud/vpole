@@ -92,6 +92,7 @@ class VerifiedMergeTests(unittest.TestCase):
             "newer failed run": {"runs": [test_run(1), test_run(2, conclusion="failure")]},
             "behavioral job skipped": {"jobs": [{"name": "Backend report", "conclusion": "skipped"}]},
             "behavioral job missing": {"jobs": [{"name": "Frontend", "conclusion": "success"}]},
+            "run against another base": {"jobs": [{"name": "Backend report for base feature", "conclusion": "success"}]},
             "pull request lookup fails": {"fail": "/pulls"},
             "fetch fails": {"fail": "git fetch"},
             "run lookup fails": {"fail": "/runs?"},
@@ -125,7 +126,8 @@ class VerifiedMergeTests(unittest.TestCase):
     def test_workflow_keeps_the_names_and_conditions_this_proof_depends_on(self):
         workflow = (Path(__file__).parents[2] / ".github/workflows" / verified_merge.WORKFLOW).read_text()
         report = workflow[workflow.index("  backend-report:"):workflow.index("  frontend:")]
-        self.assertIn(f"name: {verified_merge.BEHAVIORAL_JOB}\n", report)
+        self.assertIn(f"name: {verified_merge.BEHAVIORAL_JOB}${{{{ github.base_ref && github.base_ref != 'master' "
+                      "&& format(' for base {0}', github.base_ref) || '' }}\n", report)
         self.assertIn("needs: [selection, backend]", report)
         self.assertIn("if: needs.selection.outputs.behavioral == 'true'", report)
         step = workflow[workflow.index("id: reuse"):workflow.index("- name: Upload selection evidence")]

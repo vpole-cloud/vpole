@@ -293,7 +293,9 @@ jobs:
   backend-report:
     needs: [selection, backend]
     if: needs.selection.outputs.behavioral == 'true'
-    name: Backend report
+    # A run against another base tests a merge that never reaches master. Its different name keeps
+    # scripts/verified_merge.py from accepting it as proof of the pull request head.
+    name: Backend report${{ github.base_ref && github.base_ref != 'master' && format(' for base {0}', github.base_ref) || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
