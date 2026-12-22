@@ -78,9 +78,12 @@ or manifest tests alone cannot establish that the API starts or a browser displa
   through the documented PR wrapper, which opens a draft. Each PR needs its own evidence and explanation.
   An agent must not open a draft while required local tests are blocked.
 - Complete self-review, then the required independent read-only review of the draft PR diff. Give the
-  reviewer acceptance criteria, base/target, actual checks and remaining uncertainties. Follow the
-  repository's limit on follow-up reviews; the primary agent owns finding resolution. Mark the PR
-  ready once no findings remain, without waiting for CI, and keep fixing CI failures.
+  reviewer acceptance criteria, base/target, actual checks and remaining uncertainties. After each review
+  that requests changes, continue the same reviewer for the fixes, under the repository's limit on full
+  re-reviews; the primary agent owns finding resolution. The reviewer
+  publishes its review as the review bot; after its approval, `pr_review.py mark-ready` marks the
+  PR ready without waiting for CI.
+  Keep fixing CI failures. Never hand the bot token to implementation agents.
 - If merge is authorized, use the dependency order. Rebase onto the actual merged base, resolve
   conflicts deliberately, satisfy the selected local gate and await green CI for the exact head before
   each merge. Use a head-match guard and preserve linear history. Honor “do not merge” independently

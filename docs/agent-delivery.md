@@ -256,12 +256,45 @@ python3 scripts/quality_gate.py verify
 python3 scripts/quality_gate.py open-pr --title '<title>' --body-file <description>
 ```
 
-PR CI starts on the draft. For non-trivial code changes, a fresh independent read-only review then
-inspects the PR diff as required by `AGENTS.md`; documentation/mechanical exemptions use the primary
-agent's self-review. Fix findings in new commits under the usual evidence rules and push them. As soon
-as the review confirms that no findings remain, mark the PR ready with `gh pr ready`, without waiting
-for CI. Keep watching CI and fix its failures; merge requires the green `Required verification` check
-and the user's approval.
+PR CI starts on the draft. A fresh independent read-only review then
+inspects the PR diff as required by `AGENTS.md` and publishes one GitHub review as the `vpole-bot`
+machine account, bound to the head commit it inspected:
+
+```bash
+python3 scripts/pr_review.py check
+python3 scripts/pr_review.py submit --pr <n> --head <sha> --verdict approve|request-changes|comment \
+  --body-file <summary> [--comments-file <line-comments.json>]
+# Primary agent, with its own account, after the approval:
+python3 scripts/pr_review.py mark-ready --pr <n>
+```
+
+The script reads the bot token from `~/.config/pole/review-bot-token` (mode 600, outside the
+repository) and passes it only to the environment of each `gh` process. It verifies the account,
+refuses a review of a superseded head or text containing the token, and fails closed with `BLOCKED`
+when the token is missing, expired or rejected. Line comments that GitHub cannot place on the diff move
+into the review body. Only the reviewer agent runs `check` and `submit`; the primary agent never uses the token. The
+token expires on 2027-03-22: renewing it is a maintainer action.
+
+Fix findings in new commits under the usual evidence rules and push them, then continue the same
+reviewer: after every review that requests changes it checks the fixes and publishes a review for the
+new head, so every PR can reach the required approval. It re-reviews the whole PR at most once more,
+when fixes materially change behavior; if a follow-up review still requests changes, report its
+findings to the user before another round. The reviewer requests changes while any finding must be
+fixed and otherwise approves, listing optional notes in the approval. The fine-grained bot token
+cannot mark a draft ready, so the primary agent then runs `mark-ready` with its own account, without
+waiting for CI. It never reads the bot token and refuses unless the bot's latest review approves the
+current head. Because `master` requires resolved conversations, it first resolves the bot's open review
+threads from earlier reviews, whose fixes that approval confirmed; threads attached to the approval
+itself stay open for the author to read and resolve. Every PR gets this review, because `master`
+requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
+lightweight review of intent, commands, links and authority wording. Keep watching CI and
+fix its failures; merge requires the green `Required verification` check and the user's approval.
+
+An approval covers only the commit it names. Any commit pushed after it, including a CI fix, needs a
+follow-up review of the new commits by the same reviewer, which publishes a new review for the new
+head; this is not one of the limited review-fix passes. The `master` ruleset enforces this: it requires
+one approving review and dismisses stale approvals when new commits are pushed, so an older bot
+approval cannot satisfy a newer head. Changing these settings is a maintainer action.
 
 The wrapper also requires a clean task branch whose pushed commit matches local HEAD, and it always
 opens a draft. The receipt binds current structural checks, selected suites, source fingerprint,
