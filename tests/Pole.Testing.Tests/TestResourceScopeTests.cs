@@ -338,8 +338,10 @@ public sealed class TestResourceScopeTests
 
             await resources.RunAsync(() => Task.CompletedTask);
 
-            using var lastRequest = JsonDocument.Parse(File.ReadLines(journal.Path).Last());
-            Assert.Equal("Truncated", lastRequest.RootElement.GetProperty("phase").GetString());
+            var lines = File.ReadAllLines(journal.Path);
+            Assert.Single(lines, line => line.Contains("\"Truncated\"", StringComparison.Ordinal));
+            using var last = JsonDocument.Parse(lines[^1]);
+            Assert.Equal("Completed", last.RootElement.GetProperty("phase").GetString());
             var timingOutput = File.ReadAllText(Assert.Single(Directory.GetFiles(directory, "timing-*.jsonl")));
             Assert.Contains("cleanup.resource.delete", timingOutput);
             Assert.Contains("cleanup.total", timingOutput);
