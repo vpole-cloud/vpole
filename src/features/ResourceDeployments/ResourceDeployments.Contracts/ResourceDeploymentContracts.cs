@@ -107,6 +107,8 @@ public sealed record ResourceDeploymentDto(
 /// <summary>
 ///     Internal workload-runtime projection for resolving a persisted physical placement.
 ///     Kubernetes namespaces are deliberately kept out of tenant-facing placement summaries.
+///     <paramref name="ServesAppliedGeneration" /> stays true while an already applied generation is only being
+///     verified, when <see cref="Status" /> is briefly pending or reconciling.
 /// </summary>
 public sealed record ResourceDeploymentRuntimePlacementDto(
     string DeploymentId,
@@ -119,7 +121,8 @@ public sealed record ResourceDeploymentRuntimePlacementDto(
     ResourceDeploymentComputeConfiguration Compute,
     ResourceDeploymentStatus Status,
     ResourceDeploymentDesiredOperation DesiredOperation,
-    string IsolationScopeId
+    string IsolationScopeId,
+    bool ServesAppliedGeneration
 );
 
 public sealed record ResourceGroupHasUnfinishedDeployments(

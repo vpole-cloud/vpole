@@ -89,7 +89,8 @@ internal sealed class ManagedProjectionFixture : IDisposable
                         null),
                     ResourceDeploymentStatus.Applied,
                     ResourceDeploymentDesiredOperation.Apply,
-                    Projection.IsolationScopeId)
+                    Projection.IsolationScopeId,
+                    true)
                 : null));
         _services = services.BuildServiceProvider(validateScopes: true);
         _scope = _services.CreateScope();

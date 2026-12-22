@@ -120,10 +120,24 @@ public sealed class PrivateAccessGrantApiTests(
         var current = await GetResourceGrantOptionsAsync();
         Assert.Equal(available.Id, Assert.Single(current.Items).GrantId);
 
-        var pending = applied with
+        // The periodic verification of the applied generation keeps the grant usable.
+        var verifying = applied with
         {
             State = new PendingResourceDeploymentState(
                 applied.DesiredGeneration,
+                ResourceDeploymentOperation.Apply,
+                AttemptCount: 0,
+                DateTime.UtcNow),
+        };
+        await Fixture.DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deploymentId, verifying);
+        Assert.Equal(available.Id, Assert.Single((await GetResourceGrantOptionsAsync()).Items).GrantId);
+
+        // A newer generation that is not applied yet does not.
+        var pending = applied with
+        {
+            DesiredGeneration = applied.DesiredGeneration + 1,
+            State = new PendingResourceDeploymentState(
+                applied.DesiredGeneration + 1,
                 ResourceDeploymentOperation.Apply,
                 AttemptCount: 0,
                 DateTime.UtcNow),
@@ -339,8 +353,10 @@ public sealed class PrivateAccessGrantApiTests(
                 Id = deploymentId,
                 CreatedAtUtc = now,
             });
+        // As Complete leaves it: generation 1 applied and observed.
         return deployment with
         {
+            ObservedGeneration = 1,
             State = new AppliedResourceDeploymentState(1, now),
         };
     }

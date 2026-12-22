@@ -203,6 +203,22 @@ public sealed record ResourceDeployment(
         };
     }
 
+    /// <summary>
+    ///     Whether the workload of the desired generation was applied and is still wanted. A periodic verification
+    ///     of that same generation (<see cref="RequestVerification" />) keeps it serving while it is pending or running.
+    ///     A first apply that never completed, a newer generation, a deletion and any failure do not serve.
+    /// </summary>
+    public bool ServesAppliedGeneration =>
+        DesiredOperation == ResourceDeploymentOperation.Apply && ObservedGeneration == DesiredGeneration && State switch
+        {
+            AppliedResourceDeploymentState applied => applied.Generation == DesiredGeneration,
+            PendingResourceDeploymentState { Operation: ResourceDeploymentOperation.Apply } pending =>
+                pending.Generation == DesiredGeneration,
+            ReconcilingResourceDeploymentState { Operation: ResourceDeploymentOperation.Apply } reconciling =>
+                reconciling.Generation == DesiredGeneration,
+            _ => false,
+        };
+
     // Recheck applied infrastructure without minting a new provider release. WebServices
     // resolves its durable release by this exact desired generation and resource revision.
     public ResourceDeployment RequestVerification(DateTime requestedAtUtc)

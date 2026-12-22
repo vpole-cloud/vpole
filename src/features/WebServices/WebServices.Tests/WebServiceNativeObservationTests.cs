@@ -182,7 +182,8 @@ public sealed class WebServiceNativeObservationTests
                     WebServiceTestData.ComputeForTarget("target"),
                     ResourceDeploymentStatus.Applied,
                     ResourceDeploymentDesiredOperation.Apply,
-                    ScopeId)),
+                    ScopeId,
+                    true)),
             new ClientProvider(client));
         Assert.Equal(
             confirmed,

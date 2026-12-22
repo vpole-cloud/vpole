@@ -209,7 +209,8 @@ public sealed class SecretProjectionReconciliationTests
                         null!,
                         ResourceDeploymentStatus.Pending,
                         ResourceDeploymentDesiredOperation.Apply,
-                        ForeignScope.Contains(request.DeploymentId) ? "foreign" : "scope")),
+                        ForeignScope.Contains(request.DeploymentId) ? "foreign" : "scope",
+                        false)),
             (
                 desired, claim,
                 now, _) => Task.FromResult<SecretProjection?>(desired.Claim(claim, now)),

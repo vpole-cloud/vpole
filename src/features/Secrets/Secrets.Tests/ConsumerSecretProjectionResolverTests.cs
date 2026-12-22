@@ -46,7 +46,8 @@ public sealed class ConsumerSecretProjectionResolverTests
             null!,
             ResourceDeploymentStatus.Applied,
             ResourceDeploymentDesiredOperation.Apply,
-            "scope");
+            "scope",
+            true);
         LoadExactResourceDeploymentRuntimePlacement loadPlacement = (request, _) =>
             Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(placement);
         LoadSecretById loadSecret = (

@@ -49,11 +49,8 @@ internal sealed class PrivateAccessGrantRoutes(
                     ResourceType: resourceType,
                     ResourceIds: batch),
                 cancellationToken: cancellationToken);
-            var applied = placements.Where(placement => placement is
-                {
-                    Status: ResourceDeploymentStatus.Applied,
-                    DesiredOperation: ResourceDeploymentDesiredOperation.Apply,
-                })
+            // A verification of the applied generation keeps the route, so the gateway and its sessions survive it.
+            var applied = placements.Where(placement => placement.ServesAppliedGeneration)
                 .ToDictionary(placement => (placement.ResourceId, placement.DeploymentId));
             var available = await endpoints.LoadAvailableAsync(tenantId, resourceType, batch, cancellationToken);
             foreach (var resourceId in batch)

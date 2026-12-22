@@ -59,6 +59,7 @@ internal sealed class MongoLoadResourceDeploymentAccessPlacement(
             deployment.Revision,
             deployment.DesiredGeneration,
             status,
-            deployment.DesiredOperation.ToContractOperation());
+            deployment.DesiredOperation.ToContractOperation(),
+            deployment.ServesAppliedGeneration);
     }
 }

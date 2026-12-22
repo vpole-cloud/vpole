@@ -451,7 +451,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     null!,
                     ResourceDeploymentStatus.Applied,
                     ResourceDeploymentDesiredOperation.Apply,
-                    "test-scope")
+                    "test-scope",
+                    true)
                 : null);
 
     private ResourceDeploymentAppliedEvent AppliedEvent(CreateFunctionAppResponse created) => new(

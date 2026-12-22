@@ -75,8 +75,7 @@ internal sealed class PrivateAccessAdmission(
             session: transactionSession,
             cancellationToken: cancellationToken);
         if (placement is null || placement.ResourceGroupId != registered.ResourceGroupId ||
-            placement.Status != ResourceDeploymentStatus.Applied ||
-            placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply)
+            !placement.ServesAppliedGeneration)
             return new PrivateAccessDeploymentUnavailable();
         var target = await fenceTarget(placement.DeploymentTargetId, transactionSession, cancellationToken);
         if (target is not PrivateAccessDeploymentTargetReady)

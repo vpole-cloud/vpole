@@ -94,7 +94,8 @@ public sealed class SeaweedFSBucketDataPurgerTests
             deployment.Placement.Compute,
             ResourceDeploymentStatus.Applied,
             ResourceDeploymentDesiredOperation.Apply,
-            deployment.IsolationScopeId);
+            deployment.IsolationScopeId,
+            true);
         return new SeaweedFSBucketDataPurger(
             scenario.LoadInstance,
             (

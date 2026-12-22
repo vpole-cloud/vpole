@@ -127,6 +127,81 @@ public sealed class ResourceDeploymentDomainTests
     }
 
     [Fact]
+    public void FirstApply_ServesOnlyOnceItCompletes()
+    {
+        var pending = CreateDeployment(runtimeCellReady: true);
+        var claimed = pending.Start(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            CreatedAtUtc.AddMinutes(1),
+            CreatedAtUtc.AddMinutes(6));
+        var failed = claimed.Fail(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            "KubernetesUnavailable",
+            "Kubernetes API is temporarily unavailable.",
+            retryable: true,
+            CreatedAtUtc.AddMinutes(2),
+            CreatedAtUtc.AddMinutes(3));
+
+        Assert.False(pending.ServesAppliedGeneration);
+        Assert.False(claimed.ServesAppliedGeneration);
+        Assert.False(failed.ServesAppliedGeneration);
+        Assert.False(failed.Retry(CreatedAtUtc.AddMinutes(3)).ServesAppliedGeneration);
+        Assert.True(Applied().ServesAppliedGeneration);
+    }
+
+    // The periodic verification (RecoverResourceDeploymentOperation) must not withdraw what the deployment serves.
+    [Fact]
+    public void VerificationOfTheAppliedGeneration_KeepsServingUntilItFails()
+    {
+        var verifying = Applied().RequestVerification(CreatedAtUtc.AddMinutes(10));
+        var claimed = verifying.Start(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            CreatedAtUtc.AddMinutes(11),
+            CreatedAtUtc.AddMinutes(16));
+        var verified = claimed.Complete(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            [],
+            CreatedAtUtc.AddMinutes(12));
+        var failed = claimed.Fail(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            "IngressBaselineUnavailable",
+            "The runtime-cell ingress baseline could not be established.",
+            retryable: true,
+            CreatedAtUtc.AddMinutes(12),
+            CreatedAtUtc.AddMinutes(13));
+
+        Assert.IsType<PendingResourceDeploymentState>(verifying.State);
+        Assert.True(verifying.ServesAppliedGeneration);
+        Assert.IsType<ReconcilingResourceDeploymentState>(claimed.State);
+        Assert.True(claimed.ServesAppliedGeneration);
+        Assert.True(verified.ServesAppliedGeneration);
+        Assert.False(failed.ServesAppliedGeneration);
+        // The automatic retry verifies the same applied generation again, so it serves until it fails too.
+        Assert.True(failed.Retry(CreatedAtUtc.AddMinutes(13)).ServesAppliedGeneration);
+    }
+
+    [Fact]
+    public void NewGenerationOrDeletion_StopsServingTheAppliedGeneration()
+    {
+        var applied = Applied();
+
+        Assert.False(
+            applied.RequestReconciliation(applied.ResolvedPlacement, runtimeCellReady: true, CreatedAtUtc.AddMinutes(10))
+                .ServesAppliedGeneration);
+        Assert.False(applied.RequestDeletion(CreatedAtUtc.AddMinutes(10)).ServesAppliedGeneration);
+    }
+
+    [Fact]
     public void AppliedDeployment_RoundTripsStateAndGenericEndpoints()
     {
         var claimed = CreateDeployment(runtimeCellReady: true)
@@ -269,6 +344,20 @@ public sealed class ResourceDeploymentDomainTests
             resourceRevision: 2,
             fixedReplicas: 1));
     }
+
+    private static ResourceDeployment Applied() => CreateDeployment(runtimeCellReady: true)
+        .Start(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            CreatedAtUtc.AddMinutes(1),
+            CreatedAtUtc.AddMinutes(6))
+        .Complete(
+            expectedGeneration: 1,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            [],
+            CreatedAtUtc.AddMinutes(2));
 
     private static ResourceDeployment CreateDeployment(bool runtimeCellReady, bool deferredActivation = false)
     {
