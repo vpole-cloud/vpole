@@ -157,8 +157,14 @@ come from the resolved tenant context, which exists only for a user.
 `TenantAuthorizationBehavior` authorizes the actor and does not read `HttpContext`. The later
 `TenantMemberAuthorizationBehavior`, which decides member operations, still reads the user of the HTTP request.
 
-Any other actor is refused for every operation with `UserActorRequired` (403 `authorization.user-required`). For an
-`AnonymousActor`:
+An `AutomationActor`, such as a GitOps operation, may send only an `ITenantResourceCommand` that its authority covers:
+the same tenant, resource kind, name and effect. Another target or effect is refused with `AutomationCommandNotCovered`
+(403 `authorization.automation-command-not-covered`). It has no membership, so no permission or resource group is
+checked. See [commands of a Git actor](../src/features/GitOps/README.md#commands-of-a-git-actor). The marker does not
+authorize a user: a resource-group permission still needs a declared target.
+
+Any other operation of an automation actor, and every operation of an unknown actor, is refused with
+`UserActorRequired` (403 `authorization.user-required`). For an `AnonymousActor`:
 
 - a tenant operation is refused with `TenantContextRequired`, or with `UserActorRequired` if its tenant context is
   resolved and matches;
