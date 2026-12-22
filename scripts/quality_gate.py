@@ -7,6 +7,7 @@ E2E stub lane, whose only filter excludes scenarios that need running workloads 
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -63,6 +64,9 @@ def test_projects(root=ROOT):
 
 
 GROUPS = ("fast", "services", "kubernetes", "e2e")
+# Classes of the optional machine-wide `slot` queue, which spans worktrees and other projects.
+HOST_SLOTS = {"fast": "unit", "services": "integration", "kubernetes": "e2e", "e2e": "e2e"}
+HOST_SLOT_VARIABLE = "POLE_HOST_SLOTS"
 PROFILES = {"pr": ("fast", "services", "e2e"), "full": GROUPS}
 # The local pre-PR profile: every fast project plus the test projects of touched features, without
 # coverage. Central Integration, Kubernetes, E2E and browser UI tests run in PR CI instead.
@@ -482,6 +486,24 @@ def execute(name, command, directory, steps, environment=None):
         raise GateError(f"{name} failed (exit {result.returncode}); inspect {log.relative_to(ROOT)}")
 
 
+@contextmanager
+def host_slot(kind, name):
+    """Hold a machine-wide slot for heavy local work when the optional `slot` command is installed.
+
+    The queue only orders work across parallel sessions. It never changes what runs, so a missing or
+    broken queue is not a gate failure. Never nest calls: the inner one would wait for the outer one."""
+    command = None if os.environ.get("CI") or os.environ.get(HOST_SLOT_VARIABLE) == "off" else shutil.which("slot")
+    if not command:
+        yield
+        return
+    # The holder exits when this pipe closes, so a killed gate cannot keep the slot.
+    with subprocess.Popen([command, "hold", kind, "--label", f"quality gate: {name}"], cwd=ROOT, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as holder:
+        if holder.stdout.readline().strip() != "acquired":
+            print(f"Host slot queue is unavailable; running {name} without it.", flush=True)
+        yield
+
+
 def format_command(base, fix=False):
     paths = changed_csharp(base)
     if not paths:
@@ -682,19 +704,20 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
             jobs = [(index, project) for index, project in enumerate(projects) if project_group(project) == group]
             if not jobs:
                 continue
-            capture_headroom(directory, f"before-{group}", include_lab=profile == "full")
-            failures = []
-            with ThreadPoolExecutor(max_workers=limits[group]) as pool:
-                pending = {pool.submit(run_project, index, project): project for index, project in jobs}
-                for future in as_completed(pending):
-                    project = pending[future]
-                    try:
-                        tests[project], modules = future.result()
-                        if coverage:
-                            manifest["coverage_modules"][project] = modules
-                    except Exception as error:
-                        failures.append(f"{project}: {error}")
-                    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+            with host_slot(HOST_SLOTS[group], f"{group} tests"):
+                capture_headroom(directory, f"before-{group}", include_lab=profile == "full")
+                failures = []
+                with ThreadPoolExecutor(max_workers=limits[group]) as pool:
+                    pending = {pool.submit(run_project, index, project): project for index, project in jobs}
+                    for future in as_completed(pending):
+                        project = pending[future]
+                        try:
+                            tests[project], modules = future.result()
+                            if coverage:
+                                manifest["coverage_modules"][project] = modules
+                        except Exception as error:
+                            failures.append(f"{project}: {error}")
+                        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
             if failures:
                 raise GateError("\n".join(failures))
         check_backend_reports(directory, ROOT, profile, lane, projects)
@@ -754,16 +777,18 @@ def run_full(base, profile="full", config=None):
             capture_headroom(directory, "after-lab")
         run_shell_tests(profile, directory, steps)
         execute("frontend-install", ["npm", "ci", "--prefix", "src/api/frontend"], directory, steps)
-        execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
-        execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
+        with host_slot("build", "build"):
+            execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
+            execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
         execute("dotnet-tools-restore", ["dotnet", "tool", "restore"], directory, steps)
         execute("openapi-snapshot", [sys.executable, "scripts/openapi_snapshot.py", "--check"], directory, steps)
         diff_base = git("merge-base", receipt["base_sha"], "HEAD")
         execute("documents", [sys.executable, "scripts/check_change_documents.py", "--base", diff_base], directory, steps)
         execute("format", [sys.executable, "scripts/format_changed.py", "--base", diff_base, "--check"], directory, steps)
         template_directory = ROOT / ".artifacts/feature-template" / directory.name
-        execute("feature-template", [sys.executable, "scripts/check_feature_template.py",
-                "--results-directory", str(template_directory)], directory, steps)
+        with host_slot("build", "feature-template"):
+            execute("feature-template", [sys.executable, "scripts/check_feature_template.py",
+                    "--results-directory", str(template_directory)], directory, steps)
         generated = load_template_report(template_directory / "result.json", "complete", receipt["fingerprint"])
         receipt["generated_tests"] = generated["tests"]
         run_backend(directory, steps, receipt["tests"], profile,
@@ -771,15 +796,16 @@ def run_full(base, profile="full", config=None):
         backend = directory / "backend-manifest.json"
         if backend.exists() and "e2e" in (lane := json.loads(backend.read_text())):
             receipt["e2e"] = lane["e2e"]
-        frontend_report = directory / "frontend.json"
-        execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json", f"--outputFile={frontend_report}"], directory, steps)
-        receipt["tests"]["frontend"] = read_vitest(frontend_report)
-        execute("frontend-build", ["npm", "run", "build", "--prefix", "src/api/frontend"], directory, steps)
-        ui_report = directory / "frontend-ui.junit.xml"
-        execute("frontend-ui-tests", ["npm", "run", "test:ui", "--prefix", "src/api/frontend"], directory, steps,
-                {**os.environ, "PLAYWRIGHT_JUNIT_OUTPUT_FILE": str(ui_report)})
-        receipt["tests"]["frontend-ui"] = read_ui_junit(ui_report)
-        execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
+        with host_slot("unit", "frontend"):
+            frontend_report = directory / "frontend.json"
+            execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json", f"--outputFile={frontend_report}"], directory, steps)
+            receipt["tests"]["frontend"] = read_vitest(frontend_report)
+            execute("frontend-build", ["npm", "run", "build", "--prefix", "src/api/frontend"], directory, steps)
+            ui_report = directory / "frontend-ui.junit.xml"
+            execute("frontend-ui-tests", ["npm", "run", "test:ui", "--prefix", "src/api/frontend"], directory, steps,
+                    {**os.environ, "PLAYWRIGHT_JUNIT_OUTPUT_FILE": str(ui_report)})
+            receipt["tests"]["frontend-ui"] = read_ui_junit(ui_report)
+            execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
         if profile == "full":
             execute("resource-audit", ["bash", "infrastructure/kubernetes-lab/lab.sh", "audit-tests"], directory, steps)
         execute("diff-check", ["git", "diff", "--check", receipt["base_sha"]], directory, steps)
@@ -809,18 +835,20 @@ def run_draft(selection, receipt, directory, config=None):
     projects = draft_projects(selection)
     receipt["projects"] = projects
     run_shell_tests("pr", directory, steps)
-    execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
-    execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
+    with host_slot("build", "build"):
+        execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
+        execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
     execute("openapi-snapshot", [sys.executable, "scripts/openapi_snapshot.py", "--check"], directory, steps)
     run_backend(directory, steps, receipt["tests"], "draft", {group: settings[group] for group in GROUPS},
                 settings["integrationMaxParallelThreads"], projects=projects, coverage=False)
     if frontend_changed(selection):
-        report = directory / "frontend.json"
-        execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json",
-                                   f"--outputFile={report}"], directory, steps)
-        receipt["tests"]["frontend"] = read_vitest(report)
-        execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
-        execute("frontend-build", ["npm", "run", "build", "--prefix", "src/api/frontend"], directory, steps)
+        with host_slot("unit", "frontend"):
+            report = directory / "frontend.json"
+            execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json",
+                                       f"--outputFile={report}"], directory, steps)
+            receipt["tests"]["frontend"] = read_vitest(report)
+            execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
+            execute("frontend-build", ["npm", "run", "build", "--prefix", "src/api/frontend"], directory, steps)
     receipt["validated"]["behavioral"] = True
 
 
@@ -909,7 +937,8 @@ def run_selected(base, profile="pr", config=None):
             command = [sys.executable, "scripts/check_feature_template.py", "--results-directory", str(output)]
             if reuse is not None or not complete_template:
                 command.append("--format-only")
-            execute("feature-template", command, directory, receipt["steps"])
+            with host_slot("build", "feature-template"):
+                execute("feature-template", command, directory, receipt["steps"])
             mode = "format-only" if "--format-only" in command else "complete"
             generated = load_template_report(output / "result.json", mode, receipt["fingerprint"])
             if mode == "complete":

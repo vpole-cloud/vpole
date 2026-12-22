@@ -47,6 +47,10 @@ Follow [test scheduling](../../../docs/testing.md#parallelism-across-worktrees).
 - Kubernetes-backed suites may also run concurrently across worktrees. Queue these heavy runs by
   default for host capacity, not because their test resources collide. The primary agent coordinates
   overlap against the host's current CPU, memory, disk and other active work.
+- If `slot` is installed, `slot status` shows heavy work from every session on this machine. The gate
+  queues through it by itself, so run the gate in the background. For direct `dotnet test` runs it is
+  your choice: prefer `slot run integration -- <command>` or `slot run e2e -- <command>` when other
+  heavy work is active.
 - Keep worktree/run ownership and scoped cleanup intact. Shared lab lifecycle operations retain their
   existing lock; do not stop/reset shared services during other tests.
 - The quality-gate runner bounds concurrent projects separately for Fast, Services, Kubernetes and E2E.
