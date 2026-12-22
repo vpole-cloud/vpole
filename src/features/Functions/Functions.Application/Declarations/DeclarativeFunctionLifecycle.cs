@@ -133,9 +133,7 @@ internal sealed class FunctionDeclarationLifecycle(
                     current.Id,
                     placement.DeploymentId,
                     placement.Revision,
-                    new ComputeProfileReference(
-                        placement.Compute.ComputeProfileId,
-                        placement.Compute.ComputeProfileRevision),
+                    new ComputeProfileReference(placement.Compute.ComputeProfileId),
                     ResourceRevision: current.NextRevisionNumber),
                 FunctionAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority,

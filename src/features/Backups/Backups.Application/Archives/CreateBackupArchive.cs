@@ -130,9 +130,7 @@ public sealed class CreateBackupArchive(
                 source.DeploymentId,
                 placementId,
                 source.Storage.StorageProfileId,
-                source.Storage.StorageProfileRevision,
-                source.Compute.ComputeProfileId,
-                source.Compute.ComputeProfileRevision);
+                source.Compute.ComputeProfileId);
             var id = ObjectId.GenerateNewId().ToString();
             var archive = BackupArchive.Create(
                 id,

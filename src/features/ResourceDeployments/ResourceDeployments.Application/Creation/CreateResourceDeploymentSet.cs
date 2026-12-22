@@ -32,13 +32,16 @@ internal sealed class MongoCreateResourceDeploymentSet(
         request,
         session,
         cancellationToken,
-        computeAuthority: null);
+        retainsCompute: false);
 
+    /// <summary>
+    ///     A set that retains its compute copies it from another placement, so it selects no compute profile.
+    /// </summary>
     internal async Task<CreateResourceDeploymentSetOutcome> PersistSetAsync(
         CreateResourceDeploymentSetRequest request,
         IClientSessionHandle session,
         CancellationToken cancellationToken,
-        Pole.Workloads.ResourceTypeId? computeAuthority)
+        bool retainsCompute)
     {
         ResourceDeploymentPersistenceGuards.EnsureActiveTransaction(session, "Resource deployment creation");
         ArgumentNullException.ThrowIfNull(request);
@@ -76,6 +79,9 @@ internal sealed class MongoCreateResourceDeploymentSet(
                 "Each deployment must have one unique target matching its compute snapshot.",
                 nameof(request));
 
+        if (request.Deployments.Any(item => item.Storage is not null && item.StorageSizeGb is null))
+            throw new ArgumentException("A placement with storage must state its volume size.", nameof(request));
+
         if (!await connectionGuard.FenceAsync(
                 first.TenantId,
                 first.ResourceType,
@@ -99,36 +105,43 @@ internal sealed class MongoCreateResourceDeploymentSet(
                 new ResourceDeploymentTargetConfigurationChanged(
                     targetFenceRequests.Select(request => request.DeploymentTargetId).ToArray()));
 
-        var computeFenceRequests = request.Deployments
-            .Select(item => new ComputeProfileResolutionFenceRequest(
-                item.Compute.ComputeProfileId,
-                item.Compute.ComputeProfileRevision,
-                item.Compute.DeploymentTargetId,
-                item.TenantId,
-                computeAuthority ?? item.ResourceType,
-                item.PinnedCompute))
-            .Distinct()
-            .ToArray();
-        var computeFence = await fenceResolvedComputeProfiles(computeFenceRequests, session, cancellationToken);
-        if (computeFence is ComputeProfileResolutionFenceRejected)
-            return new CreateResourceDeploymentError(
-                new ResourceDeploymentComputeConfigurationChanged(
-                    computeFenceRequests.Select(request => request.ComputeProfileId).ToArray()));
+        var compute = request.Deployments.Select(item => item.Compute.ToDomain()).ToArray();
+        if (!retainsCompute)
+        {
+            var computeFenceRequests = request.Deployments
+                .Select(item => new ComputeProfileResolutionFenceRequest(
+                    item.Compute.ComputeProfileId,
+                    item.Compute.DeploymentTargetId,
+                    item.TenantId,
+                    item.ResourceType))
+                .ToArray();
+            if (await fenceResolvedComputeProfiles(computeFenceRequests, session, cancellationToken) is not
+                ComputeProfilesFenced fenced)
+                return new CreateResourceDeploymentError(
+                    new ResourceDeploymentComputeConfigurationChanged(
+                        computeFenceRequests.Select(fence => fence.ComputeProfileId).ToArray()));
+
+            compute = fenced.Profiles
+                .Zip(request.Deployments, (profile, item) => profile.ToDomain().WithResourcesOf(item.Compute))
+                .ToArray();
+        }
 
         foreach (var storage in request.Deployments
                      .Where(item => item.Storage is not null)
                      .Select(item => new StorageProfileResolutionFenceRequest(
-                         item.Storage!.StorageProfileId,
-                         item.Storage.StorageProfileRevision,
-                         item.Target.DeploymentTargetId,
-                         item.Storage.StorageClassName,
-                         item.StoragePolicyRevision))
+                         new StorageProfileResolutionRequest(
+                             item.Storage!.StorageProfileId,
+                             item.Target.DeploymentTargetId,
+                             item.TenantId,
+                             item.ResourceType,
+                             item.StorageSizeGb!.Value),
+                         item.Storage.StorageClassName))
                      .Distinct())
         {
             var storageFence = await fenceStorageProfileResolution(storage, session, cancellationToken);
-            if (storageFence is StorageProfileResolutionFenceRejected)
+            if (storageFence is StorageProfileResolutionFenceRejected rejected)
                 return new CreateResourceDeploymentError(
-                    new ResourceDeploymentStorageConfigurationChanged(storage.StorageProfileId));
+                    new ResourceDeploymentStorageConfigurationChanged(rejected.StorageProfileId));
         }
 
         var placementResult = await resolveResourceGroupPlacements(
@@ -147,6 +160,7 @@ internal sealed class MongoCreateResourceDeploymentSet(
             ResourcePlacements success => await PersistResolvedDeploymentsAsync(
                 request,
                 success.Items,
+                compute,
                 session,
                 cancellationToken),
         };
@@ -155,6 +169,7 @@ internal sealed class MongoCreateResourceDeploymentSet(
     private async Task<CreateResourceDeploymentSetOutcome> PersistResolvedDeploymentsAsync(
         CreateResourceDeploymentSetRequest request,
         IReadOnlyList<ResourcePlacement> placements,
+        IReadOnlyList<ResolvedComputeConfiguration> compute,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
@@ -193,7 +208,7 @@ internal sealed class MongoCreateResourceDeploymentSet(
                         item.Target.WorkloadConfigurationRevision,
                         item.Target.Ingress.ToDomain(),
                         item.Storage.ToDomain(),
-                        item.Compute.ToDomain(),
+                        compute[index],
                         now),
                     item.PlacementCapability,
                     runtimeCellReady: placement.State == ResourcePlacementState.Ready,

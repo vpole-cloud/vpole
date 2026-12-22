@@ -133,9 +133,7 @@ public sealed class DeleteFunctionAppHandler(
                                 app.Id,
                                 app.Placement.ResourceDeploymentId,
                                 deployment.DeploymentRevision,
-                                new ComputeProfileReference(
-                                    deployment.Compute.ComputeProfileId,
-                                    deployment.Compute.ComputeProfileRevision),
+                                new ComputeProfileReference(deployment.Compute.ComputeProfileId),
                                 ResourceRevision: app.NextRevisionNumber),
                             FunctionAudit.User(request.User)),
                         transaction.Session,

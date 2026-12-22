@@ -16,7 +16,7 @@ public abstract partial class DeclarativePipelineTestBase
     private protected static ManifestFile[] RedisSnapshot(
         int size = 4,
         string? scope = "private-cache",
-        long storageRevision = 1) =>
+        string storageProfile = "redis-storage") =>
     [
         new(
             "redis.yaml",
@@ -29,11 +29,11 @@ public abstract partial class DeclarativePipelineTestBase
                 resourceGroup: redis-group
                 placement:
                   deploymentTarget: lab
-                  computeProfile: { name: small, revision: 1 }
+                  computeProfile: small
                   {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 storage:
                   sizeGb: {{size}}
-                  profile: { name: redis-storage, revision: {{storageRevision}} }
+                  profile: {{storageProfile}}
                 tags: [production, cache]
               ---
               apiVersion: pole.io/v1alpha1

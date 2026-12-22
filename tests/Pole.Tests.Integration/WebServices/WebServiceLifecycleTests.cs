@@ -305,7 +305,7 @@ public sealed class WebServiceLifecycleTests(
         {
             var changedDocument = change == "own"
                 ? $"WebService/{current.Id}"
-                : $"ComputeProfile/{TestData.DefaultComputeProfileId}/Policy";
+                : $"DeploymentTarget/{TestData.DefaultDeploymentTargetId}";
             expected = new DeclarationVersionToken(
                 expected.Documents
                     .Select(item =>
@@ -676,7 +676,7 @@ public sealed class WebServiceLifecycleTests(
             Image = new DeclaredContainerImage("docker.io", "nginx", "1.27"),
             Placement = new WebServiceDeclarationPlacement(
                 NamedCatalogTestData.TargetName,
-                new PinnedComputeProfile(NamedCatalogTestData.ProfileName, 1)),
+                NamedCatalogTestData.ProfileName),
             Ports = defaults.Config.PortMappings,
             Probes = defaults.Probes,
             Replicas = 2,

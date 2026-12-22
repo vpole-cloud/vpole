@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using MongoDB.Driver;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
@@ -24,7 +23,7 @@ internal sealed class WebServicePlanningReader(
     IGitOpsMutations git,
     LoadIsolationScopePlanningSnapshot loadPlanningScope,
     LoadResourceDeploymentPlanningSnapshot loadPlanningPlacements,
-    ResolveComputeProfilePlanningSnapshot resolvePlanningCompute,
+    SelectPlacementCompute selectCompute,
     ResolveDeploymentTargetPlanningSnapshot resolvePlanningTarget,
     LoadSourceBuildConfigurationReference loadBuildConfiguration,
     LoadResourceConnectionReferencePlanning loadPlanningConnections,
@@ -80,31 +79,6 @@ internal sealed class WebServicePlanningReader(
                 ct) is not DeploymentTargetPlanningSnapshot target)
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
-        var profileId
-            = await operation.Reference(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name));
-        if (profileId is null)
-            return PlanningBlocked(WebServiceDeclarationError.PinnedComputeProfileUnavailable);
-        var resolution = await resolvePlanningCompute(
-            new ComputeProfilePlanningRequest(
-                tenant,
-                WebServiceResourceDeployment.ResourceType,
-                profileId,
-                targetId,
-                spec.Placement.ComputeProfile.Revision),
-            session,
-            ct);
-        if (resolution is not ComputeProfilePlanningSnapshot compute)
-            return PlanningBlocked(
-                resolution is ComputeProfilePlanningUnavailable
-                {
-                    Error.Value: ComputeProfileUnavailable
-                    {
-                        Reason: ComputeProfileUnavailableReason.RevisionUnavailable,
-                    },
-                }
-                    ? WebServiceDeclarationError.ComputeProfileRevisionUnavailable
-                    : WebServiceDeclarationError.PinnedComputeProfileUnavailable);
-
         var current = await services.Find(session, WebServiceFilters.ById(tenant, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
         ResourceDeploymentPlanningSnapshot? placements = null;
@@ -119,6 +93,17 @@ internal sealed class WebServicePlanningReader(
                 return PlanningBlocked(WebServiceDeclarationError.ImmutablePlacementChange);
             placements = placed;
         }
+
+        var profileId = await operation.Reference(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile));
+        if (profileId is null || await selectCompute(
+                new PlacementProfileSelection(
+                    tenant,
+                    WebServiceResourceDeployment.ResourceType,
+                    profileId,
+                    targetId,
+                    placements?.Items[0]),
+                ct) is not ResourceDeploymentComputeConfiguration compute)
+            return PlanningBlocked(WebServiceDeclarationError.ComputeProfileUnavailable);
 
         var references = ImmutableDictionary.CreateBuilder<string, SecretEnvironmentReference>();
         foreach (var (name, reference) in spec.SecretEnvironment)
@@ -238,6 +223,17 @@ internal sealed class WebServicePlanningReader(
             buildConfigurationId,
             buildConfiguration);
     }
+
+    /// <summary>Returns the placement of a declared service, which always has exactly one.</summary>
+    internal async Task<ResourceDeploymentPlanningItem?> LoadCurrentPlacementAsync(
+        WebService? current,
+        IClientSessionHandle session,
+        CancellationToken ct) => current is not null && await loadPlanningPlacements(
+        new ResourceDeploymentPlanningRequest(current.TenantId, WebServiceResourceDeployment.ResourceType, current.Id),
+        session,
+        ct) is ResourceDeploymentPlanningSnapshot { Items: [var placement] }
+        ? placement
+        : null;
 
     internal Task<string?> AcceptedReferenceAsync(
         GitOperationInput operation,

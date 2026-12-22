@@ -81,7 +81,6 @@ type PostgresDeclarationLifecycle
                    DeploymentTargetId = item.DeploymentTargetId
                    FixedReplicas = item.FixedReplicas
                    ComputeProfileId = item.Compute.ComputeProfileId
-                   ComputeProfileRevision = item.Compute.ComputeProfileRevision
                    Compute = PostgresDeclarations.computeProjection item.Compute
                    Storage = item.Storage
                    Ingress = ingress
@@ -307,10 +306,7 @@ type PostgresDeclarationLifecycle
                                                 current.TenantId,
                                                 PostgresResourceDeployment.ResourceType,
                                                 current.Id,
-                                                ComputeProfileReference(
-                                                    compute.ComputeProfileId,
-                                                    compute.ComputeProfileRevision
-                                                )
+                                                ComputeProfileReference(compute.ComputeProfileId)
                                             ),
                                             session,
                                             ct

@@ -54,7 +54,6 @@ public sealed class RedisNativeObservationKubernetesTests(
             deploymentId);
         var compute = new ResourceDeploymentComputeConfiguration(
             Id(),
-            1,
             targetId,
             "test",
             new ResourceDeploymentComputeResourceValues(250, 128),
@@ -68,7 +67,6 @@ public sealed class RedisNativeObservationKubernetesTests(
             null);
         var storage = new ResourceDeploymentStorageConfiguration(
             RedisTestData.DefaultStorageProfileId,
-            1,
             Target.StorageClassName);
         var context = new ResourceDeploymentObservationContext(
             new ResourceDeploymentReconciliationSnapshot(

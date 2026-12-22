@@ -89,11 +89,11 @@ values: CPU, memory, architecture, extended resources, media type, performance t
 target mappings. Concurrent duplicates return an explicit conflict. No naming backfill or
 compatibility assignment exists.
 
-Every workload selects one target by technical name and a ComputeProfile by name and explicit
-revision. Redis/PostgreSQL also select StorageProfile name/revision and `storage.sizeGb`.
-Profiles retain immutable history. Pinned history supplies configuration; the current catalog
-still controls enablement, tenant/type access, target availability and size policy. Storage-class
-discovery errors remain typed failures. Revoked access cannot be bypassed by an old revision.
+Every workload selects one target and one ComputeProfile by technical name. Redis, SeaweedFS and
+PostgreSQL also name a StorageProfile and set `storage.sizeGb`. The catalog controls enablement,
+tenant and type access, target availability and size when a placement selects a profile. A placement
+that already uses the profile keeps its stored values, even after the profile is disabled or closed
+to the tenant. Storage-class discovery errors remain typed failures.
 See [catalog and identity rules](docs/repository-contracts.md#catalog-and-placement-rules).
 
 Additional IsolationScopes have tenant-wide technical names. `placement.isolationScope` selects

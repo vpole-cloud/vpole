@@ -30,7 +30,6 @@ internal sealed class MongoPersistCreatedStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
     RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
-    StorageProfileHistory history,
     AppendPlatformAuditRecord appendAuditRecord
 )
 {
@@ -49,7 +48,6 @@ internal sealed class MongoPersistCreatedStorageProfile(
                 {
                     var demoted = await StorageProfileDefaultPersistence.DemoteOtherDefaultsAsync(
                         storageProfiles,
-                        history,
                         transaction.Session,
                         exceptProfileId: null,
                         profile.UpdatedAtUtc,
@@ -71,7 +69,6 @@ internal sealed class MongoPersistCreatedStorageProfile(
                     return transaction.Abort(new StorageProfileTechnicalNameConflict(profile.TechnicalName));
                 }
 
-                await history.StoreAsync(profile, transaction.Session, ct);
                 await appendAuditRecord(StorageProfileAudit.CreatedRecord(profile, actor), transaction.Session, ct);
                 await StorageProfileAudit.AppendDemotionsAsync(
                     appendAuditRecord,

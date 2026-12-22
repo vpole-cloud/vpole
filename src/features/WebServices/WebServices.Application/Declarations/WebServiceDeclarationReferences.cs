@@ -7,6 +7,7 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Mongo;
@@ -21,10 +22,11 @@ internal sealed class WebServiceDeclarationReferences(
     IGitOpsMutations git,
     MongoRunTransaction planningTransactions,
     LoadIsolationScopePlanningSnapshot loadPlanningScope,
-    ResolveComputeProfilePlanningSnapshot resolvePlanningCompute,
+    WebServicePlanningReader planningReader,
+    SelectPlacementCompute selectCompute,
     ResolveDeploymentTargetPlanningSnapshot resolvePlanningTarget,
     ResolveNamedDeploymentTarget resolveTargetName,
-    ResolveNamedComputeProfile resolveProfileName
+    FindComputeProfileId findProfileId
 )
 {
     public async Task<PrepareDeclarationReferencesOutcome> PrepareReferencesAsync(
@@ -33,7 +35,7 @@ internal sealed class WebServiceDeclarationReferences(
     {
         var spec = DeclarationJson.Read<WebServiceDeclaration>(operation.Declaration.Spec);
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
-        var profileAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name);
+        var profileAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var pinned = await planningTransactions.InvokeOutcomeAsync<PlanningReferenceIds>(
             async (tx, ct) =>
             {
@@ -49,8 +51,7 @@ internal sealed class WebServiceDeclarationReferences(
             },
             cancellationToken);
 
-        var targetId = pinned.TargetId;
-        if (targetId is null)
+        if (pinned.TargetId is null)
         {
             var found = await resolveTargetName(
                 new NamedDeploymentTargetRequest(
@@ -72,34 +73,18 @@ internal sealed class WebServiceDeclarationReferences(
                 cancellationToken);
             if (result is StaleGitExecution stale)
                 return stale;
-            targetId = ((GitReferencePinned)result.Value).ResourceId;
         }
 
         if (pinned.ProfileId is null)
         {
-            var found = await resolveProfileName(
-                new NamedComputeProfileRequest(
-                    operation.Context.TenantId,
-                    WebServiceResourceDeployment.ResourceType,
-                    profileAddress.Name,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                cancellationToken);
-            if (found is not ResolvedComputeProfile profile)
-                return PlanningBlocked(
-                    found switch
-                    {
-                        NamedComputeProfileAmbiguous => WebServiceDeclarationError.ComputeProfileNameAmbiguous,
-                        ComputeProfileUnavailable { Reason: ComputeProfileUnavailableReason.RevisionUnavailable } =>
-                            WebServiceDeclarationError.ComputeProfileRevisionUnavailable,
-                        _ => WebServiceDeclarationError.PinnedComputeProfileUnavailable,
-                    });
+            if (await findProfileId(profileAddress.Name, cancellationToken) is not { } profileId)
+                return PlanningBlocked(WebServiceDeclarationError.ComputeProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
                 new PinGitReferenceRequest(
                     operation.Context,
                     operation.ResourceId,
-                    new GitReferenceTarget(profileAddress, profile.ComputeProfileId)),
+                    new GitReferenceTarget(profileAddress, profileId)),
                 cancellationToken);
             if (result is StaleGitExecution stale)
                 return stale;
@@ -182,35 +167,16 @@ internal sealed class WebServiceDeclarationReferences(
                 cancellationToken) is not DeploymentTargetPlanningSnapshot target)
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
-        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name);
+        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var computeId = PreviewReference(request.References, computeAddress)?.ResourceId ??
             (current?.DeclaredPlacement?.ComputeProfileName == computeAddress.Name
                 ? current.DeclaredPlacement.ComputeProfileId
-                : null);
-        if (computeId is null)
-        {
-            if (await resolveProfileName(
-                    new NamedComputeProfileRequest(
-                        request.TenantId,
-                        ResourceType,
-                        computeAddress.Name,
-                        targetId,
-                        spec.Placement.ComputeProfile.Revision),
-                    cancellationToken) is not ResolvedComputeProfile found)
-                return PlanningBlocked(WebServiceDeclarationError.PinnedComputeProfileUnavailable);
-            computeId = found.ComputeProfileId;
-        }
-
-        if (await resolvePlanningCompute(
-                new ComputeProfilePlanningRequest(
-                    request.TenantId,
-                    ResourceType,
-                    computeId,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                session,
-                cancellationToken) is not ComputeProfilePlanningSnapshot compute)
-            return PlanningBlocked(WebServiceDeclarationError.PinnedComputeProfileUnavailable);
+                : await findProfileId(computeAddress.Name, cancellationToken));
+        var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
+        if (computeId is null || await selectCompute(
+                new PlacementProfileSelection(request.TenantId, ResourceType, computeId, targetId, placement),
+                cancellationToken) is PlacementProfileUnavailable)
+            return PlanningBlocked(WebServiceDeclarationError.ComputeProfileUnavailable);
 
         return new GitPreviewReferencesSnapshot(
         [
@@ -227,16 +193,8 @@ internal sealed class WebServiceDeclarationReferences(
                         DeploymentTargetVersionKeys.WorkloadConfiguration(targetId),
                         target.Target.WorkloadConfiguration.Revision),
                 ])),
-            new GitPreviewResolvedReference(
-                computeAddress,
-                computeId,
-                new DeclarationVersionToken(
-                [
-                    new DeclarationDocumentVersion(ComputeProfileVersionKeys.Policy(computeId), compute.PolicyRevision),
-                    new DeclarationDocumentVersion(
-                        ComputeProfileVersionKeys.Revision(computeId, spec.Placement.ComputeProfile.Revision),
-                        0),
-                ])),
+            // A profile keeps its values for life, so an approved plan has no profile version to compare.
+            new GitPreviewResolvedReference(computeAddress, computeId, new DeclarationVersionToken([])),
         ]);
     }
 

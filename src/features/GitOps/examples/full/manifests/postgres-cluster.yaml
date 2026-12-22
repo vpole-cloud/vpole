@@ -7,10 +7,10 @@ spec:
   placement:
     deploymentTarget: demo-target
     isolationScope: gitops-mixed-scope
-    computeProfile: { name: demo-compute, revision: 1 }
+    computeProfile: demo-compute
   storage:
     sizeGb: 1
-    profile: { name: demo-storage, revision: 1 }
+    profile: demo-storage
   version: 16
   instances: 1
   bootstrapPassword: { secret: gitops-mixed-auth, key: password }

@@ -123,11 +123,9 @@ public sealed class RedisKubernetesTests(
             });
         var storage = new ResourceDeploymentStorageConfiguration(
             RedisTestData.DefaultStorageProfileId,
-            StorageProfileRevision: 1,
             Target.StorageClassName);
         var compute = new ResourceDeploymentComputeConfiguration(
             "507f1f77bcf86cd799439019",
-            ComputeProfileRevision: 1,
             DeploymentTargetId: "507f1f77bcf86cd799439020",
             DisplayName: "General purpose",
             new ResourceDeploymentComputeResourceValues(250, 128),

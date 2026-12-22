@@ -134,9 +134,9 @@ Activity timeline; credential references are recorded by field name only (see th
 A caller with `pole/backups.restore` in the selected tenant confirms the archive, target and new resource name. Supply exactly one of `backupId` and `targetTime`. A backup ID restores the consistent state at the end of that specific copy. A timestamp includes an explicit UTC offset and supports microsecond precision. The provider checks for a suitable base backup before requesting WAL replay to the selected time. An absent WAL segment or an unreachable target is a failed restore. Recovery succeeds after the new primary reaches the target and is ready.
 
 Restore creates a separate PostgreSQL resource on the source DeploymentTarget, subject to placement, storage and quota admission. Its single owner connection string uses the SQL superuser `postgres` and database `postgres`, with a fresh managed password. It also recovers customer databases and roles. The recovered resource starts under manual ownership and can be explicitly adopted by GitOps later
-through preview → adopt without replacing its managed password or recovery origin. Restore re-resolves
-the current revisions of the same compute/storage profiles on the retained target. A profile rename
-is allowed; current incompatibility, access, capacity or quota restrictions reject the request.
+through preview → adopt without replacing its managed password or recovery origin. A restore creates
+a new placement, so it selects the same compute and storage profiles again on the retained target. A changed
+display name is allowed; an unavailable profile, or capacity and quota restrictions, reject the request.
 
 Retained archive access uses its destination registration, deployment placement and authorized storage credentials. With this metadata intact, the original PostgreSQL workload and its administrator Secret can be deleted before listing copies or restoring. Deleting a policy preserves the archive and its customer-owned files. The backup list reads metadata on demand and has no persisted duplicate in Pole.
 

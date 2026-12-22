@@ -10,8 +10,7 @@ using Pole.Features.ComputeProfiles.Domain;
 namespace Pole.Features.ComputeProfiles.Application.Resolution;
 
 internal sealed class MongoFenceResolvedComputeProfile(
-    IMongoCollection<ComputeProfile> computeProfiles,
-    IMongoCollection<ComputeProfileRevision> revisions
+    IMongoCollection<ComputeProfile> computeProfiles
 )
 {
     public async Task<FenceResolvedComputeProfilesOutcome> InvokeAsync(
@@ -38,13 +37,7 @@ internal sealed class MongoFenceResolvedComputeProfile(
                     request.TenantId,
                     request.ResourceType,
                     request.DeploymentTargetId) is not null ||
-                (!request.PinnedRevision && profile.Revision != request.ComputeProfileRevision) ||
                 profile.ResolutionFence == long.MaxValue)
-                return Rejected(requests);
-            if (request.PinnedRevision && profile.Revision != request.ComputeProfileRevision && !await revisions.Find(
-                        session,
-                        ComputeProfileRevisionFilters.Identity(profile.Id, request.ComputeProfileRevision))
-                    .AnyAsync(cancellationToken))
                 return Rejected(requests);
         }
 
@@ -63,7 +56,13 @@ internal sealed class MongoFenceResolvedComputeProfile(
             writes,
             new BulkWriteOptions { IsOrdered = true },
             cancellationToken);
-        return fenced.ModifiedCount == writes.Length ? new ComputeProfilesFenced() : Rejected(requests);
+        return fenced.ModifiedCount == writes.Length
+            ? new ComputeProfilesFenced(
+                requests.Select(request => MongoResolveComputeProfiles.ToResolved(
+                        profilesById[request.ComputeProfileId],
+                        request.DeploymentTargetId))
+                    .ToArray())
+            : Rejected(requests);
     }
 
     private static void EnsureValid(IReadOnlyList<ComputeProfileResolutionFenceRequest> requests)
@@ -80,14 +79,8 @@ internal sealed class MongoFenceResolvedComputeProfile(
 
         if (requests.Any(request => !ObjectId.TryParse(request.ComputeProfileId, out _) ||
                 !ObjectId.TryParse(request.DeploymentTargetId, out _) || !ObjectId.TryParse(request.TenantId, out _) ||
-                request.ComputeProfileRevision < 1 || string.IsNullOrWhiteSpace(request.ResourceType.Value)))
+                string.IsNullOrWhiteSpace(request.ResourceType.Value)))
             throw new ArgumentException("A valid resolved compute profile is required.", nameof(requests));
-
-        if (requests.GroupBy(request => request.ComputeProfileId, StringComparer.Ordinal)
-            .Any(group => group.Select(request => request.ComputeProfileRevision).Distinct().Skip(1).Any()))
-            throw new ArgumentException(
-                "A compute profile must have one revision within a fence batch.",
-                nameof(requests));
     }
 
     private static FenceResolvedComputeProfilesOutcome Rejected(

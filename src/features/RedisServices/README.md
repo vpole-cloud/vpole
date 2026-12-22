@@ -16,23 +16,24 @@ capacity changes, avoiding an accepted request which cannot be applied to an imm
 CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 [`ComputeProfile`](../ComputeProfiles/README.md) and stored in the resource's immutable
 `ResourceDeployment` snapshot. Create uses the default profile when no ID is supplied. Update
-without an ID preserves that snapshot; an explicit ID adopts the latest eligible revision. Quota
+without an ID, or with the ID already in use, preserves that snapshot; another ID selects that
+profile, which must be available. Quota
 admission uses resolved requests, and StatefulSet manifests are rendered from the persisted
 deployment snapshot.
 
 ## Repository declarations
 
 `RedisService` accepts `spec.resourceGroup`, optional `placement.isolationScope`, an explicit
-`placement.deploymentTarget`, `placement.computeProfile: { name, revision }`,
-`storage: { sizeGb, profile: { name, revision } }`, and tags. Catalog references resolve by
+`placement.deploymentTarget`, `placement.computeProfile: <name>`,
+`storage: { sizeGb, profile: <name> }`, and tags. Catalog references resolve by
 technical name once; accepted IDs remain pinned. The provider contributes Prepare and Configure
 phases. Prepare allocates an inert logical resource and deferred placement; Configure activates
 that placement. No Bind operation is required for Redis.
 
-Group, scope, target, storage profile/revision/class and size are immutable after creation.
+Group, scope, target, storage profile/class and size are immutable after creation.
 The planner compares actual placement compute and sorted tags to the accepted desired configuration.
 The same commit repairs managed drift, while a verified no-op changes no business revision or event.
-A missing previously created resource is blocked. Current catalog policy and historical resolution,
+A missing previously created resource is blocked. A newly selected profile,
 scope admission, placement and root versions take transactional write fences before mutation or no-op.
 Root, quota, registration, placement, ownership, receipt and outbox changes commit together.
 

@@ -45,7 +45,6 @@ public sealed class PostgresDriftTests(
         var credential = await Secrets.Find(item => item.Id == bootstrap.CredentialId).SingleAsync();
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == resource.Id).SingleAsync();
         Assert.IsNotType<PreparedResourceDeploymentState>(placement.State);
-        Assert.Equal(1, placement.ResolvedPlacement.Storage!.StorageProfileRevision);
         var scope = await DbContext.IsolationScopes
             .Find(item => item.TenantId == Data.TenantId && item.Name == "private-data")
             .SingleAsync();
@@ -402,7 +401,7 @@ public sealed class PostgresDriftGlobalTests(
 {
     [Theory]
     [InlineData("version")]
-    [InlineData("storageRevision")]
+    [InlineData("storageProfile")]
     [InlineData("scope")]
     public async Task PostgresImmutableChangesBlockWithoutTouchingCredentials(string field)
     {
@@ -411,21 +410,46 @@ public sealed class PostgresDriftGlobalTests(
         var storage = await DbContext.StorageProfiles
             .Find(item => item.Id == NamedCatalogTestData.PostgresStorageProfileId)
             .SingleAsync();
-        var updated = storage with { Revision = 2 };
-        await DbContext.StorageProfiles.ReplaceOneAsync(item => item.Id == storage.Id, updated);
-        await Fixture.Database
-            .GetCollection<StorageProfileRevision>("StorageProfileRevisions")
-            .InsertOneAsync(StorageProfileRevisionFactory.Create(updated));
+        await DbContext.StorageProfiles.InsertOneAsync(storage with { Id = Id(), TechnicalName = "other-storage" });
         var events = await BusinessEvents();
         var result = await Apply(
             PostgresSnapshot(
                 version: field == "version" ? 17 : 16,
                 scope: field == "scope" ? null : "private-data",
-                storageRevision: field == "storageRevision" ? 2 : 1));
+                storageProfile: field == "storageProfile" ? "other-storage" : "postgres-storage"));
         Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
         Assert.Equal(
             original.Revision,
             (await PostgresResources.Find(item => item.Id == original.Id).SingleAsync()).Revision);
         Assert.Equal(events, await BusinessEvents());
+    }
+
+    [Fact]
+    public async Task PostgresCreationFinishesAndVolumeGrowsAfterItsProfilesAreDisabled()
+    {
+        await SeedPostgresPlanningCatalog();
+        Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(PostgresSnapshot())).Status);
+        var prepared = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceType == "pole/postgresql")
+            .SingleAsync();
+        Assert.IsType<PreparedResourceDeploymentState>(prepared.State);
+        await DisableProfiles(NamedCatalogTestData.PostgresStorageProfileId);
+        await Supply("initial-private-value");
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(PostgresSnapshot())).Status);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(PostgresSnapshot(size: 6))).Status);
+        await DbContext.StorageProfiles.UpdateOneAsync(
+            item => item.Id == NamedCatalogTestData.PostgresStorageProfileId,
+            Builders<StorageProfile>.Update.Set(item => item.SizeLimits, StorageProfileSizeLimits.Create(1, 5)));
+
+        Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(PostgresSnapshot(size: 7))).Status);
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(PostgresSnapshot(size: 6, instances: 2))).Status);
+        var placement = await DbContext.ResourceDeployments.Find(item => item.Id == prepared.Id).SingleAsync();
+        Assert.Equal(
+            prepared.ResolvedPlacement.Compute.ToBsonDocument(),
+            placement.ResolvedPlacement.Compute.ToBsonDocument());
+        Assert.Equal(prepared.ResolvedPlacement.Storage, placement.ResolvedPlacement.Storage);
     }
 }

@@ -7,7 +7,6 @@ open System
 open System.Threading
 open System.Threading.Tasks
 open MongoDB.Driver
-open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
@@ -24,8 +23,15 @@ open Pole.Features.StorageProfiles.Contracts
 type PostgresCatalogPlanning =
     { Scope: IsolationScopePlanningSnapshot
       Target: DeploymentTargetPlanningSnapshot
-      Compute: ComputeProfilePlanningSnapshot
-      Storage: StorageProfilePlanningSnapshot }
+      Compute: ResourceDeploymentComputeConfiguration
+      Storage: SelectedPlacementStorage }
+
+type private PostgresCurrentPlanning =
+    { Scope: IsolationScopePlanningSnapshot
+      Target: DeploymentTargetPlanningSnapshot
+      Current: PostgresCluster option
+      Placements: ResourceDeploymentPlanningSnapshot option
+      BootstrapSecretId: string }
 
 type PostgresPlanningDependencies =
     { Current: PostgresCluster option
@@ -85,14 +91,6 @@ module PostgresPlanning =
                DeploymentTargetVersionKeys.WorkloadConfiguration(catalog.Target.Target.Id),
                catalog.Target.Target.WorkloadConfiguration.Revision
            )
-           DeclarationDocumentVersion(
-               ComputeProfileVersionKeys.Policy(catalog.Compute.Compute.ComputeProfileId),
-               catalog.Compute.PolicyRevision
-           )
-           DeclarationDocumentVersion(
-               StorageProfileVersionKeys.Policy(catalog.Storage.Storage.ProfileId),
-               catalog.Storage.PolicyRevision
-           )
            match data.Placements with
            | Some placements ->
                for placement in placements.Items do
@@ -136,8 +134,9 @@ type PostgresPlanningReader
         git: IGitOpsMutations,
         loadScope: LoadIsolationScopePlanningSnapshot,
         loadTarget: ResolveDeploymentTargetPlanningSnapshot,
-        loadCompute: ResolveComputeProfilePlanningSnapshot,
-        loadStorage: ResolveStorageProfilePlanningSnapshot,
+        selectCompute: SelectPlacementCompute,
+        selectStorage: SelectPlacementStorage,
+        checkStorageSize: CheckStorageProfileSize,
         loadPlacements: LoadResourceDeploymentPlanningSnapshot,
         readBootstrap: ReadBootstrapSecret,
         readAdoption: ReadManagedSecretAdoption,
@@ -203,68 +202,7 @@ type PostgresPlanningReader
                 | _ -> return invalidOp "Unsupported deployment target planning outcome."
         }
 
-    let readCompute (input: PostgresPlanningInput) (scope, target: DeploymentTargetPlanningSnapshot) =
-        task {
-            let! id = accepted input "ComputeProfile" input.Spec.Placement.ComputeProfile.Name
-
-            if isNull id then
-                return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
-            else
-                let! loaded =
-                    loadCompute.Invoke(
-                        ComputeProfilePlanningRequest(
-                            input.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            id,
-                            target.Target.Id,
-                            input.Spec.Placement.ComputeProfile.Revision
-                        ),
-                        input.Session,
-                        input.CancellationToken
-                    )
-
-                match loaded.Value with
-                | :? ComputeProfilePlanningSnapshot as compute -> return Ok(scope, target, compute)
-                | :? ComputeProfilePlanningUnavailable ->
-                    return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
-                | _ -> return invalidOp "Unsupported compute profile planning outcome."
-        }
-
-    let readStorage (input: PostgresPlanningInput) (scope, target: DeploymentTargetPlanningSnapshot, compute) =
-        task {
-            let! id = accepted input "StorageProfile" input.Spec.Storage.Profile.Name
-
-            if isNull id then
-                return PostgresPlanning.rejected PostgresDeclarationError.StorageProfileUnavailable
-            else
-                let! loaded =
-                    loadStorage.Invoke(
-                        StorageProfilePlanningRequest(
-                            input.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            id,
-                            target.Target.Id,
-                            input.Spec.Storage.SizeGb,
-                            input.Spec.Storage.Profile.Revision
-                        ),
-                        input.Session,
-                        input.CancellationToken
-                    )
-
-                match loaded.Value with
-                | :? StorageProfilePlanningSnapshot as storage ->
-                    return
-                        Ok
-                            { Scope = scope
-                              Target = target
-                              Compute = compute
-                              Storage = storage }
-                | :? StorageProfilePlanningUnavailable ->
-                    return PostgresPlanning.rejected PostgresDeclarationError.StorageProfileUnavailable
-                | _ -> return invalidOp "Unsupported storage profile planning outcome."
-        }
-
-    let readCurrent (input: PostgresPlanningInput) (catalog: PostgresCatalogPlanning) =
+    let readCurrent (input: PostgresPlanningInput) (scope, target) =
         task {
             let! found =
                 clusters
@@ -325,13 +263,72 @@ type PostgresPlanningReader
             | _ ->
                 return
                     Ok
-                        { Current = current
-                          Catalog = catalog
+                        { Scope = scope
+                          Target = target
+                          Current = current
                           Placements = placement
-                          BootstrapSecretId = sourceId
-                          Bootstrap = None
-                          Credentials = None
-                          Adoption = None }
+                          BootstrapSecretId = sourceId }
+        }
+
+    let selection (input: PostgresPlanningInput) (current: PostgresCurrentPlanning) profileId =
+        PlacementProfileSelection(
+            input.TenantId,
+            PostgresResourceDeployment.ResourceType,
+            profileId,
+            current.Target.Target.Id,
+            current.Placements
+            |> Option.map (fun placements -> placements.Items[0])
+            |> Option.toObj
+        )
+
+    let readCompute (input: PostgresPlanningInput) (current: PostgresCurrentPlanning) =
+        task {
+            let! id = accepted input "ComputeProfile" input.Spec.Placement.ComputeProfile
+
+            if isNull id then
+                return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
+            else
+                let! selected = selectCompute.Invoke(selection input current id, input.CancellationToken)
+
+                match selected.Value with
+                | :? ResourceDeploymentComputeConfiguration as compute -> return Ok(current, compute)
+                | :? PlacementProfileUnavailable ->
+                    return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
+                | _ -> return invalidOp "Unsupported compute profile selection outcome."
+        }
+
+    let readStorage (input: PostgresPlanningInput) (current: PostgresCurrentPlanning, compute) =
+        task {
+            let! id = accepted input "StorageProfile" input.Spec.Storage.Profile
+
+            if isNull id then
+                return PostgresPlanning.rejected PostgresDeclarationError.StorageProfileUnavailable
+            else
+                let! selected =
+                    selectStorage.Invoke(
+                        selection input current id,
+                        input.Spec.Storage.SizeGb,
+                        input.CancellationToken
+                    )
+
+                match selected.Value with
+                | :? SelectedPlacementStorage as storage ->
+                    return
+                        Ok
+                            { Current = current.Current
+                              Catalog =
+                                { Scope = current.Scope
+                                  Target = current.Target
+                                  Compute = compute
+                                  Storage = storage }
+                              Placements = current.Placements
+                              BootstrapSecretId = current.BootstrapSecretId
+                              Bootstrap = None
+                              Credentials = None
+                              Adoption = None }
+                | :? PlacementProfileUnavailable ->
+                    return PostgresPlanning.rejected PostgresDeclarationError.StorageProfileUnavailable
+                | _ -> return invalidOp "Unsupported storage profile selection outcome."
         }
 
     let checkIdentity (input: PostgresPlanningInput) (data: PostgresPlanningDependencies) =
@@ -352,9 +349,8 @@ type PostgresPlanningReader
                     || placement.IsolationScopeId <> data.Catalog.Scope.IsolationScopeId
                     || placement.DeploymentTargetId <> data.Catalog.Target.Target.Id
                     || current.Spec.Version <> input.Spec.Version
-                    || current.Spec.StorageProfileId <> data.Catalog.Storage.Storage.ProfileId
-                    || placement.Storage
-                       <> PostgresResourceDeploymentMappings.storage data.Catalog.Storage.Storage
+                    || current.Spec.StorageProfileId <> data.Catalog.Storage.Configuration.StorageProfileId
+                    || placement.Storage <> data.Catalog.Storage.Configuration
                     || bootstrapChanged
 
                 if changed then
@@ -366,12 +362,23 @@ type PostgresPlanningReader
 
     let checkCapacity (input: PostgresPlanningInput) (data: PostgresPlanningDependencies) =
         task {
-            if not (String.IsNullOrWhiteSpace data.Catalog.Compute.Compute.RuntimeClassName) then
+            if not (String.IsNullOrWhiteSpace data.Catalog.Compute.RuntimeClassName) then
                 return PostgresPlanning.rejected PostgresDeclarationError.ComputeRuntimeClassUnsupported
             else
                 match data.Current with
                 | Some current when not current.IsPrepared && input.Spec.Storage.SizeGb < current.Spec.Storage ->
                     return PostgresPlanning.rejected PostgresDeclarationError.StorageShrinkUnsupported
+                | Some current when input.Spec.Storage.SizeGb <> current.Spec.Storage ->
+                    let! checkedSize =
+                        checkStorageSize.Invoke(
+                            current.Spec.StorageProfileId,
+                            input.Spec.Storage.SizeGb,
+                            input.CancellationToken
+                        )
+
+                    match TypedResultInterop.storageProfileSize checkedSize with
+                    | Ok() -> return Ok data
+                    | Error _ -> return PostgresPlanning.rejected PostgresDeclarationError.StorageProfileUnavailable
                 | _ -> return Ok data
         }
 
@@ -475,13 +482,32 @@ type PostgresPlanningReader
     let read input =
         readScope input
         |> PostgresPlanning.bind (readTarget input)
+        |> PostgresPlanning.bind (readCurrent input)
         |> PostgresPlanning.bind (readCompute input)
         |> PostgresPlanning.bind (readStorage input)
-        |> PostgresPlanning.bind (readCurrent input)
         |> PostgresPlanning.bind (checkIdentity input)
         |> PostgresPlanning.bind (checkCapacity input)
         |> PostgresPlanning.bind (readCredential input)
 
+    member _.LoadCurrentPlacementAsync(tenantId: string, name: string, session: IClientSessionHandle, ct) =
+        task {
+            let! current = clusters.Find(session, PostgresFilters.byName tenantId name).FirstOrDefaultAsync(ct)
+
+            if isNull (box current) then
+                return null
+            else
+                let! loaded =
+                    loadPlacements.Invoke(
+                        ResourceDeploymentPlanningRequest(tenantId, PostgresResourceDeployment.ResourceType, current.Id),
+                        session,
+                        ct
+                    )
+
+                match loaded.Value with
+                | :? ResourceDeploymentPlanningSnapshot as placements when placements.Items.Count = 1 ->
+                    return placements.Items[0]
+                | _ -> return null
+        }
 
     member _.ReadAsync(operation: GitOperationInput, session: IClientSessionHandle, ct: CancellationToken) =
         read

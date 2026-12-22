@@ -54,9 +54,7 @@ public sealed record ArchivePlacement(
     string SourceDeploymentId,
     string CredentialDeploymentId,
     string StorageProfileId,
-    long StorageProfileRevision,
-    string ComputeProfileId,
-    long ComputeProfileRevision
+    string ComputeProfileId
 );
 
 public sealed record BackupArchive(

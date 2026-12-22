@@ -59,7 +59,6 @@ public sealed class PostgresNativeObservationKubernetesTests(
             metadata.DeploymentId);
         var compute = new ResourceDeploymentComputeConfiguration(
             PostgresTestData.DefaultComputeProfileId,
-            1,
             targetId,
             "test",
             new ResourceDeploymentComputeResourceValues(250, 256),
@@ -91,7 +90,6 @@ public sealed class PostgresNativeObservationKubernetesTests(
                     null,
                     new ResourceDeploymentStorageConfiguration(
                         PostgresTestData.DefaultStorageProfileId,
-                        1,
                         Target.StorageClassName),
                     compute)),
             1,

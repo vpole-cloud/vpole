@@ -7,7 +7,7 @@ spec:
   placement:
     deploymentTarget: demo-target
     isolationScope: gitops-mixed-scope
-    computeProfile: { name: demo-compute, revision: 1 }
+    computeProfile: demo-compute
   functionRoute: mixed-function
   image:
     {

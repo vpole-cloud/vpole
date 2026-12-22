@@ -285,7 +285,8 @@ module private CreatePostgresClusterWorkflow =
                                             plan.Storage,
                                             ResourcePlacementCapability.SingleTarget,
                                             FixedReplicas = plan.Cluster.Spec.Instances,
-                                            ResourceRevision = plan.Cluster.Revision
+                                            ResourceRevision = plan.Cluster.Revision,
+                                            StorageSizeGb = Nullable plan.Cluster.Spec.Storage
                                         ),
                                         transaction.Session,
                                         ct

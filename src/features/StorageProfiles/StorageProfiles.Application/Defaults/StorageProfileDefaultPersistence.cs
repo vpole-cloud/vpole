@@ -21,7 +21,6 @@ internal static class StorageProfileDefaultPersistence
 
     public static async Task<DemoteStorageProfileDefaultsOutcome> DemoteOtherDefaultsAsync(
         IMongoCollection<StorageProfile> storageProfiles,
-        StorageProfileHistory history,
         IClientSessionHandle session,
         string? exceptProfileId,
         DateTime updatedAtUtc,
@@ -57,7 +56,6 @@ internal static class StorageProfileDefaultPersistence
             if (result.MatchedCount != defaults.Count)
                 return new StorageProfileRevisionConflict(exceptProfileId ?? defaults[0].Id);
 
-            await history.StoreManyAsync(defaults.Concat(replacements).ToArray(), session, cancellationToken);
             demoted.AddRange(defaults.Zip(replacements));
             if (defaults.Count < DefaultDemotionBatchSize)
                 break;

@@ -147,7 +147,9 @@ public sealed class CreateWebServiceHandler(
         };
         var spec = request.Body.Spec.ToDomain();
         var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput(
-            targets.Select(target => (computeByTarget[target.Target.DeploymentTargetId], target.Request.FixedReplicas)),
+            targets.Select(target => (
+                computeByTarget[target.Target.DeploymentTargetId].ToResourceDeploymentConfiguration(),
+                target.Request.FixedReplicas)),
             spec);
 
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, CreateWebServiceOutcome>(

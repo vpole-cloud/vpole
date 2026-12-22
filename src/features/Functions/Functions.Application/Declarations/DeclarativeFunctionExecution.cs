@@ -173,11 +173,10 @@ internal sealed class FunctionDeclarationExecution(
                 dependencies.Scope.ResourceGroupId,
                 dependencies.Scope.IsolationScopeId,
                 new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
-                dependencies.Compute.Compute.ToFunctionResourceDeploymentConfiguration(declaration.Resources),
+                dependencies.Compute,
                 Storage: null,
                 ResourcePlacementCapability.SingleTarget,
-                DeferredActivation: true,
-                PinnedCompute: true),
+                DeferredActivation: true),
             session,
             ct);
         if (created is not PlacementSummaryDto placement)
@@ -204,7 +203,7 @@ internal sealed class FunctionDeclarationExecution(
                 app,
                 FunctionAudit.Created,
                 GitOpsActor(operation),
-                FunctionAudit.PreparedChanges(dependencies.Compute.Compute.DisplayName)),
+                FunctionAudit.PreparedChanges(dependencies.Compute.DisplayName)),
             session,
             ct);
         return new GitOperationResult(app.Id, Changed: true);
@@ -278,13 +277,10 @@ internal sealed class FunctionDeclarationExecution(
                     new ResourceDeploymentSetApplyItem(
                         placement.DeploymentId,
                         placement.Revision,
-                        new ComputeProfileReference(
-                            placement.Compute.ComputeProfileId,
-                            placement.Compute.ComputeProfileRevision),
+                        new ComputeProfileReference(placement.Compute.ComputeProfileId),
                         new PreserveIngress(),
-                        dependencies.Compute.Compute.ToFunctionResourceDeploymentConfiguration(spec.Resources),
-                        FixedReplicas: 1,
-                        PinnedCompute: true),
+                        dependencies.Compute,
+                        FixedReplicas: 1),
                 ]),
             session,
             ct);
@@ -294,7 +290,7 @@ internal sealed class FunctionDeclarationExecution(
                 current.Latest?.Spec,
                 spec,
                 (placement.Compute.ComputeProfileId, placement.Compute.DisplayName),
-                (dependencies.Compute.Compute.ComputeProfileId, dependencies.Compute.Compute.DisplayName),
+                (dependencies.Compute.ComputeProfileId, dependencies.Compute.DisplayName),
                 root.Tags,
                 declaration.Tags.ToImmutableHashSet(StringComparer.Ordinal));
             if (changes.Count > 0)

@@ -417,7 +417,6 @@ public sealed class WebServiceManifestTests
                 ["api.example.com", "api.example.net"]),
             new ResourceDeploymentComputeConfiguration(
                 "507f1f77bcf86cd799439035",
-                ComputeProfileRevision: 3,
                 DeploymentTargetId: "507f1f77bcf86cd799439036",
                 DisplayName: "Web workloads",
                 new ResourceDeploymentComputeResourceValues(1000, 256),

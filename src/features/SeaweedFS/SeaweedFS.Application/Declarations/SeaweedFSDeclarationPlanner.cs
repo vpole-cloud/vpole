@@ -24,10 +24,8 @@ internal sealed class SeaweedFSDeclarationPlanner(
     FenceIsolationScopePlanningSnapshot fenceScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
     FenceDeploymentTargetPlanningSnapshot fenceTarget,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
-    FenceComputeProfilePlanningSnapshot fenceCompute,
-    ResolveStorageProfilePlanningSnapshot loadStorage,
-    FenceStorageProfilePlanningSnapshot fenceStorage,
+    SelectPlacementCompute selectCompute,
+    SelectPlacementStorage selectStorage,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     FenceResourceDeploymentPlanningSnapshot fencePlacements
 )
@@ -145,9 +143,7 @@ internal sealed class SeaweedFSDeclarationPlanner(
         }
 
         if (await fenceScope(dependencies.Scope, session, ct) is not IsolationScopePlanningFenced ||
-            await fenceTarget(dependencies.Target, session, ct) is not DeploymentTargetPlanningFenced ||
-            await fenceCompute(dependencies.Compute, session, ct) is not ComputeProfilePlanningFenced ||
-            await fenceStorage(dependencies.Storage, session, ct) is not StorageProfilePlanningFenced)
+            await fenceTarget(dependencies.Target, session, ct) is not DeploymentTargetPlanningFenced)
             return new DeclarationPreconditionsChanged();
 
         if (dependencies.Placements is { } placements &&
@@ -196,41 +192,6 @@ internal sealed class SeaweedFSDeclarationPlanner(
                 ct) is not DeploymentTargetPlanningSnapshot target)
             return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
 
-        var computeId = await Accepted(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name));
-        if (computeId is null || await loadCompute(
-                new ComputeProfilePlanningRequest(
-                    context.TenantId,
-                    ResourceType,
-                    computeId,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                session,
-                ct) is not ComputeProfilePlanningSnapshot compute)
-            return Blocked(SeaweedFSDeclarationError.ComputeProfileUnavailable);
-        if (!string.IsNullOrWhiteSpace(compute.Compute.RuntimeClassName))
-            return Blocked(SeaweedFSDeclarationError.RuntimeClassUnsupported);
-
-        var storageId = await Accepted(new ResourceAddress("StorageProfile", spec.Storage.Profile.Name));
-        if (storageId is null || await loadStorage(
-                new StorageProfilePlanningRequest(
-                    context.TenantId,
-                    ResourceType,
-                    storageId,
-                    targetId,
-                    spec.Storage.SizeGb,
-                    spec.Storage.Profile.Revision),
-                session,
-                ct) is not StorageProfilePlanningSnapshot storage)
-            return Blocked(SeaweedFSDeclarationError.StorageProfileUnavailable);
-
-        string? metadataPostgresId = null;
-        if (spec.Metadata is { } metadata)
-        {
-            metadataPostgresId = await Accepted(PostgresAddress(metadata));
-            if (metadataPostgresId is null)
-                return Blocked(SeaweedFSDeclarationError.MetadataPostgresUnavailable);
-        }
-
         var current = await resources.Find(session, SeaweedFSFilters.ById(context.TenantId, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
         if (current?.Lifecycle is DeletingSeaweedFSLifecycle or PurgingSeaweedFSLifecycle or DeletedSeaweedFSLifecycle)
@@ -248,6 +209,30 @@ internal sealed class SeaweedFSDeclarationPlanner(
             return Blocked(SeaweedFSDeclarationError.PlacementUnavailable);
         }
 
+        var placement = placements?.Items[0];
+        var computeId = await Accepted(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile));
+        if (computeId is null || await selectCompute(
+                new PlacementProfileSelection(context.TenantId, ResourceType, computeId, targetId, placement),
+                ct) is not ResourceDeploymentComputeConfiguration compute)
+            return Blocked(SeaweedFSDeclarationError.ComputeProfileUnavailable);
+        if (!string.IsNullOrWhiteSpace(compute.RuntimeClassName))
+            return Blocked(SeaweedFSDeclarationError.RuntimeClassUnsupported);
+
+        var storageId = await Accepted(new ResourceAddress("StorageProfile", spec.Storage.Profile));
+        if (storageId is null || await selectStorage(
+                new PlacementProfileSelection(context.TenantId, ResourceType, storageId, targetId, placement),
+                spec.Storage.SizeGb,
+                ct) is not SelectedPlacementStorage storage)
+            return Blocked(SeaweedFSDeclarationError.StorageProfileUnavailable);
+
+        string? metadataPostgresId = null;
+        if (spec.Metadata is { } metadata)
+        {
+            metadataPostgresId = await Accepted(PostgresAddress(metadata));
+            if (metadataPostgresId is null)
+                return Blocked(SeaweedFSDeclarationError.MetadataPostgresUnavailable);
+        }
+
         return new SeaweedFSPlanningDependencies(current, scope, target, compute, storage, metadataPostgresId, placements);
     }
 
@@ -259,9 +244,9 @@ internal sealed class SeaweedFSDeclarationPlanner(
         dependencies.Target.Target.Id,
         spec.DomainMode,
         spec.Storage.SizeGb,
-        StorageConfiguration(dependencies.Storage.Storage),
+        dependencies.Storage.Configuration,
         dependencies.MetadataPostgresId,
-        dependencies.Compute.Compute.ToResourceDeploymentConfiguration());
+        dependencies.Compute);
 
     private async Task<ResourceDeploymentPlanningSnapshot?> LoadPlacementAsync(
         SeaweedFSService current,

@@ -29,6 +29,12 @@ internal static class ResourceDeploymentPersistenceRegistration
     {
         services.TryAddScoped<ResourceDeploymentIsolationProjection>();
         services.TryAddScoped<ResourceDeploymentConnectionGuard>();
+        services.TryAddScoped<ResourceDeploymentComputeSelection>();
+        services.TryAddScoped<PlacementProfileSelector>();
+        services.TryAddScoped<SelectPlacementCompute>(provider =>
+            provider.GetRequiredService<PlacementProfileSelector>().SelectComputeAsync);
+        services.TryAddScoped<SelectPlacementStorage>(provider =>
+            provider.GetRequiredService<PlacementProfileSelector>().SelectStorageAsync);
         services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IMongoDatabase>()
             .GetCollection<ObservationControlDocument>(MongoResourceDeploymentObservationStore.ControlsCollection));
         services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IMongoDatabase>()

@@ -9,20 +9,15 @@ using Pole.Features.SeaweedFS.Domain;
 
 namespace Pole.Features.SeaweedFS.Application.Declarations;
 
-public sealed record SeaweedFSPinnedProfile(
-    string Name,
-    long Revision
-);
-
 public sealed record SeaweedFSDeclarationPlacement(
     string DeploymentTarget,
-    SeaweedFSPinnedProfile ComputeProfile,
+    string ComputeProfile,
     string? IsolationScope
 );
 
 public sealed record SeaweedFSDeclarationStorage(
     int SizeGb,
-    SeaweedFSPinnedProfile Profile
+    string Profile
 );
 
 /// <summary>Selects an existing synchronous HA PostgreSQL cluster for replicated filer metadata.</summary>
@@ -97,7 +92,7 @@ internal static class SeaweedFSDeclarations
                 value.Placement.IsolationScope != "default"),
             DeclarationFieldPaths.PlacementIsolationScope);
         DeclarationJson.Require(
-            ValidProfile(value.Placement.ComputeProfile),
+            DeclarationNames.Valid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.PlacementComputeProfile);
         DeclarationJson.Require(
             value.Mode is nameof(SeaweedFSMode.SingleNode) or nameof(SeaweedFSMode.Replicated),
@@ -105,7 +100,7 @@ internal static class SeaweedFSDeclarations
         DeclarationJson.Require(
             value.Storage is not null && value.Storage.SizeGb is >= 1 and <= SeaweedFSStorage.MaximumSizeGb,
             DeclarationFieldPaths.StorageSizeGb);
-        DeclarationJson.Require(ValidProfile(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
+        DeclarationJson.Require(DeclarationNames.Valid(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
         // Existing PostgreSQL metadata replaces the dedicated CNPG cluster of a replicated instance only.
         DeclarationJson.Require(
             value.Metadata is null || value.DomainMode == SeaweedFSMode.Replicated,
@@ -178,9 +173,6 @@ internal static class SeaweedFSDeclarations
 
     public static ResourceAddress PostgresAddress(SeaweedFSDeclarationMetadata metadata) =>
         new("PostgresCluster", metadata.PostgresCluster);
-
-    private static bool ValidProfile(SeaweedFSPinnedProfile? profile) =>
-        profile is not null && DeclarationNames.Valid(profile.Name) && profile.Revision > 0;
 
     internal static DeclarationReadBlocked Blocked(SeaweedFSDeclarationError reason) =>
         new(new SeaweedFSDeclarationRejected(reason));

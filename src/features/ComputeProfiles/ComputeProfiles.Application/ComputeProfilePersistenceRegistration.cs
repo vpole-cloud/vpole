@@ -28,9 +28,6 @@ public static class ComputeProfilePersistenceRegistration
         services.TryAddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IMongoDatabase>().GetCollection<ComputeProfile>(CollectionName));
 
-        services.TryAddSingleton(sp =>
-            sp.GetRequiredService<IMongoDatabase>().GetCollection<ComputeProfileRevision>("ComputeProfileRevisions"));
-        services.AddScoped<ComputeProfileHistory>();
         services.AddCapability<MongoLoadComputeProfileById, LoadComputeProfileById>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadDefaultComputeProfile, LoadDefaultComputeProfile>(implementation =>
@@ -45,13 +42,7 @@ public static class ComputeProfilePersistenceRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoDeleteComputeProfile, DeleteComputeProfile>(implementation =>
             implementation.InvokeAsync);
-        services
-            .AddCapability<MongoComputeProfilePlanningSnapshots,
-                ResolveComputeProfilePlanningSnapshot>(implementation => implementation.ReadAsync);
-        services
-            .AddCapability<MongoComputeProfilePlanningSnapshots, FenceComputeProfilePlanningSnapshot>(implementation =>
-                implementation.FenceAsync);
-        services.AddCapability<MongoResolveNamedComputeProfile, ResolveNamedComputeProfile>(implementation =>
+        services.AddCapability<MongoFindComputeProfileId, FindComputeProfileId>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoResolveComputeProfiles, ResolveComputeProfiles>(implementation =>
             implementation.InvokeAsync);

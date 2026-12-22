@@ -70,13 +70,14 @@ Supplying an ID resolves that profile for the tenant, resource type, and already
 
 On update:
 
-- omitted `ComputeProfileId` preserves the deployment's existing snapshot;
-- supplied `ComputeProfileId`, including the current ID, resolves and adopts the latest profile
-  revision.
+- omitted `ComputeProfileId`, or the ID that the deployment already uses, preserves its existing
+  snapshot, even when the profile is disabled or closed to the tenant;
+- another `ComputeProfileId` is a new selection: the profile must be available.
 
-Resolution and resource mutation are separated by a Mongo transaction boundary. The profile's
-resolution fence is incremented when the workload transaction commits, so concurrent profile
-update/delete cannot invalidate a snapshot that was admitted from stale configuration.
+The rule applies to each placement, so another deployment target of the same resource is always a
+new selection. The workload transaction repeats the availability check, increments the profile's
+resolution fence and stores the values it read there. A concurrent profile update or deletion
+therefore conflicts with the selection instead of leaving a snapshot of a removed profile.
 
 ## Persistence and target integrity
 
@@ -142,10 +143,10 @@ Related documentation:
 - [Tenant quotas](../../../docs/quotas.md)
 - [Testing](../../../docs/testing.md)
 
-## Technical identity and revision history
+## Technical identity and revision
 
 Creation requires `technicalName`, a unique immutable lowercase DNS label. `displayName` remains
 editable. The built-in bootstrap profile is explicitly named `default`; no name-assignment endpoint
 or automatic display-label conversion exists. A newly created profile starts at revision 1.
-Configuration edits retain immutable revisions for explicitly pinned IaC; naming does not require
-a second request or consume a separate revision. Updates cannot rename a profile.
+The revision only detects concurrent edits of the profile. Placements, declarations and archives
+store the profile ID without it, and no edit history is kept. Updates cannot rename a profile.

@@ -45,7 +45,7 @@ public sealed class WebServiceAdoptionExecutionTests(
     [Theory]
     [InlineData(null)]
     [InlineData("web-fence")]
-    [InlineData("compute-policy")]
+    [InlineData("profile-disabled")]
     public async Task Manual_web_adoption_validates_the_full_preview_vector_and_preserves_owner_data(string? change)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("demo"));
@@ -78,7 +78,7 @@ public sealed class WebServiceAdoptionExecutionTests(
                     placement = new
                     {
                         deploymentTarget = NamedCatalogTestData.TargetName,
-                        computeProfile = new { name = NamedCatalogTestData.ProfileName, revision = 1 },
+                        computeProfile = NamedCatalogTestData.ProfileName,
                     },
                     image = new { server = "docker.io", name = "nginx", tag = "1.27" },
                     exposure = "Private",
@@ -104,9 +104,9 @@ public sealed class WebServiceAdoptionExecutionTests(
         var webAction = Assert.Single(preview.Operations, item => item.Resource.Kind == "WebService");
         Assert.Contains(webAction.Expected!.Versions, item => item.DocumentId == $"WebService/{id}");
         Assert.Contains(webAction.Expected.Versions, item => item.DocumentId == $"ResourceGroup/{group.Id}");
-        Assert.Contains(
+        Assert.DoesNotContain(
             webAction.Expected.Versions,
-            item => item.DocumentId == $"ComputeProfile/{TestData.DefaultComputeProfileId}/Policy");
+            item => item.DocumentId.StartsWith("ComputeProfile/", StringComparison.Ordinal));
         var scheduled = Assert.IsType<GitLifecycleScheduled>(
             (await previews.ConfirmAsync(
                 new ConfirmLifecyclePreview(
@@ -120,12 +120,12 @@ public sealed class WebServiceAdoptionExecutionTests(
             await WebServices.UpdateOneAsync(
                 item => item.Id == id,
                 Builders<WebService>.Update.Inc(item => item.PlanningFence, 1));
-        if (change == "compute-policy")
+        if (change == "profile-disabled")
             await Fixture.Database
                 .GetCollection<ComputeProfile>("ComputeProfiles")
                 .UpdateOneAsync(
                     item => item.Id == TestData.DefaultComputeProfileId,
-                    Builders<ComputeProfile>.Update.Inc(item => item.Revision, 1));
+                    Builders<ComputeProfile>.Update.Set(item => item.IsEnabled, false));
         var before = await WebServices.Find(item => item.Id == id).SingleAsync();
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
@@ -133,7 +133,7 @@ public sealed class WebServiceAdoptionExecutionTests(
             .RunAsync(source.TenantId, source.Id, scheduled.RunId, default))!;
         var completion = Assert.IsType<GitRunFinished>(run.State);
         var current = await WebServices.Find(item => item.Id == id).SingleAsync();
-        if (change is not null)
+        if (change == "web-fence")
         {
             Assert.Equal(GitRunCompletion.Blocked, completion.Completion);
             Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));

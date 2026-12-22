@@ -11,7 +11,8 @@ database context.
 CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 [`ComputeProfile`](../ComputeProfiles/README.md) and persisted as an immutable
 `ResourceDeployment` snapshot. Create uses the default profile when no ID is supplied. Update
-without an ID preserves the snapshot; an explicit ID adopts the latest eligible profile revision.
+without an ID, or with the ID already in use, preserves the snapshot; another ID selects that profile,
+which must be available. A placement on another target is always a new selection.
 Rollback preserves the currently deployed compute policy. Quota admission measures resolved
 requests across every desired target deployment and its admitted replica count. A target stops
 consuming quota when deletion is requested, even while its deployment record remains for cleanup;

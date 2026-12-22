@@ -280,7 +280,6 @@ public sealed class PostgresManifestTests
         ]);
         var deploymentCompute = new ResourceDeploymentComputeConfiguration(
             TestData.DefaultComputeProfileId,
-            3,
             TestData.DefaultDeploymentTargetId,
             "PostgreSQL compute",
             new ResourceDeploymentComputeResourceValues(750, 768),
@@ -306,7 +305,6 @@ public sealed class PostgresManifestTests
         PostgresResourceDeploymentMappings.kubernetesCompute(
             new ResourceDeploymentComputeConfiguration(
                 TestData.DefaultComputeProfileId,
-                1,
                 TestData.DefaultDeploymentTargetId,
                 "Default",
                 new ResourceDeploymentComputeResourceValues(250, 256),

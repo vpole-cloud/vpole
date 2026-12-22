@@ -234,10 +234,9 @@ public sealed class SeaweedFSClusterManifestsTests
         "cell",
         mode,
         10,
-        new ResourceDeploymentStorageConfiguration("profile", 1, "fast"),
+        new ResourceDeploymentStorageConfiguration("profile", "fast"),
         new ResourceDeploymentComputeConfiguration(
             "profile",
-            1,
             "target",
             "Storage",
             new ResourceDeploymentComputeResourceValues(200, 256),

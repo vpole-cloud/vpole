@@ -57,9 +57,8 @@ internal sealed class MongoRetainProjectionPlacement(
             new(placement.DeploymentTargetId, placement.TargetWorkloadConfigurationRevision, null),
             placement.Compute,
             null,
-            descriptor.PlacementCapability,
-            PinnedCompute: true);
-        var result = await create.PersistSetAsync(new([retained]), session, ct, request.SourceType);
+            descriptor.PlacementCapability);
+        var result = await create.PersistSetAsync(new([retained]), session, ct, retainsCompute: true);
         return result switch
         {
             CreatedResourceDeployments success => success.Placements.Single(),

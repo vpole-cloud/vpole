@@ -674,7 +674,7 @@ public sealed class RepositorySourceApiCoreGlobalTests(
 ) : IsolatedRepositorySourceApiTestBase(fixture)
 {
     [Fact]
-    public async Task Newly_created_catalog_entries_are_immediately_resolvable_by_name_with_profile_revision_one()
+    public async Task Newly_created_catalog_entries_are_immediately_resolvable_by_name()
     {
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         using var targetResponse = await Client.PostAsJsonAsync(
@@ -701,7 +701,7 @@ public sealed class RepositorySourceApiCoreGlobalTests(
             {
                 Content = file.Content
                     .Replace("\"deploymentTarget\":\"lab\"", "\"deploymentTarget\":\"new-lab\"")
-                    .Replace("\"name\":\"small\"", "\"name\":\"new-small\""),
+                    .Replace("\"computeProfile\":\"small\"", "\"computeProfile\":\"new-small\""),
             })
             .ToArray();
         using var submitted = await Sync(source.Id, files);
@@ -716,7 +716,6 @@ public sealed class RepositorySourceApiCoreGlobalTests(
             .ResourceDeployments
             .Find(item => item.ResourceId == service.Id)
             .SingleAsync();
-        Assert.Equal(1, placement.ResolvedPlacement.Compute.ComputeProfileRevision);
         var secret = await Fixture.Database
             .GetCollection<Secret>("Secrets")
             .Find(Builders<Secret>.Filter.Empty)

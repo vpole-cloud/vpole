@@ -36,7 +36,6 @@ internal sealed class MongoPersistUpdatedStorageProfile(
     EnsureStorageProfileTargetsUnreferenced ensureTargetsUnreferenced,
     RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
-    StorageProfileHistory history,
     AppendPlatformAuditRecord appendAuditRecord
 )
 {
@@ -79,7 +78,6 @@ internal sealed class MongoPersistUpdatedStorageProfile(
                 {
                     var demoted = await StorageProfileDefaultPersistence.DemoteOtherDefaultsAsync(
                         storageProfiles,
-                        history,
                         transaction.Session,
                         replacement.Id,
                         replacement.UpdatedAtUtc,
@@ -97,8 +95,6 @@ internal sealed class MongoPersistUpdatedStorageProfile(
                     cancellationToken: ct);
                 if (replacementWrite.ModifiedCount != 1)
                     return transaction.Abort(new StorageProfileRevisionConflict(current.Id));
-                await history.StoreAsync(current, transaction.Session, ct);
-                await history.StoreAsync(replacement, transaction.Session, ct);
                 if (StorageProfileAudit.UpdatedRecord(current, replacement, actor) is { } record)
                     await appendAuditRecord(record, transaction.Session, ct);
                 await StorageProfileAudit.AppendDemotionsAsync(

@@ -30,7 +30,6 @@ internal static class WebServiceTestData
 
     internal static ResourceDeploymentComputeConfiguration ComputeForTarget(string targetId) => new(
         "507f1f77bcf86cd799439019",
-        1,
         targetId,
         "General purpose",
         new ResourceDeploymentComputeResourceValues(250, 256),

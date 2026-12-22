@@ -26,9 +26,6 @@ public sealed class PlanningDependencyGuardsTests(
 {
     private static readonly ResourceTypeId ResourceType = ResourceTypeId.Create("pole/web-service");
 
-    private IMongoCollection<ComputeProfile> Profiles =>
-        Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
-
     private IMongoCollection<DeploymentTarget> Targets =>
         Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
 
@@ -46,12 +43,6 @@ public sealed class PlanningDependencyGuardsTests(
 
     private FenceResourceDeploymentPlanningSnapshot PlacementFence =>
         Services.GetRequiredService<FenceResourceDeploymentPlanningSnapshot>();
-
-    private ResolveComputeProfilePlanningSnapshot ComputeRead =>
-        Services.GetRequiredService<ResolveComputeProfilePlanningSnapshot>();
-
-    private FenceComputeProfilePlanningSnapshot ComputeFence =>
-        Services.GetRequiredService<FenceComputeProfilePlanningSnapshot>();
 
     private ResolveDeploymentTargetPlanningSnapshot TargetRead =>
         Services.GetRequiredService<ResolveDeploymentTargetPlanningSnapshot>();
@@ -91,10 +82,6 @@ public sealed class PlanningDependencyGuardsTests(
             new ResourceDeploymentPlanningRequest(Data.TenantId, ResourceType, Id()),
             session,
             default));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await ComputeRead(
-            ComputeRequest(),
-            session,
-            default));
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await TargetRead(
             TargetRequest(),
             session,
@@ -106,7 +93,6 @@ public sealed class PlanningDependencyGuardsTests(
     {
         var (group, placement, registration) = await SeedPlacementAsync();
         var target = await Targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();
-        var profile = await Profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
         var outboxCount = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
 
         await InTransaction(async session =>
@@ -118,8 +104,6 @@ public sealed class PlanningDependencyGuardsTests(
                     new ResourceDeploymentPlanningRequest(Data.TenantId, ResourceType, placement.ResourceId),
                     session,
                     default)).Value);
-            var compute = Assert.IsType<ComputeProfilePlanningSnapshot>(
-                (await ComputeRead(ComputeRequest(), session, default)).Value);
             var targetSnapshot
                 = Assert.IsType<DeploymentTargetPlanningSnapshot>(
                     (await TargetRead(TargetRequest(), session, default)).Value);
@@ -135,7 +119,6 @@ public sealed class PlanningDependencyGuardsTests(
             Assert.Equal(250, planned.Compute.Requests.CpuMillis);
             Assert.IsType<ResourceGroupPlanningFenced>((await GroupFence(groupSnapshot, session, default)).Value);
             Assert.IsType<ResourceDeploymentPlanningFenced>((await PlacementFence(placements, session, default)).Value);
-            Assert.IsType<ComputeProfilePlanningFenced>((await ComputeFence(compute, session, default)).Value);
             Assert.IsType<DeploymentTargetPlanningFenced>((await TargetFence(targetSnapshot, session, default)).Value);
             return true;
         });
@@ -143,17 +126,14 @@ public sealed class PlanningDependencyGuardsTests(
         var savedGroup = await DbContext.ResourceGroups.Find(item => item.Id == group.Id).SingleAsync();
         var savedPlacement = await DbContext.ResourceDeployments.Find(item => item.Id == placement.Id).SingleAsync();
         var savedRegistration = await Registrations.Find(item => item.Id == registration.Id).SingleAsync();
-        var savedProfile = await Profiles.Find(item => item.Id == profile.Id).SingleAsync();
         var savedTarget = await Targets.Find(item => item.Id == target.Id).SingleAsync();
         Assert.Equal(group.RegistrationFence + 1, savedGroup.RegistrationFence);
         Assert.Equal(placement.ReferenceFence + 1, savedPlacement.ReferenceFence);
         Assert.Equal(registration.ReferenceFence + 1, savedRegistration.ReferenceFence);
-        Assert.Equal(profile.ResolutionFence + 1, savedProfile.ResolutionFence);
         Assert.Equal(target.ReferenceFence + 1, savedTarget.ReferenceFence);
         SameBusinessData(group, savedGroup with { RegistrationFence = group.RegistrationFence });
         SameBusinessData(placement, savedPlacement with { ReferenceFence = placement.ReferenceFence });
         SameBusinessData(registration, savedRegistration with { ReferenceFence = registration.ReferenceFence });
-        SameBusinessData(profile, savedProfile with { ResolutionFence = profile.ResolutionFence });
         SameBusinessData(target, savedTarget with { ReferenceFence = target.ReferenceFence });
         Assert.Equal(outboxCount, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
     }
@@ -198,65 +178,6 @@ public sealed class PlanningDependencyGuardsTests(
                     new ResourceDeploymentPlanningRequest(foreignTenant, ResourceType, placement.ResourceId),
                     session,
                     default)).Value);
-            return true;
-        });
-    }
-
-    [Fact]
-    public async Task ComputeSnapshot_PreservesPinnedRevisionAndFencesCurrentPolicyRevision()
-    {
-        var original = await Profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
-        await Profiles.ReplaceOneAsync(item => item.Id == original.Id, original with { Revision = 2 });
-        var snapshot = await InTransaction(async session => Assert.IsType<ComputeProfilePlanningSnapshot>(
-            (await ComputeRead(ComputeRequest(), session, default)).Value));
-        Assert.Equal(1, snapshot.Compute.ComputeProfileRevision);
-        Assert.Equal(2, snapshot.PolicyRevision);
-        await InTransaction(async session =>
-            Assert.IsType<ComputeProfilePlanningFenced>((await ComputeFence(snapshot, session, default)).Value));
-
-        await Profiles.UpdateOneAsync(
-            item => item.Id == original.Id,
-            Builders<ComputeProfile>.Update.Inc(item => item.Revision, 1));
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        Assert.IsType<ComputeProfilePlanningFenceRejected>((await ComputeFence(snapshot, session, default)).Value);
-        await session.AbortTransactionAsync();
-    }
-
-    [Theory]
-    [InlineData("tenant")]
-    [InlineData("resource-type")]
-    [InlineData("target")]
-    public async Task PinnedComputeSnapshot_PreservesCurrentAdmission(string changed)
-    {
-        var profile = await Profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
-        await Profiles.ReplaceOneAsync(
-            item => item.Id == profile.Id,
-            profile with
-            {
-                TenantAccess = SelectedTenantsComputeProfileAccess.Create([Data.TenantId]),
-                Revision = 2,
-            });
-        var request = changed switch
-        {
-            "tenant" => ComputeRequest() with { TenantId = Id() },
-            "resource-type" => ComputeRequest() with { ResourceType = ResourceTypeId.Create("other/resource") },
-            "target" => ComputeRequest() with { DeploymentTargetId = Id() },
-            _ => throw new ArgumentOutOfRangeException(nameof(changed)),
-        };
-        await InTransaction(async session =>
-        {
-            var unavailable = Assert.IsType<ComputeProfilePlanningUnavailable>(
-                (await ComputeRead(request, session, default)).Value);
-            var detail = Assert.IsType<ComputeProfileUnavailable>(unavailable.Error.Value);
-            Assert.Equal(
-                changed switch
-                {
-                    "tenant" => ComputeProfileUnavailableReason.TenantNotAllowed,
-                    "resource-type" => ComputeProfileUnavailableReason.ResourceTypeNotAllowed,
-                    _ => ComputeProfileUnavailableReason.DeploymentTargetNotConfigured,
-                },
-                detail.Reason);
             return true;
         });
     }
@@ -364,13 +285,6 @@ public sealed class PlanningDependencyGuardsTests(
     }
 
     private static string Id() => ObjectId.GenerateNewId().ToString();
-
-    private ComputeProfilePlanningRequest ComputeRequest() => new(
-        Data.TenantId,
-        ResourceType,
-        TestData.DefaultComputeProfileId,
-        TestData.DefaultDeploymentTargetId,
-        1);
 
     private DeploymentTargetAdmissionRequest TargetRequest() => new(
         Data.TenantId,

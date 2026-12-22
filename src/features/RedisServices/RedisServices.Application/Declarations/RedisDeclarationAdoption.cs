@@ -4,6 +4,7 @@
 using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
@@ -20,8 +21,8 @@ internal sealed class RedisDeclarationAdoption(
     RedisDeclarationReferences referencePreparation,
     LoadIsolationScopePlanningSnapshot loadScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
-    ResolveStorageProfilePlanningSnapshot loadStorage
+    SelectPlacementCompute selectCompute,
+    SelectPlacementStorage selectStorage
 )
 {
     public async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
@@ -68,28 +69,29 @@ internal sealed class RedisDeclarationAdoption(
             ct);
         if (target is not DeploymentTargetPlanningSnapshot targetState)
             return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
-        var compute = await loadCompute(
-            new ComputeProfilePlanningRequest(
-                request.TenantId,
-                ResourceType,
-                Reference("ComputeProfile", spec.Placement.ComputeProfile.Name)!,
-                targetState.Target.Id,
-                spec.Placement.ComputeProfile.Revision),
+        var placement = await referencePreparation.LoadCurrentPlacementAsync(
+            request.TenantId,
+            request.Declaration.Address.Name,
             session,
             ct);
-        if (compute is not ComputeProfilePlanningSnapshot computeState)
+        if (await selectCompute(
+                new PlacementProfileSelection(
+                    request.TenantId,
+                    ResourceType,
+                    Reference("ComputeProfile", spec.Placement.ComputeProfile)!,
+                    targetState.Target.Id,
+                    placement),
+                ct) is not ResourceDeploymentComputeConfiguration compute)
             return Blocked(RedisDeclarationError.ComputeProfileUnavailable);
-        var storage = await loadStorage(
-            new StorageProfilePlanningRequest(
-                request.TenantId,
-                ResourceType,
-                Reference("StorageProfile", spec.Storage.Profile.Name)!,
-                targetState.Target.Id,
+        if (await selectStorage(
+                new PlacementProfileSelection(
+                    request.TenantId,
+                    ResourceType,
+                    Reference("StorageProfile", spec.Storage.Profile)!,
+                    targetState.Target.Id,
+                    placement),
                 spec.Storage.SizeGb,
-                spec.Storage.Profile.Revision),
-            session,
-            ct);
-        if (storage is not StorageProfilePlanningSnapshot storageState)
+                ct) is not SelectedPlacementStorage storage)
             return Blocked(RedisDeclarationError.StorageProfileUnavailable);
         var desired = Project(
             DeclarationPhase.Configure,
@@ -98,9 +100,9 @@ internal sealed class RedisDeclarationAdoption(
                 scopeState.IsolationScopeId,
                 targetState.Target.Id,
                 spec.Storage.SizeGb,
-                storageState.Storage.ProfileId,
-                StorageConfiguration(storageState.Storage)),
-            computeState.Compute.ToResourceDeploymentConfiguration(),
+                storage.Configuration.StorageProfileId,
+                storage.Configuration),
+            compute,
             spec.Tags);
         if (!JsonElement.DeepEquals(found.Projection.Identity, desired.Identity))
             return new DeclarationReadBlocked(new DeclarationReplacementRequired());

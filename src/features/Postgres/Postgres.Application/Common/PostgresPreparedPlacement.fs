@@ -12,8 +12,7 @@ type PostgresPreparedPlacement =
       IsolationScopeId: string
       Target: ResolvedResourceDeploymentTarget
       Compute: ResourceDeploymentComputeConfiguration
-      Storage: ResourceDeploymentStorageConfiguration
-      StoragePolicyRevision: int64 }
+      Storage: ResourceDeploymentStorageConfiguration }
 
 [<RequireQualifiedAccess>]
 module PostgresPreparedPlacements =
@@ -44,6 +43,5 @@ module PostgresPreparedPlacements =
             FixedReplicas = cluster.Spec.Instances,
             ResourceRevision = cluster.Revision,
             DeferredActivation = true,
-            PinnedCompute = true,
-            StoragePolicyRevision = System.Nullable placement.StoragePolicyRevision
+            StorageSizeGb = System.Nullable cluster.Spec.Storage
         )

@@ -43,7 +43,7 @@ public sealed class RedisKubernetesApplyTests
         var serviceName = RedisInKubernetes.BuildServiceName(Name);
         var createdService = api.Get<V1Service>(Namespace, serviceName)!;
 
-        var outcome = await ApplyAsync(client, Compute(1000, 256, 2000, 512, revision: 2));
+        var outcome = await ApplyAsync(client, Compute(1000, 256, 2000, 512));
 
         Assert.IsType<RedisKubernetesApplied>(outcome.Value);
         Assert.Equal("redis:8-alpine", Assert.Single(created.Spec.Template.Spec.Containers).Image);
@@ -94,7 +94,7 @@ public sealed class RedisKubernetesApplyTests
         client,
         Redis.ToKubernetes(
             Namespace,
-            new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439018", 1, "standard"),
+            new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439018", "standard"),
             compute,
             new WorkloadIdentityLabels(
                 Redis.TenantId,
@@ -111,10 +111,8 @@ public sealed class RedisKubernetesApplyTests
         int requestCpu,
         int requestMemory,
         int limitCpu,
-        int limitMemory,
-        int revision = 1) => new(
+        int limitMemory) => new(
         "507f1f77bcf86cd799439019",
-        revision,
         "target",
         "General purpose",
         new ResourceDeploymentComputeResourceValues(requestCpu, requestMemory),

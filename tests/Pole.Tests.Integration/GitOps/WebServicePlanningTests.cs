@@ -77,13 +77,13 @@ public sealed class WebServicePlanningTests(
     }
 
     [Fact]
-    public async Task Web_service_plan_blocks_a_missing_revision_of_the_pinned_profile()
+    public async Task Web_service_plan_blocks_an_unknown_profile_name()
     {
         var initial = await Apply();
         await Supply();
         await Pipeline.ResumeAsync(initial.Context!);
         var declaration = Services.GetRequiredService<ManifestCompiler>()
-            .Compile(Snapshot(profileRevision: long.MaxValue))
+            .Compile(Snapshot(computeProfile: "unknown"))
             .Declarations
             .Single(item => item.Address.Kind == "WebService");
         var planner = Services.GetRequiredService<DeclarativeResourcePlanner>();
@@ -97,7 +97,7 @@ public sealed class WebServicePlanningTests(
                         tx.Session,
                         ct))));
         Assert.Equal(
-            WebServiceDeclarationError.ComputeProfileRevisionUnavailable,
+            WebServiceDeclarationError.ComputeProfileUnavailable,
             Assert.IsType<WebServiceDeclarationRejected>(result.Failure).Reason);
     }
 }

@@ -59,9 +59,6 @@ public sealed class GitLifecycleCleanupProofTests(
         var compute = await profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
         compute = compute with { AllowedResourceTypes = compute.AllowedResourceTypes.Add("pole/function-app") };
         await profiles.ReplaceOneAsync(item => item.Id == compute.Id, compute);
-        await Fixture.Database
-            .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-            .ReplaceOneAsync(item => item.Id == $"{compute.Id}/1", ComputeProfileRevisionFactory.Create(compute));
         var targets = Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
         var target = await targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();
         await targets.ReplaceOneAsync(

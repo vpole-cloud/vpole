@@ -168,12 +168,6 @@ public sealed class PostgresLifecycleTests(
         var storage = await Services.GetRequiredService<IMongoCollection<StorageProfile>>()
             .Find(item => item.Id == TestData.DefaultStorageProfileId)
             .SingleAsync();
-        await Fixture.Database
-            .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-            .InsertOneAsync(ComputeProfileRevisionFactory.Create(compute));
-        await Fixture.Database
-            .GetCollection<StorageProfileRevision>("StorageProfileRevisions")
-            .InsertOneAsync(StorageProfileRevisionFactory.Create(storage));
         var secrets = Services.GetRequiredService<IMongoCollection<Secret>>();
         var source = SecretFactory.CreateMetadata(
             Id(),
@@ -214,9 +208,9 @@ public sealed class PostgresLifecycleTests(
                     resourceGroup = group.Name,
                     placement = new
                     {
-                        deploymentTarget = "lab", computeProfile = new { name = compute.TechnicalName, revision = 1 },
+                        deploymentTarget = "lab", computeProfile = compute.TechnicalName,
                     },
-                    storage = new { sizeGb = 10, profile = new { name = storage.TechnicalName, revision = 1 } },
+                    storage = new { sizeGb = 10, profile = storage.TechnicalName },
                     version = 17,
                     instances = 1,
                     bootstrapPassword = new { secret = source.Name, key = "password" },
@@ -484,7 +478,7 @@ public sealed class PostgresLifecycleTests(
             {
                 ResolvedPlacement = completed.ResolvedPlacement with
                 {
-                    Compute = completed.ResolvedPlacement.Compute with { ComputeProfileRevision = 9 },
+                    Compute = completed.ResolvedPlacement.Compute with { ComputeProfileId = Id() },
                 },
             },
         };
@@ -530,7 +524,7 @@ public sealed class PostgresLifecycleTests(
     }
 
     [Fact]
-    public async Task Restore_admits_current_profile_revisions_after_profiles_are_renamed()
+    public async Task Restore_selects_the_archived_profiles_again_after_they_are_renamed()
     {
         var original = await Seed("PostgresCluster");
         var source = await Services.GetRequiredService<IMongoCollection<PostgresCluster>>()
@@ -601,8 +595,8 @@ public sealed class PostgresLifecycleTests(
         Assert.IsType<PostgresCreationOutcome.Created>(result);
         var restored = await DbContext.ResourceDeployments.Find(item => item.ResourceId == targetId).SingleAsync();
         Assert.Equal(placement.RuntimeCellId, restored.RuntimeCellId);
-        Assert.Equal(renamedCompute.Revision, restored.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(renamedStorage.Revision, restored.ResolvedPlacement.Storage!.StorageProfileRevision);
+        Assert.Equal(renamedCompute.DisplayName, restored.ResolvedPlacement.Compute.DisplayName);
+        Assert.Equal(renamedStorage.Id, restored.ResolvedPlacement.Storage!.StorageProfileId);
     }
 
     [Fact]
@@ -764,7 +758,6 @@ public sealed class PostgresLifecycleTests(
                     session)).Value);
         var compute = new ResourceDeploymentComputeConfiguration(
             TestData.DefaultComputeProfileId,
-            1,
             TestData.DefaultDeploymentTargetId,
             "default",
             new ResourceDeploymentComputeResourceValues(250, 256),
@@ -790,8 +783,9 @@ public sealed class PostgresLifecycleTests(
                         target.WorkloadConfiguration.Revision,
                         null),
                     compute,
-                    new ResourceDeploymentStorageConfiguration(TestData.DefaultStorageProfileId, 1, "standard"),
-                    ResourcePlacementCapability.SingleTarget),
+                    new ResourceDeploymentStorageConfiguration(TestData.DefaultStorageProfileId, "standard"),
+                    ResourcePlacementCapability.SingleTarget,
+                    StorageSizeGb: 10),
                 session)).Value);
         await session.CommitTransactionAsync();
         return new GitLifecycleResourceReference(new ResourceAddress(kind, "lifecycle-workload"), id);

@@ -15,7 +15,7 @@ internal sealed class MongoRequestResourceDeploymentSetApply(
     IMongoCollection<ResourceDeployment> resourceDeployments,
     StoreOutboxWrites storeOutboxWrites,
     LoadResourcePlacementsInTransaction loadResourcePlacements,
-    FenceResolvedComputeProfiles fenceResolvedComputeProfiles,
+    ResourceDeploymentComputeSelection computeSelection,
     TimeProvider timeProvider,
     ResourceDeploymentIsolationProjection isolation
 )
@@ -107,34 +107,22 @@ internal sealed class MongoRequestResourceDeploymentSetApply(
                     new ResourceDeploymentPlacementUnavailable(request.ResourceId, deployment.Id));
         }
 
-        var computeFenceRequests = request.Deployments
-            .Where(item => item.ReplacementCompute is not null)
-            .Select(item => new ComputeProfileResolutionFenceRequest(
-                item.ReplacementCompute!.ComputeProfileId,
-                item.ReplacementCompute.ComputeProfileRevision,
-                item.ReplacementCompute.DeploymentTargetId,
-                request.TenantId,
-                request.ResourceType,
-                item.PinnedCompute))
-            .Distinct()
-            .ToArray();
-        if (computeFenceRequests.Length > 0)
-        {
-            var computeFence = await fenceResolvedComputeProfiles(computeFenceRequests, session, cancellationToken);
-            if (computeFence is ComputeProfileResolutionFenceRejected)
-                return new ResourceDeploymentMutationError(
-                    new ResourceDeploymentComputeConfigurationChanged(
-                        computeFenceRequests.Select(fence => fence.ComputeProfileId).ToArray()));
-        }
+        var selection = await computeSelection.SelectAsync(
+            request.Deployments
+                .Select(item => new ComputeReplacement(byId[item.ResourceDeploymentId], item.ReplacementCompute))
+                .ToArray(),
+            session,
+            cancellationToken);
+        if (selection is not SelectedCompute selectedCompute)
+            return new ResourceDeploymentMutationError(
+                (ResourceDeploymentComputeConfigurationChanged)selection.Value!);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var updated = new List<ResourceDeployment>(request.Deployments.Count);
         foreach (var item in request.Deployments)
         {
             var deployment = byId[item.ResourceDeploymentId];
-            var placement = deployment.ResolvedPlacement;
-            if (item.ReplacementCompute is not null)
-                placement = placement with { Compute = item.ReplacementCompute.ToDomain() };
+            var placement = deployment.ResolvedPlacement with { Compute = selectedCompute.ByDeploymentId[deployment.Id] };
             placement = item.IngressChange switch
             {
                 PreserveIngress => placement,

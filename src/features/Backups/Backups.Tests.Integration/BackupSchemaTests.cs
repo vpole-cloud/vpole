@@ -283,7 +283,7 @@ public sealed class BackupSchemaTests(
         "destination",
         new("pole/test-backup-database", "source", "Source", 1, "17", 10, 1),
         Storage(),
-        new(Id(), Id(), "target", Id(), "namespace", Id(), Id(), Id(), 1, Id(), 1),
+        new(Id(), Id(), "target", Id(), "namespace", Id(), Id(), Id(), Id()),
         new("scan", Origin),
         Now);
 

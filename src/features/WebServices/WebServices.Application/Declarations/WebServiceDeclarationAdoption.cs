@@ -4,7 +4,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using MongoDB.Driver;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
@@ -23,7 +22,7 @@ internal sealed class WebServiceDeclarationAdoption(
     IGitOpsMutations git,
     LoadIsolationScopePlanningSnapshot loadPlanningScope,
     LoadResourceDeploymentPlanningSnapshot loadPlanningPlacements,
-    ResolveComputeProfilePlanningSnapshot resolvePlanningCompute,
+    SelectPlacementCompute selectCompute,
     ResolveDeploymentTargetPlanningSnapshot resolvePlanningTarget,
     WebServiceDeclarationReferences referencePreparation,
     WebServicePlanningReader planningReader,
@@ -75,7 +74,7 @@ internal sealed class WebServiceDeclarationAdoption(
             new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget))!.ResourceId;
         var computeId = PreviewReference(
             references,
-            new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name))!.ResourceId;
+            new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile))!.ResourceId;
         if (await resolvePlanningTarget(
                 new DeploymentTargetAdmissionRequest(
                     request.TenantId,
@@ -84,16 +83,13 @@ internal sealed class WebServiceDeclarationAdoption(
                     targetId,
                     RequiredCapabilities(spec)),
                 session,
-                cancellationToken) is not DeploymentTargetPlanningSnapshot target || await resolvePlanningCompute(
-                new ComputeProfilePlanningRequest(
-                    request.TenantId,
-                    ResourceType,
-                    computeId,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                session,
-                cancellationToken) is not ComputeProfilePlanningSnapshot compute)
-            return PlanningBlocked(WebServiceDeclarationError.PinnedComputeProfileUnavailable);
+                cancellationToken) is not DeploymentTargetPlanningSnapshot target)
+            return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
+        var placement = placements.Items[0];
+        if (await selectCompute(
+                new PlacementProfileSelection(request.TenantId, ResourceType, computeId, targetId, placement),
+                cancellationToken) is not ResourceDeploymentComputeConfiguration compute)
+            return PlanningBlocked(WebServiceDeclarationError.ComputeProfileUnavailable);
 
         var secretReferences = ImmutableDictionary.CreateBuilder<string, SecretEnvironmentReference>();
         foreach (var (key, secret) in spec.SecretEnvironment)
@@ -133,7 +129,6 @@ internal sealed class WebServiceDeclarationAdoption(
             buildId = found.ResourceId;
         }
 
-        var placement = placements.Items[0];
         var identity = new PlanningPlacement(
             current.ResourceGroupId,
             current.IsolationScopeId,
@@ -146,7 +141,6 @@ internal sealed class WebServiceDeclarationAdoption(
             identity,
             new PlanningCompute(
                 placement.Compute.ComputeProfileId,
-                placement.Compute.ComputeProfileRevision,
                 placement.FixedReplicas,
                 ComputeProjection(placement.Compute)),
             IngressProjection(placement.Ingress));
@@ -157,9 +151,8 @@ internal sealed class WebServiceDeclarationAdoption(
             new PlanningPlacement(groupId, scopeId, targetId, buildId),
             new PlanningCompute(
                 computeId,
-                spec.Placement.ComputeProfile.Revision,
                 spec.FixedReplicas,
-                ComputeProjection(compute.Compute.ToResourceDeploymentConfiguration())),
+                ComputeProjection(compute)),
             DesiredIngress(spec, target.Target));
         if (!JsonElement.DeepEquals(projected.Identity, desired.Identity))
             return new DeclarationReadBlocked(new DeclarationReplacementRequired());
@@ -232,7 +225,7 @@ internal sealed class WebServiceDeclarationAdoption(
             cancellationToken);
         var computeId = await planningReader.AcceptedReferenceAsync(
             operation,
-            new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name),
+            new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile),
             session,
             cancellationToken);
         var groupId = await planningReader.AcceptedReferenceAsync(
@@ -291,7 +284,7 @@ internal sealed class WebServiceDeclarationAdoption(
             new WebServiceDeclaredPlacement(
                 spec.Placement.DeploymentTarget,
                 targetId,
-                spec.Placement.ComputeProfile.Name,
+                spec.Placement.ComputeProfile,
                 computeId));
         var result = await services.UpdateOneAsync(
             session,

@@ -80,7 +80,10 @@ module private UpdatePostgresClusterWorkflow =
         : Threading.Tasks.Task<Result<ResolvedComputeProfile option, UpdatePostgresClusterError>> =
         task {
             match computeProfileId with
-            | Some computeProfileId when not (String.IsNullOrWhiteSpace computeProfileId) ->
+            | Some computeProfileId when
+                not (String.IsNullOrWhiteSpace computeProfileId)
+                && computeProfileId <> currentCompute.Compute.Profile.ComputeProfileId
+                ->
                 let! computeResult =
                     resolveComputeProfile.Invoke(
                         ComputeProfileResolutionRequest(
@@ -107,7 +110,7 @@ module private UpdatePostgresClusterWorkflow =
 
     let prepare
         (loadCluster: LoadPostgresClusterById)
-        (resolveStorageProfile: ResolveStorageProfile)
+        (checkStorageSize: CheckStorageProfileSize)
         (resolveComputeProfile: ResolveComputeProfile)
         (loadDeploymentCompute: LoadCurrentResourceDeploymentCompute)
         (request: UpdatePostgresClusterRequest)
@@ -166,21 +169,24 @@ module private UpdatePostgresClusterWorkflow =
                     match replacementComputeResult with
                     | Error error -> return Completed(UpdatePostgresClusterRejected error)
                     | Ok replacementCompute ->
-                        let! storageProfileResult =
-                            resolveStorageProfile.Invoke(
-                                StorageProfileResolutionRequest(
-                                    cluster.Spec.StorageProfileId,
-                                    currentCompute.DeploymentTargetId,
-                                    cluster.TenantId,
-                                    PostgresResourceDeployment.ResourceType,
-                                    updatedStorage
-                                ),
-                                cancellationToken
-                            )
+                        let! storageSizeResult =
+                            task {
+                                if updatedStorage = cluster.Spec.Storage then
+                                    return Ok()
+                                else
+                                    let! result =
+                                        checkStorageSize.Invoke(
+                                            cluster.Spec.StorageProfileId,
+                                            updatedStorage,
+                                            cancellationToken
+                                        )
 
-                        match TypedResultInterop.storageProfile storageProfileResult with
+                                    return TypedResultInterop.storageProfileSize result
+                            }
+
+                        match storageSizeResult with
                         | Error error -> return Completed(UpdatePostgresClusterRejected(UpdateStorage error))
-                        | Ok _ ->
+                        | Ok() ->
                             let updatedCluster = cluster.UpdateDesiredState(
                                 updatedInstances, updatedStorage,
                                 defaultArg request.Body.ReplicationMode cluster.Spec.ReplicationMode)
@@ -321,7 +327,7 @@ type UpdatePostgresClusterHandler
     (
         loadCluster: LoadPostgresClusterById,
         persistUpdatedCluster: PersistUpdatedPostgresCluster,
-        resolveStorageProfile: ResolveStorageProfile,
+        checkStorageSize: CheckStorageProfileSize,
         quotaAdmissionExecutor: IQuotaAdmissionExecutor,
         resolveComputeProfile: ResolveComputeProfile,
         loadDeploymentCompute: LoadCurrentResourceDeploymentCompute,
@@ -335,7 +341,7 @@ type UpdatePostgresClusterHandler
                 let! preparation =
                     UpdatePostgresClusterWorkflow.prepare
                         loadCluster
-                        resolveStorageProfile
+                        checkStorageSize
                         resolveComputeProfile
                         loadDeploymentCompute
                         request

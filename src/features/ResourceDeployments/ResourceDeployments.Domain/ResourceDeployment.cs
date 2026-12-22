@@ -639,16 +639,13 @@ public sealed record ResolvedIngressConfiguration(
 public sealed record ResolvedStorageConfiguration(
     [property: BsonRepresentation(BsonType.ObjectId)]
     string StorageProfileId,
-    long StorageProfileRevision,
     string StorageClassName
 )
 {
     public static ResolvedStorageConfiguration Create(
         string storageProfileId,
-        long storageProfileRevision,
         string storageClassName) => new(
         ResourceDeploymentValueGuard.ObjectId(storageProfileId, nameof(storageProfileId)),
-        ResourceDeploymentValueGuard.Positive(storageProfileRevision, nameof(storageProfileRevision)),
         ResourceDeploymentValueGuard.Required(
             storageClassName,
             nameof(storageClassName),

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
@@ -22,7 +21,6 @@ internal sealed class WebServiceDeclarationFences(
     WebServicePlanningReader planningReader,
     FenceIsolationScopePlanningSnapshot fencePlanningScope,
     FenceResourceDeploymentPlanningSnapshot fencePlanningPlacements,
-    FenceComputeProfilePlanningSnapshot fencePlanningCompute,
     FenceDeploymentTargetPlanningSnapshot fencePlanningTarget,
     FenceSourceBuildConfiguration fenceBuildConfiguration,
     FenceResourceConnectionReferencePlanning fencePlanningConnections,
@@ -75,9 +73,7 @@ internal sealed class WebServiceDeclarationFences(
         if (await fencePlanningScope(dependencies.Scope, session, cancellationToken) is
                 IsolationScopePlanningFenceRejected ||
             await fencePlanningTarget(dependencies.Target, session, cancellationToken) is
-                DeploymentTargetPlanningFenceRejected ||
-            await fencePlanningCompute(dependencies.Compute, session, cancellationToken) is
-                ComputeProfilePlanningFenceRejected)
+                DeploymentTargetPlanningFenceRejected)
             return new DeclarationPreconditionsChanged();
         if (dependencies.Placements is { } placements &&
             await fencePlanningPlacements(placements, session, cancellationToken) is

@@ -11037,16 +11037,11 @@
         }
       },
       "ComputeProfileReference": {
-        "required": ["computeProfileId", "computeProfileRevision"],
+        "required": ["computeProfileId"],
         "type": "object",
         "properties": {
           "computeProfileId": {
             "type": "string"
-          },
-          "computeProfileRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
           }
         }
       },
@@ -17055,7 +17050,6 @@
       "ResolvedStorageProfileDto": {
         "required": [
           "profileId",
-          "profileRevision",
           "deploymentTargetId",
           "displayName",
           "storageClassName",
@@ -17066,11 +17060,6 @@
         "properties": {
           "profileId": {
             "type": "string"
-          },
-          "profileRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
           },
           "deploymentTargetId": {
             "type": "string"

@@ -70,6 +70,7 @@ public sealed class WebServiceDriftTests(
                 {
                     Compute = placement.ResolvedPlacement.Compute with
                     {
+                        ComputeProfileId = Id(),
                         Limits = placement.ResolvedPlacement.Compute.Limits with
                         {
                             CpuMillis = placement.ResolvedPlacement.Compute.Limits.CpuMillis + 1,

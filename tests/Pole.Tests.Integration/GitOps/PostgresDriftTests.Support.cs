@@ -24,7 +24,7 @@ public abstract partial class DeclarativePipelineTestBase
         int size = 4,
         int instances = 1,
         string? scope = "private-data",
-        long storageRevision = 1) =>
+        string storageProfile = "postgres-storage") =>
     [
         new(
             "postgres.yaml",
@@ -37,11 +37,11 @@ public abstract partial class DeclarativePipelineTestBase
                 resourceGroup: postgres-group
                 placement:
                   deploymentTarget: lab
-                  computeProfile: { name: small, revision: 1 }
+                  computeProfile: small
                   {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 storage:
                   sizeGb: {{size}}
-                  profile: { name: postgres-storage, revision: {{storageRevision}} }
+                  profile: {{storageProfile}}
                 version: {{version}}
                 instances: {{instances}}
                 bootstrapPassword: { secret: database-auth, key: password }

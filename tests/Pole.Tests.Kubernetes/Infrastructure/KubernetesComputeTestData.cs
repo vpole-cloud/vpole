@@ -13,7 +13,6 @@ internal static class KubernetesComputeTestData
 
     internal static ResolvedComputeConfiguration Compute() => ResolvedComputeConfiguration.Create(
         ComputeProfileId,
-        1,
         "General purpose",
         ResolvedComputeResourceValues.Create(250, 256),
         ResolvedComputeResourceValues.Create(1000, 1024),
@@ -21,7 +20,6 @@ internal static class KubernetesComputeTestData
 
     internal static ResourceDeploymentComputeConfiguration ContractCompute(string deploymentTargetId) => new(
         ComputeProfileId,
-        1,
         deploymentTargetId,
         "General purpose",
         new ResourceDeploymentComputeResourceValues(250, 256),

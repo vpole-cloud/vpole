@@ -242,7 +242,6 @@ public sealed class WebServiceAutoscalingTests
             null,
             new ResourceDeploymentComputeConfiguration(
                 "compute",
-                1,
                 "target",
                 "Compute",
                 new ResourceDeploymentComputeResourceValues(100, 128),

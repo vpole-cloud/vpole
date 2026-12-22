@@ -28,7 +28,6 @@ internal sealed record SeaweedFSManagedIdentity(
     ResourceDeploymentStorageConfiguration Storage,
     string? MetadataPostgresId,
     string ComputeProfileId,
-    long ComputeProfileRevision,
     JsonElement Compute
 );
 
@@ -36,8 +35,8 @@ internal sealed record SeaweedFSPlanningDependencies(
     SeaweedFSService? Current,
     IsolationScopePlanningSnapshot Scope,
     DeploymentTargetPlanningSnapshot Target,
-    ComputeProfilePlanningSnapshot Compute,
-    StorageProfilePlanningSnapshot Storage,
+    ResourceDeploymentComputeConfiguration Compute,
+    SelectedPlacementStorage Storage,
     string? MetadataPostgresId,
     ResourceDeploymentPlanningSnapshot? Placements
 );
@@ -98,7 +97,6 @@ internal static class SeaweedFSPlanning
         storage,
         metadataPostgresId,
         compute.ComputeProfileId,
-        compute.ComputeProfileRevision,
         ComputeProjection(compute));
 
     internal static DeclarationProjection Project(
@@ -122,21 +120,10 @@ internal static class SeaweedFSPlanning
         new(
             DeploymentTargetVersionKeys.WorkloadConfiguration(dependencies.Target.Target.Id),
             dependencies.Target.Target.WorkloadConfiguration.Revision),
-        new(
-            ComputeProfileVersionKeys.Policy(dependencies.Compute.Compute.ComputeProfileId),
-            dependencies.Compute.PolicyRevision),
-        new(
-            StorageProfileVersionKeys.Policy(dependencies.Storage.Storage.ProfileId),
-            dependencies.Storage.PolicyRevision),
         .. dependencies.Placements?.Items.Select(item => new DeclarationDocumentVersion(
             ResourceDeploymentVersionKeys.Revision(item.DeploymentId),
             item.Revision)) ?? [],
     ];
-
-    internal static ResourceDeploymentStorageConfiguration StorageConfiguration(ResolvedStorageProfile storage) => new(
-        storage.ProfileId,
-        storage.ProfileRevision,
-        storage.StorageClassName);
 
     internal static string? MetadataPostgresId(SeaweedFSService service) =>
         (service.Spec.Metadata as ExistingPostgresSeaweedFSMetadata)?.PostgresId;

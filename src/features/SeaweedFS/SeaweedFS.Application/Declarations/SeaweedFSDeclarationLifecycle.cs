@@ -130,9 +130,7 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             new SeaweedFSApplyTarget(
                 placement.DeploymentId,
                 placement.Revision,
-                new ComputeProfileReference(
-                    placement.Compute.ComputeProfileId,
-                    placement.Compute.ComputeProfileRevision)),
+                new ComputeProfileReference(placement.Compute.ComputeProfileId)),
             SeaweedFSChangeOperations.Deleted,
             null,
             ct);

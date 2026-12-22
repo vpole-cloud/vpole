@@ -85,11 +85,11 @@ public sealed class SeaweedFSDeclarationTests
                 "resourceGroup": "objects",
                 "placement": {
                   "deploymentTarget": "lab",
-                  "computeProfile": { "name": "small", "revision": 1 }
+                  "computeProfile": "small"
                   {{(scope is null ? "" : $", \"isolationScope\": \"{scope}\"")}}
                 },
                 "mode": "{{mode}}",
-                "storage": { "sizeGb": {{sizeGb}}, "profile": { "name": "disk", "revision": 1 } },
+                "storage": { "sizeGb": {{sizeGb}}, "profile": "disk" },
                 {{(metadata is null ? "" : $"\"metadata\": {metadata},")}}
                 "tags": [{{tags}}]
               }

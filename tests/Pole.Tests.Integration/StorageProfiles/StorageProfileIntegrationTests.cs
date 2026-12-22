@@ -323,10 +323,13 @@ public sealed class StorageProfileIntegrationTests(
         var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
         var fence = Services.GetRequiredService<FenceStorageProfileResolution>();
         var admitted = new StorageProfileResolutionFenceRequest(
-            profile.Id,
-            profile.Revision,
-            SecondDeploymentTargetId,
-            "second-fast");
+                    new StorageProfileResolutionRequest(
+                        profile.Id,
+                        SecondDeploymentTargetId,
+                        Data.TenantId,
+                        ResourceTypeId.Create("third-party/widget"),
+                        SizeGb: 5),
+                    "second-fast");
 
         // The placement transaction is open while the removal starts, and commits first.
         using (var session = await Fixture.Client.StartSessionAsync())
@@ -374,9 +377,12 @@ public sealed class StorageProfileIntegrationTests(
             session.StartTransaction();
             var fenced = await fence(
                 new StorageProfileResolutionFenceRequest(
-                    profile.Id,
-                    profile.Revision,
-                    TestData.DefaultDeploymentTargetId,
+                    new StorageProfileResolutionRequest(
+                        profile.Id,
+                        TestData.DefaultDeploymentTargetId,
+                        Data.TenantId,
+                        ResourceTypeId.Create("third-party/widget"),
+                        SizeGb: 5),
                     "fast"),
                 session);
             Assert.IsType<StorageProfileResolutionFenced>(fenced.Value);
@@ -485,7 +491,7 @@ public sealed class StorageProfileIntegrationTests(
     }
 
     [Fact]
-    public async Task Resolve_ReturnsExactTargetMappingAndProfileRevision()
+    public async Task Resolve_ReturnsExactTargetMapping()
     {
         await DbContext.StorageProfiles.DeleteManyAsync(Builders<StorageProfile>.Filter.Empty);
         var profile = CreateProfile(
@@ -523,7 +529,6 @@ public sealed class StorageProfileIntegrationTests(
         var resolved = Assert.IsType<ResolvedStorageProfile>(resolvedOutcome.Value);
 
         Assert.Equal(profile.Id, resolved.ProfileId);
-        Assert.Equal(profile.Revision, resolved.ProfileRevision);
         Assert.Equal(SecondDeploymentTargetId, resolved.DeploymentTargetId);
         Assert.Equal("second-fast", resolved.StorageClassName);
         Assert.Equal([SecondDeploymentTargetId], discovery.RequestedDeploymentTargetIds);

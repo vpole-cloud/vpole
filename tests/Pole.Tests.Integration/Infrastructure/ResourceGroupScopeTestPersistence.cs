@@ -203,9 +203,7 @@ public static class ResourceGroupScopeTestPersistence
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
-                1,
-                ObjectId.GenerateNewId().ToString(),
-                1),
+                ObjectId.GenerateNewId().ToString()),
             new BackupHistoryStart(archiveId, origin),
             createdAtUtc);
         var policy = BackupPolicyFactory.Create(

@@ -4,7 +4,6 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
@@ -87,9 +86,6 @@ internal static class WebServicePlanning
         new(
             DeploymentTargetVersionKeys.WorkloadConfiguration(dependencies.Target.Target.Id),
             dependencies.Target.Target.WorkloadConfiguration.Revision),
-        new(
-            ComputeProfileVersionKeys.Policy(dependencies.Compute.Request.ComputeProfileId),
-            dependencies.Compute.PolicyRevision),
         .. (dependencies.Placements?.Items ?? []).Select(item => new DeclarationDocumentVersion(
             ResourceDeploymentVersionKeys.Revision(item.DeploymentId),
             item.Revision)),
@@ -265,7 +261,6 @@ internal static class WebServicePlanning
             item.DeploymentTargetId,
             item.FixedReplicas,
             item.Compute.ComputeProfileId,
-            item.Compute.ComputeProfileRevision,
             compute = ComputeProjection(item.Compute),
             item.Storage,
             ingress = item.Ingress is { } ingress
@@ -308,7 +303,6 @@ internal static class WebServicePlanning
 
     internal sealed record PlanningCompute(
         string ProfileId,
-        long Revision,
         int Replicas,
         JsonElement Resolution
     );
@@ -324,7 +318,7 @@ internal sealed record WebServicePlanningDependencies(
     WebService? Current,
     IsolationScopePlanningSnapshot Scope,
     DeploymentTargetPlanningSnapshot Target,
-    ComputeProfilePlanningSnapshot Compute,
+    ResourceDeploymentComputeConfiguration Compute,
     ResourceDeploymentPlanningSnapshot? Placements,
     ConsumerSecretPlanningSnapshot? Secrets,
     ImmutableDictionary<string, SecretEnvironmentReference> References,

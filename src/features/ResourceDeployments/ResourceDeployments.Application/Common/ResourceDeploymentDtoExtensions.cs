@@ -53,7 +53,7 @@ public static class ResourceDeploymentDtoExtensions
         };
 
     public static ComputeConfigurationSummaryDto ToSummaryDto(this ResolvedComputeConfiguration compute) => new(
-        new ComputeProfileReference(compute.ComputeProfileId, compute.ComputeProfileRevision),
+        new ComputeProfileReference(compute.ComputeProfileId),
         compute.DisplayName,
         new ComputeResourceValuesDto(compute.Requests.CpuMillis, compute.Requests.MemoryMi),
         new ComputeResourceValuesDto(compute.Limits.CpuMillis, compute.Limits.MemoryMi),

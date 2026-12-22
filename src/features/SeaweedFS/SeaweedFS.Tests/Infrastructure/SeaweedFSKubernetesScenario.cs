@@ -84,10 +84,9 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
                 1,
                 Namespace,
                 null,
-                new ResourceDeploymentStorageConfiguration(Instance.Spec.Storage.StorageProfileId, 1, "fast"),
+                new ResourceDeploymentStorageConfiguration(Instance.Spec.Storage.StorageProfileId, "fast"),
                 new ResourceDeploymentComputeConfiguration(
                     Id(),
-                    1,
                     "target",
                     "Small",
                     new ResourceDeploymentComputeResourceValues(100, 128),

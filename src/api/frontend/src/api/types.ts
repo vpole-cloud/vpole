@@ -38,7 +38,6 @@ export interface ResourceRegistration {
 export interface ComputeProfileSummary {
   profile: {
     computeProfileId: string
-    computeProfileRevision: number
   }
   displayName: string
   requests: {

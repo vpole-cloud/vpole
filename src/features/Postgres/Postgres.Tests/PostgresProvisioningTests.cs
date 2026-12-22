@@ -14,13 +14,12 @@ namespace Pole.Features.Postgres.Tests;
 public sealed class PostgresProvisioningTests
 {
     [Fact]
-    public void PreparedPlacementIsDeferredAndPinsExplicitCatalogRevisions()
+    public void PreparedPlacementIsDeferredAndKeepsSelectedProfileValues()
     {
         var cluster = Prepared();
         var target = ObjectId.GenerateNewId().ToString();
         var compute = new ResourceDeploymentComputeConfiguration(
             ObjectId.GenerateNewId().ToString(),
-            3,
             target,
             "database",
             new ResourceDeploymentComputeResourceValues(100, 128),
@@ -32,19 +31,17 @@ public sealed class PostgresProvisioningTests
             [],
             [],
             null);
-        var storage = new ResourceDeploymentStorageConfiguration(cluster.Spec.StorageProfileId, 8, "database-fast");
+        var storage = new ResourceDeploymentStorageConfiguration(cluster.Spec.StorageProfileId, "database-fast");
         var placement = new PostgresPreparedPlacement(
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
             new ResolvedResourceDeploymentTarget(target, 5, null),
             compute,
-            storage,
-            9);
+            storage);
 
         var request = PostgresPreparedPlacements.createRequest(cluster, placement);
         Assert.True(request.DeferredActivation);
-        Assert.True(request.PinnedCompute);
-        Assert.Equal(9, request.StoragePolicyRevision);
+        Assert.Equal(cluster.Spec.Storage, request.StorageSizeGb);
         Assert.Equal(cluster.Spec.Instances, request.FixedReplicas);
         Assert.Equal(cluster.Revision, request.ResourceRevision);
         Assert.Same(storage, request.Storage);

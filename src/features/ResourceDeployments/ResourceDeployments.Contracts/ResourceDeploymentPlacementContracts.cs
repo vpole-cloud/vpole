@@ -27,7 +27,6 @@ public sealed record ResourceDeploymentIngressConfiguration(
 
 public sealed record ResourceDeploymentStorageConfiguration(
     string StorageProfileId,
-    long StorageProfileRevision,
     string StorageClassName
 );
 
@@ -37,6 +36,10 @@ public sealed record ResolvedResourceDeploymentTarget(
     ResourceDeploymentIngressConfiguration? Ingress
 );
 
+/// <summary>
+///     Selects the compute and storage profiles of a new placement, which must be available to it.
+///     <see cref="StorageSizeGb" /> is required with <see cref="Storage" />: the storage profile limits the volume size.
+/// </summary>
 public sealed record CreateResourceDeploymentRequest(
     string DeploymentId,
     string TenantId,
@@ -51,8 +54,7 @@ public sealed record CreateResourceDeploymentRequest(
     int FixedReplicas = 1,
     long ResourceRevision = 1,
     bool DeferredActivation = false,
-    bool PinnedCompute = false,
-    long? StoragePolicyRevision = null
+    int? StorageSizeGb = null
 );
 
 public sealed record CreateResourceDeploymentSetRequest(

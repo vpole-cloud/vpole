@@ -51,7 +51,6 @@ public sealed class ComputeProfileResolutionTests(
         var resolved = Assert.IsType<ResolvedComputeProfile>(resolvedOutcome.Value);
 
         Assert.Equal(profile.Id, resolved.ComputeProfileId);
-        Assert.Equal(profile.Revision, resolved.ComputeProfileRevision);
         Assert.Equal(target.Id, resolved.DeploymentTargetId);
         Assert.Equal(profile.Resources.Requests.CpuMillis, resolved.Requests.CpuMillis);
         Assert.Equal(profile.ExtendedResources.Single().Name, resolved.ExtendedResources.Single().Name);
@@ -129,7 +128,7 @@ public sealed class ComputeProfileResolutionTests(
     }
 
     [Fact]
-    public async Task Fence_advances_coordination_state_and_rejects_stale_profile_revision()
+    public async Task Fence_advances_coordination_state_and_rejects_a_profile_that_is_no_longer_available()
     {
         await PrepareDatabaseAsync();
         var target = ComputeProfileTestData.CreateTarget();
@@ -159,7 +158,6 @@ public sealed class ComputeProfileResolutionTests(
             [
                 new ComputeProfileResolutionFenceRequest(
                     resolved.ComputeProfileId,
-                    resolved.ComputeProfileRevision,
                     resolved.DeploymentTargetId,
                     ComputeProfileTestData.TenantId,
                     WebServiceType),
@@ -178,21 +176,34 @@ public sealed class ComputeProfileResolutionTests(
         Assert.Equal(2, updated.Revision);
         Assert.Equal(1, updated.ResolutionFence);
 
-        var staleFence = await FenceInTransactionAsync(
+        var editedFence = await FenceInTransactionAsync(
             fence,
             [
                 new ComputeProfileResolutionFenceRequest(
                     resolved.ComputeProfileId,
-                    resolved.ComputeProfileRevision,
                     resolved.DeploymentTargetId,
                     ComputeProfileTestData.TenantId,
                     WebServiceType),
             ]);
-        Assert.IsType<ComputeProfileResolutionFenceRejected>(staleFence.Value);
+        Assert.Equal(
+            original.Id,
+            Assert.Single(Assert.IsType<ComputeProfilesFenced>(editedFence.Value).Profiles).ComputeProfileId);
+
+        await DisableAsync(original.Id);
+        var disabledFence = await FenceInTransactionAsync(
+            fence,
+            [
+                new ComputeProfileResolutionFenceRequest(
+                    resolved.ComputeProfileId,
+                    resolved.DeploymentTargetId,
+                    ComputeProfileTestData.TenantId,
+                    WebServiceType),
+            ]);
+        Assert.IsType<ComputeProfileResolutionFenceRejected>(disabledFence.Value);
     }
 
     [Fact]
-    public async Task Fence_many_is_atomic_when_one_profile_snapshot_is_stale()
+    public async Task Fence_many_is_atomic_when_one_profile_is_no_longer_available()
     {
         await PrepareDatabaseAsync();
         var firstTarget = ComputeProfileTestData.CreateTarget();
@@ -200,7 +211,6 @@ public sealed class ComputeProfileResolutionTests(
         await Fixture.DbContext.DeploymentTargets.InsertManyAsync([firstTarget, secondTarget]);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var create = host.GetRequiredService<PersistCreatedComputeProfile>();
-        var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
         var resolveMany = host.GetRequiredService<ResolveComputeProfiles>();
         var fence = host.GetRequiredService<FenceResolvedComputeProfiles>();
         var firstOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id), TestAuditActors.User);
@@ -221,7 +231,6 @@ public sealed class ComputeProfileResolutionTests(
 
         var fenceRequests = resolved.Select(profile => new ComputeProfileResolutionFenceRequest(
                 profile.ComputeProfileId,
-                profile.ComputeProfileRevision,
                 profile.DeploymentTargetId,
                 ComputeProfileTestData.TenantId,
                 WebServiceType))
@@ -231,11 +240,7 @@ public sealed class ComputeProfileResolutionTests(
         var secondAfterFence = await LoadAsync(second.Id);
         Assert.Equal(1, firstAfterFence.ResolutionFence);
         Assert.Equal(1, secondAfterFence.ResolutionFence);
-        _ = Assert.IsType<ComputeProfile>(
-            (await update(
-                firstAfterFence,
-                Reconfigure(firstAfterFence, "Changed before batch fence"),
-                TestAuditActors.User)).Value);
+        await DisableAsync(first.Id);
 
         var fenced = await FenceInTransactionAsync(fence, fenceRequests);
 
@@ -288,6 +293,10 @@ public sealed class ComputeProfileResolutionTests(
         await new ComputeProfileSchemaValidationMigration().Up(Fixture.Database);
         await new ComputeProfileIndexesMigration().Up(Fixture.Database);
     }
+
+    private Task DisableAsync(string id) => Fixture.Database
+        .GetCollection<ComputeProfile>("ComputeProfiles")
+        .UpdateOneAsync(ComputeProfileById(id), Builders<ComputeProfile>.Update.Set(profile => profile.IsEnabled, false));
 
     private async Task<ComputeProfile> LoadAsync(string id) => await Fixture.Database
         .GetCollection<ComputeProfile>("ComputeProfiles")

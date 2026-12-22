@@ -13,13 +13,11 @@ internal static class ResourceDeploymentTestData
     public const string ComputeProfileId = "507f1f77bcf86cd799439019";
 
     public static ResolvedComputeConfiguration Compute(
-        long revision = 1,
         long requestsCpuMillis = 250,
         long requestsMemoryMi = 256,
         long limitsCpuMillis = 1000,
         long limitsMemoryMi = 1024) => ResolvedComputeConfiguration.Create(
         ComputeProfileId,
-        revision,
         "General purpose",
         ResolvedComputeResourceValues.Create(requestsCpuMillis, requestsMemoryMi),
         ResolvedComputeResourceValues.Create(limitsCpuMillis, limitsMemoryMi),
@@ -27,13 +25,11 @@ internal static class ResourceDeploymentTestData
 
     public static ResolvedComputeProfile ResolvedComputeProfile(
         string deploymentTargetId,
-        long revision = 1,
         long requestsCpuMillis = 250,
         long requestsMemoryMi = 256,
         long limitsCpuMillis = 1000,
         long limitsMemoryMi = 1024) => new(
         ComputeProfileId,
-        revision,
         deploymentTargetId,
         "General purpose",
         new ComputeResourceValues(requestsCpuMillis, requestsMemoryMi),
@@ -48,13 +44,12 @@ internal static class ResourceDeploymentTestData
 
     public static ResourceDeploymentComputeConfiguration ContractCompute(
         string deploymentTargetId,
-        long revision = 1,
         long requestsCpuMillis = 250,
         long requestsMemoryMi = 256,
         long limitsCpuMillis = 1000,
-        long limitsMemoryMi = 1024) => new(
-        ComputeProfileId,
-        revision,
+        long limitsMemoryMi = 1024,
+        string computeProfileId = ComputeProfileId) => new(
+        computeProfileId,
         deploymentTargetId,
         "General purpose",
         new ResourceDeploymentComputeResourceValues(requestsCpuMillis, requestsMemoryMi),

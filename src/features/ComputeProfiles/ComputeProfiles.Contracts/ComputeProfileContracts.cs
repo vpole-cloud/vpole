@@ -47,7 +47,6 @@ public sealed record ComputeTolerationValue(
 
 public sealed record ResolvedComputeProfile(
     string ComputeProfileId,
-    long ComputeProfileRevision,
     string DeploymentTargetId,
     string DisplayName,
     ComputeResourceValues Requests,
@@ -74,8 +73,7 @@ public delegate Task<ResolveComputeProfileOutcome> ResolveComputeProfile(
 
 public sealed record ComputeProfileTargetResolutionRequest(
     string DeploymentTargetId,
-    string? ComputeProfileId,
-    long? Revision = null
+    string? ComputeProfileId
 );
 
 /// <summary>
@@ -100,7 +98,6 @@ public enum ComputeProfileUnavailableReason
     ResourceTypeNotAllowed,
     TenantNotAllowed,
     DeploymentTargetNotConfigured,
-    RevisionUnavailable,
 }
 
 public sealed record ComputeProfileUnavailable(
@@ -119,11 +116,9 @@ public delegate Task<ResolveComputeProfilesOutcome> ResolveComputeProfiles(
 
 public sealed record ComputeProfileResolutionFenceRequest(
     string ComputeProfileId,
-    long ComputeProfileRevision,
     string DeploymentTargetId,
     string TenantId,
-    ResourceTypeId ResourceType,
-    bool PinnedRevision = false
+    ResourceTypeId ResourceType
 );
 
 public sealed record ComputeProfileResolutionFenceRejected(
@@ -131,7 +126,8 @@ public sealed record ComputeProfileResolutionFenceRejected(
 );
 
 /// <summary>
-///     Fences all resolved profiles inside the caller's MongoDB transaction.
+///     Repeats the availability check of all selected profiles and locks them inside the caller's MongoDB transaction.
+///     The outcome has the authoritative values in the order of the requests; a new placement stores those values.
 /// </summary>
 public delegate Task<FenceResolvedComputeProfilesOutcome> FenceResolvedComputeProfiles(
     IReadOnlyList<ComputeProfileResolutionFenceRequest> requests,
@@ -142,6 +138,8 @@ public union ResolveComputeProfileOutcome(ResolvedComputeProfile, ComputeProfile
 
 public union ResolveComputeProfilesOutcome(IReadOnlyList<ResolvedComputeProfile>, ComputeProfileResolutionError);
 
-public sealed record ComputeProfilesFenced;
+public sealed record ComputeProfilesFenced(
+    IReadOnlyList<ResolvedComputeProfile> Profiles
+);
 
 public union FenceResolvedComputeProfilesOutcome(ComputeProfilesFenced, ComputeProfileResolutionFenceRejected);

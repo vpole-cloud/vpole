@@ -70,10 +70,13 @@ a complete immutable compute snapshot.
 
 Compute comes from a platform-managed `ComputeProfile`. Resolution is contextual: the profile
 must be enabled, accessible to the tenant, allow the resource type, and have a mapping for the
-selected target. Omitting a profile on create selects the default. Omitting it on update preserves
-the existing snapshot; supplying an ID explicitly adopts the latest eligible revision.
+selected target. Omitting a profile on create selects the default. An update that omits the profile,
+or names the one the placement already uses, preserves the existing snapshot even when the profile is
+no longer available. Another profile, or a placement on another target, is a new selection and is
+checked. Storage profiles follow the same rule; growth of a PostgreSQL volume is checked only against
+the current size limits.
 
-Resource mutation compares the expected deployment snapshot and fences the resolved profile in
+Resource mutation compares the expected deployment snapshot and fences a newly selected profile in
 the same Mongo transaction as quota usage, logical resource persistence, deployment persistence,
 and outbox writes. Concurrent profile changes or resource updates therefore fail cleanly instead
 of releasing quota or applying manifests from stale compute configuration.

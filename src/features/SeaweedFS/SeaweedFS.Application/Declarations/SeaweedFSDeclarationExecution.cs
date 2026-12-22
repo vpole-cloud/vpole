@@ -59,13 +59,13 @@ internal sealed class SeaweedFSDeclarationExecution(
         var spec = DeclarationJson.Read<SeaweedFSDeclaration>(operation.Declaration.Spec);
         var domainSpec = new SeaweedFSSpec(
             spec.DomainMode,
-            new SeaweedFSStorage(spec.Storage.SizeGb, dependencies.Storage.Storage.ProfileId),
+            new SeaweedFSStorage(spec.Storage.SizeGb, dependencies.Storage.Configuration.StorageProfileId),
             dependencies.MetadataPostgresId is { } postgresId
                 ? new ExistingPostgresSeaweedFSMetadata(postgresId)
                 : spec.DomainMode == SeaweedFSMode.SingleNode
                     ? new EmbeddedSeaweedFSMetadata()
                     : new DedicatedPostgresSeaweedFSMetadata());
-        var compute = dependencies.Compute.Compute;
+        var compute = dependencies.Compute;
         var quota = SeaweedFSQuotaInput.Create(domainSpec, compute.Requests.CpuMillis, compute.Requests.MemoryMi);
 
         // A new instance needs its administrator credential encrypted before the transaction starts.
@@ -176,13 +176,12 @@ internal sealed class SeaweedFSDeclarationExecution(
                 resource.ResourceGroupId,
                 dependencies.Scope.IsolationScopeId,
                 new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
-                dependencies.Compute.Compute.ToResourceDeploymentConfiguration(),
-                StorageConfiguration(dependencies.Storage.Storage),
+                dependencies.Compute,
+                dependencies.Storage.Configuration,
                 ResourcePlacementCapability.SingleTarget,
                 FixedReplicas: Replicas(resource.Spec.Mode),
                 DeferredActivation: true,
-                PinnedCompute: true,
-                StoragePolicyRevision: dependencies.Storage.PolicyRevision),
+                StorageSizeGb: spec.Storage.SizeGb),
             session,
             ct);
         if (created is not PlacementSummaryDto placement)
@@ -206,8 +205,8 @@ internal sealed class SeaweedFSDeclarationExecution(
                 SeaweedFSAudit.GitOps(operation.Context.SourceId, operation.Context.RunId),
                 SeaweedFSAudit.CreationChanges(
                     resource,
-                    dependencies.Storage.Storage.DisplayName,
-                    dependencies.Compute.Compute.DisplayName)),
+                    dependencies.Storage.DisplayName ?? spec.Storage.Profile,
+                    dependencies.Compute.DisplayName)),
             session,
             ct);
         return new GitOperationResult(resource.Id, Changed: true);
@@ -234,13 +233,10 @@ internal sealed class SeaweedFSDeclarationExecution(
                     new ResourceDeploymentSetApplyItem(
                         placement.DeploymentId,
                         placement.Revision,
-                        new ComputeProfileReference(
-                            placement.Compute.ComputeProfileId,
-                            placement.Compute.ComputeProfileRevision),
+                        new ComputeProfileReference(placement.Compute.ComputeProfileId),
                         new PreserveIngress(),
-                        dependencies.Compute.Compute.ToResourceDeploymentConfiguration(),
-                        FixedReplicas: Replicas(current.Spec.Mode),
-                        PinnedCompute: true),
+                        dependencies.Compute,
+                        FixedReplicas: Replicas(current.Spec.Mode)),
                 ]),
             session,
             ct);

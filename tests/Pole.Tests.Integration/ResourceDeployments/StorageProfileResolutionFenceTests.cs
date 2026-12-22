@@ -24,7 +24,7 @@ public sealed class StorageProfileResolutionFenceTests(
     public override Task DisposeAsync() => base.DisposeAsync();
 
     [Fact]
-    public async Task Fence_WritesAgainstTheExactProfileRevisionAndTargetMapping()
+    public async Task Fence_WritesAgainstTheSelectedProfileAndTargetMapping()
     {
         var profile = StorageProfileFactory.Create(
             technicalName: "storage-" + ObjectId.GenerateNewId(),
@@ -41,7 +41,7 @@ public sealed class StorageProfileResolutionFenceTests(
             new StorageProfileFactory.CreateOptions(ProfileId, DateTime.UtcNow));
         await Fixture.DbContext.StorageProfiles.InsertOneAsync(profile);
         var result = await FenceAsync(
-            new StorageProfileResolutionFenceRequest(ProfileId, profile.Revision, TargetId, "fast"));
+            Request("fast"));
 
         Assert.IsType<StorageProfileResolutionFenced>(result.Value);
         var saved = await Fixture.DbContext.StorageProfiles.Find(item => item.Id == ProfileId).SingleAsync();
@@ -50,7 +50,7 @@ public sealed class StorageProfileResolutionFenceTests(
     }
 
     [Fact]
-    public async Task Fence_RejectsAStaleResolution()
+    public async Task Fence_RejectsAnotherStorageClassThanTheProfileMaps()
     {
         var profile = StorageProfileFactory.Create(
             technicalName: "storage-" + ObjectId.GenerateNewId(),
@@ -67,7 +67,7 @@ public sealed class StorageProfileResolutionFenceTests(
             new StorageProfileFactory.CreateOptions(ProfileId, DateTime.UtcNow));
         await Fixture.DbContext.StorageProfiles.InsertOneAsync(profile);
         var result = await FenceAsync(
-            new StorageProfileResolutionFenceRequest(ProfileId, profile.Revision + 1, TargetId, "fast"));
+            Request("replaced-since-the-read"));
 
         Assert.IsType<StorageProfileResolutionFenceRejected>(result.Value);
     }
@@ -76,8 +76,17 @@ public sealed class StorageProfileResolutionFenceTests(
     public async Task Fence_ThrowsForStructuralResolutionInput()
     {
         await Assert.ThrowsAsync<ArgumentException>(() => FenceAsync(
-            new StorageProfileResolutionFenceRequest(ProfileId, 1, "not-an-object-id", "fast")));
+            Request("fast") with { Selection = Request("fast").Selection with { DeploymentTargetId = "not-an-object-id" } }));
     }
+
+    private static StorageProfileResolutionFenceRequest Request(string storageClassName) => new(
+        new StorageProfileResolutionRequest(
+            ProfileId,
+            TargetId,
+            "507f1f77bcf86cd799439053",
+            ResourceTypeId.Create("third-party/widget"),
+            SizeGb: 10),
+        storageClassName);
 
     private async Task<FenceStorageProfileResolutionOutcome> FenceAsync(StorageProfileResolutionFenceRequest request)
     {

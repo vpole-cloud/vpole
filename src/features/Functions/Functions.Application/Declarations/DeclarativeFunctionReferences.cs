@@ -6,8 +6,11 @@ using Pole.Database;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
+using Pole.Features.Functions.Application.Mongo;
+using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using static Pole.Features.Functions.Application.Declarations.FunctionDeclarations;
 
@@ -17,10 +20,12 @@ internal sealed class FunctionDeclarationReferences(
     IGitOpsMutations git,
     MongoRunTransaction transactions,
     ResolveNamedDeploymentTarget resolveTargetName,
-    ResolveNamedComputeProfile resolveComputeName,
+    FindComputeProfileId findComputeId,
     LoadIsolationScopePlanningSnapshot loadScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
-    ResolveComputeProfilePlanningSnapshot loadCompute
+    IMongoCollection<FunctionApp> resources,
+    LoadResourceDeploymentPlanningSnapshot loadPlacements,
+    SelectPlacementCompute selectCompute
 )
 {
     public async Task<PrepareDeclarationReferencesOutcome> PrepareReferencesAsync(
@@ -29,7 +34,7 @@ internal sealed class FunctionDeclarationReferences(
     {
         var spec = FunctionDeclarationJson.Read(operation.Declaration.Spec);
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
-        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name);
+        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var pinned = await transactions.InvokeOutcomeAsync<FunctionPlanningReferences>(
             async (tx, token) =>
             {
@@ -45,8 +50,7 @@ internal sealed class FunctionDeclarationReferences(
             },
             ct);
 
-        var targetId = pinned.TargetId;
-        if (targetId is null)
+        if (pinned.TargetId is null)
         {
             var found = await resolveTargetName(
                 new NamedDeploymentTargetRequest(
@@ -65,28 +69,18 @@ internal sealed class FunctionDeclarationReferences(
                 ct);
             if (result is StaleGitExecution stale)
                 return stale;
-
-            targetId = ((GitReferencePinned)result.Value).ResourceId;
         }
 
         if (pinned.ComputeId is null)
         {
-            var found = await resolveComputeName(
-                new NamedComputeProfileRequest(
-                    operation.Context.TenantId,
-                    FunctionResourceDeployment.ResourceType,
-                    computeAddress.Name,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                ct);
-            if (found is not ResolvedComputeProfile compute)
+            if (await findComputeId(computeAddress.Name, ct) is not { } computeId)
                 return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
                 new PinGitReferenceRequest(
                     operation.Context,
                     operation.ResourceId,
-                    new GitReferenceTarget(computeAddress, compute.ComputeProfileId)),
+                    new GitReferenceTarget(computeAddress, computeId)),
                 ct);
             if (result is StaleGitExecution stale)
                 return stale;
@@ -163,31 +157,17 @@ internal sealed class FunctionDeclarationReferences(
                 cancellationToken) is not DeploymentTargetPlanningSnapshot target)
             return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
 
-        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name);
-        var computeId = PreviewReference(request.References, computeAddress)?.ResourceId;
-        if (computeId is null)
-        {
-            if (await resolveComputeName(
-                    new NamedComputeProfileRequest(
-                        request.TenantId,
-                        ResourceType,
-                        computeAddress.Name,
-                        targetId,
-                        spec.Placement.ComputeProfile.Revision),
-                    cancellationToken) is not ResolvedComputeProfile found)
-                return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
-            computeId = found.ComputeProfileId;
-        }
-
-        if (await loadCompute(
-                new ComputeProfilePlanningRequest(
-                    request.TenantId,
-                    ResourceType,
-                    computeId,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                session,
-                cancellationToken) is not ComputeProfilePlanningSnapshot compute)
+        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
+        var computeId = PreviewReference(request.References, computeAddress)?.ResourceId ??
+            await findComputeId(computeAddress.Name, cancellationToken);
+        var current = await LoadCurrentPlacementAsync(
+            request.TenantId,
+            request.Consumer.Address.Name,
+            session,
+            cancellationToken);
+        if (computeId is null || await selectCompute(
+                new PlacementProfileSelection(request.TenantId, ResourceType, computeId, targetId, current),
+                cancellationToken) is PlacementProfileUnavailable)
             return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
 
         return new GitPreviewReferencesSnapshot(
@@ -205,17 +185,24 @@ internal sealed class FunctionDeclarationReferences(
                         DeploymentTargetVersionKeys.WorkloadConfiguration(targetId),
                         target.Target.WorkloadConfiguration.Revision),
                 ])),
-            new GitPreviewResolvedReference(
-                computeAddress,
-                computeId,
-                new DeclarationVersionToken(
-                [
-                    new DeclarationDocumentVersion(ComputeProfileVersionKeys.Policy(computeId), compute.PolicyRevision),
-                    new DeclarationDocumentVersion(
-                        ComputeProfileVersionKeys.Revision(computeId, spec.Placement.ComputeProfile.Revision),
-                        0),
-                ])),
+            // A profile keeps its values for life, so an approved plan has no profile version to compare.
+            new GitPreviewResolvedReference(computeAddress, computeId, new DeclarationVersionToken([])),
         ]);
+    }
+
+    private async Task<ResourceDeploymentPlanningItem?> LoadCurrentPlacementAsync(
+        string tenantId,
+        string name,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var current = await resources.Find(session, FunctionAppFilters.ByName(tenantId, name)).FirstOrDefaultAsync(ct);
+        return current is not null && await loadPlacements(
+            new ResourceDeploymentPlanningRequest(tenantId, ResourceType, current.Id),
+            session,
+            ct) is ResourceDeploymentPlanningSnapshot { Items: [var placement] }
+            ? placement
+            : null;
     }
 
     private sealed record FunctionPlanningReferences(

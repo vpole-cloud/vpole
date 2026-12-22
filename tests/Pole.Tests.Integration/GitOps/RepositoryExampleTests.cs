@@ -41,6 +41,35 @@ public sealed class RepositoryExampleTests(
         Assert.Equal(operations, ordered.Count);
     }
 
+    [Theory]
+    [InlineData("full", "function-app.yaml", "computeProfile: demo-compute")]
+    [InlineData("full", "web-service.yaml", "computeProfile: demo-compute")]
+    [InlineData("full", "redis-service.yaml", "computeProfile: demo-compute")]
+    [InlineData("full", "redis-service.yaml", " profile: demo-storage")]
+    [InlineData("full", "postgres-cluster.yaml", "computeProfile: demo-compute")]
+    [InlineData("full", "postgres-cluster.yaml", " profile: demo-storage")]
+    [InlineData("seaweedfs", "media.yaml", "computeProfile: demo-compute")]
+    [InlineData("seaweedfs", "media.yaml", " profile: demo-storage")]
+    public void Profile_with_a_revision_is_rejected(
+        string example,
+        string fileName,
+        string selection)
+    {
+        var separator = selection.LastIndexOf(' ');
+        var withRevision = $"{selection[..separator]} {{ name: {selection[(separator + 1)..]}, revision: 1 }}";
+        var files = ReadExample(example)
+            .Select(file => Path.GetFileName(file.Path) == fileName
+                ? file with { Content = file.Content.Replace(selection, withRevision, StringComparison.Ordinal) }
+                : file)
+            .ToArray();
+        Assert.Contains(files, file => file.Content.Contains(withRevision, StringComparison.Ordinal));
+
+        var snapshot = Services.GetRequiredService<ManifestCompiler>().Compile(files);
+
+        Assert.False(snapshot.Valid);
+        Assert.Contains(snapshot.Diagnostics, item => Path.GetFileName(item.File) == fileName);
+    }
+
     [Fact]
     public void Canonical_example_loader_supports_a_repository_root_snapshot()
     {

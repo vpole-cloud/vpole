@@ -71,12 +71,6 @@ internal static class NamedCatalogTestData
                 .Add("pole/seaweedfs"),
         };
         await profiles.ReplaceOneAsync(item => item.Id == profile.Id, profile);
-        await fixture.Database
-            .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-            .ReplaceOneAsync(
-                item => item.Id == $"{profile.Id}/{profile.Revision}",
-                ComputeProfileRevisionFactory.Create(profile),
-                new ReplaceOptions { IsUpsert = true });
         var target = TestData.SeedDeploymentTarget() with
         {
             TechnicalName = TargetName,
@@ -106,9 +100,6 @@ internal static class NamedCatalogTestData
                 AllowedResourceTypes = [resourceType],
             };
             await fixture.DbContext.StorageProfiles.InsertOneAsync(storage);
-            await fixture.Database
-                .GetCollection<StorageProfileRevision>("StorageProfileRevisions")
-                .InsertOneAsync(StorageProfileRevisionFactory.Create(storage));
         }
     }
 

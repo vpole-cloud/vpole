@@ -135,7 +135,6 @@ public sealed class CreateRedisServiceHandler(
         var deploymentId = ObjectId.GenerateNewId().ToString();
         var resolvedStorage = new ResourceDeploymentStorageConfiguration(
             storageProfile.ProfileId,
-            storageProfile.ProfileRevision,
             storageProfile.StorageClassName);
 
         var quotaInput = RedisQuotaInput.Create(computeProfile.Requests.CpuMillis, computeProfile.Requests.MemoryMi);
@@ -178,7 +177,8 @@ public sealed class CreateRedisServiceHandler(
                             ToResolvedResourceDeploymentTarget(target),
                             computeProfile.ToResourceDeploymentConfiguration(),
                             resolvedStorage,
-                            ResourcePlacementCapability.SingleTarget),
+                            ResourcePlacementCapability.SingleTarget,
+                            StorageSizeGb: newRedis.Spec.Storage.SizeGb),
                         transaction.Session,
                         transactionCancellationToken);
                     if (deploymentResult is CreateResourceDeploymentError deploymentError)

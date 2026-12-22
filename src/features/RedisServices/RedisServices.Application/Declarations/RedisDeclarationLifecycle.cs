@@ -153,7 +153,7 @@ internal sealed class RedisDeclarationLifecycle(
                 current.TenantId,
                 RedisResourceDeployment.ResourceType,
                 current.Id,
-                new ComputeProfileReference(compute.ComputeProfileId, compute.ComputeProfileRevision)),
+                new ComputeProfileReference(compute.ComputeProfileId)),
             session,
             ct);
         if (placement is not PlacementSummaryDto)
@@ -263,7 +263,6 @@ internal sealed class RedisDeclarationLifecycle(
             compute = new
             {
                 item.Compute.ComputeProfileId,
-                item.Compute.ComputeProfileRevision,
                 configuration = ComputeProjection(item.Compute),
             },
             item.Storage,

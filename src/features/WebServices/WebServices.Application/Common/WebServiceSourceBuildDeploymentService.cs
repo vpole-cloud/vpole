@@ -105,12 +105,9 @@ public sealed class WebServiceSourceBuildDeploymentService(
                     activePlacements.Select(item => new ResourceDeploymentSetApplyItem(
                             item.DeploymentId,
                             item.Revision,
-                            new ComputeProfileReference(
-                                item.Compute.ComputeProfileId,
-                                item.Compute.ComputeProfileRevision),
+                            new ComputeProfileReference(item.Compute.ComputeProfileId),
                             new PreserveIngress(),
-                            FixedReplicas: item.FixedReplicas,
-                            PinnedCompute: true))
+                            FixedReplicas: item.FixedReplicas))
                         .ToArray()),
                 session,
                 ct);

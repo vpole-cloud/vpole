@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Domain;
@@ -1038,50 +1039,76 @@ public sealed class DeclarativePipelineCoreGlobalTests(
 ) : IsolatedDeclarativePipelineTestBase(fixture)
 {
     [Fact]
-    public async Task Pinned_profile_replay_preserves_snapshot_and_explicit_revision_adopts_history()
+    public async Task Run_without_changes_keeps_placement_values_after_the_profile_is_edited()
     {
-        var initial = await Apply();
-        await Supply();
-        await Pipeline.ResumeAsync(initial.Context!);
-        var profiles = Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
-        var current = await profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
-        var replacement = current with
-        {
-            Revision = current.Revision + 1,
-            DisplayName = "Renamed compute",
-        };
+        await ApplyConfiguredAsync();
+        var before = await PlacementAsync();
+        var current = await Profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
         Assert.IsType<ComputeProfile>(
             (await Services.GetRequiredService<PersistUpdatedComputeProfile>()(
                 current,
-                replacement,
+                current with { Revision = current.Revision + 1, DisplayName = "Renamed compute" },
                 TestAuditActors.User)).Value);
+
         var replay = await Apply();
+
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, replay.Status);
         Assert.Equal(1, await Releases());
-        var placement = await DbContext.ResourceDeployments
-            .Find(Builders<ResourceDeployment>.Filter.Empty)
-            .SingleAsync();
-        Assert.Equal(1, placement.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(current.DisplayName, placement.ResolvedPlacement.Compute.DisplayName);
-        var changed = await Apply(Snapshot(profileRevision: 2));
+        var after = await PlacementAsync();
+        Assert.Equal(before.Revision, after.Revision);
+        Assert.Equal(
+            before.ResolvedPlacement.Compute.ToBsonDocument(),
+            after.ResolvedPlacement.Compute.ToBsonDocument());
+    }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("tenant")]
+    public async Task Tag_change_applies_after_the_profile_in_use_stops_accepting_new_selections(string change)
+    {
+        await ApplyConfiguredAsync();
+        var before = await PlacementAsync();
+        await CloseProfileAsync(change);
+
+        var changed = await Apply(Snapshot(tag: "2"));
+
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, changed.Status);
+        Assert.Equal("2", (await Service()).Spec.ToDto().Image!.Tag);
+        Assert.Equal(2, await Releases());
         Assert.Equal(
-            "Renamed compute",
-            (await DbContext.ResourceDeployments.Find(Builders<ResourceDeployment>.Filter.Empty).SingleAsync())
-            .ResolvedPlacement.Compute.DisplayName);
-        var historical = await Apply(Snapshot(profileRevision: 1));
-        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, historical.Status);
+            before.ResolvedPlacement.Compute.ToBsonDocument(),
+            (await PlacementAsync()).ResolvedPlacement.Compute.ToBsonDocument());
+    }
+
+    [Fact]
+    public async Task Switch_to_a_disabled_profile_is_blocked_and_keeps_the_placement()
+    {
+        await ApplyConfiguredAsync();
+        var before = await PlacementAsync();
+        await Profiles.InsertOneAsync(
+            TestData.SeedComputeProfile(Id(), isDefault: false, technicalName: "closed") with { IsEnabled = false });
+
+        var result = await Apply(Snapshot(computeProfile: "closed"));
+
+        Assert.Contains(result.Operations, IsUnavailableProfile);
+        Assert.Equal(before.Revision, (await PlacementAsync()).Revision);
+        Assert.Equal(1, await Releases());
+    }
+
+    [Fact]
+    public async Task Creation_finishes_after_the_selected_profile_is_disabled()
+    {
+        var prepared = await Apply();
+        Assert.Equal(TestData.DefaultComputeProfileId, (await Service()).DeclaredPlacement!.ComputeProfileId);
+        await CloseProfileAsync("disabled");
+        await Supply();
+
+        var finished = await Pipeline.ResumeAsync(prepared.Context!);
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, finished.Status);
         Assert.Equal(
-            current.DisplayName,
-            (await DbContext.ResourceDeployments.Find(Builders<ResourceDeployment>.Filter.Empty).SingleAsync())
-            .ResolvedPlacement.Compute.DisplayName);
-        var missing = await Apply(Snapshot(profileRevision: 99));
-        Assert.Contains(
-            missing.Operations,
-            item => item.Failure is WebServiceDeclarationRejected
-            {
-                Reason: WebServiceDeclarationError.ComputeProfileRevisionUnavailable,
-            });
+            TestData.DefaultComputeProfileId,
+            (await PlacementAsync()).ResolvedPlacement.Compute.ComputeProfileId);
     }
 
     [Fact]
@@ -1090,16 +1117,13 @@ public sealed class DeclarativePipelineCoreGlobalTests(
         var files = Snapshot()
             .Select(file => file with
             {
-                Content = file.Content.Replace("\"name\":\"small\"", "\"name\":\"later\""),
+                Content = file.Content.Replace("\"computeProfile\":\"small\"", "\"computeProfile\":\"later\""),
             })
             .ToArray();
         var blocked = await Apply(files: files);
         Assert.Contains(
             blocked.Operations,
-            item => item.Failure is WebServiceDeclarationRejected
-            {
-                Reason: WebServiceDeclarationError.PinnedComputeProfileUnavailable,
-            });
+            IsUnavailableProfile);
         Assert.Equal(0, await WebServices.CountDocumentsAsync(Builders<WebService>.Filter.Empty));
         var profile = TestData.SeedComputeProfile(Id(), isDefault: false, technicalName: "later");
         Assert.IsType<ComputeProfile>(
@@ -1127,27 +1151,49 @@ public sealed class DeclarativePipelineCoreGlobalTests(
         await Supply();
         await Pipeline.ResumeAsync(initial.Context!);
         var before = await Service();
-        var profiles = Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
-        await profiles.DeleteOneAsync(
+        await Profiles.DeleteOneAsync(
             Builders<ComputeProfile>.Filter.Eq(item => item.Id, TestData.DefaultComputeProfileId));
         var recreated = TestData.SeedComputeProfile(Id(), isDefault: false) with
         {
             TechnicalName = NamedCatalogTestData.ProfileName,
-            Revision = 99,
         };
-        await profiles.InsertOneAsync(recreated);
-        var result = await Apply(Snapshot(tag: "2", profileRevision: 99));
-        Assert.Contains(
-            result.Operations,
-            item => item.Failure is WebServiceDeclarationRejected
-            {
-                Reason: WebServiceDeclarationError.PinnedComputeProfileUnavailable,
-            });
+        await Profiles.InsertOneAsync(recreated);
+        var result = await Apply(Snapshot(tag: "2"));
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
         var retained = await Service();
         Assert.Equal(before.Id, retained.Id);
-        Assert.Equal(before.Revision, retained.Revision);
         Assert.Equal(TestData.DefaultComputeProfileId, retained.DeclaredPlacement!.ComputeProfileId);
-        Assert.NotEqual(recreated.Id, retained.DeclaredPlacement.ComputeProfileId);
-        Assert.Equal(1, await Releases());
+        Assert.Equal(
+            TestData.DefaultComputeProfileId,
+            (await PlacementAsync()).ResolvedPlacement.Compute.ComputeProfileId);
+        Assert.Equal(2, await Releases());
     }
+
+    private IMongoCollection<ComputeProfile> Profiles =>
+        Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
+
+    private static bool IsUnavailableProfile(GitOperationResult item) => item.Failure is
+        WebServiceDeclarationRejected { Reason: WebServiceDeclarationError.ComputeProfileUnavailable };
+
+    private async Task ApplyConfiguredAsync()
+    {
+        var initial = await Apply();
+        await Supply();
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Pipeline.ResumeAsync(initial.Context!)).Status);
+    }
+
+    private Task<ResourceDeployment> PlacementAsync() => DbContext.ResourceDeployments
+        .Find(Builders<ResourceDeployment>.Filter.Empty)
+        .SingleAsync();
+
+    private Task CloseProfileAsync(string change) => Profiles.UpdateOneAsync(
+        item => item.Id == TestData.DefaultComputeProfileId,
+        change == "disabled"
+            ? Builders<ComputeProfile>.Update.Set(item => item.IsEnabled, false)
+            : Builders<ComputeProfile>.Update.Set(
+                item => item.TenantAccess,
+                SelectedTenantsComputeProfileAccess.Create([Id()])));
 }

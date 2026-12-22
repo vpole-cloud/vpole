@@ -352,7 +352,6 @@ public sealed class FunctionSecretActivationKubernetesTests(
         1,
         new ResourceDeploymentComputeConfiguration(
             "507f1f77bcf86cd799439045",
-            1,
             subject.Placement.DeploymentTargetId,
             "live",
             new ResourceDeploymentComputeResourceValues(100, 256),
