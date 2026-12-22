@@ -69,13 +69,16 @@ Use one session per task. When its context grows long, update the handoff and co
 
 - **Isolation:** each session has its own worktree and task branch. Choose issues whose files do not
   overlap; common collisions are `AGENTS.md`, shared documentation and the frontend `api.ts` and `types.ts`.
-- **Capacity:** start with three sessions and add more only when memory allows. Stop the Kubernetes lab
-  when no session needs it. [Test scheduling](testing.md#parallelism-across-worktrees) covers heavy runs.
+- **Capacity:** start with three sessions and add more only when memory allows.
+- **Heavy runs:** for Kubernetes-backed runs, the epic session is the coordinating agent of
+  [test scheduling](testing.md#parallelism-across-worktrees). Without one, ask the other active sessions before
+  starting such a run or stopping the lab, and ask the maintainer when a session does not answer.
 - **Merging:** merge one pull request at a time. Afterwards, rebase only the pull request that merges next, or
   one that now conflicts. A rebase needs fresh gate evidence, a force-push that the maintainer approves, a
   follow-up bot review and a new CI run, so do not rebase every open branch.
-- **Cleanup:** after the merge, copy any unique notes to the primary checkout, then remove the session's own
-  worktree with `git worktree remove`, without `--force`. Leave other worktrees alone.
+- **Cleanup:** after the merge, copy any unique notes to the primary checkout, then, as the last
+  step and from the primary checkout, remove the session's own worktree with `git worktree remove`, without
+  `--force`. Leave other worktrees alone.
 
 ## Epics
 

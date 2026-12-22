@@ -31,10 +31,11 @@ Follow the [epic rules](../../../docs/feature-workflow.md#epics) for ownership, 
 1. Read the epic, its child issues and `.claude/notes/epic-<n>.md` in the primary checkout. Verify the recorded
    state against GitHub before relying on it.
 2. Agree with the maintainer on the order, dependencies, shared contracts and the pull request that makes the
-   feature available. Record them in the epic issue, with a data-flow diagram of the whole feature.
+   feature available. Record them in a comment on the epic issue, with a data-flow diagram of the whole feature.
 3. For each child issue ready to start, give the maintainer the command that opens its session and a first
    prompt with the issue, the epic notes path, the settled decisions and the dependencies. The maintainer
-   starts the session. Start dependent issues only after their dependency merges.
+   starts the session. By default, start a dependent issue after its dependency merges; a short
+   [stacked pull request](../../../docs/feature-workflow.md#epics) is the exception.
 4. When an issue session reports an event, verify it in GitHub or the code, update the epic notes, then notify
    only the sessions it affects.
 5. Keep the epic notes to the current handoff, a table of issues (state, session, branch, pull request) and the
