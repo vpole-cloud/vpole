@@ -23,12 +23,18 @@ jobs:
     name: Scope and structural checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      # Find the pull request that a master push merged, and its Test run.
+      pull-requests: read
+      actions: read
+    # A master push whose exact tree already passed in its pull request selects no further jobs.
     outputs:
       full: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
-      behavioral: ${{ steps.scope.outputs.behavioral }}
-      automation: ${{ steps.scope.outputs.automation }}
-      template: ${{ steps.scope.outputs.template }}
-      template_format: ${{ steps.scope.outputs.template_format }}
+      behavioral: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.behavioral }}
+      automation: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.automation }}
+      template: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.template }}
+      template_format: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.template_format }}
       backend_matrix: ${{ steps.scope.outputs.backend_matrix }}
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +58,18 @@ jobs:
           if [[ "$FORCE_FULL" == true ]]; then force=(--force-full); fi
           python3 scripts/quality_gate.py plan --base "$REVIEW_BASE" "${force[@]}" --output .artifacts/scope.json --github-output "$GITHUB_OUTPUT"
           python3 scripts/quality_gate.py checks --base "$REVIEW_BASE" "${force[@]}"
+      # Only a push can reuse evidence; the script rejects every other event, so nightly stays complete.
+      # Any doubt or error leaves the output unset or false, which keeps the normal selection.
+      - name: Look for the same tree verified in the merged pull request
+        id: reuse
+        if: steps.scope.outputs.behavioral == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: >-
+          python3 scripts/verified_merge.py --event "$GITHUB_EVENT_NAME" --commit "$GITHUB_SHA" --before "$PUSH_BEFORE"
+          --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload selection evidence
         uses: actions/upload-artifact@v4
         with:
@@ -275,7 +293,9 @@ jobs:
   backend-report:
     needs: [selection, backend]
     if: needs.selection.outputs.behavioral == 'true'
-    name: Backend report
+    # A run against another base tests a merge that never reaches master. Its different name keeps
+    # scripts/verified_merge.py from accepting it as proof of the pull request head.
+    name: Backend report${{ github.base_ref && github.base_ref != 'master' && format(' for base {0}', github.base_ref) || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
