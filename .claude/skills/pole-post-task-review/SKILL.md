@@ -92,7 +92,8 @@ account, through `scripts/pr_review.py` only. Run it after the review is complet
 
     Use `request-changes` when any finding must be fixed, `comment` when only optional notes remain,
     and `approve` only when no findings remain. An approval also marks the draft ready; the script
-    refuses if the head moved. Do not wait for CI.
+    refuses if the head moved. Do not wait for CI. An approval covers only that commit: when the
+    primary agent pushes later commits, review them and publish a new review for the new head.
 
 The script reads the token from `~/.config/pole/review-bot-token` and passes it to one `gh` process
 at a time; never read, print or copy the token yourself. Only the reviewer runs this script. The

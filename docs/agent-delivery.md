@@ -279,6 +279,12 @@ script then marks the draft ready, without waiting for CI. Documentation/mechani
 primary agent's self-review, after which it marks the PR ready with `gh pr ready`. Keep watching CI and
 fix its failures; merge requires the green `Required verification` check and the user's approval.
 
+An approval covers only the commit it names. Any commit pushed after it, including a CI fix, needs a
+follow-up review of the new commits by the same reviewer, which publishes a new review for the new
+head; this is not one of the limited review-fix passes. The `master` ruleset enforces this: it requires
+one approving review and dismisses stale approvals when new commits are pushed, so an older bot
+approval cannot satisfy a newer head. Changing these settings is a maintainer action.
+
 The wrapper also requires a clean task branch whose pushed commit matches local HEAD, and it always
 opens a draft. The receipt binds current structural checks, selected suites, source fingerprint,
 review target and project inventory. `verify` and `open-pr` accept reduced or draft evidence only when
