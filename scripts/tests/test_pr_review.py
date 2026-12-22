@@ -52,7 +52,7 @@ class FakeGitHub:
             head = self.heads.pop(0) if len(self.heads) > 1 else self.heads[0]
             return answer(json.dumps({"state": "open", "draft": self.draft, "head": {"sha": head}}))
         if args[:2] == ["pr", "ready"]:
-            return answer()
+            return answer(stderr="HTTP 403 Resource not accessible", code=1) if self.fail_ready else answer()
         raise AssertionError(f"unexpected gh call {args}")
 
     def posted(self):
@@ -102,6 +102,28 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertTrue(github.readied())
         ready = next(call["argv"] for call in github.calls if call["argv"][1:3] == ["pr", "ready"])
         self.assertEqual(["--repo", "vpole-cloud/vpole"], ready[-2:])
+
+    def test_an_already_ready_pull_request_is_only_approved(self):
+        github = FakeGitHub(draft=False)
+        self.assertEqual(0, self.submit(github)[0])
+        self.assertEqual("APPROVE", github.posted()[0]["event"])
+        self.assertFalse(github.readied())
+
+    def test_a_failed_ready_after_approval_is_reported(self):
+        github = FakeGitHub(fail_ready=True)
+        result, errors = self.submit(github)
+        self.assertEqual(1, result)
+        self.assertIn("gh pr ready failed: HTTP 403", errors)
+        self.assertEqual(1, len(github.posted()))
+
+    def test_check_verifies_the_account_without_publishing(self):
+        github = FakeGitHub()
+        output = io.StringIO()
+        with patch.object(pr_review, "TOKEN_FILE", self.token_file), \
+                patch.object(pr_review.subprocess, "run", side_effect=github), redirect_stdout(output):
+            self.assertEqual(0, pr_review.main(["check"]))
+        self.assertIn("valid for vpole-bot on vpole-cloud/vpole", output.getvalue())
+        self.assertEqual([["api", "user"], ["repo", "view"]], [call["argv"][1:3] for call in github.calls])
 
     def test_findings_request_changes_without_marking_ready(self):
         github = FakeGitHub()
