@@ -1,0 +1,181 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MongoDB.Driver;
+using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
+using Pole.Platform.Hosting;
+using Pole.Database;
+using Pole.Features.Audit.Domain;
+using Pole.Features.Outbox.Contracts;
+using Pole.Features.Outbox.Domain;
+using Pole.Features.ResourceConnections.Application;
+using Pole.Features.Secrets.Contracts;
+using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Domain;
+using Pole.Features.Telemetry.Events;
+using Pole.Features.Telemetry.Migrations;
+using Pole.Testing;
+using Xunit;
+
+namespace Pole.Features.Telemetry.Tests.Integration;
+
+[CollectionDefinition(Collection)]
+public sealed class TelemetryMongoCollection : ICollectionFixture<MongoReplicaSetFixture>
+{
+    public const string Collection = "telemetry-mongo";
+}
+
+/// <summary>One group with its default isolation scope and one Secret, all created through the API.</summary>
+internal sealed record TelemetryPlacement(
+    string GroupId,
+    string ScopeId,
+    string SecretId
+);
+
+internal sealed class TelemetryTestSetup(
+    MongoReplicaSetFixture mongo
+)
+{
+    internal const string Route = "/api/v1/telemetry/destinations";
+    internal const string SecretValue = "telemetry-private-value";
+
+    internal IMongoCollection<TelemetryDestination> Destinations =>
+        mongo.Database.GetCollection<TelemetryDestination>("TelemetryDestinations");
+
+    internal async Task<FeatureTestHost> StartAsync(
+        Func<TelemetryDestinationChange, bool>? failOutbox = null,
+        bool gitOwnsBindings = false)
+    {
+        var host = await FeatureTestHost.StartAsync(
+            new ConfigurationBuilder().Build(),
+            typeof(TelemetryFeature).Assembly,
+            typeof(TelemetryDestinationChangedEvent).Assembly,
+            (services, _) => services.AddTelemetryFeature().AddResourceConnectionsFeature(),
+            endpoints => endpoints.MapTelemetryEndpoints(),
+            configureServices: services =>
+            {
+                services.AddTestDeploymentTargets();
+                services.AddSingleton(mongo.Client);
+                services.AddSingleton(mongo.Database);
+                services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);
+                if (gitOwnsBindings)
+                    GitOwnedSecretBindings.ReplaceIn(services);
+                if (failOutbox is null)
+                    return;
+                services.RemoveAll<StoreOutboxWrites>();
+                services.AddSingleton<StoreOutboxWrites>(_ => async (session, writes, ct) =>
+                {
+                    await mongo.StoreOutboxWrites(session, writes, ct);
+                    if (writes.Any(write => write.Event is TelemetryDestinationChangedEvent changed &&
+                            failOutbox(changed.Change)))
+                        throw new InvalidOperationException("Injected transactional outbox failure.");
+                });
+            });
+        await host.SeedTenantAsync();
+        return host;
+    }
+
+    internal static HttpClient Client(FeatureTestHost host, string tenant = TestPlatformDefaults.TenantId)
+    {
+        var client = host.GetClient();
+        client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, TestPlatformDefaults.UserId);
+        client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, tenant);
+        return client;
+    }
+
+    internal static async Task<TelemetryPlacement> PlacementAsync(HttpClient client)
+    {
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/resource-groups/",
+            new { name = "telemetry-tests", description = "", tags = Array.Empty<string>() });
+        response.EnsureSuccessStatusCode();
+        var group = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var groupId = group.GetProperty("id").GetString()!;
+        var scopeId = group.GetProperty("defaultIsolationScopeId").GetString()!;
+        return new TelemetryPlacement(groupId, scopeId, await SecretAsync(client, groupId, scopeId, "exporter"));
+    }
+
+    internal static async Task<string> SecretAsync(HttpClient client, string groupId, string scopeId, string name)
+    {
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/secrets/",
+            new
+            {
+                resourceGroupId = groupId,
+                isolationScopeId = scopeId,
+                name,
+                purpose = "Telemetry credentials",
+                values = new { token = SecretValue, other = SecretValue, ca = SecretValue },
+            });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+    }
+
+    internal static object Settings(
+        string? secretId,
+        string key = "token",
+        string endpoint = "https://otlp.example",
+        object? tls = null) => new
+    {
+        kind = "External",
+        endpoint,
+        protocol = "Grpc",
+        headers = secretId is null
+            ? []
+            : new[] { new { name = "Authorization", value = new { secretId, key } } },
+        tls = tls ?? new { mode = "SystemTrust" },
+    };
+
+    internal static object Body(TelemetryPlacement placement, object settings, string name = "traces") => new
+    {
+        name,
+        resourceGroupId = placement.GroupId,
+        isolationScopeId = placement.ScopeId,
+        settings,
+    };
+
+    /// <summary>Which of the requested keys the destination may read: all of them, or none.</summary>
+    internal static async Task<bool> CanReadAsync(
+        FeatureTestHost host,
+        TelemetryPlacement placement,
+        string destinationId,
+        string secretId,
+        params string[] keys)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var outcome = await scope.ServiceProvider.GetRequiredService<ReadConsumerSecretValues>()(
+            new ConsumerSecretAccessRequest(
+                TestPlatformDefaults.TenantId,
+                placement.GroupId,
+                placement.ScopeId,
+                TelemetryResourceTypes.Destination,
+                destinationId,
+                secretId,
+                [.. keys]),
+            default);
+        return outcome is ConsumerSecretValues;
+    }
+
+    internal async Task<IReadOnlyList<OutboxMessage>> EventsAsync() =>
+    [
+        .. (await mongo.Database.GetCollection<OutboxMessage>("OutboxMessages").Find(_ => true).ToListAsync())
+        .Where(message => message.EventType.Contains("telemetry", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(message => message.OccurredAtUtc)
+        .ThenBy(message => message.Id, StringComparer.Ordinal),
+    ];
+
+    internal async Task<IReadOnlyList<TenantAuditRecord>> AuditAsync() =>
+    [
+        .. (await mongo.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords").Find(_ => true).ToListAsync())
+        .Where(record => record.ActionId.StartsWith("pole/telemetry-", StringComparison.Ordinal))
+        .OrderBy(record => record.OccurredAtUtc)
+        .ThenBy(record => record.Id, StringComparer.Ordinal),
+    ];
+}

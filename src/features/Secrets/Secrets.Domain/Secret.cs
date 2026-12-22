@@ -80,7 +80,7 @@ public sealed record SecretBinding(
     {
         SecretBindingUsage.Runtime => true,
         SecretBindingUsage.BackupStorage => Selection is AllSecretDeployments,
-        SecretBindingUsage.Bootstrap => false,
+        SecretBindingUsage.Bootstrap or SecretBindingUsage.TelemetryExport => false,
         _ => throw new ArgumentOutOfRangeException(nameof(Usage)),
     };
 

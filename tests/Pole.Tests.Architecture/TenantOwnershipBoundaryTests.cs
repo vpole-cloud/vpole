@@ -74,7 +74,7 @@ public sealed class TenantOwnershipBoundaryTests
             [
                 "Backups.Domain", "Functions.Domain", "Postgres.Domain", "PrivateAccess.Domain",
                 "RedisServices.Domain", "ResourceDeployments.Domain", "ResourceGroups.Domain", "SeaweedFS.Domain",
-                "Secrets.Domain", "SourceBuilds.Domain", "WebServices.Domain",
+                "Secrets.Domain", "SourceBuilds.Domain", "Telemetry.Domain", "WebServices.Domain",
             ],
             projects.Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
 

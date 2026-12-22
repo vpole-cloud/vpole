@@ -45,7 +45,7 @@ export interface SecretBindingInput {
 export interface SecretUsage {
   binding: SecretBindingInput & {
     id: string
-    usage: 'Runtime' | 'Bootstrap' | 'BackupStorage'
+    usage: 'Runtime' | 'Bootstrap' | 'BackupStorage' | 'TelemetryExport'
     gitOps?: GitOpsStatus | null
   }
   affectedDeploymentIds: string[]

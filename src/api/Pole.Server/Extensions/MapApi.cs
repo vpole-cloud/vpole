@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Backups.Application;
+using Pole.Features.Telemetry.Application;
 using Pole.ASP.Helpers;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.GitProviders.Application.Common;
@@ -26,6 +27,7 @@ public static class MapApi
             .MapFunctionAppEndpoints()
             .MapWebServiceEndpoints()
             .MapBackupsEndpoints()
+            .MapTelemetryEndpoints()
             .MapRedisServiceEndpoints()
             .MapSeaweedFSEndpoints()
             .MapResourceConnectionEndpoints()

@@ -7,6 +7,7 @@ using Pole.Features.Functions.Migrations;
 using Pole.Features.Postgres.Migrations;
 using Pole.Features.RedisServices.Migrations;
 using Pole.Features.SeaweedFS.Migrations;
+using Pole.Features.Telemetry.Migrations;
 using Pole.Features.ResourceConnections.Migrations;
 using Pole.Features.WebServices.Migrations;
 using Pole.Platform.Hosting;
@@ -22,6 +23,7 @@ public static class ServiceMigrations
         typeof(FunctionAppsInitialMigration).Assembly,
         typeof(ResourceConnectionIndexesMigration).Assembly,
         typeof(BackupsIndexesMigration).Assembly,
+        typeof(TelemetrySchemaMigration).Assembly,
     ];
 
     public static IServiceCollection AddServiceMigrations(this IServiceCollection services) => services

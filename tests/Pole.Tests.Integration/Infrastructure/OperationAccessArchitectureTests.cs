@@ -122,7 +122,8 @@ public sealed class OperationAccessArchitectureTests
         Assert.Equal(
             [
                 "pole/backup-destination", "pole/function-app", "pole/postgresql", "pole/redis",
-                "pole/resource-connection", "pole/seaweedfs", "pole/secret", "pole/web-service",
+                "pole/resource-connection", "pole/seaweedfs", "pole/secret", "pole/telemetry-destination",
+                "pole/web-service",
             ],
             declared.Order(StringComparer.Ordinal));
         Assert.All(declared, type => Assert.True(

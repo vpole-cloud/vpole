@@ -73,7 +73,7 @@ Every permission applies in a resource group, following the
   provider-managed Secret; a Secret never becomes provider-managed after creation, so the handler
   does no authorization.
 - `AddSecretsAuthorization` also registers the Secret as the named type `pole/secret`, so a backup
-  destination can require write access to its credential. Every Secret consumer type must have a named
+  or telemetry destination can require write access to its credentials. Every Secret consumer type must have a named
   locator; an architecture test enforces it.
 - Secret writes derive from the stored document and never change its group. Projection, rollout and
   consumer cleanup paths stay tenant-scoped.
@@ -146,7 +146,10 @@ access-key fields, belongs to the consumer feature. Secret values never enter ev
    consumer capability that permits grants before its first placement, as Backups does for retained
    archive credentials. GitOps planning uses that capability rather than assuming every consumer has
    a workload. Provider-managed creation joins the caller transaction after registration and pending
-   placement are staged, so it needs no running workload.
+   placement are staged, so it needs no running workload. A `ControlPlaneOnly` capability, as
+   Telemetry has, is never projected into a workload cluster. A consumer whose key set changes calls
+   `ReleaseConsumerSecretAccess` and then `GrantConsumerSecretAccess` in its own transaction; a
+   release is idempotent and refuses a binding that Git owns.
 3. Rotation checks the expected current version, preserves explicitly mapped keys, and increments
    the version. An aggregate write conflict serializes rotation with binding and deletion. Every
    version has its own encrypted envelope; a rotation never overwrites an earlier version.

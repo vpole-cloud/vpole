@@ -157,7 +157,9 @@ export function SecretBindings({
                   ? 'Credential bootstrap only'
                   : item.binding.usage === 'BackupStorage'
                     ? 'Backup storage and catalog access'
-                    : `${item.binding.allDeployments ? 'All current and future eligible deployments' : 'Selected deployments'} · ${item.affectedDeploymentIds.length} current`,
+                    : item.binding.usage === 'TelemetryExport'
+                      ? 'Telemetry export access'
+                      : `${item.binding.allDeployments ? 'All current and future eligible deployments' : 'Selected deployments'} · ${item.affectedDeploymentIds.length} current`,
             },
             {
               id: 'keys',

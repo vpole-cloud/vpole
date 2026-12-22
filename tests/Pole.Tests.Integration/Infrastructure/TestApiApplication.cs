@@ -4,6 +4,8 @@
 using Pole.Features.Audit.Application;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.Backups.Application;
+using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Migrations;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -91,6 +93,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         typeof(AuditFeatureRegistration).Assembly,
         typeof(GitOpsFeature).Assembly,
         typeof(BackupsFeature).Assembly,
+        typeof(TelemetryFeature).Assembly,
         typeof(SecretFeature).Assembly,
         typeof(PrivateAccessFeature).Assembly,
         typeof(PostgresFeatureRegistration).Assembly,
@@ -236,6 +239,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         builder.Services.AddSeaweedFSFeature();
         builder.Services.AddPostgresFeature(builder.Configuration);
         builder.Services.AddBackupsFeature();
+        builder.Services.AddTelemetryFeature();
         builder.Services.AddSecretsFeature();
         builder.Services.AddPrivateAccessFeature();
         builder.Services.AddTenantsFeature();
@@ -257,6 +261,7 @@ public sealed class TestApiApplication : IAsyncDisposable
             typeof(FunctionAppsInitialMigration).Assembly,
             typeof(ResourceConnectionIndexesMigration).Assembly,
             typeof(BackupsIndexesMigration).Assembly,
+            typeof(TelemetrySchemaMigration).Assembly,
         ]);
         builder.Services.AddSearchFeature();
         builder.Services.AddGitProvidersFeature(builder.Configuration);
@@ -375,6 +380,7 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapSeaweedFSEndpoints()
             .MapResourceDeploymentEndpoints()
             .MapBackupsEndpoints()
+            .MapTelemetryEndpoints()
             .MapResourceConnectionEndpoints()
             .MapFunctionAppEndpoints()
             .MapQuotaEndpoints()

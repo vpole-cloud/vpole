@@ -8,4 +8,7 @@ public enum SecretBindingUsage
     Runtime,
     Bootstrap,
     BackupStorage,
+
+    /// <summary>The control plane reads the granted keys to export telemetry; they are never projected.</summary>
+    TelemetryExport,
 }

@@ -35,8 +35,14 @@ public sealed class SecretBindingConsumerCatalog
     public bool AcceptsBindingPurpose(SecretBinding binding)
     {
         var capability = byResourceType.GetValueOrDefault(binding.Consumer.ResourceType);
-        return capability?.Projection != SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments ||
-            binding.Usage == capability.Usage && binding.Selection is AllSecretDeployments;
+        return capability?.Projection switch
+        {
+            null or SecretConsumerProjectionPolicy.RuntimeBindings => true,
+            SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments
+                or SecretConsumerProjectionPolicy.ControlPlaneOnly => binding.Usage == capability.Usage &&
+                    binding.Selection is AllSecretDeployments,
+            _ => throw new ArgumentOutOfRangeException(nameof(binding)),
+        };
     }
 
     public bool GrantsProjection(SecretBinding binding)
@@ -49,6 +55,7 @@ public sealed class SecretBindingConsumerCatalog
             null or SecretConsumerProjectionPolicy.RuntimeBindings => binding.Usage == SecretBindingUsage.Runtime,
             SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments => binding.Usage == capability.Usage &&
                 binding.Selection is AllSecretDeployments,
+            SecretConsumerProjectionPolicy.ControlPlaneOnly => false,
             _ => throw new ArgumentOutOfRangeException(nameof(capability)),
         };
     }

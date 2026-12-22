@@ -76,6 +76,8 @@ internal static class SecretPersistenceRegistration
         services.AddScoped<PersistRotatedSecret>(sp => sp.GetRequiredService<MongoPersistRotatedSecret>().InvokeAsync);
         services.AddScoped<ConsumerSecretAccess>();
         services.AddScoped<GrantConsumerSecretAccess>(sp => sp.GetRequiredService<ConsumerSecretAccess>().GrantAsync);
+        services.AddScoped<ReleaseConsumerSecretAccess>(sp =>
+            sp.GetRequiredService<ConsumerSecretAccess>().ReleaseAsync);
         services.AddScoped<ReadConsumerSecretValues>(sp => sp.GetRequiredService<ConsumerSecretAccess>().ReadAsync);
         services.AddScoped<MongoPersistSecretBinding>();
         services.AddScoped<PersistSecretBinding>(sp => sp.GetRequiredService<MongoPersistSecretBinding>().InvokeAsync);

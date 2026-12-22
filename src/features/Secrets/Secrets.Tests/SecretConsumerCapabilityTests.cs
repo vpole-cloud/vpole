@@ -87,6 +87,33 @@ public sealed class SecretConsumerCapabilityTests
     }
 
     [Fact]
+    public void Control_plane_consumer_accepts_only_its_purpose_and_is_never_projected()
+    {
+        var type = ResourceTypeId.Create("sample/exporter");
+        var catalog = new SecretBindingConsumerCatalog(
+        [
+            new SecretDeclarationConsumer(
+                "Exporter",
+                type,
+                SecretBindingUsage.TelemetryExport,
+                SecretConsumerProjectionPolicy.ControlPlaneOnly,
+                SecretConsumerPlacementRequirement.AllowBeforePlacement,
+                SecretConsumerValueAccess.GrantedKeys),
+        ]);
+        var grant = SecretBinding.Create(
+            "binding",
+            type.Value,
+            "resource",
+            new AllSecretDeployments(),
+            [],
+            SecretBindingUsage.TelemetryExport);
+        Assert.True(catalog.AcceptsBindingPurpose(grant));
+        Assert.False(catalog.GrantsProjection(grant));
+        Assert.False(catalog.AcceptsBindingPurpose(grant with { Usage = SecretBindingUsage.Runtime }));
+        Assert.False(catalog.GrantsProjection(grant with { Usage = SecretBindingUsage.Runtime }));
+    }
+
+    [Fact]
     public void Unknown_runtime_consumers_keep_projection_only_semantics()
     {
         var catalog = new SecretBindingConsumerCatalog([]);

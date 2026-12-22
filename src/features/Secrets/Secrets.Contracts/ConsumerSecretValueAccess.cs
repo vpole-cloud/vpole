@@ -17,6 +17,13 @@ public sealed record ConsumerSecretAccessRequest(
     ImmutableArray<string> Keys
 );
 
+public sealed record ConsumerSecretAccessReleaseRequest(
+    string TenantId,
+    ResourceTypeId ConsumerType,
+    string ConsumerId,
+    string SecretId
+);
+
 public sealed record ConsumerSecretValues(
     ImmutableDictionary<string, string> Values
 )
@@ -29,6 +36,11 @@ public sealed record ConsumerSecretAccessDenied;
 public sealed record ConsumerSecretAccessGranted;
 
 public union GrantConsumerSecretAccessOutcome(ConsumerSecretAccessGranted, ConsumerSecretAccessDenied);
+
+/// <summary>The consumer holds no grant on the Secret, also when it held none before.</summary>
+public sealed record ConsumerSecretAccessReleased;
+
+public union ReleaseConsumerSecretAccessOutcome(ConsumerSecretAccessReleased, ConsumerSecretAccessDenied);
 
 public union ReadConsumerSecretValuesOutcome(
     ConsumerSecretValues,
@@ -44,4 +56,13 @@ public delegate Task<GrantConsumerSecretAccessOutcome> GrantConsumerSecretAccess
 /// <summary>Reads only the current keys authorized by the consumer's registered purpose and grant.</summary>
 public delegate Task<ReadConsumerSecretValuesOutcome> ReadConsumerSecretValues(
     ConsumerSecretAccessRequest request,
+    CancellationToken ct);
+
+/// <summary>
+///     Withdraws the consumer's own grant in the caller-owned resource transaction, so it can be granted other keys or
+///     another Secret. A binding that a Git source owns is denied.
+/// </summary>
+public delegate Task<ReleaseConsumerSecretAccessOutcome> ReleaseConsumerSecretAccess(
+    ConsumerSecretAccessReleaseRequest request,
+    IClientSessionHandle session,
     CancellationToken ct);
