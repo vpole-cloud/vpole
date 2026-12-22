@@ -90,8 +90,8 @@ account, through `scripts/pr_review.py` only. Run it after the review is complet
       --body-file <summary> [--comments-file <comments.json>]
     ```
 
-    Use `request-changes` when any finding must be fixed, `comment` when only optional notes remain,
-    and `approve` only when no findings remain. An approval also marks the draft ready; the script
+    Use `request-changes` while any finding must be fixed; otherwise `approve`, listing optional
+    notes in the summary. Use `comment` only when you cannot reach a verdict, and say why. An approval also marks the draft ready; the script
     refuses if the head moved. Do not wait for CI. An approval covers only that commit: when the
     primary agent pushes later commits, review them and publish a new review for the new head.
 

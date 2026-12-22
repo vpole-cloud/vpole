@@ -274,8 +274,12 @@ into the review body. Only the reviewer agent runs it; the primary agent never u
 token expires on 2027-03-22: renewing it is a maintainer action.
 
 Fix findings in new commits under the usual evidence rules and push them, then continue the same
-reviewer for its follow-up review of the new head. An approval means that no findings remain: the
-script then marks the draft ready, without waiting for CI. Every PR gets this review, because `master`
+reviewer: after every review that requests changes it checks the fixes and publishes a review for the
+new head, so every PR can reach the required approval. It re-reviews the whole PR at most once more,
+when fixes materially change behavior; if a follow-up review still requests changes, report its
+findings to the user before another round. The reviewer requests changes while any finding must be
+fixed and otherwise approves, listing optional notes in the approval. The approval makes the
+script mark the draft ready, without waiting for CI. Every PR gets this review, because `master`
 requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
 lightweight review of intent, commands, links and authority wording. Keep watching CI and
 fix its failures; merge requires the green `Required verification` check and the user's approval.
