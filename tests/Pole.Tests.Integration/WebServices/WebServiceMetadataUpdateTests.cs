@@ -25,7 +25,7 @@ public sealed class WebServiceMetadataUpdateTests(
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Update_after_reconciliation_claim_preserves_metadata_but_fences_physical_changes(
+    public async Task Update_after_reconciliation_claim_is_accepted_and_keeps_the_active_claim(
         bool configurationChanged)
     {
         var service = await CreatePrivateServiceAsync();
@@ -43,6 +43,8 @@ public sealed class WebServiceMetadataUpdateTests(
                     ResourceType: request.ResourceType,
                     ResourceId: request.ResourceId),
                 cancellationToken: ct);
+            if (claimed is not null)
+                return snapshot;
             var lease = await Services.GetRequiredService<ClaimResourceDeployment>()(
                 request.TenantId,
                 pending.Id,
@@ -66,40 +68,23 @@ public sealed class WebServiceMetadataUpdateTests(
                 service.TenantId,
                 Data.User));
 
-        if (configurationChanged)
-        {
-            var error = Assert.IsType<UpdateWebServiceError>(result.Value);
-            var deploymentError = Assert.IsType<ResourceDeploymentMutationError>(error.Value);
-            Assert.IsType<ResourceDeploymentChanged>(deploymentError.Value);
-        }
-        else
-        {
-            if (result.Value is UpdateWebServiceError metadataError)
-            {
-                var conflict = Assert.IsType<ResourceDeploymentMutationError>(metadataError.Value);
-                Assert.IsType<ResourceDeploymentChanged>(conflict.Value);
-                Assert.Fail("Metadata-only update returned resource-deployments.changed after a reconciliation claim.");
-            }
-
-            var accepted = Assert.IsType<UpdateWebServiceResponse>(result.Value);
-            Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);
-        }
+        var accepted = Assert.IsType<UpdateWebServiceResponse>(result.Value);
+        Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);
 
         var saved = await LoadDeploymentAsync(service.Id);
         var activeClaim = Assert.IsType<ResourceDeployment>(claimed);
-        Assert.Equal(pending.DesiredGeneration, saved.DesiredGeneration);
+        // Only a physical change needs a new generation; the running reconciliation keeps its claim either way.
+        Assert.Equal(pending.DesiredGeneration + (configurationChanged ? 1 : 0), saved.DesiredGeneration);
         Assert.Equal(activeClaim.State, saved.State);
         Assert.IsType<ReconcilingResourceDeploymentState>(saved.State);
-        Assert.Equal(
-            configurationChanged ? service.ActiveRevision : service.ActiveRevision + 1,
-            saved.ResourceRevision);
+        Assert.Equal(service.ActiveRevision + 1, saved.ResourceRevision);
         Assert.Equal(requestedBefore, await DbContext.CountOutboxMessagesAsync(Data.TenantId, ApplyRequested));
-        Assert.Equal(configurationChanged ? 0 : 1, await DbContext.CountOutboxMessagesAsync(Data.TenantId, Updated));
+        Assert.Equal(1, await DbContext.CountOutboxMessagesAsync(Data.TenantId, Updated));
         var stored = await Fixture.Database.WebServices().Find(item => item.Id == service.Id).SingleAsync();
         Assert.Equal(saved.ResourceRevision, stored.ActiveRevision);
-        Assert.True(stored.Tags.SetEquals(configurationChanged ? service.Tags : ["metadata"]));
+        Assert.True(stored.Tags.SetEquals(["metadata"]));
         Assert.Equal(
-            configurationChanged ? 1 : 2,
+            2,
             await Fixture.Database.WebServiceReleases().CountDocumentsAsync(item => item.WebServiceId == service.Id));
 
         await Services.GetRequiredService<PersistResourceDeploymentSuccess>()(
@@ -108,7 +93,13 @@ public sealed class WebServiceMetadataUpdateTests(
             ResourceDeploymentOperation.Apply,
             []);
         var completed = await LoadDeploymentAsync(service.Id);
-        Assert.IsType<AppliedResourceDeploymentState>(completed.State);
+        // Completing the old generation must not report the new configuration as applied.
+        if (configurationChanged)
+            Assert.Equal(
+                saved.DesiredGeneration,
+                Assert.IsType<PendingResourceDeploymentState>(completed.State).Generation);
+        else
+            Assert.IsType<AppliedResourceDeploymentState>(completed.State);
         Assert.Equal(saved.ResourceRevision, completed.ResourceRevision);
         Assert.Equal(saved.DesiredGeneration, completed.DesiredGeneration);
     }

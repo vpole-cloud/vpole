@@ -91,9 +91,19 @@ public sealed class UpdateWebServiceImageTagHandler(
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<UpdateWebServiceImageTagRequest, UpdateWebServiceImageTagOutcome>
 {
-    public async Task<UpdateWebServiceImageTagOutcome> HandleAsync(
+    public Task<UpdateWebServiceImageTagOutcome> HandleAsync(
         UpdateWebServiceImageTagRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
+        ct => AttemptAsync(request, ct),
+        outcome => outcome.Value is UpdateWebServiceImageTagError
+        {
+            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+        },
+        cancellationToken);
+
+    private async Task<UpdateWebServiceImageTagOutcome> AttemptAsync(
+        UpdateWebServiceImageTagRequest request,
+        CancellationToken cancellationToken)
     {
         var authorizationResult = await AuthorizeAsync(request, cancellationToken);
         if (authorizationResult is WebServiceImageTagAuthorizationError authorizationError)

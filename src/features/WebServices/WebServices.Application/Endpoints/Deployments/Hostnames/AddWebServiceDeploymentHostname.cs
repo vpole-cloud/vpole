@@ -82,7 +82,7 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
 {
     public Task<AddWebServiceDeploymentHostnameOutcome> HandleAsync(
         AddWebServiceDeploymentHostnameRequest request,
-        CancellationToken cancellationToken = default) => DeploymentRevisionRetry.RunAsync(
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
         ct => AttemptAsync(request, ct),
         outcome => outcome.Value is WebServiceDeploymentHostnameError
         {
