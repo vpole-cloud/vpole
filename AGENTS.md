@@ -100,7 +100,7 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 - Create the task branch after any required plan or diagnosis approval and before implementation changes.
 - In issue bodies, identify [agent-ready work and decisions for the maintainer](.claude/skills/pole-github-issue-planning/SKILL.md#issue-template).
 - Check existing issues before creating a new one. Creating issues requires explicit publish intent; drafting does not.
-- Publish the implementation plan of an issue as a comment on that issue, and keep that comment current, without asking again. For an epic, this also covers its order and decisions. Follow the [plan page](docs/feature-workflow.md#plan-page) format; other issue changes keep their own approval rules.
+- Publish the implementation plan of an issue as a comment on that issue, and keep that comment current, without asking again. For an epic, this also covers its order and decisions. Follow the [plan page](docs/feature-workflow.md#plan-page) format; other issue changes keep their own approval rules. The repository is public: never publish a plan or diagnosis that reveals an unfixed vulnerability; show it to the user and follow [SECURITY.md](SECURITY.md).
 - Task notes and handoffs belong in the primary checkout's `.claude/notes/`, which is ignored. See [task notes](docs/feature-workflow.md#task-notes).
 - Merge child issues of an epic directly into `master`, with unfinished behavior unreachable, instead of collecting them in a shared epic branch.
 

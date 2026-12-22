@@ -32,7 +32,11 @@ transaction boundary and each asynchronous step.
   changes later, edit the same comment and say what changed.
 - Edit the comment by its ID: `gh api -X PATCH "repos/{owner}/{repo}/issues/comments/<id>" -F body=@<file>`.
   Agents share the maintainer's GitHub account, so "edit my last comment" can overwrite the maintainer's text.
-- Issues can become public. Leave out secrets, personal data and details of private environments.
+- The repository and its issues are public. Leave out secrets, personal data and details of private environments.
+- **Never publish a plan or diagnosis that reveals an unfixed vulnerability**, such as a tenant isolation bypass
+  or credential exposure, on an issue or in a pull request. Show it to the maintainer in the conversation, keep it
+  in the local task notes, and agree on private handling under [SECURITY.md](../SECURITY.md) before pushing a fix.
+  When unsure whether a defect is a vulnerability, treat it as one.
 - For a bug, the page is the reproduced cause, the fix and the regression test. Add the diagram only when
   the failure crosses features.
 - For work without an issue, show the page in the conversation and keep it in the task notes. Creating an
