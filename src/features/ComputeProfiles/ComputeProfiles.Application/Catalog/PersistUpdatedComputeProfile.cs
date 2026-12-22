@@ -13,6 +13,7 @@ using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.ComputeProfiles.Events;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.ComputeProfiles.Application.Catalog;
 
@@ -20,9 +21,13 @@ public union PersistUpdatedComputeProfileOutcome(
     ComputeProfile,
     ComputeProfileRevisionConflict,
     DefaultComputeProfileCannotBeDemoted,
+    ComputeProfileTargetsReferenced,
     DeploymentTargetReferenceChangeRejected);
 
-/// <summary>Replaces a profile and records the change, and any demoted default, for the actor.</summary>
+/// <summary>
+///     Replaces a profile and records the change, and any demoted default, for the actor. A target mapping is removed
+///     only when no placement uses the profile on that target.
+/// </summary>
 public delegate Task<PersistUpdatedComputeProfileOutcome> PersistUpdatedComputeProfile(
     ComputeProfile current,
     ComputeProfile replacement,
@@ -32,6 +37,7 @@ public delegate Task<PersistUpdatedComputeProfileOutcome> PersistUpdatedComputeP
 internal sealed class MongoPersistUpdatedComputeProfile(
     IMongoCollection<ComputeProfile> computeProfiles,
     ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
+    EnsureComputeProfileTargetsUnreferenced ensureTargetsUnreferenced,
     RunMongoOutcomeTransaction<PersistUpdatedComputeProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
     ComputeProfileHistory history,
@@ -45,7 +51,7 @@ internal sealed class MongoPersistUpdatedComputeProfile(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(actor);
-        ComputeProfilePersistenceGuards.EnsureSameIdentity(current, replacement);
+        ComputeProfilePersistenceGuards.EnsureSameFixedValues(current, replacement);
         if (current.IsDefault && !replacement.IsDefault)
             return Task.FromResult<PersistUpdatedComputeProfileOutcome>(
                 new DefaultComputeProfileCannotBeDemoted(current.Id));
@@ -56,15 +62,22 @@ internal sealed class MongoPersistUpdatedComputeProfile(
         var replacementTargetIds = replacement.TargetMappings
             .Select(mapping => mapping.DeploymentTargetId)
             .ToHashSet(StringComparer.Ordinal);
+        var removedTargetIds = currentTargetIds.Except(replacementTargetIds, StringComparer.Ordinal).ToArray();
 
         return runMongoTransaction(
             async (transaction, ct) =>
             {
+                if (removedTargetIds.Length > 0 && await ensureTargetsUnreferenced(
+                        new EnsureComputeProfileTargetsUnreferencedRequest(current.Id, removedTargetIds),
+                        transaction.Session,
+                        ct) is ComputeProfileTargetsReferenced referenced)
+                    return transaction.Abort(referenced);
+
                 var references = await ComputeProfileTargetReferences.ApplyChangesAsync(
                     applyTargetReferenceChanges,
                     replacement,
                     replacementTargetIds.Except(currentTargetIds, StringComparer.Ordinal),
-                    currentTargetIds.Except(replacementTargetIds, StringComparer.Ordinal),
+                    removedTargetIds,
                     transaction.Session,
                     ct);
                 if (references is DeploymentTargetReferenceChangeRejected error)

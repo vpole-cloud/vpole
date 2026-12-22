@@ -30,11 +30,14 @@ public sealed record StorageProfile(
     DateTime UpdatedAtUtc
 )
 {
+    /// <summary>
+    ///     Changes the catalog policy. The technical name, media type and performance tier are fixed at creation, so a
+    ///     volume's profile always means the same storage. Target mappings can be added or removed, but an existing one
+    ///     cannot change; see <see cref="ChangedTargetMappings" />.
+    /// </summary>
     public StorageProfile Reconfigure(
         string displayName,
         string description,
-        StorageMediaType mediaType,
-        StoragePerformanceTier performanceTier,
         bool isEnabled,
         bool isDefault,
         IEnumerable<StorageProfileTargetMapping> targetMappings,
@@ -46,45 +49,66 @@ public sealed record StorageProfile(
         var values = StorageProfileFactory.Normalize(
             displayName,
             description,
-            mediaType,
-            performanceTier,
+            MediaType,
+            PerformanceTier,
             isEnabled,
             isDefault,
             targetMappings,
             allowedResourceTypes,
             tenantAccess,
             sizeLimits);
-        if (HasSameConfiguration(values))
+        if (ChangedTargetMappings(values.TargetMappings).Count > 0)
+            throw new ArgumentException("An existing target mapping cannot change.", nameof(targetMappings));
+        if (HasSamePolicy(values))
             return this;
 
         var normalizedUpdatedAtUtc = StorageProfileValueGuard.Utc(updatedAtUtc, nameof(updatedAtUtc));
         if (normalizedUpdatedAtUtc < UpdatedAtUtc)
             throw new ArgumentException("The update time cannot move backwards.", nameof(updatedAtUtc));
 
-        return new StorageProfile(
-            Id,
-            TechnicalName,
-            values.DisplayName,
-            values.Description,
-            values.MediaType,
-            values.PerformanceTier,
-            values.IsEnabled,
-            values.IsDefault,
-            values.TargetMappings,
-            values.AllowedResourceTypes,
-            values.TenantAccess,
-            values.SizeLimits,
-            checked(StorageProfileValueGuard.Positive(Revision, nameof(Revision)) + 1),
-            ResolutionFence,
-            CreatedAtUtc,
-            normalizedUpdatedAtUtc);
+        return this with
+        {
+            DisplayName = values.DisplayName,
+            Description = values.Description,
+            IsEnabled = values.IsEnabled,
+            IsDefault = values.IsDefault,
+            TargetMappings = values.TargetMappings,
+            AllowedResourceTypes = values.AllowedResourceTypes,
+            TenantAccess = values.TenantAccess,
+            SizeLimits = values.SizeLimits,
+            Revision = checked(StorageProfileValueGuard.Positive(Revision, nameof(Revision)) + 1),
+            UpdatedAtUtc = normalizedUpdatedAtUtc,
+        };
     }
 
-    private bool HasSameConfiguration(StorageProfileValues values) =>
+    /// <summary>The deployment targets that this profile already maps differently than <paramref name="mappings" />.</summary>
+    public ImmutableList<string> ChangedTargetMappings(IEnumerable<StorageProfileTargetMapping> mappings)
+    {
+        ArgumentNullException.ThrowIfNull(mappings);
+        var existing = TargetMappings.ToDictionary(
+            mapping => mapping.DeploymentTargetId,
+            StringComparer.Ordinal);
+        return mappings
+            .Where(mapping => existing.TryGetValue(mapping.DeploymentTargetId, out var current) && current != mapping)
+            .Select(mapping => mapping.DeploymentTargetId)
+            .Order(StringComparer.Ordinal)
+            .ToImmutableList();
+    }
+
+    /// <summary>Whether <paramref name="replacement" /> keeps every value that is fixed at creation.</summary>
+    public bool HasSameFixedValues(StorageProfile replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        return string.Equals(Id, replacement.Id, StringComparison.Ordinal) &&
+            string.Equals(TechnicalName, replacement.TechnicalName, StringComparison.Ordinal) &&
+            MediaType == replacement.MediaType && PerformanceTier == replacement.PerformanceTier &&
+            ChangedTargetMappings(replacement.TargetMappings).Count == 0;
+    }
+
+    private bool HasSamePolicy(StorageProfileValues values) =>
         string.Equals(DisplayName, values.DisplayName, StringComparison.Ordinal) &&
-        string.Equals(Description, values.Description, StringComparison.Ordinal) && MediaType == values.MediaType &&
-        PerformanceTier == values.PerformanceTier && IsEnabled == values.IsEnabled && IsDefault == values.IsDefault &&
-        TargetMappings.SequenceEqual(values.TargetMappings) &&
+        string.Equals(Description, values.Description, StringComparison.Ordinal) && IsEnabled == values.IsEnabled &&
+        IsDefault == values.IsDefault && TargetMappings.SequenceEqual(values.TargetMappings) &&
         AllowedResourceTypes.SetEquals(values.AllowedResourceTypes) && TenantAccess.Mode == values.TenantAccess.Mode &&
         TenantAccess.TenantIds.SetEquals(values.TenantAccess.TenantIds) && Equals(SizeLimits, values.SizeLimits);
 }
@@ -343,12 +367,13 @@ internal static class StorageProfileValueGuard
         return normalized;
     }
 
+    // Mongo returns IDs in lower case, so the same ID in upper case must not count as another one.
     public static string ObjectId(string? value, string parameterName)
     {
         var normalized = Required(value, parameterName, maximumLength: 24);
-        if (!MongoDB.Bson.ObjectId.TryParse(normalized, out _))
-            throw new ArgumentException("The value must be a MongoDB ObjectId.", parameterName);
-        return normalized;
+        return MongoDB.Bson.ObjectId.TryParse(normalized, out var id)
+            ? id.ToString()
+            : throw new ArgumentException("The value must be a MongoDB ObjectId.", parameterName);
     }
 
     public static string StorageClassName(string? value, string parameterName)

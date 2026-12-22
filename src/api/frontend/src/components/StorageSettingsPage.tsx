@@ -11,11 +11,15 @@ import type {
   StorageMediaType,
   StoragePerformanceTier,
   StorageProfile,
-  StorageProfileInput,
+  CreateStorageProfileInput,
+  UpdateStorageProfileInput,
   StorageProfileTenantAccessMode,
   PlatformDeploymentTarget,
 } from '../types'
-import { storageProfileCommand } from '../modules/platform/storageModel'
+import {
+  createStorageProfileCommand,
+  updateStorageProfileCommand,
+} from '../modules/platform/storageModel'
 import { ConfirmationDialog, Field } from '../ui/components'
 import { useUnsavedChanges } from '../shell/useUnsavedChanges'
 
@@ -34,8 +38,8 @@ interface StorageSettingsPageProps {
   submitStatus: LoadStatus
   submitError?: string
   onRefresh: () => Promise<void>
-  onCreate: (input: StorageProfileInput) => Promise<void>
-  onUpdate: (id: string, input: StorageProfileInput) => Promise<void>
+  onCreate: (input: CreateStorageProfileInput) => Promise<void>
+  onUpdate: (id: string, input: UpdateStorageProfileInput) => Promise<void>
   canManage?: boolean
 }
 
@@ -98,6 +102,7 @@ export function StorageSettingsPage({
   }, [])
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [copySource, setCopySource] = useState<StorageProfile | null>(null)
   const [dirty, setDirty] = useState(false)
   const [formGeneration, setFormGeneration] = useState(0)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
@@ -111,12 +116,21 @@ export function StorageSettingsPage({
     if (dirty) setPending({ run: transition })
     else transition()
   }
+  const open = (profile: StorageProfile | null) =>
+    change(() => {
+      setSelectedId(profile?.id ?? null)
+      setCopySource(null)
+    })
+  const copy = (profile: StorageProfile) =>
+    change(() => {
+      setSelectedId(null)
+      setCopySource(profile)
+    })
+  const targetName = (id: string) =>
+    targets.find((target) => target.id === id)?.displayName ?? 'Unavailable target'
   const classLabel = (profile: StorageProfile) =>
     profile.targetMappings
-      .map(
-        (mapping) =>
-          `${targets.find((target) => target.id === mapping.deploymentTargetId)?.displayName ?? 'Unavailable target'}: ${mapping.storageClassName}`,
-      )
+      .map((mapping) => `${targetName(mapping.deploymentTargetId)}: ${mapping.storageClassName}`)
       .join(', ')
 
   const filteredProfiles = profiles.filter((profile) =>
@@ -181,7 +195,7 @@ export function StorageSettingsPage({
               <button
                 className="button"
                 disabled={!canManage || submitStatus === 'loading'}
-                onClick={() => change(() => setSelectedId(null))}
+                onClick={() => open(null)}
                 type="button"
               >
                 New profile
@@ -198,7 +212,7 @@ export function StorageSettingsPage({
       {canManage && (
         <Field
           label="Deployment target"
-          hint="Inventory and the edited storage class belong to this target. Other target mappings are preserved."
+          hint="Inventory and the storage class in the form belong to this target. The profile keeps its other targets."
         >
           <select
             className="field__control"
@@ -306,7 +320,7 @@ export function StorageSettingsPage({
                   <button
                     className="list-row__button"
                     disabled={submitStatus === 'loading'}
-                    onClick={() => change(() => setSelectedId(profile.id))}
+                    onClick={() => open(profile)}
                     type="button"
                   >
                     <div className="list-row__primary">
@@ -329,10 +343,18 @@ export function StorageSettingsPage({
                     <button
                       className="button"
                       disabled={!canManage || submitStatus === 'loading'}
-                      onClick={() => change(() => setSelectedId(profile.id))}
+                      onClick={() => open(profile)}
                       type="button"
                     >
                       Edit
+                    </button>
+                    <button
+                      className="button"
+                      disabled={!canManage || submitStatus === 'loading'}
+                      onClick={() => copy(profile)}
+                      type="button"
+                    >
+                      Create a copy
                     </button>
                   </div>
                 </article>
@@ -343,28 +365,27 @@ export function StorageSettingsPage({
 
         {canManage && deploymentTargetId && hasDiscovery ? (
           <StorageProfileForm
-            key={`${selectedProfile?.id ?? 'create'}:${formRevision.revision}:${deploymentTargetId}:${formGeneration}`}
+            key={`${selectedProfile?.id ?? `create:${copySource?.id ?? ''}`}:${formRevision.revision}:${deploymentTargetId}:${formGeneration}`}
             deploymentTargetId={deploymentTargetId}
+            targetName={targetName}
             onDirtyChange={setDirty}
-            mode={selectedProfile ? 'edit' : 'create'}
-            initialValue={selectedProfile}
+            profile={selectedProfile}
+            copySource={copySource}
             storageClasses={storageClasses}
             inventoryCurrent={discoveryCurrent}
             submitStatus={submitStatus}
             submitError={submitError}
-            onSubmit={async (input) => {
-              if (selectedProfile) {
-                await onUpdate(selectedProfile.id, input)
-                if (!mounted.current) return
-                setDirty(false)
-                return
-              }
-
+            onUpdate={async (id, input) => {
+              await onUpdate(id, input)
+              if (mounted.current) setDirty(false)
+            }}
+            onCreate={async (input) => {
               await onCreate(input)
               if (!mounted.current) return
               setDirty(false)
+              setCopySource(null)
             }}
-            onCancelEdit={selectedProfile ? () => change(() => setSelectedId(null)) : undefined}
+            onCancel={selectedProfile || copySource ? () => open(null) : undefined}
           />
         ) : (
           <section className="panel">
@@ -462,28 +483,36 @@ export function StorageSettingsPage({
 
 interface StorageProfileFormProps {
   deploymentTargetId: string
+  targetName: (id: string) => string
   onDirtyChange: (dirty: boolean) => void
-  mode: 'create' | 'edit'
-  initialValue?: StorageProfile | null
+  /** The profile to edit; without one the form creates a profile. */
+  profile: StorageProfile | null
+  /** The profile that prefills a new one. */
+  copySource: StorageProfile | null
   storageClasses: KubernetesStorageClass[]
   inventoryCurrent: boolean
   submitStatus: LoadStatus
   submitError?: string
-  onSubmit: (input: StorageProfileInput) => Promise<void>
-  onCancelEdit?: () => void
+  onCreate: (input: CreateStorageProfileInput) => Promise<void>
+  onUpdate: (id: string, input: UpdateStorageProfileInput) => Promise<void>
+  onCancel?: () => void
 }
+
+const copyName = (name: string) => `${name.slice(0, 75)} copy`
 
 function StorageProfileForm({
   deploymentTargetId,
+  targetName,
   onDirtyChange,
-  mode,
-  initialValue,
+  profile,
+  copySource,
   storageClasses,
   inventoryCurrent,
   submitStatus,
   submitError,
-  onSubmit,
-  onCancelEdit,
+  onCreate,
+  onUpdate,
+  onCancel,
 }: StorageProfileFormProps) {
   const mounted = useRef(false)
   useLayoutEffect(() => {
@@ -492,76 +521,93 @@ function StorageProfileForm({
       mounted.current = false
     }
   }, [])
-  const [baseline] = useState(initialValue ?? null)
+  const [baseline] = useState(profile)
+  const source = baseline ?? copySource
   const conflict =
     submitStatus !== 'loading' &&
-    Boolean(baseline && initialValue && baseline.revision !== initialValue.revision)
+    Boolean(baseline && profile && baseline.revision !== profile.revision)
   const defaultStorageClassName = useMemo(
     () => storageClasses.find((item) => item.isDefault)?.name ?? storageClasses[0]?.name ?? '',
     [storageClasses],
   )
   const [technicalName, setTechnicalName] = useState(baseline?.technicalName ?? '')
-  const [displayName, setDisplayName] = useState(baseline?.displayName ?? '')
-  const [description, setDescription] = useState(baseline?.description ?? '')
-  const [mediaType, setMediaType] = useState<StorageMediaType>(baseline?.mediaType ?? 'SSD')
-  const [performanceTier, setPerformanceTier] = useState<StoragePerformanceTier>(
-    baseline?.performanceTier ?? 'Standard',
+  const [displayName, setDisplayName] = useState(
+    baseline?.displayName ?? (copySource ? copyName(copySource.displayName) : ''),
   )
-  const [isEnabled, setIsEnabled] = useState(baseline?.isEnabled ?? true)
+  const [description, setDescription] = useState(source?.description ?? '')
+  const [mediaType, setMediaType] = useState<StorageMediaType>(source?.mediaType ?? 'SSD')
+  const [performanceTier, setPerformanceTier] = useState<StoragePerformanceTier>(
+    source?.performanceTier ?? 'Standard',
+  )
+  const [isEnabled, setIsEnabled] = useState(source?.isEnabled ?? true)
   const [isDefault, setIsDefault] = useState(baseline?.isDefault ?? false)
-  const initialClass = baseline?.targetMappings.find(
+  const sourceClass = source?.targetMappings.find(
     (mapping) => mapping.deploymentTargetId === deploymentTargetId,
   )?.storageClassName
-  const [storageClassName, setStorageClassName] = useState(initialClass ?? defaultStorageClassName)
+  const fixedClass = baseline ? sourceClass : undefined
+  const otherMappings = (source?.targetMappings ?? []).filter(
+    (mapping) => mapping.deploymentTargetId !== deploymentTargetId,
+  )
+  const [removesTarget, setRemovesTarget] = useState(false)
+  // A profile that does not use this target yet must not gain it by accident.
+  const [storageClassName, setStorageClassName] = useState(
+    sourceClass ?? (source ? '' : defaultStorageClassName),
+  )
   const [allowedResourceTypes, setAllowedResourceTypes] = useState<PoleResourceType[]>(
-    baseline?.allowedResourceTypes ?? ['pole/redis', 'pole/postgresql', 'pole/seaweedfs'],
+    source?.allowedResourceTypes ?? ['pole/redis', 'pole/postgresql', 'pole/seaweedfs'],
   )
   const [tenantAccessMode, setTenantAccessMode] = useState<StorageProfileTenantAccessMode>(
-    baseline?.tenantAccess.mode ?? 'AllTenants',
+    source?.tenantAccess.mode ?? 'AllTenants',
   )
   const [tenantIdsText, setTenantIdsText] = useState(
-    baseline?.tenantAccess.tenantIds.join(', ') ?? '',
+    source?.tenantAccess.tenantIds.join(', ') ?? '',
   )
-  const [minSizeGb, setMinSizeGb] = useState(baseline?.sizeLimits?.minSizeGb?.toString() ?? '')
-  const [maxSizeGb, setMaxSizeGb] = useState(baseline?.sizeLimits?.maxSizeGb?.toString() ?? '')
+  const [minSizeGb, setMinSizeGb] = useState(source?.sizeLimits?.minSizeGb?.toString() ?? '')
+  const [maxSizeGb, setMaxSizeGb] = useState(source?.sizeLimits?.maxSizeGb?.toString() ?? '')
   const [validationError, setValidationError] = useState('')
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (submitStatus === 'loading' || conflict || !inventoryCurrent) return
 
-    const command = storageProfileCommand(
-      {
-        technicalName,
-        displayName,
-        description,
-        mediaType,
-        performanceTier,
-        isEnabled,
-        isDefault,
-        storageClassName,
-        allowedResourceTypes,
-        tenantAccessMode,
-        tenantIdsText,
-        minSizeGb,
-        maxSizeGb,
-      },
-      baseline,
-      deploymentTargetId,
-    )
-    if ('error' in command) {
-      setValidationError(command.error)
-      return
+    const draft = {
+      technicalName,
+      displayName,
+      description,
+      mediaType,
+      performanceTier,
+      isEnabled,
+      isDefault,
+      storageClassName: removesTarget ? '' : storageClassName,
+      allowedResourceTypes,
+      tenantAccessMode,
+      tenantIdsText,
+      minSizeGb,
+      maxSizeGb,
+    }
+    let save: () => Promise<void>
+    if (baseline) {
+      const command = updateStorageProfileCommand(draft, baseline, deploymentTargetId)
+      if ('error' in command) return setValidationError(command.error)
+      save = () => onUpdate(baseline.id, command.input)
+    } else {
+      const command = createStorageProfileCommand(
+        draft,
+        copySource?.targetMappings ?? [],
+        deploymentTargetId,
+      )
+      if ('error' in command) return setValidationError(command.error)
+      save = () => onCreate(command.input)
     }
     setValidationError('')
     try {
-      await onSubmit(command.input)
+      await save()
     } catch {
       return
     }
     if (!mounted.current) return
 
-    if (mode === 'create') {
+    if (!baseline) {
       setTechnicalName('')
       setDisplayName('')
       setDescription('')
@@ -577,13 +623,23 @@ function StorageProfileForm({
     <section className="panel web-service-form-panel">
       <div className="panel__header">
         <div>
-          <p className="panel__eyebrow">{mode === 'create' ? 'Create' : 'Edit'}</p>
+          <p className="panel__eyebrow">{baseline ? 'Edit' : 'Create'}</p>
           <h2 className="panel__title">
-            {mode === 'create' ? 'New storage profile' : 'Edit storage profile'}
+            {baseline
+              ? 'Edit storage profile'
+              : copySource
+                ? `Copy of ${copySource.displayName}`
+                : 'New storage profile'}
           </h2>
         </div>
       </div>
 
+      {baseline && (
+        <p className="panel__meta">
+          The technical name, media, tier and storage classes are fixed. To use other values, create
+          a copy.
+        </p>
+      )}
       {conflict && (
         <div className="form-message form-message--error">
           This profile changed on the server. Refresh and explicitly discard this draft before
@@ -604,7 +660,7 @@ function StorageProfileForm({
               className="field__control"
               value={technicalName}
               onChange={(event) => setTechnicalName(event.target.value)}
-              readOnly={mode === 'edit'}
+              readOnly={Boolean(baseline)}
               maxLength={63}
               required
               pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
@@ -633,32 +689,40 @@ function StorageProfileForm({
 
           <div className="form-grid form-grid--three">
             <Field label="Media">
-              <select
-                className="field__control"
-                value={mediaType}
-                onChange={(event) => setMediaType(event.target.value as StorageMediaType)}
-              >
-                {mediaTypes.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
+              {baseline ? (
+                <input className="field__control" value={mediaType} readOnly />
+              ) : (
+                <select
+                  className="field__control"
+                  value={mediaType}
+                  onChange={(event) => setMediaType(event.target.value as StorageMediaType)}
+                >
+                  {mediaTypes.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              )}
             </Field>
             <Field label="Tier">
-              <select
-                className="field__control"
-                value={performanceTier}
-                onChange={(event) =>
-                  setPerformanceTier(event.target.value as StoragePerformanceTier)
-                }
-              >
-                {performanceTiers.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
+              {baseline ? (
+                <input className="field__control" value={performanceTier} readOnly />
+              ) : (
+                <select
+                  className="field__control"
+                  value={performanceTier}
+                  onChange={(event) =>
+                    setPerformanceTier(event.target.value as StoragePerformanceTier)
+                  }
+                >
+                  {performanceTiers.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              )}
             </Field>
             <Field label="Tenant access">
               <select
@@ -693,14 +757,30 @@ function StorageProfileForm({
             </label>
           </div>
 
-          <Field label="Storage class">
-            {storageClasses.length > 0 ? (
+          <Field
+            label="Storage class"
+            hint={
+              otherMappings.length > 0
+                ? `Other targets: ${otherMappings
+                    .map(
+                      (mapping) =>
+                        `${targetName(mapping.deploymentTargetId)}: ${mapping.storageClassName}`,
+                    )
+                    .join(', ')}`
+                : undefined
+            }
+          >
+            {fixedClass !== undefined ? (
+              <input className="field__control" value={fixedClass} readOnly />
+            ) : storageClasses.length > 0 ? (
               <select
                 className="field__control"
                 value={storageClassName}
                 onChange={(event) => setStorageClassName(event.target.value)}
               >
-                <option value="">Choose a storage class</option>
+                <option value="">
+                  {otherMappings.length > 0 ? 'Not on this target' : 'Choose a storage class'}
+                </option>
                 {storageClassName &&
                   !storageClasses.some((item) => item.name === storageClassName) && (
                     <option value={storageClassName}>{storageClassName} · Unavailable</option>
@@ -721,6 +801,19 @@ function StorageProfileForm({
               />
             )}
           </Field>
+          {fixedClass !== undefined && otherMappings.length > 0 && (
+            <label className="toggle-row">
+              <input
+                checked={removesTarget}
+                onChange={(event) => setRemovesTarget(event.target.checked)}
+                type="checkbox"
+              />
+              <span>
+                Remove {targetName(deploymentTargetId)} from this profile. This works only while no
+                resource uses the profile there.
+              </span>
+            </label>
+          )}
 
           <div className="field">
             <span className="field__label">Allowed resource types</span>
@@ -784,12 +877,12 @@ function StorageProfileForm({
             >
               {submitStatus === 'loading'
                 ? 'Saving...'
-                : mode === 'create'
-                  ? 'Create profile'
-                  : 'Save changes'}
+                : baseline
+                  ? 'Save changes'
+                  : 'Create profile'}
             </button>
-            {mode === 'edit' && onCancelEdit && (
-              <button className="button" onClick={onCancelEdit} type="button">
+            {onCancel && (
+              <button className="button" onClick={onCancel} type="button">
                 Cancel
               </button>
             )}

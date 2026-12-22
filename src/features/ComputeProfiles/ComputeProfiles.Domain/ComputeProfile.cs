@@ -30,12 +30,14 @@ public sealed record ComputeProfile(
     string TechnicalName
 )
 {
+    /// <summary>
+    ///     Changes the catalog policy. The technical name, resources, architecture and extended resources are fixed at
+    ///     creation, so a workload's profile always means the same machine. Target mappings can be added or removed,
+    ///     but an existing one cannot change; see <see cref="ChangedTargetMappings" />.
+    /// </summary>
     public ComputeProfile Reconfigure(
         string displayName,
         string description,
-        ComputeProfileResourceRequirements resources,
-        ComputeArchitecture architecture,
-        IEnumerable<ComputeProfileExtendedResource> extendedResources,
         IEnumerable<ResourceTypeId> allowedResourceTypes,
         ComputeProfileTenantAccess tenantAccess,
         IEnumerable<ComputeProfileTargetMapping> targetMappings,
@@ -46,45 +48,66 @@ public sealed record ComputeProfile(
         var values = ComputeProfileFactory.Normalize(
             displayName,
             description,
-            resources,
-            architecture,
-            extendedResources,
+            Resources,
+            Architecture,
+            ExtendedResources,
             allowedResourceTypes,
             tenantAccess,
             targetMappings,
             isEnabled,
             isDefault);
-        if (HasSameConfiguration(values))
+        if (ChangedTargetMappings(values.TargetMappings).Count > 0)
+            throw new ArgumentException("An existing target mapping cannot change.", nameof(targetMappings));
+        if (HasSamePolicy(values))
             return this;
 
         var normalizedUpdatedAtUtc = ComputeProfileValueGuard.Utc(updatedAtUtc, nameof(updatedAtUtc));
         if (normalizedUpdatedAtUtc < UpdatedAtUtc)
             throw new ArgumentException("The update time cannot move backwards.", nameof(updatedAtUtc));
 
-        return new ComputeProfile(
-            Id,
-            values.DisplayName,
-            values.Description,
-            values.Resources,
-            values.Architecture,
-            values.ExtendedResources,
-            values.AllowedResourceTypes,
-            values.TenantAccess,
-            values.TargetMappings,
-            values.IsEnabled,
-            values.IsDefault,
-            checked(Revision + 1),
-            ResolutionFence,
-            CreatedAtUtc,
-            normalizedUpdatedAtUtc,
-            TechnicalName);
+        return this with
+        {
+            DisplayName = values.DisplayName,
+            Description = values.Description,
+            AllowedResourceTypes = values.AllowedResourceTypes,
+            TenantAccess = values.TenantAccess,
+            TargetMappings = values.TargetMappings,
+            IsEnabled = values.IsEnabled,
+            IsDefault = values.IsDefault,
+            Revision = checked(Revision + 1),
+            UpdatedAtUtc = normalizedUpdatedAtUtc,
+        };
     }
 
-    private bool HasSameConfiguration(ComputeProfileValues values) =>
+    /// <summary>The deployment targets that this profile already maps differently than <paramref name="mappings" />.</summary>
+    public ImmutableList<string> ChangedTargetMappings(IEnumerable<ComputeProfileTargetMapping> mappings)
+    {
+        ArgumentNullException.ThrowIfNull(mappings);
+        var existing = TargetMappings.ToDictionary(
+            mapping => mapping.DeploymentTargetId,
+            mapping => mapping.ConfigurationKey,
+            StringComparer.Ordinal);
+        return mappings.Where(mapping => existing.TryGetValue(mapping.DeploymentTargetId, out var key) &&
+                !string.Equals(key, mapping.ConfigurationKey, StringComparison.Ordinal))
+            .Select(mapping => mapping.DeploymentTargetId)
+            .Order(StringComparer.Ordinal)
+            .ToImmutableList();
+    }
+
+    /// <summary>Whether <paramref name="replacement" /> keeps every value that is fixed at creation.</summary>
+    public bool HasSameFixedValues(ComputeProfile replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        return string.Equals(Id, replacement.Id, StringComparison.Ordinal) &&
+            string.Equals(TechnicalName, replacement.TechnicalName, StringComparison.Ordinal) &&
+            Equals(Resources, replacement.Resources) && Architecture == replacement.Architecture &&
+            ExtendedResources.SequenceEqual(replacement.ExtendedResources) &&
+            ChangedTargetMappings(replacement.TargetMappings).Count == 0;
+    }
+
+    private bool HasSamePolicy(ComputeProfileValues values) =>
         string.Equals(DisplayName, values.DisplayName, StringComparison.Ordinal) &&
         string.Equals(Description, values.Description, StringComparison.Ordinal) &&
-        Equals(Resources, values.Resources) && Architecture == values.Architecture &&
-        ExtendedResources.SequenceEqual(values.ExtendedResources) &&
         AllowedResourceTypes.SetEquals(values.AllowedResourceTypes) &&
         HasSameTenantAccess(TenantAccess, values.TenantAccess) &&
         TargetMappings.Select(mapping => mapping.ConfigurationKey)
@@ -309,12 +332,13 @@ public sealed record ComputeProfileNodeAffinityTerm(
     ImmutableList<ComputeProfileNodeAffinityExpression> Expressions
 )
 {
+    // The brackets keep one term with two expressions (both must match) apart from two terms (either may match).
     [BsonIgnore]
     internal string SortKey =>
-        string.Join(
+        $"[{string.Join(
             '|',
             Expressions.Select(expression =>
-                $"{expression.Key}:{expression.Operator}:{string.Join(',', expression.Values)}"));
+                $"{expression.Key}:{expression.Operator}:{string.Join(',', expression.Values)}"))}]";
 
     public static ComputeProfileNodeAffinityTerm Create(IEnumerable<ComputeProfileNodeAffinityExpression> expressions)
     {
@@ -550,9 +574,10 @@ internal static class ComputeProfileValueGuard
         ? value
         : throw new ArgumentOutOfRangeException(parameterName, "The value must be positive.");
 
+    // Mongo returns IDs in lower case, so the same ID in upper case must not count as another one.
     public static string ObjectId(string? value, string parameterName) =>
-        !string.IsNullOrWhiteSpace(value) && MongoDB.Bson.ObjectId.TryParse(value.Trim(), out _)
-            ? value.Trim()
+        !string.IsNullOrWhiteSpace(value) && MongoDB.Bson.ObjectId.TryParse(value.Trim(), out var id)
+            ? id.ToString()
             : throw new ArgumentException("The value must be a MongoDB ObjectId.", parameterName);
 
     public static DateTime Utc(DateTime value, string parameterName) => value.Kind == DateTimeKind.Utc

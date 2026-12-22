@@ -267,7 +267,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
         var created = createResult.AssertSuccess();
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
-        await ReconfigureDefaultComputeProfileAsync(requestsCpuMillis: 500, requestsMemoryMi: 512);
+        await RenameDefaultComputeProfileAsync("Renamed compute");
 
         var updateResult = await Mediator.Send(
             new UpdateRedisServiceRequest(
@@ -291,7 +291,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
         var created = createResult.AssertSuccess();
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
-        var updatedProfile = await ReconfigureDefaultComputeProfileAsync(requestsCpuMillis: 500, requestsMemoryMi: 512);
+        var updatedProfile = await RenameDefaultComputeProfileAsync("Renamed compute");
 
         var updateResult = await Mediator.Send(
             new UpdateRedisServiceRequest(
@@ -308,8 +308,7 @@ public sealed class RedisIntegrationTests(
             originalDeployment.ResolvedPlacement.Compute.ComputeProfileId,
             updatedDeployment.ResolvedPlacement.Compute.ComputeProfileId);
         Assert.Equal(updatedProfile.Revision, updatedDeployment.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(500, updatedDeployment.ResolvedPlacement.Compute.Requests.CpuMillis);
-        Assert.Equal(512, updatedDeployment.ResolvedPlacement.Compute.Requests.MemoryMi);
+        Assert.Equal("Renamed compute", updatedDeployment.ResolvedPlacement.Compute.DisplayName);
     }
 
     [Fact]
@@ -334,9 +333,6 @@ public sealed class RedisIntegrationTests(
         var disabled = profile.Reconfigure(
             profile.DisplayName,
             profile.Description,
-            profile.Resources,
-            profile.Architecture,
-            profile.ExtendedResources,
             profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
             profile.TenantAccess,
             profile.TargetMappings,
@@ -644,20 +640,13 @@ public sealed class RedisIntegrationTests(
             candidate.ResourceType == RedisResourceDeployment.ResourceType.Value && candidate.ResourceId == redisId)
         .SingleAsync();
 
-    private async Task<ComputeProfile> ReconfigureDefaultComputeProfileAsync(
-        long requestsCpuMillis,
-        long requestsMemoryMi)
+    private async Task<ComputeProfile> RenameDefaultComputeProfileAsync(string displayName)
     {
         var profiles = DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles");
         var current = await profiles.Find(profile => profile.IsDefault).SingleAsync();
         var replacement = current.Reconfigure(
-            current.DisplayName,
+            displayName,
             current.Description,
-            ComputeProfileResourceRequirements.Create(
-                ComputeProfileResourceQuantity.Create(requestsCpuMillis, requestsMemoryMi),
-                current.Resources.Limits),
-            current.Architecture,
-            current.ExtendedResources,
             current.AllowedResourceTypes.Select(ResourceTypeId.Create),
             current.TenantAccess,
             current.TargetMappings,

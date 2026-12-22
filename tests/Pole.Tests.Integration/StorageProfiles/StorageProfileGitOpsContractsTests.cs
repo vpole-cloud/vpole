@@ -85,13 +85,12 @@ public sealed class StorageProfileGitOpsContractsTests(
     }
 
     [Fact]
-    public async Task HistoricalResolutionKeepsClassButUsesCurrentSizeAndTenantPolicy()
+    public async Task HistoricalResolutionUsesCurrentSizeAndTenantPolicy()
     {
         var profile = await CreateAsync();
         var replacement = profile with
         {
             Revision = 2,
-            TargetMappings = [StorageProfileTargetMapping.Create(TestData.DefaultDeploymentTargetId, "fast")],
             SizeLimits = StorageProfileSizeLimits.Create(1, 20),
             UpdatedAtUtc = profile.UpdatedAtUtc.AddSeconds(1),
         };
@@ -162,7 +161,7 @@ public sealed class StorageProfileGitOpsContractsTests(
         var replacement = profile with
         {
             Revision = 2,
-            TargetMappings = [StorageProfileTargetMapping.Create(TestData.DefaultDeploymentTargetId, "fast")],
+            Description = "New policy revision",
         };
         await Services.GetRequiredService<PersistUpdatedStorageProfile>()(profile, replacement, TestAuditActors.User);
         var fence = Services.GetRequiredService<FenceStorageProfileResolution>();

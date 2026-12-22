@@ -408,7 +408,7 @@ export const storageProfile = {
   technicalName: 'standard',
   displayName: 'Standard SSD',
   description: 'Replicated network storage for databases and caches.',
-  mediaType: 'Ssd',
+  mediaType: 'SSD',
   performanceTier: 'Standard',
   isEnabled: true,
   isDefault: true,

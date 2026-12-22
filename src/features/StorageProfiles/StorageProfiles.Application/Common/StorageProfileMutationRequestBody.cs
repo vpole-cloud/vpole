@@ -8,11 +8,10 @@ using Pole.Workloads;
 
 namespace Pole.Features.StorageProfiles.Application.Common;
 
+/// <summary>The policy that can change after creation. The fixed values belong to the create request only.</summary>
 public abstract record StorageProfileMutationRequestBody(
     string DisplayName,
     string Description,
-    string MediaType,
-    string PerformanceTier,
     bool IsEnabled,
     bool IsDefault,
     IReadOnlyCollection<StorageProfileTargetMappingRequestBody> TargetMappings,
@@ -33,12 +32,6 @@ public abstract class StorageProfileMutationRequestBodyValidator<TBody> : Abstra
     {
         RuleFor(body => body.DisplayName).NotEmpty().MaximumLength(80);
         RuleFor(body => body.Description).MaximumLength(500);
-        RuleFor(body => body.MediaType)
-            .Must(BeDefinedEnumValue<StorageMediaType>)
-            .WithMessage("Media type is invalid.");
-        RuleFor(body => body.PerformanceTier)
-            .Must(BeDefinedEnumValue<StoragePerformanceTier>)
-            .WithMessage("Performance tier is invalid.");
         RuleFor(body => body.IsDefault)
             .Equal(false)
             .When(body => !body.IsEnabled)
@@ -67,11 +60,8 @@ public abstract class StorageProfileMutationRequestBodyValidator<TBody> : Abstra
     private static bool HaveUniqueDeploymentTargets(
         IReadOnlyCollection<StorageProfileTargetMappingRequestBody>? mappings) => mappings is null ||
         (mappings.All(mapping => mapping is not null) && mappings.Select(mapping => mapping!.DeploymentTargetId?.Trim())
-            .Distinct(StringComparer.Ordinal)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count() == mappings.Count);
-
-    private static bool BeDefinedEnumValue<TEnum>(string? value)
-        where TEnum : struct, Enum => Enum.GetNames<TEnum>().Contains(value?.Trim(), StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class StorageProfileTargetMappingRequestBodyValidator

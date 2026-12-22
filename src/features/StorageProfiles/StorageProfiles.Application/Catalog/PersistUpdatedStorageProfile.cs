@@ -6,6 +6,7 @@ using Pole.Database;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Defaults;
@@ -15,9 +16,15 @@ using Pole.Features.StorageProfiles.Events;
 
 namespace Pole.Features.StorageProfiles.Application.Catalog;
 
-public union PersistUpdatedStorageProfileOutcome(StorageProfile, StorageProfileRevisionConflict);
+public union PersistUpdatedStorageProfileOutcome(
+    StorageProfile,
+    StorageProfileRevisionConflict,
+    StorageProfileTargetsReferenced);
 
-/// <summary>Replaces a profile and records the change, and any demoted default, for the actor.</summary>
+/// <summary>
+///     Replaces a profile and records the change, and any demoted default, for the actor. A target mapping is removed
+///     only when no placement uses the profile on that target.
+/// </summary>
 public delegate Task<PersistUpdatedStorageProfileOutcome> PersistUpdatedStorageProfile(
     StorageProfile current,
     StorageProfile replacement,
@@ -26,6 +33,7 @@ public delegate Task<PersistUpdatedStorageProfileOutcome> PersistUpdatedStorageP
 
 internal sealed class MongoPersistUpdatedStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
+    EnsureStorageProfileTargetsUnreferenced ensureTargetsUnreferenced,
     RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
     StorageProfileHistory history,
@@ -38,8 +46,11 @@ internal sealed class MongoPersistUpdatedStorageProfile(
         AuditActor actor,
         CancellationToken cancellationToken = default)
     {
-        EnsureSameIdentity(current, replacement);
+        EnsureSameFixedValues(current, replacement);
         ArgumentNullException.ThrowIfNull(actor);
+        var removedTargetIds = current.TargetMappings.Select(mapping => mapping.DeploymentTargetId)
+            .Except(replacement.TargetMappings.Select(mapping => mapping.DeploymentTargetId), StringComparer.Ordinal)
+            .ToArray();
         return runMongoTransaction(
             async (transaction, ct) =>
             {
@@ -56,6 +67,12 @@ internal sealed class MongoPersistUpdatedStorageProfile(
 
                 if (replacement.Revision != checked(current.Revision + 1))
                     throw new ArgumentException("A changed profile must advance its revision exactly once.");
+
+                if (removedTargetIds.Length > 0 && await ensureTargetsUnreferenced(
+                        new EnsureStorageProfileTargetsUnreferencedRequest(current.Id, removedTargetIds),
+                        transaction.Session,
+                        ct) is StorageProfileTargetsReferenced referenced)
+                    return transaction.Abort(referenced);
 
                 var demotedProfiles = new List<(StorageProfile Before, StorageProfile After)>();
                 if (replacement.IsDefault)
@@ -106,13 +123,13 @@ internal sealed class MongoPersistUpdatedStorageProfile(
             cancellationToken);
     }
 
-    private static void EnsureSameIdentity(StorageProfile current, StorageProfile replacement)
+    private static void EnsureSameFixedValues(StorageProfile current, StorageProfile replacement)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(replacement);
-        if (current.Id != replacement.Id || current.TechnicalName != replacement.TechnicalName)
+        if (!current.HasSameFixedValues(replacement))
             throw new ArgumentException(
-                "A storage-profile replacement must preserve the profile identity.",
+                "A storage-profile replacement must preserve the values fixed at creation.",
                 nameof(replacement));
     }
 }

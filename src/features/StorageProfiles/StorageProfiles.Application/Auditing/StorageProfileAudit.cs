@@ -12,7 +12,8 @@ namespace Pole.Features.StorageProfiles.Application.Auditing;
 /// <summary>
 ///     Platform audit actions of the storage-profile catalog. A profile is named by its display name. Its
 ///     description, target mappings, allowed resource types and tenant access are recorded by field name only;
-///     the other settings with their values. Demoting a previous default is an <see cref="Updated" /> record of
+///     the other settings with their values. The media type and performance tier are fixed at creation, so only
+///     <see cref="Created" /> records them. Demoting a previous default is an <see cref="Updated" /> record of
 ///     that profile in the same transaction. An unchanged update records nothing.
 /// </summary>
 internal static class StorageProfileAudit
@@ -21,15 +22,17 @@ internal static class StorageProfileAudit
     public const string Created = Namespace + ".created";
     public const string Updated = Namespace + ".updated";
 
-    private static readonly string[] ValueFields =
-    [
-        "displayName", "isEnabled", "isDefault", "mediaType", "performanceTier", "sizeLimits.minSizeGb",
-        "sizeLimits.maxSizeGb",
-    ];
+    private static readonly string[] PolicyValueFields =
+        ["displayName", "isEnabled", "isDefault", "sizeLimits.minSizeGb", "sizeLimits.maxSizeGb"];
+
+    private static readonly string[] FixedValueFields = ["mediaType", "performanceTier"];
 
     public static PlatformAuditActions Actions { get; } = new(
         Namespace,
-        [new PlatformAuditAction(Created, ValueFields), new PlatformAuditAction(Updated, ValueFields)]);
+        [
+            new PlatformAuditAction(Created, [.. PolicyValueFields, .. FixedValueFields]),
+            new PlatformAuditAction(Updated, PolicyValueFields),
+        ]);
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 

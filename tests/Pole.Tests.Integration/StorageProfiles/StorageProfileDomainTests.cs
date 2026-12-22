@@ -53,18 +53,13 @@ public sealed class StorageProfileDomainTests
     }
 
     [Fact]
-    public void Reconfigure_NoOpPreservesRevision_AndMappingChangeAdvancesIt()
+    public void Reconfigure_NoOpPreservesRevision_AndPreservesEveryFixedValue()
     {
-        var profile = CreateProfile(
-        [
-            StorageProfileTargetMapping.Create(FirstTargetId, "first-standard"),
-        ]);
+        var profile = CreateProfile([StorageProfileTargetMapping.Create(FirstTargetId, "first-standard")]);
 
         var unchanged = profile.Reconfigure(
             profile.DisplayName,
             profile.Description,
-            profile.MediaType,
-            profile.PerformanceTier,
             profile.IsEnabled,
             profile.IsDefault,
             profile.TargetMappings.Reverse(),
@@ -72,26 +67,90 @@ public sealed class StorageProfileDomainTests
             profile.TenantAccess,
             profile.SizeLimits,
             CreatedAtUtc.AddMinutes(1));
-        Assert.Equal(profile.Revision, unchanged.Revision);
-        Assert.Equal(profile.UpdatedAtUtc, unchanged.UpdatedAtUtc);
+        Assert.Same(profile, unchanged);
 
         var updated = profile.Reconfigure(
+            "Renamed",
+            "Changed description",
+            isEnabled: true,
+            isDefault: true,
+            [
+                StorageProfileTargetMapping.Create(FirstTargetId, "first-standard"),
+                StorageProfileTargetMapping.Create(SecondTargetId, "second-fast"),
+            ],
+            [ResourceTypeId.Create("pole/redis")],
+            StorageProfileTenantAccess.Create(StorageProfileTenantAccessMode.SelectedTenants, [SecondTargetId]),
+            StorageProfileSizeLimits.Create(5, 50),
+            CreatedAtUtc.AddMinutes(1));
+        Assert.Equal(profile.Revision + 1, updated.Revision);
+        Assert.Equal("Renamed", updated.DisplayName);
+        Assert.Equal(StorageProfileSizeLimits.Create(5, 50), updated.SizeLimits);
+        Assert.Equal(profile.Id, updated.Id);
+        Assert.Equal(profile.TechnicalName, updated.TechnicalName);
+        Assert.Equal(profile.MediaType, updated.MediaType);
+        Assert.Equal(profile.PerformanceTier, updated.PerformanceTier);
+        Assert.Equal(profile.CreatedAtUtc, updated.CreatedAtUtc);
+        Assert.Contains(profile.TargetMappings[0], updated.TargetMappings);
+        Assert.True(profile.HasSameFixedValues(updated));
+    }
+
+    [Fact]
+    public void Reconfigure_AddsAndRemovesMappings_ButRejectsAChangedOne()
+    {
+        var kept = StorageProfileTargetMapping.Create(FirstTargetId, "first-standard");
+        var added = StorageProfileTargetMapping.Create(SecondTargetId, "second-fast");
+        var changed = StorageProfileTargetMapping.Create(FirstTargetId, "first-fast");
+        var profile = CreateProfile([kept]);
+
+        Assert.Equal([kept, added], Remap(profile, added, kept));
+        Assert.Equal([added], Remap(profile, added));
+        Assert.Equal([FirstTargetId], profile.ChangedTargetMappings([changed, added]));
+        Assert.Throws<ArgumentException>(() => Remap(profile, changed));
+    }
+
+    [Fact]
+    public void TargetMappings_TreatTheSameIdInUpperCaseAsTheSameTarget()
+    {
+        const string target = "507f1f77bcf86cd7994390ab";
+        var mapping = StorageProfileTargetMapping.Create(target, "standard");
+        var profile = CreateProfile([mapping]);
+        var upper = target.ToUpperInvariant();
+
+        Assert.Equal([mapping], Remap(profile, StorageProfileTargetMapping.Create(upper, "standard")));
+        Assert.Equal([target], profile.ChangedTargetMappings([StorageProfileTargetMapping.Create(upper, "fast")]));
+        Assert.Throws<ArgumentException>(() =>
+            Remap(profile, mapping, StorageProfileTargetMapping.Create(upper, "standard")));
+    }
+
+    [Fact]
+    public void HasSameFixedValues_DetectsEveryChangedFixedValue()
+    {
+        var profile = CreateProfile([StorageProfileTargetMapping.Create(FirstTargetId, "first-standard")]);
+        StorageProfile[] changed =
+        [
+            profile with { Id = ObjectId.GenerateNewId().ToString() },
+            profile with { TechnicalName = "renamed" },
+            profile with { MediaType = StorageMediaType.HDD },
+            profile with { PerformanceTier = StoragePerformanceTier.Standard },
+            profile with { TargetMappings = [StorageProfileTargetMapping.Create(FirstTargetId, "first-fast")] },
+        ];
+
+        Assert.All(changed, replacement => Assert.False(profile.HasSameFixedValues(replacement)));
+    }
+
+    private static IReadOnlyList<StorageProfileTargetMapping> Remap(
+        StorageProfile profile,
+        params StorageProfileTargetMapping[] mappings) => profile.Reconfigure(
             profile.DisplayName,
             profile.Description,
-            profile.MediaType,
-            profile.PerformanceTier,
             profile.IsEnabled,
             profile.IsDefault,
-            [
-                StorageProfileTargetMapping.Create(FirstTargetId, "first-fast"),
-            ],
+            mappings,
             profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
             profile.TenantAccess,
             profile.SizeLimits,
-            CreatedAtUtc.AddMinutes(1));
-        Assert.Equal(profile.Revision + 1, updated.Revision);
-        Assert.Equal("first-fast", Assert.Single(updated.TargetMappings).StorageClassName);
-    }
+            CreatedAtUtc.AddMinutes(1))
+        .TargetMappings;
 
     private static StorageProfile CreateProfile(IEnumerable<StorageProfileTargetMapping> targetMappings) =>
         StorageProfileFactory.Create(

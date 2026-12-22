@@ -176,6 +176,33 @@ internal static class ResourceDeploymentFilters
             computeProfileId);
     }
 
+    public static FilterDefinition<ResourceDeployment> ReferencesComputeProfileOnTargets(
+        string computeProfileId,
+        IReadOnlyCollection<string> deploymentTargetIds) => Builders<ResourceDeployment>.Filter.And(
+        ReferencesComputeProfile(computeProfileId),
+        OnDeploymentTargets(deploymentTargetIds));
+
+    public static FilterDefinition<ResourceDeployment> ReferencesStorageProfileOnTargets(
+        string storageProfileId,
+        IReadOnlyCollection<string> deploymentTargetIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storageProfileId);
+        return Builders<ResourceDeployment>.Filter.And(
+            Builders<ResourceDeployment>.Filter.Eq(
+                deployment => deployment.ResolvedPlacement.Storage!.StorageProfileId,
+                storageProfileId),
+            OnDeploymentTargets(deploymentTargetIds));
+    }
+
+    private static FilterDefinition<ResourceDeployment> OnDeploymentTargets(
+        IReadOnlyCollection<string> deploymentTargetIds)
+    {
+        ArgumentNullException.ThrowIfNull(deploymentTargetIds);
+        return Builders<ResourceDeployment>.Filter.In(
+            deployment => deployment.ResolvedPlacement.DeploymentTargetId,
+            deploymentTargetIds);
+    }
+
     public static FilterDefinition<ResourceDeployment> UnfinishedForResourceGroup(
         string tenantId,
         string resourceGroupId)

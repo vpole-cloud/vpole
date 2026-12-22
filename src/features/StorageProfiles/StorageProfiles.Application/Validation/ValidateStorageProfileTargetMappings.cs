@@ -14,8 +14,14 @@ public union ValidateStorageProfileTargetMappingsOutcome(
     StorageProfileTargetMappingsInvalid,
     KubernetesStorageDiscoveryUnavailable);
 
+/// <summary>
+///     Checks the mappings of <paramref name="profile" /> against their clusters. A mapping that
+///     <paramref name="current" /> already has is fixed and is not checked again, so an unavailable target does not
+///     block other changes to the profile.
+/// </summary>
 public delegate Task<ValidateStorageProfileTargetMappingsOutcome> ValidateStorageProfileTargetMappings(
     StorageProfile profile,
+    StorageProfile? current,
     CancellationToken cancellationToken = default);
 
 internal sealed class KubernetesStorageProfileTargetMappingValidator(
@@ -26,13 +32,18 @@ internal sealed class KubernetesStorageProfileTargetMappingValidator(
 
     public async Task<ValidateStorageProfileTargetMappingsOutcome> InvokeAsync(
         StorageProfile profile,
+        StorageProfile? current,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var existingTargetIds = (current?.TargetMappings ?? []).Select(mapping => mapping.DeploymentTargetId)
+            .ToHashSet(StringComparer.Ordinal);
 
         using var concurrencyGate = new SemaphoreSlim(MaximumConcurrentTargetQueries);
         var checks = profile.TargetMappings
-            .Select((mapping, index) => CheckAsync(index, mapping, concurrencyGate, cancellationToken))
+            .Select((mapping, index) => (Mapping: mapping, Index: index))
+            .Where(item => !existingTargetIds.Contains(item.Mapping.DeploymentTargetId))
+            .Select(item => CheckAsync(item.Index, item.Mapping, concurrencyGate, cancellationToken))
             .ToArray();
         var outcomes = await Task.WhenAll(checks);
 
@@ -45,7 +56,8 @@ internal sealed class KubernetesStorageProfileTargetMappingValidator(
         var errors = outcomes.Where(outcome => !outcome.IsKnown)
             .OrderBy(outcome => outcome.Index)
             .ToDictionary(
-                outcome => $"Body.TargetMappings[{outcome.Index}].StorageClassName",
+                outcome => $"{StorageProfileTargetMappingsInvalid.Field}[{outcome.Index}]." +
+                    nameof(StorageProfileTargetMappingRequestBody.StorageClassName),
                 outcome => new[]
                 {
                     $"Storage class '{outcome.StorageClassName}' was not found in " +

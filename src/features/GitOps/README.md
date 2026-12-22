@@ -62,8 +62,10 @@ DeploymentTarget, ComputeProfile and StorageProfile creation require an immutabl
 separate from mutable `displayName`. Names are lowercase DNS labels beginning with a letter,
 up to 63 characters, globally unique within their platform catalog. Use the existing admin create
 endpoints: `/api/v1/platform/deployment-targets/`, `/api/v1/platform/compute-profiles/` and
-`/api/v1/platform/storage/profiles`. Updates cannot rename an entry; concurrent duplicates return
-an explicit conflict. No naming backfill or compatibility assignment exists.
+`/api/v1/platform/storage/profiles`. Updates cannot rename an entry or change a profile's other fixed
+values: CPU, memory, architecture, extended resources, media type, performance tier and existing
+target mappings. Concurrent duplicates return an explicit conflict. No naming backfill or
+compatibility assignment exists.
 
 Every workload selects one target by technical name and a ComputeProfile by name and explicit
 revision. Redis/PostgreSQL also select StorageProfile name/revision and `storage.sizeGb`.

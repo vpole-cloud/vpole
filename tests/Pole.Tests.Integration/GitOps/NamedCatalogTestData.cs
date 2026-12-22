@@ -51,7 +51,7 @@ internal static class NamedCatalogTestData
             provider.GetRequiredService<MongoListEligibleDeploymentTargetsForNewWorkload>().InvokeAsync);
 
         services.RemoveAll<ValidateComputeProfileTargetMappings>();
-        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _) =>
+        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _, _) =>
             Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid()));
         services.RemoveAll<IKubernetesClientProvider>();
         services.AddSingleton<IKubernetesClientProvider, NoExternalClients>();

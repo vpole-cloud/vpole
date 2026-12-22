@@ -4,7 +4,8 @@
 import { ApiError, buildHeaders, fetchJson, sendJson } from '../../api/transport'
 import type {
   StorageProfile,
-  StorageProfileInput,
+  CreateStorageProfileInput,
+  UpdateStorageProfileInput,
   PlatformDeploymentTarget,
   KubernetesStorageClass,
   KubernetesPersistentVolume,
@@ -81,7 +82,7 @@ export async function fetchKubernetesPersistentVolumeClaims(
 
 export async function createStorageProfile(
   apiBaseUrl: string,
-  input: StorageProfileInput,
+  input: CreateStorageProfileInput,
   token?: string,
   signal?: AbortSignal,
 ) {
@@ -96,7 +97,7 @@ export async function createStorageProfile(
 export async function updateStorageProfile(
   apiBaseUrl: string,
   id: string,
-  input: StorageProfileInput,
+  input: UpdateStorageProfileInput,
   token?: string,
   signal?: AbortSignal,
 ) {
@@ -106,7 +107,7 @@ export async function updateStorageProfile(
       method: 'PUT',
       headers: buildHeaders(token),
       signal,
-      body: JSON.stringify({ ...input, technicalName: undefined }),
+      body: JSON.stringify(input),
     },
   )
 }

@@ -161,9 +161,6 @@ public sealed class ComputeProfileDomainTests
         var unchanged = profile.Reconfigure(
             profile.DisplayName,
             profile.Description,
-            profile.Resources,
-            profile.Architecture,
-            profile.ExtendedResources.Reverse(),
             profile.AllowedResourceTypes.Select(ResourceTypeId.Create).Reverse(),
             profile.TenantAccess,
             profile.TargetMappings.Reverse(),
@@ -175,9 +172,6 @@ public sealed class ComputeProfileDomainTests
         var updated = profile.Reconfigure(
             profile.DisplayName,
             "Changed description",
-            profile.Resources,
-            profile.Architecture,
-            profile.ExtendedResources,
             profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
             profile.TenantAccess,
             profile.TargetMappings,
@@ -187,6 +181,122 @@ public sealed class ComputeProfileDomainTests
         Assert.Equal(2, updated.Revision);
         Assert.Equal("Changed description", updated.Description);
     }
+
+    [Fact]
+    public void Reconfigure_PreservesEveryFixedValue()
+    {
+        var profile = CreateProfile([Mapping(FirstTargetId)], AllTenantsComputeProfileAccess.Create());
+
+        var updated = profile.Reconfigure(
+            "Renamed",
+            "Changed description",
+            [ResourceTypeId.Create("pole/redis")],
+            SelectedTenantsComputeProfileAccess.Create([TenantId]),
+            [Mapping(FirstTargetId), Mapping(SecondTargetId)],
+            isEnabled: true,
+            isDefault: true,
+            CreatedAtUtc.AddMinutes(1));
+
+        Assert.Equal(profile.Id, updated.Id);
+        Assert.Equal(profile.TechnicalName, updated.TechnicalName);
+        Assert.Equal(profile.Resources, updated.Resources);
+        Assert.Equal(profile.Architecture, updated.Architecture);
+        Assert.Equal(profile.ExtendedResources, updated.ExtendedResources);
+        Assert.Equal(profile.CreatedAtUtc, updated.CreatedAtUtc);
+        Assert.Equal(
+            profile.TargetMappings[0].ConfigurationKey,
+            updated.TargetMappings.Single(mapping => mapping.DeploymentTargetId == FirstTargetId).ConfigurationKey);
+        Assert.True(profile.HasSameFixedValues(updated));
+    }
+
+    [Fact]
+    public void Reconfigure_AddsAndRemovesMappings_ButRejectsAChangedOne()
+    {
+        var profile = CreateProfile([Mapping(FirstTargetId)], AllTenantsComputeProfileAccess.Create());
+        var changed = ComputeProfileTargetMapping.Create(FirstTargetId, runtimeClassName: "runc");
+
+        Assert.Equal([SecondTargetId], Remap(profile, Mapping(SecondTargetId)));
+        Assert.Equal([FirstTargetId, SecondTargetId], Remap(profile, Mapping(FirstTargetId), Mapping(SecondTargetId)));
+        Assert.Equal([FirstTargetId], profile.ChangedTargetMappings([changed, Mapping(SecondTargetId)]));
+        Assert.Throws<ArgumentException>(() => Remap(profile, changed));
+    }
+
+    [Fact]
+    public void ChangedTargetMappings_TellsOneAffinityTermFromTwo()
+    {
+        var zone = ComputeProfileNodeAffinityExpression.Create("zone", ComputeNodeAffinityOperator.In, ["a"]);
+        var disk = ComputeProfileNodeAffinityExpression.Create("disk", ComputeNodeAffinityOperator.In, ["ssd"]);
+        var both = ComputeProfileNodeAffinityTerm.Create([zone, disk]);
+        ComputeProfileNodeAffinityTerm[] either =
+            [ComputeProfileNodeAffinityTerm.Create([zone]), ComputeProfileNodeAffinityTerm.Create([disk])];
+
+        AssertChanged(
+            ComputeProfileTargetMapping.Create(FirstTargetId, requiredNodeAffinity: [both]),
+            ComputeProfileTargetMapping.Create(FirstTargetId, requiredNodeAffinity: either));
+        AssertChanged(
+            ComputeProfileTargetMapping.Create(
+                FirstTargetId,
+                preferredNodeAffinity: [ComputeProfilePreferredNodeAffinityTerm.Create(10, both)]),
+            ComputeProfileTargetMapping.Create(
+                FirstTargetId,
+                preferredNodeAffinity: either.Select(term => ComputeProfilePreferredNodeAffinityTerm.Create(10, term))));
+
+        static void AssertChanged(ComputeProfileTargetMapping current, ComputeProfileTargetMapping replacement)
+        {
+            var profile = CreateProfile([current], AllTenantsComputeProfileAccess.Create());
+            Assert.Equal([FirstTargetId], profile.ChangedTargetMappings([replacement]));
+            Assert.Throws<ArgumentException>(() => Remap(profile, replacement));
+        }
+    }
+
+    [Fact]
+    public void TargetMappings_TreatTheSameIdInUpperCaseAsTheSameTarget()
+    {
+        const string target = "507f1f77bcf86cd7994390ab";
+        var profile = CreateProfile([Mapping(target)], AllTenantsComputeProfileAccess.Create());
+        var upper = target.ToUpperInvariant();
+
+        Assert.Equal([target], Remap(profile, Mapping(upper)));
+        Assert.Equal(
+            [target],
+            profile.ChangedTargetMappings([ComputeProfileTargetMapping.Create(upper, runtimeClassName: "runc")]));
+        Assert.Throws<ArgumentException>(() => Remap(profile, Mapping(target), Mapping(upper)));
+    }
+
+    [Fact]
+    public void HasSameFixedValues_DetectsEveryChangedFixedValue()
+    {
+        var profile = CreateProfile([Mapping(FirstTargetId)], AllTenantsComputeProfileAccess.Create());
+        ComputeProfile[] changed =
+        [
+            profile with { Id = ObjectId.GenerateNewId().ToString() },
+            profile with { TechnicalName = "renamed" },
+            profile with
+            {
+                Resources = ComputeProfileResourceRequirements.Create(
+                    ComputeProfileResourceQuantity.Create(500, 256),
+                    ComputeProfileResourceQuantity.Create(1000, 1024)),
+            },
+            profile with { Architecture = ComputeArchitecture.Arm64 },
+            profile with { ExtendedResources = [ComputeProfileExtendedResource.Create("nvidia.com/gpu", 2)] },
+            profile with { TargetMappings = [ComputeProfileTargetMapping.Create(FirstTargetId)] },
+        ];
+
+        Assert.All(changed, replacement => Assert.False(profile.HasSameFixedValues(replacement)));
+    }
+
+    private static string[] Remap(ComputeProfile profile, params ComputeProfileTargetMapping[] mappings) => profile
+        .Reconfigure(
+            profile.DisplayName,
+            profile.Description,
+            profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
+            profile.TenantAccess,
+            mappings,
+            profile.IsEnabled,
+            profile.IsDefault,
+            CreatedAtUtc.AddMinutes(1))
+        .TargetMappings.Select(mapping => mapping.DeploymentTargetId)
+        .ToArray();
 
     private static ComputeProfile CreateProfile(
         IEnumerable<ComputeProfileTargetMapping> mappings,

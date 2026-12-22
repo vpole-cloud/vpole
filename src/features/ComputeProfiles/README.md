@@ -15,6 +15,17 @@ A profile contains:
   tolerations, and an optional runtime class;
 - enabled/default state, configuration revision, and a resolution fence.
 
+A name must always mean the same machine shape, so some values are fixed at creation:
+
+| Value                                                                                | After creation                                                                                          |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Technical name, CPU, memory, architecture, extended resources                        | Fixed.                                                                                                  |
+| Node selector, affinity, tolerations and runtime class of an existing target mapping | Fixed.                                                                                                  |
+| Target mappings                                                                      | A new target can be added. A mapping can be removed while no placement uses the profile on that target. |
+| Display name, description, enabled, default, tenant access, allowed resource types   | Editable.                                                                                               |
+
+To use other fixed values, create another profile.
+
 The profile is reusable policy, not mutable workload state. When a workload resolves a profile,
 `ResourceDeployment` stores a complete immutable compute snapshot. Later profile edits therefore
 do not silently change existing workloads.
@@ -30,6 +41,16 @@ GET    /api/v1/platform/compute-profiles/{id}
 PUT    /api/v1/platform/compute-profiles/{id}
 DELETE /api/v1/platform/compute-profiles/{id}
 ```
+
+`PUT` replaces the editable values and takes the complete list of target mappings:
+
+- a body that names a fixed value, or any other unknown top-level field, is rejected with `400`,
+  even when the value is unchanged;
+- a changed existing mapping is rejected with `422` (`compute-profiles.target-mappings.invalid`);
+- removing a mapping that a placement uses is rejected with `409`
+  (`resource-deployments.compute-profile-targets-referenced`), which lists the targets;
+- only added mappings are checked against their clusters, so an unavailable cluster does not block
+  other edits.
 
 Tenant callers list profiles currently available for a resource type and deployment target:
 
@@ -67,7 +88,10 @@ disabled, demoted, or deleted.
 Every target mapping owns a transactional `DeploymentTargetReference` with owner type
 `compute-profile`. Mapping changes register and unregister those references in the same
 transaction as the profile change, preventing target deletion from leaving dangling mappings.
-Deletion is also blocked while any `ResourceDeployment` snapshot references the profile.
+Deletion is also blocked while any `ResourceDeployment` snapshot references the profile, and
+removing one mapping while a snapshot uses the profile on that target. Both checks run in the
+transaction that changes the profile. A placement fences the profile document in its own
+transaction, so a concurrent placement and removal cannot both commit.
 
 Mongo schema and index migrations are self-contained historical contracts. Startup runs target
 bootstrap first, then creates the built-in default profile if the catalog is empty. Existing

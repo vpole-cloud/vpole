@@ -109,7 +109,10 @@ public sealed class ComputeProfileHandlerOutcomeTests
     [Fact]
     public async Task Update_returns_default_demotion_rejection_directly()
     {
-        var current = ComputeProfileTestData.CreateProfile(TargetId, isDefault: true, id: ProfileId);
+        var current = ComputeProfileTestData.CreateProfile(TargetId, isDefault: true, id: ProfileId) with
+        {
+            TargetMappings = [ComputeProfileTargetMapping.Create(TargetId)],
+        };
         LoadComputeProfileById load = (computeProfileId, cancellationToken) =>
             Task.FromResult<ComputeProfile?>(current);
         PersistUpdatedComputeProfile persist = (
@@ -140,6 +143,7 @@ public sealed class ComputeProfileHandlerOutcomeTests
 
     private static Task<ValidateComputeProfileTargetMappingsOutcome> ValidTargetMappings(
         ComputeProfile profile,
+        ComputeProfile? current,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid());
 
@@ -161,11 +165,6 @@ public sealed class ComputeProfileHandlerOutcomeTests
     private static UpdateComputeProfileRequestBody ValidUpdateBody(long revision) => new(
         "General purpose updated",
         "Compute profile",
-        new ComputeResourceRequirementsRequestBody(
-            new ComputeResourceValuesRequestBody(250, 256),
-            new ComputeResourceValuesRequestBody(1000, 1024)),
-        "Any",
-        [],
         ["pole/web-service"],
         new ComputeProfileTenantAccessRequestBody("all-tenants", []),
         [new ComputeProfileTargetMappingRequestBody(TargetId, [], [], [], [], null)],

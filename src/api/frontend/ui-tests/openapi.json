@@ -11397,11 +11397,11 @@
       "CreateComputeProfileRequestBody": {
         "required": [
           "technicalName",
-          "displayName",
-          "description",
           "resources",
           "architecture",
           "extendedResources",
+          "displayName",
+          "description",
           "allowedResourceTypes",
           "tenantAccess",
           "targetMappings",
@@ -11411,12 +11411,6 @@
         "type": "object",
         "properties": {
           "technicalName": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "description": {
             "type": "string"
           },
           "resources": {
@@ -11430,6 +11424,12 @@
             "items": {
               "$ref": "#/components/schemas/ComputeExtendedResourceRequestBody"
             }
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
           },
           "allowedResourceTypes": {
             "type": "array",
@@ -12084,10 +12084,10 @@
       "CreateStorageProfileRequestBody": {
         "required": [
           "technicalName",
-          "displayName",
-          "description",
           "mediaType",
           "performanceTier",
+          "displayName",
+          "description",
           "isEnabled",
           "isDefault",
           "targetMappings",
@@ -12100,16 +12100,16 @@
           "technicalName": {
             "type": "string"
           },
-          "displayName": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
           "mediaType": {
             "type": "string"
           },
           "performanceTier": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "description": {
             "type": "string"
           },
           "isEnabled": {
@@ -19407,9 +19407,6 @@
           "revision",
           "displayName",
           "description",
-          "resources",
-          "architecture",
-          "extendedResources",
           "allowedResourceTypes",
           "tenantAccess",
           "targetMappings",
@@ -19428,18 +19425,6 @@
           },
           "description": {
             "type": "string"
-          },
-          "resources": {
-            "$ref": "#/components/schemas/ComputeResourceRequirementsRequestBody"
-          },
-          "architecture": {
-            "type": "string"
-          },
-          "extendedResources": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ComputeExtendedResourceRequestBody"
-            }
           },
           "allowedResourceTypes": {
             "type": "array",
@@ -19710,8 +19695,6 @@
           "revision",
           "displayName",
           "description",
-          "mediaType",
-          "performanceTier",
           "isEnabled",
           "isDefault",
           "targetMappings",
@@ -19730,12 +19713,6 @@
             "type": "string"
           },
           "description": {
-            "type": "string"
-          },
-          "mediaType": {
-            "type": "string"
-          },
-          "performanceTier": {
             "type": "string"
           },
           "isEnabled": {
@@ -19769,7 +19746,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateTenantInvitationBody": {
         "required": ["role", "resourceGroupRoles", "expectedRevision"],

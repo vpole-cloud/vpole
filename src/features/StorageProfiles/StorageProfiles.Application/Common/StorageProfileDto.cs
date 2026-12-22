@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.StorageProfiles.Application.Endpoints;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Workloads;
 
@@ -87,10 +88,9 @@ public static class StorageProfileDtoExtensions
         profile.Revision);
 
     public static StorageProfile ToDomain(
-        this StorageProfileMutationRequestBody body,
-        string technicalName,
+        this CreateStorageProfileRequestBody body,
         StorageProfileFactory.CreateOptions options) => StorageProfileFactory.Create(
-        technicalName,
+        body.TechnicalName,
         body.DisplayName,
         body.Description,
         Enum.Parse<StorageMediaType>(body.MediaType, ignoreCase: true),
@@ -104,20 +104,22 @@ public static class StorageProfileDtoExtensions
         options);
 
     public static StorageProfile Reconfigure(
-        this StorageProfileMutationRequestBody body,
+        this UpdateStorageProfileRequestBody body,
         StorageProfile profile,
+        IReadOnlyList<StorageProfileTargetMapping> targetMappings,
         DateTime updatedAtUtc) => profile.Reconfigure(
         body.DisplayName,
         body.Description,
-        Enum.Parse<StorageMediaType>(body.MediaType, ignoreCase: true),
-        Enum.Parse<StoragePerformanceTier>(body.PerformanceTier, ignoreCase: true),
         body.IsEnabled,
         body.IsDefault,
-        body.TargetMappings.Select(mapping => mapping.ToDomain()),
+        targetMappings,
         body.AllowedResourceTypes.Select(ResourceTypeId.Create),
         body.TenantAccess.ToDomain(),
         body.SizeLimits?.ToDomain(),
         updatedAtUtc);
+
+    public static IReadOnlyList<StorageProfileTargetMapping> ToTargetMappings(
+        this StorageProfileMutationRequestBody body) => body.TargetMappings.Select(ToDomain).ToArray();
 
     internal static StorageProfileTargetMapping ToDomain(this StorageProfileTargetMappingRequestBody mapping) =>
         StorageProfileTargetMapping.Create(mapping.DeploymentTargetId, mapping.StorageClassName);

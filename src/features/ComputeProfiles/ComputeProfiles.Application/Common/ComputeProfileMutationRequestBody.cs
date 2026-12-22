@@ -3,17 +3,16 @@
 
 using FluentValidation;
 using MongoDB.Bson;
+using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Validation;
 
 namespace Pole.Features.ComputeProfiles.Application.Common;
 
+/// <summary>The policy that can change after creation. The fixed values belong to the create request only.</summary>
 public abstract record ComputeProfileMutationRequestBody(
     string DisplayName,
     string Description,
-    ComputeResourceRequirementsRequestBody Resources,
-    string Architecture,
-    IReadOnlyCollection<ComputeExtendedResourceRequestBody> ExtendedResources,
     IReadOnlyCollection<string> AllowedResourceTypes,
     ComputeProfileTenantAccessRequestBody TenantAccess,
     IReadOnlyCollection<ComputeProfileTargetMappingRequestBody> TargetMappings,
@@ -85,23 +84,10 @@ public abstract class ComputeProfileMutationRequestBodyValidator<TBody> : Abstra
     {
         RuleFor(body => body.DisplayName).NotEmpty().MaximumLength(80);
         RuleFor(body => body.Description).NotNull().MaximumLength(500);
-        RuleFor(body => body.Architecture)
-            .Must(ComputeProfileRequestParsing.IsDefined<ComputeArchitecture>)
-            .WithMessage("Architecture is invalid.");
         RuleFor(body => body.IsDefault)
             .Equal(false)
             .When(body => !body.IsEnabled)
             .WithMessage("The default compute profile must be enabled.");
-
-        RuleFor(body => body.Resources).NotNull().SetValidator(new ComputeResourceRequirementsRequestBodyValidator());
-
-        RuleFor(body => body.ExtendedResources)
-            .NotNull()
-            .Must(ComputeProfileRequestValidation.HaveUniqueExtendedResourceNames)
-            .WithMessage("Extended resource names must be unique.");
-        RuleForEach(body => body.ExtendedResources)
-            .NotNull()
-            .SetValidator(new ComputeExtendedResourceRequestBodyValidator());
 
         RuleFor(body => body.AllowedResourceTypes)
             .NotNull()
@@ -303,7 +289,7 @@ internal static class ComputeProfileRequestValidation
     public static bool HaveUniqueDeploymentTargets(
         IReadOnlyCollection<ComputeProfileTargetMappingRequestBody>? mappings) => mappings is null ||
         (mappings.All(mapping => mapping is not null) && mappings.Select(mapping => mapping.DeploymentTargetId?.Trim())
-            .Distinct(StringComparer.Ordinal)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count() == mappings.Count);
 
     public static bool HaveUniqueSelectorKeys(IReadOnlyCollection<ComputeNodeSelectorRequestBody>? selectors) =>
@@ -372,10 +358,9 @@ internal static class ComputeProfileRequestParsing
 public static class ComputeProfileMutationRequestBodyExtensions
 {
     public static ComputeProfile ToDomain(
-        this ComputeProfileMutationRequestBody body,
-        string technicalName,
+        this CreateComputeProfileRequestBody body,
         ComputeProfileFactory.CreateOptions options) => ComputeProfileFactory.Create(
-        technicalName,
+        body.TechnicalName,
         body.DisplayName,
         body.Description,
         body.Resources.ToDomain(),
@@ -389,20 +374,21 @@ public static class ComputeProfileMutationRequestBodyExtensions
         options);
 
     public static ComputeProfile Reconfigure(
-        this ComputeProfileMutationRequestBody body,
+        this UpdateComputeProfileRequestBody body,
         ComputeProfile profile,
+        IReadOnlyList<ComputeProfileTargetMapping> targetMappings,
         DateTime updatedAtUtc) => profile.Reconfigure(
         body.DisplayName,
         body.Description,
-        body.Resources.ToDomain(),
-        ComputeProfileRequestParsing.Parse<ComputeArchitecture>(body.Architecture),
-        body.ExtendedResources.Select(ToDomain),
         body.AllowedResourceTypes.Select(ResourceTypeId.Create),
         body.TenantAccess.ToDomain(),
-        body.TargetMappings.Select(ToDomain),
+        targetMappings,
         body.IsEnabled,
         body.IsDefault,
         updatedAtUtc);
+
+    public static IReadOnlyList<ComputeProfileTargetMapping> ToTargetMappings(
+        this ComputeProfileMutationRequestBody body) => body.TargetMappings.Select(ToDomain).ToArray();
 
     private static ComputeProfileResourceRequirements ToDomain(this ComputeResourceRequirementsRequestBody resources) =>
         ComputeProfileResourceRequirements.Create(

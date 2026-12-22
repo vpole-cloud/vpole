@@ -152,6 +152,9 @@ public sealed class CatalogTechnicalNameApiTests(
         var id = value.GetProperty("id").GetString();
         body.Remove("technicalName");
         body.Remove("connection");
+        body.Remove("resources");
+        body.Remove("architecture");
+        body.Remove("extendedResources");
         body["revision"] = 1;
         body["displayName"] = "A new display label";
         using var updated = await Client.PutAsJsonAsync(Root(catalog) + id, body);

@@ -425,8 +425,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
                     {
                         displayName = "Runtime logs test disk",
                         description = "Ephemeral diagnostics profile",
-                        mediaType = "Network",
-                        performanceTier = "Standard",
                         isEnabled = enabled,
                         isDefault = false,
                         targetMappings = enabled
@@ -456,7 +454,11 @@ public sealed class RuntimeLogsBrowserE2ETests(
                         revision,
                     })!.AsObject();
                 if (revision == 0)
+                {
                     body["technicalName"] = $"disk-{Guid.NewGuid():N}";
+                    body["mediaType"] = "Network";
+                    body["performanceTier"] = "Standard";
+                }
 
                 return body;
             }

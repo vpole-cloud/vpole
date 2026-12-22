@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
-import { storageProfileCommand, type StorageDraft } from './storageModel'
+import {
+  createStorageProfileCommand,
+  updateStorageProfileCommand,
+  type StorageDraft,
+} from './storageModel'
 import type { StorageProfile } from './storageTypes'
 const draft: StorageDraft = {
   technicalName: 'data-disk',
@@ -19,34 +23,76 @@ const draft: StorageDraft = {
   minSizeGb: '',
   maxSizeGb: '',
 }
-it('preserves the baseline revision and other target mappings when shaping an edited profile', () => {
-  const baseline = {
-    technicalName: 'data-disk',
-    revision: 7,
-    targetMappings: [
-      { deploymentTargetId: 'a', storageClassName: 'original' },
-      { deploymentTargetId: 'b', storageClassName: 'retained' },
-    ],
-  } as StorageProfile
-  const command = storageProfileCommand(draft, baseline, 'a')
-  expect(command).toMatchObject({
+const baseline = {
+  technicalName: 'data-disk',
+  mediaType: 'NVMe',
+  performanceTier: 'Ultra',
+  revision: 7,
+  targetMappings: [
+    { deploymentTargetId: 'a', storageClassName: 'original' },
+    { deploymentTargetId: 'b', storageClassName: 'retained' },
+  ],
+} as StorageProfile
+
+it('updates only the policy: fixed values are left out and existing mappings stay as they are', () => {
+  const command = updateStorageProfileCommand(draft, baseline, 'a')
+  expect(command).toEqual({
     input: {
       revision: 7,
-      technicalName: 'data-disk',
       displayName: 'Data disk',
+      description: '',
+      isEnabled: true,
+      isDefault: false,
+      targetMappings: [
+        { deploymentTargetId: 'a', storageClassName: 'original' },
+        { deploymentTargetId: 'b', storageClassName: 'retained' },
+      ],
+      allowedResourceTypes: ['pole/redis'],
+      tenantAccess: { mode: 'AllTenants', tenantIds: [] },
+      sizeLimits: null,
+    },
+  })
+})
+it('adds a target that the profile does not use yet, and only when a class is chosen', () => {
+  expect(updateStorageProfileCommand(draft, baseline, 'c')).toMatchObject({
+    input: {
+      targetMappings: [
+        ...baseline.targetMappings,
+        { deploymentTargetId: 'c', storageClassName: 'updated' },
+      ],
+    },
+  })
+  expect(
+    updateStorageProfileCommand({ ...draft, storageClassName: '' }, baseline, 'c'),
+  ).toMatchObject({ input: { targetMappings: baseline.targetMappings } })
+})
+it('removes a target but keeps at least one', () => {
+  const removed = { ...draft, storageClassName: '' }
+  expect(updateStorageProfileCommand(removed, baseline, 'a')).toMatchObject({
+    input: { targetMappings: [{ deploymentTargetId: 'b', storageClassName: 'retained' }] },
+  })
+  const single = { ...baseline, targetMappings: baseline.targetMappings.slice(0, 1) }
+  expect(updateStorageProfileCommand(removed, single, 'a')).toEqual({
+    error: 'A profile needs a storage class on at least one deployment target.',
+  })
+})
+it('creates a copy with its own fixed values and the other mappings of its source', () => {
+  expect(createStorageProfileCommand(draft, baseline.targetMappings, 'a')).toMatchObject({
+    input: {
+      technicalName: 'data-disk',
+      mediaType: 'SSD',
+      performanceTier: 'Standard',
       targetMappings: [
         { deploymentTargetId: 'a', storageClassName: 'updated' },
         { deploymentTargetId: 'b', storageClassName: 'retained' },
       ],
-      tenantAccess: { mode: 'AllTenants', tenantIds: [] },
     },
   })
-  expect(baseline.targetMappings[0].storageClassName).toBe('original')
 })
 it.each(['NaN', '0', '-1', '1.5'])(
   'rejects invalid capacity %s before JSON can silently change it',
   (minSizeGb) => {
-    expect(storageProfileCommand({ ...draft, minSizeGb }, null, 'a')).toEqual({
+    expect(createStorageProfileCommand({ ...draft, minSizeGb }, [], 'a')).toEqual({
       error: 'Size limits must be positive whole numbers.',
     })
   },
@@ -55,16 +101,8 @@ it.each(['NaN', '0', '-1', '1.5'])(
 it.each(['Uppercase', '1disk', 'bad_name', '', 'a'.repeat(64)])(
   'rejects invalid technical name %s',
   (technicalName) => {
-    expect(storageProfileCommand({ ...draft, technicalName }, null, 'a')).toHaveProperty('error')
+    expect(createStorageProfileCommand({ ...draft, technicalName }, [], 'a')).toHaveProperty(
+      'error',
+    )
   },
 )
-it('keeps the immutable technical name from the baseline', () => {
-  const baseline = {
-    technicalName: 'fixed-name',
-    revision: 1,
-    targetMappings: [],
-  } as unknown as StorageProfile
-  expect(
-    storageProfileCommand({ ...draft, technicalName: 'attempted-rename' }, baseline, 'a'),
-  ).toMatchObject({ input: { technicalName: 'fixed-name' } })
-})

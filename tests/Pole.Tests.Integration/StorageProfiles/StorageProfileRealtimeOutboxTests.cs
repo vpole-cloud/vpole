@@ -9,6 +9,7 @@ using Pole.Database;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
@@ -99,6 +100,7 @@ public sealed class StorageProfileRealtimeOutboxTests(
         {
             var persistence = new MongoPersistUpdatedStorageProfile(
                 DbContext.StorageProfiles,
+                Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>(),
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome>>(),
                 failingStore,
                 Services.GetRequiredService<StorageProfileHistory>(),

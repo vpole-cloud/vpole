@@ -47,6 +47,10 @@ public sealed class ComputeProfileProductionDiTests
         services.AddSingleton<EnsureComputeProfileUnreferenced>((
             _, _,
             _) => Task.FromResult<EnsureComputeProfileUnreferencedOutcome>(new ComputeProfileUnreferenced()));
+        services.AddSingleton<EnsureComputeProfileTargetsUnreferenced>((
+            _, _,
+            _) => Task.FromResult<EnsureComputeProfileTargetsUnreferencedOutcome>(
+            new ComputeProfileTargetsUnreferenced()));
         services.AddOutboxPersistence();
         services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddComputeProfilesFeature();

@@ -69,8 +69,8 @@ test.describe('storage settings fit desktop and phone', () => {
       technicalName: 'archive-' + 'cold-'.repeat(6) + 'hdd',
       displayName: 'Archive volumes on cold spinning disks for long retention',
       isDefault: false,
-      mediaType: 'Hdd',
-      performanceTier: 'Archive',
+      mediaType: 'HDD',
+      performanceTier: 'Bulk',
       targetMappings: [
         { deploymentTargetId: 'target-1', storageClassName: 'cold-' + 'hdd-'.repeat(8) + 'retain' },
       ],
@@ -143,4 +143,128 @@ test.describe('storage settings fit desktop and phone', () => {
           await expectReadableText(page.getByRole('main'))
         }
       })
+})
+
+test.describe('editing and copying a storage profile', () => {
+  const path = '/api/v1/platform/storage/profiles'
+  const secondTarget = {
+    ...deploymentTarget,
+    id: 'target-2',
+    technicalName: 'edge',
+    displayName: 'Edge cluster',
+    isDefault: false,
+  }
+  const profile = {
+    ...storageProfile,
+    targetMappings: [
+      { deploymentTargetId: 'target-1', storageClassName: 'standard-rwo' },
+      { deploymentTargetId: 'target-2', storageClassName: 'edge-ssd' },
+    ],
+  }
+
+  test.beforeEach(async ({ page, api, signIn }) => {
+    await signIn({ ...ada, roles: ['pole-platform-admin'] })
+    memberOf(api, alpha)
+    noResourceGroups(api)
+    api.json('GET', '/api/v1/platform/deployment-targets', [deploymentTarget, secondTarget])
+    api.json('GET', path, [profile])
+    api.json('GET', '/api/v1/platform/storage/observation', {
+      deploymentTargetId: deploymentTarget.id,
+      connectionVersion: 1,
+      observationVersion: 1,
+      // Saving needs a current inventory.
+      checkedAtUtc: new Date().toISOString(),
+      complete: true,
+      storageClasses: ['standard-rwo', 'premium-rwo'].map((name) => ({
+        name,
+        provisioner: 'pd.csi.storage.gke.io',
+        isDefault: name === 'standard-rwo',
+        reclaimPolicy: 'Delete',
+        volumeBindingMode: 'WaitForFirstConsumer',
+        allowVolumeExpansion: true,
+      })),
+      persistentVolumes: [],
+      persistentVolumeClaims: [],
+    })
+    await page.goto('/?view=storage')
+  })
+
+  test('shows fixed values as read-only and sends only the policy', async ({ page, api }) => {
+    api.json('PUT', `${path}/standard`, { ...profile, displayName: 'Renamed', revision: 2 })
+    await page
+      .getByTestId('storage-profile-row-standard')
+      .getByRole('button', { name: 'Edit' })
+      .click()
+
+    for (const [label, value] of [
+      ['Technical name', 'standard'],
+      ['Media', 'SSD'],
+      ['Tier', 'Standard'],
+      ['Storage class', 'standard-rwo'],
+    ]) {
+      const field = page.getByRole('textbox', { name: label })
+      await expect(field).toHaveValue(value)
+      await expect(field).not.toBeEditable()
+    }
+    await page.getByRole('textbox', { name: 'Display name' }).fill('Renamed')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+
+    await expect.poll(() => api.requestsTo('PUT', `${path}/standard`).length).toBe(1)
+    const body = api.requestsTo('PUT', `${path}/standard`)[0].body as Record<string, unknown>
+    expect(body).toMatchObject({ displayName: 'Renamed', revision: 1 })
+    expect(body.targetMappings).toEqual(profile.targetMappings)
+    for (const fixed of ['technicalName', 'mediaType', 'performanceTier'])
+      expect(body).not.toHaveProperty(fixed)
+  })
+
+  test('explains why a target in use cannot be removed', async ({ page, api }) => {
+    api.problem('PUT', `${path}/standard`, 409, {
+      detail: 'Resources still use the storage profile on a deployment target',
+    })
+    await page
+      .getByTestId('storage-profile-row-standard')
+      .getByRole('button', { name: 'Edit' })
+      .click()
+    await page.getByRole('checkbox', { name: /^Remove Primary cluster/ }).check()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+
+    await expect(
+      page.getByText('Resources still use the storage profile on a deployment target'),
+    ).toBeVisible()
+    expect(api.requestsTo('PUT', `${path}/standard`)[0].body).toMatchObject({
+      targetMappings: [{ deploymentTargetId: 'target-2', storageClassName: 'edge-ssd' }],
+    })
+  })
+
+  test('creates a copy with another class and its own name', async ({ page, api }) => {
+    const created = { ...profile, id: 'premium', technicalName: 'premium', isDefault: false }
+    api.json('POST', path, created, 201)
+    await page
+      .getByTestId('storage-profile-row-standard')
+      .getByRole('button', { name: 'Create a copy' })
+      .click()
+
+    await expect(page.getByRole('heading', { name: 'Copy of Standard SSD' })).toBeVisible()
+    await expect(page.getByLabel('Technical name')).toHaveValue('')
+    await expect(page.getByLabel('Display name')).toHaveValue('Standard SSD copy')
+    await expect(page.getByRole('checkbox', { name: 'Default profile' })).not.toBeChecked()
+    await page.getByLabel('Technical name').fill('premium')
+    await page.getByLabel('Tier').selectOption('Ultra')
+    await page.getByRole('combobox', { name: 'Storage class' }).selectOption('premium-rwo')
+    await page.getByRole('button', { name: 'Create profile' }).click()
+
+    await expect(page.getByRole('heading', { name: 'New storage profile' })).toBeVisible()
+    expect(api.requestsTo('POST', path)[0].body).toMatchObject({
+      technicalName: 'premium',
+      displayName: 'Standard SSD copy',
+      mediaType: 'SSD',
+      performanceTier: 'Ultra',
+      isDefault: false,
+      sizeLimits: profile.sizeLimits,
+      targetMappings: [
+        { deploymentTargetId: 'target-1', storageClassName: 'premium-rwo' },
+        { deploymentTargetId: 'target-2', storageClassName: 'edge-ssd' },
+      ],
+    })
+  })
 })

@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
@@ -200,8 +201,6 @@ public sealed class StorageProfileIntegrationTests(
                 new UpdateStorageProfileRequestBody(
                     existing.DisplayName,
                     existing.Description,
-                    existing.MediaType.ToString(),
-                    existing.PerformanceTier.ToString(),
                     existing.IsEnabled,
                     existing.IsDefault,
                     existing.TargetMappings
@@ -222,6 +221,142 @@ public sealed class StorageProfileIntegrationTests(
         var persisted = await DbContext.StorageProfiles.Find(profile => profile.Id == existing.Id).SingleAsync();
         Assert.Equal(existing.UpdatedAtUtc, persisted.UpdatedAtUtc);
         Assert.Equal(outboxBefore, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
+    }
+
+    [Fact]
+    public async Task Update_RejectsAChangedMappingWithoutWriting()
+    {
+        var existing = await DbContext.StorageProfiles
+            .Find(profile => profile.Id == TestData.DefaultStorageProfileId)
+            .SingleAsync();
+
+        var result = await Mediator.Send(
+            new UpdateStorageProfileRequest(
+                existing.Id,
+                ValidUpdateBody(existing.Revision, isDefault: true),
+                TestAuditActors.CurrentUser));
+
+        var invalid = Assert.IsType<StorageProfileTargetMappingsInvalid>(result.AssertSuccess().Value);
+        Assert.Contains(TestData.DefaultDeploymentTargetId, Assert.Single(invalid.Errors["Body.TargetMappings"]));
+        var saved = await DbContext.StorageProfiles.Find(profile => profile.Id == existing.Id).SingleAsync();
+        Assert.Equal(existing.TargetMappings, saved.TargetMappings);
+        Assert.Equal(existing.Revision, saved.Revision);
+    }
+
+    [Fact]
+    public async Task Update_ChecksOnlyAddedMappingsAgainstTheirTargets()
+    {
+        var profile = CreateProfile(
+            ObjectId.GenerateNewId().ToString(),
+            "Unavailable target",
+            "class-that-is-gone",
+            [ResourceTypeId.Create("third-party/widget")]);
+        await DbContext.StorageProfiles.InsertOneAsync(profile);
+        StorageProfileTargetMappingRequestBody[] kept =
+            [new StorageProfileTargetMappingRequestBody(TestData.DefaultDeploymentTargetId, "class-that-is-gone")];
+
+        var renamed = await Mediator.Send(
+            new UpdateStorageProfileRequest(
+                profile.Id,
+                ValidUpdateBody(revision: 1, displayName: "Renamed", targetMappings: kept),
+                TestAuditActors.CurrentUser));
+        var added = await Mediator.Send(
+            new UpdateStorageProfileRequest(
+                profile.Id,
+                ValidUpdateBody(
+                    revision: 2,
+                    targetMappings:
+                    [
+                        .. kept,
+                        new StorageProfileTargetMappingRequestBody(SecondDeploymentTargetId, "standard"),
+                    ]),
+                TestAuditActors.CurrentUser));
+
+        Assert.Equal("Renamed", Assert.IsType<StorageProfileDto>(renamed.AssertSuccess().Value).DisplayName);
+        Assert.Equal(
+            SecondDeploymentTargetId,
+            Assert.IsType<KubernetesStorageDiscoveryUnavailable>(added.AssertSuccess().Value).DeploymentTargetId);
+    }
+
+    [Fact]
+    public async Task Update_RemovesAMappingOnlyWhenNoPlacementUsesTheProfileOnThatTarget()
+    {
+        var profile = CreateProfile(
+            ObjectId.GenerateNewId().ToString(),
+            "Two targets",
+            "fast",
+            [ResourceTypeId.Create("third-party/widget")],
+            additionalMappings: [StorageProfileTargetMapping.Create(SecondDeploymentTargetId, "second-fast")]);
+        await DbContext.StorageProfiles.InsertOneAsync(profile);
+        await Deployments.InsertOneAsync(Placement(profile.Id, SecondDeploymentTargetId));
+        var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
+
+        var used = await update(
+            profile,
+            WithMappings(profile, profile.TargetMappings.Single(IsDefaultTarget)),
+            TestAuditActors.User);
+
+        var referenced = Assert.IsType<StorageProfileTargetsReferenced>(used.Value);
+        Assert.Equal(profile.Id, referenced.StorageProfileId);
+        Assert.Equal([SecondDeploymentTargetId], referenced.DeploymentTargetIds);
+
+        var unused = await update(
+            profile,
+            WithMappings(profile, profile.TargetMappings.Single(mapping => !IsDefaultTarget(mapping))),
+            TestAuditActors.User);
+
+        Assert.Equal(
+            SecondDeploymentTargetId,
+            Assert.Single(Assert.IsType<StorageProfile>(unused.Value).TargetMappings).DeploymentTargetId);
+    }
+
+    [Fact]
+    public async Task Update_RemovingAMappingRacesANewPlacementWithoutStrandingIt()
+    {
+        var profile = CreateProfile(
+            ObjectId.GenerateNewId().ToString(),
+            "Raced",
+            "fast",
+            [ResourceTypeId.Create("third-party/widget")],
+            additionalMappings: [StorageProfileTargetMapping.Create(SecondDeploymentTargetId, "second-fast")]);
+        await DbContext.StorageProfiles.InsertOneAsync(profile);
+        var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
+        var fence = Services.GetRequiredService<FenceStorageProfileResolution>();
+        var admitted = new StorageProfileResolutionFenceRequest(
+            profile.Id,
+            profile.Revision,
+            SecondDeploymentTargetId,
+            "second-fast");
+
+        // The placement transaction is open while the removal starts, and commits first.
+        using (var session = await Fixture.Client.StartSessionAsync())
+        {
+            session.StartTransaction();
+            Assert.IsType<StorageProfileResolutionFenced>((await fence(admitted, session)).Value);
+            await Deployments.InsertOneAsync(session, Placement(profile.Id, SecondDeploymentTargetId));
+            var removal = Task.Run(() => update(
+                profile,
+                WithMappings(profile, profile.TargetMappings.Single(IsDefaultTarget)),
+                TestAuditActors.User));
+            await Task.WhenAny(removal, Task.Delay(TimeSpan.FromMilliseconds(200)));
+            await session.CommitTransactionAsync();
+            Assert.True((await removal).Value is StorageProfileTargetsReferenced or StorageProfileRevisionConflict);
+        }
+
+        var fenced = await DbContext.StorageProfiles.Find(item => item.Id == profile.Id).SingleAsync();
+        Assert.Equal(2, fenced.TargetMappings.Count);
+
+        // The removal commits first, so the placement that was admitted before it is rejected.
+        await Deployments.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty);
+        Assert.IsType<StorageProfile>(
+            (await update(
+                fenced,
+                WithMappings(fenced, fenced.TargetMappings.Single(IsDefaultTarget)),
+                TestAuditActors.User)).Value);
+        using var late = await Fixture.Client.StartSessionAsync();
+        late.StartTransaction();
+        Assert.IsType<StorageProfileResolutionFenceRejected>((await fence(admitted, late)).Value);
+        await late.AbortTransactionAsync();
     }
 
     [Fact]
@@ -251,8 +386,6 @@ public sealed class StorageProfileIntegrationTests(
         var replacement = profile.Reconfigure(
             "Fenced profile updated",
             profile.Description,
-            profile.MediaType,
-            profile.PerformanceTier,
             profile.IsEnabled,
             profile.IsDefault,
             profile.TargetMappings,
@@ -479,6 +612,34 @@ public sealed class StorageProfileIntegrationTests(
                 isDefault: true)));
     }
 
+    private IMongoCollection<BsonDocument> Deployments =>
+        Fixture.Database.GetCollection<BsonDocument>("ResourceDeployments");
+
+    private static BsonDocument Placement(string storageProfileId, string targetId) => new()
+    {
+        ["ResolvedPlacement"] = new BsonDocument
+        {
+            ["DeploymentTargetId"] = ObjectId.Parse(targetId),
+            ["Storage"] = new BsonDocument { ["StorageProfileId"] = ObjectId.Parse(storageProfileId) },
+        },
+    };
+
+    private static bool IsDefaultTarget(StorageProfileTargetMapping mapping) =>
+        mapping.DeploymentTargetId == TestData.DefaultDeploymentTargetId;
+
+    private static StorageProfile WithMappings(
+        StorageProfile profile,
+        params StorageProfileTargetMapping[] mappings) => profile.Reconfigure(
+        profile.DisplayName,
+        profile.Description,
+        profile.IsEnabled,
+        profile.IsDefault,
+        mappings,
+        profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
+        profile.TenantAccess,
+        profile.SizeLimits,
+        profile.UpdatedAtUtc.AddSeconds(1));
+
     private static CreateStorageProfileRequestBody ValidCreateBody(
         string displayName = "Fast SSD",
         IReadOnlyCollection<StorageProfileTargetMappingRequestBody>? targetMappings = null,
@@ -511,8 +672,6 @@ public sealed class StorageProfileIntegrationTests(
         bool isDefault = false) => new(
         DisplayName: displayName,
         Description: "Fast tenant storage",
-        MediaType: "SSD",
-        PerformanceTier: "Fast",
         IsEnabled: true,
         IsDefault: isDefault,
         TargetMappings: targetMappings ??
