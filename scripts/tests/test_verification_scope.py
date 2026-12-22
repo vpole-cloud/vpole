@@ -178,6 +178,14 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(scope.fingerprint(scope.committed_tree(root, "HEAD")),
                              scope.fingerprint(scope.committed_tree(root, git("rev-parse", "HEAD"))))
 
+    def test_unknown_push_base_forces_behavioral_checks_without_the_full_profile(self):
+        with patch.object(scope, "revision", return_value="a" * 40), patch.object(scope, "git_bytes", return_value=b"a"), \
+                patch.object(scope, "committed_tree", return_value={}), patch.object(scope, "working_tree", return_value={}):
+            self.assertFalse(scope.plan("base")["behavioral"])
+            forced = scope.plan("base", force_behavioral=True)
+        self.assertTrue(forced["behavioral"] and forced["template"] and forced["automation"])
+        self.assertFalse(forced["force_full"])
+
     def test_selected_ci_jobs_cannot_be_skipped_failed_cancelled_or_missing(self):
         selection = {"result": "success", "outputs": {"behavioral": "true", "template": "true", "template_format": "false", "automation": "true"}}
         valid = {"selection": selection, **{name: {"result": "success"} for name in ("backend", "backend-report", "frontend", "feature-template")}}

@@ -27,9 +27,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "kubernetes-lab.yml"
-# This job runs only when every behavioral suite was selected, and needs all backend lanes. The workflow
-# gives it another name when the pull request targets a branch other than master.
+# This job runs only when every behavioral suite was selected, and needs all backend lanes. It skips this
+# step when the pull request targets a branch other than master.
 BEHAVIORAL_JOB = "Backend report"
+MASTER_STEP = "Confirm that the run tested master"
 TIMEOUT_SECONDS = 60
 
 
@@ -81,7 +82,9 @@ def successful_run(head):
     if latest["status"] != "completed" or latest["conclusion"] != "success":
         raise NotVerified(f"the latest Test run of the pull request head is {latest['conclusion'] or latest['status']}")
     jobs = api(f"actions/runs/{latest['id']}/jobs?filter=latest&per_page=100")["jobs"]
-    if [job["conclusion"] for job in jobs if job["name"] == BEHAVIORAL_JOB] != ["success"]:
+    reports = [job for job in jobs if job["name"] == BEHAVIORAL_JOB]
+    if [job["conclusion"] for job in reports] != ["success"] or [
+            step["conclusion"] for step in reports[0]["steps"] if step["name"] == MASTER_STEP] != ["success"]:
         raise NotVerified("the pull request run did not execute the behavioral suites against master")
     return latest
 

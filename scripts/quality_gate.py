@@ -983,6 +983,7 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument("--base", default="origin/master")
         sub.add_argument("--force-full", action="store_true")
+        sub.add_argument("--force-behavioral", action="store_true")
         if name == "plan":
             sub.add_argument("--output", type=Path)
             sub.add_argument("--github-output", type=Path)
@@ -1022,7 +1023,7 @@ def main():
         if args.command == "run":
             run_selected(args.base, args.profile, args.config)
         elif args.command in ("plan", "checks"):
-            selection = scope.plan(args.base, ROOT, force_full=args.force_full)
+            selection = scope.plan(args.base, ROOT, force_full=args.force_full, force_behavioral=args.force_behavioral)
             if args.command == "plan":
                 rendered = json.dumps(selection, indent=2) + "\n"
                 if args.output:

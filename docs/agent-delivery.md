@@ -173,6 +173,9 @@ skill while developing. `--profile pr` runs the complete PR profile locally, for
 a CI failure. `--profile full` explicitly forces every lane, including Kubernetes and
 Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
 PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
+A newer push cancels the running verification of an earlier one, so a master push is compared with the
+last master commit whose `Test` run succeeded (`scripts/verified_base.py`), not with the commit before
+it. Without such a commit it selects all behavioral suites.
 A master push skips the behavioral jobs only when `scripts/verified_merge.py` proves that it is the
 squash commit of a pull request whose head had the identical tree, contained the previous `master`
 and passed them while the pull request targeted `master`. The selection job's summary links that run.
