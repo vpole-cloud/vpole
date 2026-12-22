@@ -17,27 +17,27 @@ README's first sentence. The rules behind roles and dependencies are in
 | [ContainerRegistries](../src/features/ContainerRegistries/README.md) | Platform | The ContainerRegistries feature gives each tenant a private project in the platform's Harbor registry for the images that Pole builds. | Audit |
 | [DeploymentTargets](../src/features/DeploymentTargets/README.md) | Platform | The DeploymentTargets feature is the platform-owned registry of Kubernetes clusters that Pole can deploy to. | Audit, Outbox, Realtime |
 | [Domains](../src/features/Domains/README.md) | Platform | The Domains feature owns tenant DNS-zone reservations and the hostname bindings attached to exact physical resource deployments. | Audit, DeploymentTargets, GitOps, Outbox, Realtime, ResourceDeployments, ResourceGroups, Tenants |
-| [Functions](../src/features/Functions/README.md) | Built-in | Pole Functions runs small event-driven applications from pre-built OCI images. | Audit, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Quotas, ResourceConnections, ResourceDeployments, ResourceGroups, Secrets |
+| [Functions](../src/features/Functions/README.md) | Built-in | Pole Functions runs small event-driven applications from pre-built OCI images. | Audit, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Quotas, ResourceConnections, ResourceDeployments, ResourceGroups, Secrets, Telemetry |
 | [GitOps](../src/features/GitOps/README.md) | Platform | GitOps keeps tenant resources in step with the configuration files in tenant-owned GitHub repositories. | Audit, Outbox |
 | [GitProviders](../src/features/GitProviders/README.md) | Built-in | The GitProviders feature connects tenants to their GitHub repositories through a GitHub App. | Audit, GitOps, Outbox, Realtime, SourceBuilds, Tenants |
 | [Outbox](../src/features/Outbox/README.md) | Platform | Outbox owns durable event writes and at-least-once publication. | none |
-| [Postgres](../src/features/Postgres/README.md) | Service provider | Postgres owns the desired state and lifecycle of tenant PostgreSQL clusters, which run on CloudNativePG. | Audit, Backups, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, StorageProfiles |
+| [Postgres](../src/features/Postgres/README.md) | Service provider | Postgres owns the desired state and lifecycle of tenant PostgreSQL clusters, which run on CloudNativePG. | Audit, Backups, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, StorageProfiles, Telemetry |
 | [PrivateAccess](../src/features/PrivateAccess/README.md) | Platform | PrivateAccess owns tenant grants and short-lived session authorization for an exact workload deployment endpoint. | Audit, DeploymentTargets, Outbox, ResourceConnections, ResourceDeployments, ResourceGroups, Tenants |
 | [Quotas](../src/features/Quotas/README.md) | Platform | Quotas limits how much CPU, memory, workload instances and other countable resources each tenant can request through Pole. | Audit, Tenants |
 | [Realtime](../src/features/Realtime/README.md) | Platform | Realtime is a platform capability for authenticated, scoped change hints. | Tenants |
-| [RedisServices](../src/features/RedisServices/README.md) | Service provider | The Redis feature owns the desired state and lifecycle of tenant-scoped Redis services. | Audit, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, StorageProfiles |
+| [RedisServices](../src/features/RedisServices/README.md) | Service provider | The Redis feature owns the desired state and lifecycle of tenant-scoped Redis services. | Audit, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, StorageProfiles, Telemetry |
 | [ResourceConnections](../src/features/ResourceConnections/README.md) | Platform | ResourceConnections owns directed network access from one tenant resource to a published endpoint of another resource. | Audit, DeploymentTargets, GitOps, Outbox, Realtime, ResourceDeployments, ResourceGroups |
 | [ResourceDeployments](../src/features/ResourceDeployments/README.md) | Platform | ResourceDeployments owns persisted physical workload placement, reconciliation attempts and current apply/delete outcomes. | Audit, ComputeProfiles, DeploymentTargets, Outbox, Realtime, ResourceConnections, ResourceGroups, Search, StorageProfiles |
 | [ResourceGroups](../src/features/ResourceGroups/README.md) | Platform | ResourceGroups owns tenant organization and the platform-wide registry that associates logical resources with a group. | Audit, DeploymentTargets, GitOps, Outbox, Realtime, ResourceDeployments, Search |
 | [Search](../src/features/Search/README.md) | Platform | Search lets a tenant member find resources across features with one query and shows only what that member may read. | Outbox, Realtime |
-| [SeaweedFS](../src/features/SeaweedFS/README.md) | Service provider | SeaweedFS is a tenant-owned S3 service. | Audit, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Postgres, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, StorageProfiles |
+| [SeaweedFS](../src/features/SeaweedFS/README.md) | Service provider | SeaweedFS is a tenant-owned S3 service. | Audit, ComputeProfiles, DeploymentTargets, GitOps, Outbox, Postgres, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, StorageProfiles, Telemetry |
 | [Secrets](../src/features/Secrets/README.md) | Platform | Secrets owns tenant secrets: encrypted, versioned key/value data, the workloads each secret is bound to and its projection into Kubernetes. | Audit, DeploymentTargets, GitOps, Outbox, Realtime, ResourceDeployments, ResourceGroups |
 | [SourceBuilds](../src/features/SourceBuilds/README.md) | Built-in | Source Builds owns build configurations and immutable-input jobs. | Audit, ContainerRegistries, GitOps, GitProviders, Outbox, Realtime, ResourceGroups |
 | [StorageProfiles](../src/features/StorageProfiles/README.md) | Platform | StorageProfiles is the platform catalog of storage choices for stateful workloads: it maps a named profile to a Kubernetes storage class on each deployment target. | Audit, DeploymentTargets, Outbox, Realtime, ResourceDeployments |
 | [Telemetry](../src/features/Telemetry/README.md) | Platform | Telemetry owns the places that tenants send OpenTelemetry data to. | Audit, Outbox, ResourceGroups, Secrets |
 | [Tenants](../src/features/Tenants/README.md) | Platform | Tenants owns membership, invitation lifecycle, acceptance receipts and access-change hints. | Audit, Outbox, Realtime, ResourceGroups, Users |
 | [Users](../src/features/Users/README.md) | Platform | Users owns Pole user records and the Keycloak Admin API integration. | Audit, Outbox |
-| [WebServices](../src/features/WebServices/README.md) | Built-in | The WebServices feature owns the logical desired state, release history, deployment tokens, and lifecycle of tenant-scoped web services. | Audit, ComputeProfiles, ContainerRegistries, DeploymentTargets, Domains, GitOps, Outbox, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, SourceBuilds |
+| [WebServices](../src/features/WebServices/README.md) | Built-in | The WebServices feature owns the logical desired state, release history, deployment tokens, and lifecycle of tenant-scoped web services. | Audit, ComputeProfiles, ContainerRegistries, DeploymentTargets, Domains, GitOps, Outbox, Quotas, Realtime, ResourceConnections, ResourceDeployments, ResourceGroups, Search, Secrets, SourceBuilds, Telemetry |
 
 ## Events between features
 
@@ -55,7 +55,9 @@ flowchart LR
     ResourceGroups --> Backups
     ResourceGroups --> ResourceDeployments
     ResourceGroups --> Secrets
+    ResourceGroups --> Telemetry
     ResourceGroups --> Tenants
+    Secrets --> Telemetry
     Tenants --> PrivateAccess
     Users --> Tenants
 ```
@@ -69,8 +71,9 @@ flowchart LR
 | `ResourceDeploymentFailedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentReconciliationRequestedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentReconciliationStartedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
-| `ResourceGroupDeletedEvent` | ResourceGroups | Tenants |
-| `ResourceUnregisteredEvent` | ResourceGroups | Backups, Secrets |
+| `ResourceGroupDeletedEvent` | ResourceGroups | Telemetry, Tenants |
+| `ResourceUnregisteredEvent` | ResourceGroups | Backups, Secrets, Telemetry |
 | `RuntimeCellReadyEvent` | ResourceGroups | ResourceDeployments |
+| `SecretChangedEvent` | Secrets | Telemetry |
 | `TenantMembershipEndedEvent` | Tenants | PrivateAccess |
 | `UserCreatedEvent` | Users | Tenants |
