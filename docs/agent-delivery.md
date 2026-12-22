@@ -6,7 +6,8 @@ the user flow were reviewed.
 
 ## Multi-issue delivery and current planning context
 
-Use [pole-deliver-issues](../.claude/skills/pole-deliver-issues/SKILL.md) when coordinating a batch of
+The [feature workflow](feature-workflow.md) defines the plan page, task notes, parallel sessions and epics.
+Use [pole-deliver-issues](../.claude/skills/pole-deliver-issues/SKILL.md) when coordinating an epic or a batch of
 issues and delegated worktrees. It applies the rules here and links assignment/handoff templates;
 permission to publish or merge comes from [`AGENTS.md`](../AGENTS.md#git-and-delivery), not from the
 skill. Use [test scheduling](testing.md#parallelism-across-worktrees) to distinguish test-resource
@@ -285,7 +286,9 @@ cannot mark a draft ready, so the primary agent then runs `mark-ready` with its 
 waiting for CI. It never reads the bot token and refuses unless the bot's latest review approves the
 current head. Because `master` requires resolved conversations, it first resolves the bot's open review
 threads from earlier reviews, whose fixes that approval confirmed; threads attached to the approval
-itself stay open for the author to read and resolve. Every PR gets this review, because `master`
+itself stay open for the author to read and resolve. `mark-ready` also warns when the PR changes
+`scripts/` or `.github/workflows/`, because such a PR can weaken the checks that judge it; the primary agent repeats
+the warning when it asks for the merge. Every PR gets this review, because `master`
 requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
 lightweight review of intent, commands, links and authority wording. Keep watching CI and
 fix its failures; merge requires the green `Required verification` check and the user's approval.

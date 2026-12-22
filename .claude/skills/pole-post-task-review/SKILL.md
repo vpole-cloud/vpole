@@ -29,6 +29,9 @@ For independent review, use the supplied request or issue, approved plan when pr
 
 ## Review Priorities
 
+Compare the implementation with the approved plan page and the PR's data-flow diagram, and report
+weakened verification, as R7 and R8 require. A lightweight review also checks for weakened verification.
+
 Work through R1–R8 in the checklist. Prioritize correctness, tenant/authority failures, data loss
 and regressions, then design and readability. Code style and Pole's agreed design rules are part
 of the review even when the build passes.

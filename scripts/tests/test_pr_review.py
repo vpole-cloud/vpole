@@ -23,13 +23,14 @@ class FakeGitHub:
     """Answers gh calls like GitHub and records every argv, environment token and payload."""
 
     def __init__(self, login="vpole-bot", heads=(HEAD,), draft=True, reject_comments=False, fail_user=False,
-                 review_error=None, fail_ready=False, bot_reviews=(), threads=()):
+                 review_error=None, fail_ready=False, bot_reviews=(), threads=(), files=("docs/testing.md",)):
         self.login, self.heads, self.draft = login, list(heads), draft
         self.reject_comments, self.fail_user = reject_comments, fail_user
         self.review_error, self.fail_ready = review_error, fail_ready
         self.bot_reviews = list(bot_reviews)
         # Threads: (id, author, originating review id, resolved); review ids are 1-based positions in bot_reviews.
         self.threads = list(threads)
+        self.files = list(files)
         self.resolved = []
         self.calls = []
 
@@ -47,6 +48,8 @@ class FakeGitHub:
             return answer(stderr=f"HTTP 401 Bad credentials {TOKEN}", code=1) if self.fail_user else answer(self.login + "\n")
         if args[:2] == ["repo", "view"]:
             return answer("vpole-cloud/vpole\n")
+        if args[:2] == ["api", "--paginate"] and "/files?" in args[2]:
+            return answer("".join(name + "\n" for name in self.files))
         if args[:2] == ["api", "--paginate"]:
             return answer("".join(json.dumps({"id": index, "state": state, "commit_id": commit}) + "\n"
                                   for index, (state, commit) in enumerate(self.bot_reviews, 1)))
@@ -156,6 +159,23 @@ class PullRequestReviewTests(unittest.TestCase):
         refused = FakeGitHub(login="maintainer", threads=threads, bot_reviews=[("APPROVED", HEAD), ("CHANGES_REQUESTED", HEAD)])
         self.assertEqual(1, self.mark_ready(refused)[0])
         self.assertEqual([], refused.resolved)
+
+    def test_mark_ready_names_changed_verification_files(self):
+        gate, workflow = "scripts/quality_gate.py", ".github/workflows/kubernetes-lab.yml"
+        github = FakeGitHub(login="maintainer", bot_reviews=[("APPROVED", HEAD)],
+                            files=[workflow, "docs/scripts/notes.md", gate, gate])
+        result, output = self.mark_ready(github)
+        self.assertEqual(0, result, output)
+        self.assertIn(f"WARNING: pull request #7 changes its own verification; tell the maintainer before merge:\n"
+                      f"  {workflow}\n  {gate}\n", output)
+        self.assertNotIn("docs/scripts/notes.md", output)
+        self.assertTrue(github.readied())
+        # The filter must also return the old path, so moving a gate file elsewhere is still reported.
+        [listing] = [call["argv"][1:] for call in github.calls if "/files?" in " ".join(call["argv"])]
+        self.assertEqual(["api", "--paginate", "repos/vpole-cloud/vpole/pulls/7/files?per_page=100",
+                          "--jq", ".[] | .filename, (.previous_filename // empty)"], listing)
+        unaffected = FakeGitHub(login="maintainer", bot_reviews=[("APPROVED", HEAD)])
+        self.assertNotIn("WARNING", self.mark_ready(unaffected)[1])
 
     def test_mark_ready_runs_only_with_the_primary_agents_account(self):
         github = FakeGitHub(bot_reviews=[("APPROVED", HEAD)])

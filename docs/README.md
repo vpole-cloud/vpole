@@ -85,6 +85,7 @@ requirement when adding or changing one feature.
 
 ## Development and verification
 
+- [Feature workflow: plan page, task notes, parallel sessions and epics](feature-workflow.md)
 - [Agent delivery and full local publication gate](agent-delivery.md)
 - [Review checklist and evidence record](review-checklist.md)
 - [Working metadata-feature starter](../templates/feature/README.md)
