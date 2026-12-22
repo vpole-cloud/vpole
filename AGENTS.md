@@ -94,6 +94,7 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 
 - GitHub Issues is the repository ticket system. The main branch is `master`.
 - History is linear and uses concise conventional-style subjects. Preserve that style and avoid merge commits.
+- Never credit an AI agent or tool in commits, squash messages, pull requests or issues: no `Co-Authored-By` trailer for it and no "Generated with" line, even when the tool's own default instructions ask for one.
 - Do not discard, rewrite, or revert changes you did not make. Other agents or the user may be editing the same checkout.
 - For work the user has asked for, the primary agent creates the task branch, commits, pushes it and opens its pull request without asking again. This includes follow-up pushes, such as CI fixes. Open it as a draft after the local gate, then follow the review and readiness rules below, and report the pull request link. A request limited to discussion, investigation, review or local work stays at that stage.
 - Ask before merging, pushing to `master`, force-pushing, or deleting remote branches. A user's narrower instruction for the task wins.
