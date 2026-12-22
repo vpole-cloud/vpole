@@ -20,7 +20,7 @@ All persisted quota quantities use `long`. Units belong to the quota definition,
 
 For example, `RedisQuotaProfile` combines the resolved per-instance CPU/memory request with one admitted Redis instance and `RedisServiceCountQuota`. PostgreSQL multiplies the resolved per-instance requests by its instance count exactly once. WebService admission uses the maximum admitted replica count. Handlers do not calculate quota vectors or know how admission persistence works.
 
-Quota types and profiles are discovered from an explicit list of feature assemblies passed to `AddQuotaFramework`. Discovery is intentionally bounded. `QuotaCatalog` fails fast for duplicate quota keys, duplicate profiles, unregistered profile keys, and values returned under undeclared keys.
+`AddQuotasFeature` registers the shared quotas. Each workload feature registers its own `Quota` and `IQuotaProfile` services in its feature registration. `QuotaCatalog` fails fast for duplicate quota keys, duplicate profiles, unregistered profile keys, and values returned under undeclared keys.
 
 ## Placement-aware accounting
 
@@ -95,7 +95,7 @@ Tenants read current committed usage and active reservations through `/api/v1/te
 1. Add feature-specific `Quota<TSpec>` definitions only when shared definitions do not cover the requirement.
 2. Add one `QuotaProfile<TSpec>` that composes the feature's shared and local quotas.
 3. Add a small resource-key helper so handlers do not build identity strings.
-4. Include the feature assembly in the bounded `AddQuotaFramework` registration.
+4. Register the new quotas as `Quota` and the profile as `IQuotaProfile` in the feature registration, as `RedisServicesFeatureRegistration` does.
 5. Wrap quota-affecting create, update, delete, and rollback operations in `IQuotaAdmissionExecutor`.
 6. Keep resource persistence and outbox writes in the executor callback transaction.
 7. Test exact profile values, positive and negative deltas, policy denial, compensation, and tenant isolation.

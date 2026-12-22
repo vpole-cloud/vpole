@@ -1,6 +1,7 @@
 # PostgreSQL clusters
 
-The PostgreSQL provider exposes resource-group-scoped CRUD, administrator credential and rotation endpoints.
+Postgres owns the desired state and lifecycle of tenant PostgreSQL clusters, which run on CloudNativePG.
+It exposes resource-group-scoped CRUD, administrator credential and rotation endpoints.
 `GET /api/v1/postgres/supported-versions` returns the supported version range.
 
 `Postgres.Tests`

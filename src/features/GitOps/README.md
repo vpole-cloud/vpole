@@ -1,6 +1,7 @@
 # Repository GitOps
 
-Pole synchronizes tenant-owned GitHub repository sources through fourteen providers:
+GitOps keeps tenant resources in step with the configuration files in tenant-owned GitHub repositories.
+It synchronizes repository sources through fourteen providers:
 ResourceGroup, IsolationScope, Secret, SecretBinding, WebService, PostgresCluster, RedisService,
 SeaweedFSService, FunctionApp, ResourceConnection, DomainZone, HostnameBinding, SourceRepository and SourceBuildConfiguration. The durable worker, polling, signed push webhooks and dependency recovery use
 phase-aware managed configuration planning. Every poll and Sync checks drift, including unchanged

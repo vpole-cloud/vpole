@@ -1,6 +1,6 @@
 # Deployment targets
 
-Pole stores Kubernetes cluster connections as platform-owned `DeploymentTarget` records. A target is not tenant data and is never exposed through tenant APIs. The common installation still has one target, while the same registry can hold multiple clusters for later RuntimeCell and ResourceDeployment placement.
+Pole stores Kubernetes cluster connections as platform-owned `DeploymentTarget` records. A target is not tenant data. Tenants see only which targets accept new workloads, never their connections; see the [feature README](../src/features/DeploymentTargets/README.md#api-and-tenant-boundary). The common installation still has one target, while the same registry can hold multiple clusters for later RuntimeCell and ResourceDeployment placement.
 
 ## Model and state
 
@@ -94,6 +94,7 @@ All deployment-target endpoints require the platform-admin role:
 - `POST /api/v1/platform/deployment-targets/`
 - `PUT /api/v1/platform/deployment-targets/{id}`
 - `PUT /api/v1/platform/deployment-targets/{id}/credentials`
+- `PUT /api/v1/platform/deployment-targets/{id}/network-policy`
 - `POST /api/v1/platform/deployment-targets/{id}/validate`
 - `DELETE /api/v1/platform/deployment-targets/{id}`
 
@@ -103,8 +104,8 @@ Deletion is a retryable two-phase operation. Pole first persists `DeletionReques
 
 Every feature that persists a deployment-target reference must use the central reference-admission contract:
 
-1. In the same MongoDB transaction that creates its resource placement, call `IDeploymentTargetReferenceAdmission.RegisterAsync` with a stable owner type and owner ID.
-2. In the same transaction that removes the placement, call `UnregisterAsync` with the same owner identity.
+1. In the same MongoDB transaction that creates its resource placement, call `ApplyDeploymentTargetReferenceChanges` with a stable owner type and owner ID and the added target.
+2. In the same transaction that removes the placement, call it with the same owner identity and the removed target.
 
 The admission service writes the target fence and central registry atomically. Those fence writes contend with target deletion on the target document. A registration committed first is visible to the deletion guard; a deletion fence committed first rejects registration. Reference removal can race safely, but may make the current delete attempt return a conflict that is resolved by retrying.
 

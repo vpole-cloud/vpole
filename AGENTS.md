@@ -15,7 +15,8 @@ Pole is a self-hosted control plane for deploying and operating workloads on Kub
 - `docs`: canonical architecture, engineering, testing, tenancy, and operations guidance.
 - `infrastructure`: Helm and local infrastructure assets.
 
-Start with `docs/README.md`. For implementation rules, read `docs/engineering-guidelines.md`, `docs/module-boundaries.md`, and the focused document for the area being changed.
+Start with `docs/README.md`. To find the feature that owns something, or what depends on it, read the generated
+[project map](docs/project-map.md) before searching the code. For implementation rules, read `docs/engineering-guidelines.md`, `docs/module-boundaries.md`, and the focused document for the area being changed.
 
 ## Verified commands
 

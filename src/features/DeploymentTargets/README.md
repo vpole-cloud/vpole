@@ -1,0 +1,109 @@
+# Deployment targets
+
+The DeploymentTargets feature is the platform-owned registry of Kubernetes clusters that Pole can deploy to. It
+owns each cluster's connection, encrypted credentials, observed health and workload configuration, and it decides
+whether a cluster may accept new workloads.
+
+This page describes the module: its data, API, contracts and events. The behavior behind them, including bootstrap,
+connection security, NetworkPolicy attestation and two-phase deletion, is explained in
+[Deployment targets](../../../docs/deployment-targets.md).
+
+## Owned data
+
+| Collection                                        | Content                                                                      |
+| ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `DeploymentTargets`                               | One document per cluster, with its connection, health and workload settings. |
+| `DeploymentTargetSettings`                        | A single document that names the default target.                             |
+| `DeploymentTargetReferences`                      | Which records of other features use a target. It blocks unsafe deletion.     |
+| `DeploymentTargetPublicBaseDomainAdmissionFences` | A single document that serializes changes of public base domains.            |
+
+The technical name and the cluster identity are unique across the platform. Public base domains of two targets must
+not be equal or nested. A base domain cannot change while a domain zone still references the target.
+
+The module does not place workloads. [ResourceGroups](../ResourceGroups/README.md) owns runtime cells and namespaces,
+and [ResourceDeployments](../ResourceDeployments/README.md) stores the target chosen for each workload.
+
+## API and tenant boundary
+
+All data in this module is platform-wide. No document has a tenant ID, and every tenant shares the same targets.
+
+Platform administrators manage targets. These routes need no tenant context:
+
+```http
+GET    /api/v1/platform/deployment-targets
+POST   /api/v1/platform/deployment-targets
+GET    /api/v1/platform/deployment-targets/{id}
+PUT    /api/v1/platform/deployment-targets/{id}
+DELETE /api/v1/platform/deployment-targets/{id}
+PUT    /api/v1/platform/deployment-targets/{id}/network-policy
+PUT    /api/v1/platform/deployment-targets/{id}/credentials
+POST   /api/v1/platform/deployment-targets/{id}/validate
+POST   /api/v1/platform/encryption/deployment-target-credentials/rewrap
+```
+
+Tenants have one read-only route, which lists the targets that accept new workloads now:
+
+```http
+GET /api/v1/deployment-targets/available?resourceType=...&requiresPublicIngress=...
+X-Pole-Tenant-ID: <tenant-id>
+```
+
+It requires `pole/deployment-targets.read`, which every tenant member has, including members of selected resource
+groups only. The response contains names, public ingress availability, the public base domain and NetworkPolicy
+readiness. It never contains the cluster identity, connection, health details or network sources. `resourceType` and
+the optional `isolationScopeId` are validated, but they do not narrow the list today.
+
+## Contracts for other features
+
+`DeploymentTargets.Contracts` publishes these groups of operations:
+
+- **Lookup** returns a target by ID, or the default target. It also returns disabled targets, so that existing
+  placements stay addressable.
+- **Admission** decides if a new workload may use a target. Without an explicit target ID it succeeds only when exactly
+  one target is eligible; otherwise the caller must ask for a choice. Separate operations cover public ingress and
+  domain reservations.
+- **Planning and fences** let a caller read a target and confirm inside its own Mongo transaction that the target has
+  not changed. GitOps declarations, placements and observation writers use them.
+- **References** register or remove the use of a target in the owner's transaction. Runtime cells, compute profiles,
+  domain zones, and Private Access sessions and gateways register references.
+- **`IKubernetesClientProvider`** supplies the Kubernetes client of a target. `GetForCleanupAsync` also works for a
+  disabled target, and its callers may remove only resources they own.
+
+Admission rules depend on the reference owner. A compute profile can reference a target before its NetworkPolicy
+attestation. Private Access requires attested enforcement, and the isolation override is not enough for it.
+
+## Events and audit
+
+`DeploymentTargetCatalogChangedEvent` (`pole.deployment-targets/v1/deployment-target-catalog-changed`) carries the
+target ID and revision. It is stored in the outbox in the same transaction as the change. Validation publishes it only
+when the observed health or capabilities differ from the stored ones.
+
+The module consumes its own event to send [realtime notifications](../Realtime/README.md): the platform topic
+`deployment-targets`, and the tenant topics `deployment-target-eligibility`, `compute-eligibility` and
+`storage-eligibility`. Tenant notifications contain no target data.
+
+Administrative changes are written to the platform [audit log](../Audit/README.md) under `pole/deployment-target`.
+Connection secrets and server addresses are never recorded. Validation is not audited.
+
+## Configuration
+
+| Setting                                      | Default   | Meaning                                                  |
+| -------------------------------------------- | --------- | -------------------------------------------------------- |
+| `DeploymentTargets:ValidationTimeoutSeconds` | `15`      | Time limit for one cluster probe, from 1 to 120 seconds. |
+| `DeploymentTargets:Bootstrap:*`              | See below | Creates the first target when no target exists.          |
+
+See [bootstrap](../../../docs/deployment-targets.md#bootstrap) for the bootstrap settings. Pole does not start with
+invalid settings.
+
+## Tests and limitations
+
+- Tests are in `tests/Pole.Tests.Integration/DeploymentTargets`. They cover the API, bootstrap, connection security,
+  admission, reference fences, credential rewrap, audit and the client cache.
+- The platform API cannot change the default target.
+- Health is not checked on a schedule. It is updated when a target is created, when its credentials are rotated, and by
+  the `validate` route.
+- The web console reads targets, but it has no screens for managing them.
+
+Related documentation: [workload placement](../../../docs/workload-placement.md),
+[envelope encryption](../../../docs/envelope-encryption.md), [Compute profiles](../ComputeProfiles/README.md),
+[Domains](../Domains/README.md) and [Private Access](../PrivateAccess/README.md).

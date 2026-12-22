@@ -1,5 +1,8 @@
 # Tenant Secrets
 
+Secrets owns tenant secrets: encrypted, versioned key/value data, the workloads each secret is bound to and
+its projection into Kubernetes.
+
 ## Control-plane workspace
 
 The Secrets workspace provides cursor-paged metadata, write-only creation and complete-map

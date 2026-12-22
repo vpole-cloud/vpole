@@ -17,6 +17,9 @@ Use the following ownership rule for new documentation:
 - SDKs, examples, and other independently consumable packages keep usage documentation next to
   their package and link back to the owning feature.
 
+The first sentence after the title of a feature README says what the feature is for. The generated
+[project map](project-map.md) shows it, so keep it short and plain.
+
 Keep one canonical explanation for each behavior and link to it from other locations. A central
 document may summarize a feature, but the feature-local README owns its implementation details.
 
@@ -38,6 +41,7 @@ requirement when adding or changing one feature.
 - [Installation](installation.md)
 - [Container images](container-images.md)
 - [Architecture overview](architecture_overview.md)
+- [Project map](project-map.md): every feature with its role, purpose, contract dependencies and events
 - [Aspire local development](aspire-local-development.md)
 
 ## Architecture and engineering
@@ -80,7 +84,12 @@ requirement when adding or changing one feature.
 - [Repository GitOps API and durable execution](../src/features/GitOps/README.md)
 - [Web services](../src/features/WebServices/README.md)
 - [Source builds](../src/features/SourceBuilds/README.md)
-- [Search](search.md) (existing central document; it can move beside the feature independently)
+- [Search](../src/features/Search/README.md) and its [central document](search.md)
+- [Container registries](../src/features/ContainerRegistries/README.md)
+- [Deployment targets](../src/features/DeploymentTargets/README.md)
+- [Git providers and source repositories](../src/features/GitProviders/README.md)
+- [Quotas](../src/features/Quotas/README.md)
+- [Storage profiles](../src/features/StorageProfiles/README.md)
 - [Private access](../src/features/PrivateAccess/README.md), its
   [operations](private-access.md) and the [`pole` CLI](../src/tools/Pole.Cli/README.md)
 

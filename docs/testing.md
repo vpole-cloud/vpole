@@ -599,7 +599,7 @@ test environment variables are required:
 
 ```bash
 ./infrastructure/kubernetes-lab/lab.sh up
-dotnet test tests/Pole.Tests.Integration/Pole.Tests.Integration.csproj --filter Category=HarborContract
+dotnet test tests/Pole.Tests.Kubernetes/Pole.Tests.Kubernetes.csproj --filter Category=HarborContract
 ```
 
 The test port-forwards the lab service, reads the generated mode-`0600` credential file referenced
@@ -610,7 +610,7 @@ tracked settings.
 To also verify a real BuildKit push through the provisioned build robot:
 
 ```bash
-dotnet test tests/Pole.Tests.Integration/Pole.Tests.Integration.csproj --filter Category=HarborBuildKitContract
+dotnet test tests/Pole.Tests.Kubernetes/Pole.Tests.Kubernetes.csproj --filter Category=HarborBuildKitContract
 ```
 
 The test uses the lab's pinned `buildctl` and a temporary port-forward to the shared BuildKit

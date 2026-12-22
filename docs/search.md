@@ -140,7 +140,7 @@ Search remains event-driven through a provider-owned adapter flow.
 
 - `Search.Contracts` publishes dependency-light source registration, projection snapshot,
   identity, field, operational-status, and mutation delegate types.
-- ResourceGroups, WebServices, RedisServices, and Postgres register their own
+- ResourceGroups, WebServices, RedisServices, Postgres and SeaweedFS register their own
   `SearchSourceType` and consume their own integration events in their Application project.
 - Those adapters map provider events to generic Search contract snapshots. They never reference
   Search domain or persistence types and never call Search synchronously from a resource mutation.
