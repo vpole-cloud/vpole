@@ -145,6 +145,7 @@ because a policy mentions the rule, or rerun a test manually merely to tick a se
 ## Compact review record
 
 Store the complete record in ignored task notes or a review artifact. A short handoff can link it.
+A published PR review carries it in a collapsed `<details>` block.
 For documentation-only changes, explain the runtime areas that are not applicable and record
 structural/link validation. Publication uses the selected evidence required by the complete PR diff,
 not an unconditional full gate. Record any reused tested SHA, new SHA and safe-delta proofs.
