@@ -17,8 +17,8 @@ public interface IActorTransaction
     Task<EnterActorOutcome> EnterAsync(IClientSessionHandle session, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Records what the actor did. Call it once, for an accepted command, also when no field changed. Abort the
-    ///     transaction when the actor declines.
+    ///     Records what the actor did. Call it once before the transaction commits, also when no field changed. Abort
+    ///     the transaction when the actor declines.
     /// </summary>
     Task<CompleteActorOutcome> CompleteAsync(
         ActorMutation mutation,
@@ -34,7 +34,7 @@ public sealed record ActorCompleted;
 
 public union CompleteActorOutcome(ActorCompleted, ActorDeclined);
 
-/// <summary>An accepted command's audit entries. A command that changed no recorded field has none.</summary>
+/// <summary>The audit entries of a command's transaction. A command that changed no recorded field has none.</summary>
 public sealed record ActorMutation(
     string TenantId,
     IReadOnlyList<ActorAuditEntry> Entries
