@@ -4,6 +4,8 @@
 using Pole.Features.Audit.Application;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.Backups.Application;
+using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Migrations;
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +67,7 @@ public static class TestServiceProviderFactory
     [
         typeof(GitOpsFeature).Assembly,
         typeof(BackupsFeature).Assembly,
+        typeof(TelemetryFeature).Assembly,
         typeof(SecretFeature).Assembly,
         typeof(WebServiceEndpoints).Assembly,
         typeof(ComputeProfileApplicationRegistration).Assembly,
@@ -124,6 +127,7 @@ public static class TestServiceProviderFactory
         services.AddSeaweedFSFeature();
         services.AddPostgresFeature(configuration);
         services.AddBackupsFeature();
+        services.AddTelemetryFeature();
         services.AddResourceConnectionsFeature();
         services.AddScoped<EnsureRuntimeCellIngressBaseline>(_ => (request, cancellationToken) =>
             Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()));
@@ -167,6 +171,7 @@ public static class TestServiceProviderFactory
             typeof(FunctionAppsInitialMigration).Assembly,
             typeof(ResourceConnectionIndexesMigration).Assembly,
             typeof(BackupsIndexesMigration).Assembly,
+            typeof(TelemetrySchemaMigration).Assembly,
         ]);
         services.AddTestWidgetSearchSource();
         services.AddSearchFeature();

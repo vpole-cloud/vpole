@@ -1,0 +1,14 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+namespace Pole.Features.Telemetry.Application.Mongo;
+
+internal static class TelemetryCollections
+{
+    internal const string Destinations = "TelemetryDestinations";
+}
+
+internal static class TelemetryIndexes
+{
+    internal const string DestinationName = "UX_TelemetryDestinations_Tenant_Name";
+}

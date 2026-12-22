@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AssemblyName>Pole.Features.Telemetry.Tests.Integration</AssemblyName>
+        <RootNamespace>Pole.Features.Telemetry.Tests.Integration</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+        <PackageReference Include="xunit"/>
+        <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>
+        <ProjectReference Include="../Telemetry.Application/Telemetry.Application.csproj"/>
+        <ProjectReference Include="../Telemetry.Migrations/Telemetry.Migrations.csproj"/>
+        <ProjectReference Include="../../../api/Pole.Testing/Pole.Testing.csproj"/>
+        <ProjectReference Include="../../Audit/Audit.Application/Audit.Application.csproj"/>
+        <ProjectReference Include="../../ResourceConnections/ResourceConnections.Application/ResourceConnections.Application.csproj"/>
+        <ProjectReference Include="../../Outbox/Outbox.Domain/Outbox.Domain.csproj"/>
+    </ItemGroup>
+</Project>

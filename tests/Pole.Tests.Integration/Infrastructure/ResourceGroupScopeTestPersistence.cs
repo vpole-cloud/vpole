@@ -14,6 +14,7 @@ using Pole.Tests.Integration.ResourceDeployments;
 using Pole.Workloads;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.Telemetry.Domain;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
@@ -156,6 +157,31 @@ public static class ResourceGroupScopeTestPersistence
                 "access-key",
                 "secret-key"));
         await store.Database.BackupDestinations().InsertOneAsync(destination);
+        return destination;
+    }
+
+    public static IMongoCollection<TelemetryDestination> TelemetryDestinations(this IMongoDatabase database) =>
+        database.GetCollection<TelemetryDestination>("TelemetryDestinations");
+
+    public static async Task<TelemetryDestination> InsertTelemetryDestinationAsync(
+        this MongoTestStore store,
+        string tenantId,
+        string resourceGroupId,
+        string name)
+    {
+        var destination = TelemetryDestinationFactory.Create(
+            new TelemetryDestinationFactory.Placement(
+                tenantId,
+                resourceGroupId,
+                ObjectId.GenerateNewId().ToString()),
+            name,
+            ExternalTelemetrySettings.Create(
+                "https://otlp.example.test",
+                OtlpProtocol.Grpc,
+                [],
+                new SystemTrustTls()),
+            new TelemetryDestinationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow));
+        await store.Database.TelemetryDestinations().InsertOneAsync(destination);
         return destination;
     }
 

@@ -214,6 +214,14 @@
         <Project Path="src/features/Outbox/Outbox.Contracts/Outbox.Contracts.csproj"/>
         <Project Path="src/features/Outbox/Outbox.Domain/Outbox.Domain.csproj"/>
     </Folder>
+    <Folder Name="/features/Telemetry/">
+        <Project Path="src/features/Telemetry/Telemetry.Application/Telemetry.Application.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Domain/Telemetry.Domain.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Events/Telemetry.Events.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Migrations/Telemetry.Migrations.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Tests/Telemetry.Tests.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Tests.Integration/Telemetry.Tests.Integration.csproj"/>
+    </Folder>
     <Folder Name="/features/Tenants/">
         <Project Path="src/features/Tenants/Tenants.Migrations/Tenants.Migrations.csproj"/>
         <Project Path="src/features/Tenants/Tenants.Testing/Tenants.Testing.csproj"/>

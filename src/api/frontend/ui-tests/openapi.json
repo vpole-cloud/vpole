@@ -8350,6 +8350,207 @@
         }
       }
     },
+    "/api/v1/telemetry/destinations": {
+      "post": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.CreateDestination",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTelemetryDestinationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryDestinationDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.ListDestinations",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageNumber",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponseOfTelemetryDestinationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry/destinations/{Id}": {
+      "get": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.GetDestination",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryDestinationDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.UpdateDestination",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTelemetryDestinationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryDestinationDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.DeleteDestination",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ExpectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/redis-services": {
       "post": {
         "tags": ["RedisServices"],
@@ -12176,6 +12377,24 @@
           }
         }
       },
+      "CreateTelemetryDestinationBody": {
+        "required": ["name", "resourceGroupId", "isolationScopeId", "settings"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "isolationScopeId": {
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TelemetryDestinationSettingsDto"
+          }
+        }
+      },
       "CreateTenantInvitationBody": {
         "required": ["email", "role", "resourceGroupRoles"],
         "type": "object",
@@ -15047,6 +15266,9 @@
           }
         }
       },
+      "OtlpProtocol": {
+        "enum": ["Grpc", "HttpProtobuf"]
+      },
       "PaginatedResponseOfFunctionAppDto": {
         "required": ["items", "totalCount", "pageNumber", "pageSize"],
         "type": "object",
@@ -15283,6 +15505,44 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SourceBuildJobDto"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "totalPages": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PaginatedResponseOfTelemetryDestinationDto": {
+        "required": ["items", "totalCount", "pageNumber", "pageSize"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelemetryDestinationDto"
             }
           },
           "totalCount": {
@@ -19088,6 +19348,167 @@
         },
         "additionalProperties": false
       },
+      "TelemetryDestinationDto": {
+        "required": [
+          "id",
+          "name",
+          "resourceGroupId",
+          "isolationScopeId",
+          "settings",
+          "revision",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "isolationScopeId": {
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TelemetryDestinationSettingsDto"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TelemetryDestinationSettingsDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryDestinationSettingsDtoExternalTelemetrySettingsDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "External": "#/components/schemas/TelemetryDestinationSettingsDtoExternalTelemetrySettingsDto"
+          }
+        }
+      },
+      "TelemetryDestinationSettingsDtoExternalTelemetrySettingsDto": {
+        "required": ["endpoint", "protocol", "headers", "tls"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["External"],
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/OtlpProtocol"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelemetryHeaderDto"
+            }
+          },
+          "tls": {
+            "$ref": "#/components/schemas/TelemetryTlsDto"
+          }
+        }
+      },
+      "TelemetryHeaderDto": {
+        "required": ["name", "value"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/TelemetrySecretKeyDto"
+          }
+        }
+      },
+      "TelemetrySecretKeyDto": {
+        "required": ["secretId", "key"],
+        "type": "object",
+        "properties": {
+          "secretId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        }
+      },
+      "TelemetryTlsDto": {
+        "required": ["mode"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryTlsDtoSystemTrustTlsDto"
+          },
+          {
+            "$ref": "#/components/schemas/TelemetryTlsDtoCustomCaTlsDto"
+          },
+          {
+            "$ref": "#/components/schemas/TelemetryTlsDtoInsecureTlsDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "mode",
+          "mapping": {
+            "SystemTrust": "#/components/schemas/TelemetryTlsDtoSystemTrustTlsDto",
+            "CustomCa": "#/components/schemas/TelemetryTlsDtoCustomCaTlsDto",
+            "Insecure": "#/components/schemas/TelemetryTlsDtoInsecureTlsDto"
+          }
+        }
+      },
+      "TelemetryTlsDtoCustomCaTlsDto": {
+        "required": ["certificate"],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": ["CustomCa"],
+            "type": "string"
+          },
+          "certificate": {
+            "$ref": "#/components/schemas/TelemetrySecretKeyDto"
+          }
+        }
+      },
+      "TelemetryTlsDtoInsecureTlsDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": ["Insecure"],
+            "type": "string"
+          }
+        }
+      },
+      "TelemetryTlsDtoSystemTrustTlsDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": ["SystemTrust"],
+            "type": "string"
+          }
+        }
+      },
       "TenantAccessDto": {
         "required": ["tenantId", "role", "tenant", "resourceGroups"],
         "type": "object",
@@ -19779,6 +20200,20 @@
           }
         },
         "additionalProperties": false
+      },
+      "UpdateTelemetryDestinationBody": {
+        "required": ["expectedRevision", "settings"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TelemetryDestinationSettingsDto"
+          }
+        }
       },
       "UpdateTenantInvitationBody": {
         "required": ["role", "resourceGroupRoles", "expectedRevision"],

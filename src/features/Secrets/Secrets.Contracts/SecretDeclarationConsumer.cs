@@ -10,6 +10,9 @@ public enum SecretConsumerProjectionPolicy
 {
     RuntimeBindings,
     DeclaredPurposeForAllDeployments,
+
+    /// <summary>Only the control plane reads the declared purpose; the consumer has no Kubernetes projection.</summary>
+    ControlPlaneOnly,
 }
 
 public enum SecretConsumerPlacementRequirement

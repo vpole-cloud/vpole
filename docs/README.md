@@ -76,6 +76,7 @@ requirement when adding or changing one feature.
 - [Redis services](../src/features/RedisServices/README.md)
 - [SeaweedFS instances and buckets](../src/features/SeaweedFS/README.md)
 - [Tenant secrets](../src/features/Secrets/README.md)
+- [Telemetry destinations](../src/features/Telemetry/README.md)
 - [Repository GitOps API and durable execution](../src/features/GitOps/README.md)
 - [Web services](../src/features/WebServices/README.md)
 - [Source builds](../src/features/SourceBuilds/README.md)

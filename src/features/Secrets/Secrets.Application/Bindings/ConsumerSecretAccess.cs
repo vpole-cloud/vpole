@@ -7,6 +7,7 @@ using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Encryption;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Application.Mongo;
 using Pole.Features.Secrets.Application.Secrets;
@@ -26,6 +27,7 @@ internal sealed class ConsumerSecretAccess(
     AdmitResourceScopeReference admitScope,
     SecretBindingConsumerCatalog consumers,
     StoreSecretChange publish,
+    IGitOpsMutations git,
     TimeProvider clock
 )
 {
@@ -79,6 +81,41 @@ internal sealed class ConsumerSecretAccess(
         return new ConsumerSecretAccessGranted();
     }
 
+    public async Task<ReleaseConsumerSecretAccessOutcome> ReleaseAsync(
+        ConsumerSecretAccessReleaseRequest request,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        if (!session.IsInTransaction)
+            throw new InvalidOperationException("Secret access releases require a consumer transaction.");
+
+        var capability = consumers.Find(request.ConsumerType);
+        if (capability?.ValueAccess != SecretConsumerValueAccess.GrantedKeys)
+            return new ConsumerSecretAccessDenied();
+
+        var secret = await secrets.Find(session, SecretFilters.Identity(request.TenantId, request.SecretId))
+            .SingleOrDefaultAsync(ct);
+        var consumer = new SecretConsumerIdentity(request.ConsumerType.Value, request.ConsumerId);
+        var grant = secret?.Bindings.SingleOrDefault(binding =>
+            binding.Consumer == consumer && binding.Usage == capability.Usage);
+        if (secret is null || grant is null)
+            return new ConsumerSecretAccessReleased();
+        if (!await git.AuthorizeAsync(
+                new AuthorizeGitResourceMutationRequest(request.TenantId, "SecretBinding", grant.Id),
+                session,
+                ct))
+            return new ConsumerSecretAccessDenied();
+
+        var updated = secret.Detach(grant.Id, clock.GetUtcNow().UtcDateTime);
+        await secrets.ReplaceOneAsync(
+            session,
+            SecretFilters.Identity(request.TenantId, secret.Id),
+            updated,
+            cancellationToken: ct);
+        await publish(session, updated, new SecretBindingRemoved(grant.Id), ct);
+        return new ConsumerSecretAccessReleased();
+    }
+
     public async Task<ReadConsumerSecretValuesOutcome> ReadAsync(
         ConsumerSecretAccessRequest request,
         CancellationToken ct)
@@ -129,5 +166,5 @@ internal sealed class ConsumerSecretAccess(
         ConsumerSecretAccessRequest request,
         SecretDeclarationConsumer capability) => binding.Consumer.ResourceType == request.ConsumerType.Value &&
         binding.Consumer.ResourceId == request.ConsumerId && binding.Usage == capability.Usage &&
-        consumers.GrantsProjection(binding) && request.Keys.All(binding.IncludesKey);
+        consumers.AcceptsBindingPurpose(binding) && request.Keys.All(binding.IncludesKey);
 }

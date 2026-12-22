@@ -5,6 +5,8 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Events;
+using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Events;
 using Pole.Features.ComputeProfiles.Application.Bootstrap;
 using Pole.Features.ContainerRegistries.Application;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
@@ -45,6 +47,7 @@ Assembly[] serviceAssemblies =
     typeof(WebServiceEndpoints).Assembly, typeof(FunctionAppFeature).Assembly,
     typeof(FunctionRuntimeFeature).Assembly,
     typeof(BackupsFeature).Assembly,
+    typeof(TelemetryFeature).Assembly,
     typeof(RedisServicesFeatureRegistration).Assembly,
     typeof(SeaweedFSFeatureRegistration).Assembly,
     typeof(ResourceConnectionsFeature).Assembly,
@@ -55,6 +58,7 @@ Assembly[] serviceEventAssemblies =
     typeof(WebServiceCreatedEvent).Assembly,
     typeof(FunctionAppCreatedEvent).Assembly,
     typeof(BackupConfigurationChangedEvent).Assembly,
+    typeof(TelemetryDestinationChangedEvent).Assembly,
     typeof(RedisServiceCreatedEvent).Assembly,
     typeof(SeaweedFSServiceCreatedEvent).Assembly,
     typeof(ResourceConnectionCreatedEvent).Assembly,

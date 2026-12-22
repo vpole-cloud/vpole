@@ -36,6 +36,7 @@ public sealed class ModuleBoundaryArchitectureTests
             ["Search"] = FeatureRole.Platform,
             ["Secrets"] = FeatureRole.Platform,
             ["StorageProfiles"] = FeatureRole.Platform,
+            ["Telemetry"] = FeatureRole.Platform,
             ["Tenants"] = FeatureRole.Platform,
             ["Users"] = FeatureRole.Platform,
             ["Functions"] = FeatureRole.BuiltIn,

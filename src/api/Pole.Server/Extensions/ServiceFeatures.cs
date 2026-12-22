@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Backups.Application;
+using Pole.Features.Telemetry.Application;
 using Pole.Features.Functions.Application;
 using Pole.Features.Postgres.Application;
 using Pole.Features.RedisServices.Application;
@@ -20,6 +21,7 @@ public static class ServiceFeatures
         .AddFunctionAppsFeature()
         .AddWebServicesFeature()
         .AddBackupsFeature()
+        .AddTelemetryFeature()
         .AddRedisServicesFeature()
         .AddSeaweedFSFeature()
         .AddResourceConnectionsFeature()

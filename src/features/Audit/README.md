@@ -67,15 +67,16 @@ failed record returns no credential.
 
 Tenant structure, connections, Secrets and backups are recorded the same way:
 
-| Namespace                  | Actions                                                                                                                             | Values stored                                                                                                 |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pole/resource-group`      | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`                                                                                                   |
-| `pole/resource-deployment` | `retried`                                                                                                                           | `operation`                                                                                                   |
-| `pole/domain-zone`         | `created`, `deleted`                                                                                                                | `domain`, `label`                                                                                             |
-| `pole/resource-connection` | `created`, `deletion-requested`                                                                                                     | none                                                                                                          |
-| `pole/secret`              | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`                                                                                                     |
-| `pole/backup-destination`  | `created`, `deleted`                                                                                                                | `endpoint`, `bucket`, `prefix`                                                                                |
-| `pole/backup-policy`       | `created`, `updated`, `deletion-requested`, `backup-requested`, `restore-requested`, `archive-forgotten`                            | `schedule`, `suspended`, `retentionDays`, `destination`, `targetName`, `storageGiB`, `backupId`, `targetTime` |
+| Namespace                    | Actions                                                                                                                             | Values stored                                                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `pole/resource-group`        | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`                                                                                                   |
+| `pole/resource-deployment`   | `retried`                                                                                                                           | `operation`                                                                                                   |
+| `pole/domain-zone`           | `created`, `deleted`                                                                                                                | `domain`, `label`                                                                                             |
+| `pole/resource-connection`   | `created`, `deletion-requested`                                                                                                     | none                                                                                                          |
+| `pole/secret`                | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`                                                                                                     |
+| `pole/backup-destination`    | `created`, `deleted`                                                                                                                | `endpoint`, `bucket`, `prefix`                                                                                |
+| `pole/backup-policy`         | `created`, `updated`, `deletion-requested`, `backup-requested`, `restore-requested`, `archive-forgotten`                            | `schedule`, `suspended`, `retentionDays`, `destination`, `targetName`, `storageGiB`, `backupId`, `targetTime` |
+| `pole/telemetry-destination` | `created`, `updated`, `deleted`                                                                                                     | `endpoint`, `protocol`, `tls`                                                                                 |
 
 Isolation scopes and runtime cells have no page of their own, so their records name the group
 first and the scope (`pole/isolation-scope`) or cell (`pole/runtime-cell`, named by its namespace)
@@ -115,6 +116,9 @@ a later failure stays visible in the backup operation. A forgotten archive names
 possibly already deleted, and its destination. Idempotent replays of manual backups and restores,
 unchanged policy updates, repeated deletion requests and the automatic retirement of a policy whose
 source is deleted record nothing.
+
+A telemetry destination's headers and certificate are recorded by field name only, without the Secret or
+key they use. Repeating its current settings records nothing.
 
 Tenant access is recorded with `Administrators` visibility:
 
@@ -412,6 +416,8 @@ It is empty: every mutating endpoint is declared.
 - `BackupAuditTests` and `BackupApiTests.Retained_placement_*` in `Backups.Tests.Integration`, and
   `GitOps/BackupPolicyDeclarationTests` centrally: backup actions, values, refused, unchanged,
   replayed and automatic requests, credential references and GitOps actors.
+- `TelemetryDestinationApiTests` in `Telemetry.Tests.Integration`: destination actions, values, refused
+  and unchanged requests, and stored documents free of Secret references.
 - `Tenants/TenantAccessAuditTests`, `PrivateAccess/GrantPersistenceTests` and
   `PrivateAccessGrantApiTests.Revoke_*`: member and invitation actions, the accepting actor,
   unchanged, refused and repeated requests, stored documents free of invitation tokens, and grant
