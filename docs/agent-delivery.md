@@ -256,7 +256,7 @@ python3 scripts/quality_gate.py verify
 python3 scripts/quality_gate.py open-pr --title '<title>' --body-file <description>
 ```
 
-PR CI starts on the draft. For non-trivial code changes, a fresh independent read-only review then
+PR CI starts on the draft. A fresh independent read-only review then
 inspects the PR diff as required by `AGENTS.md` and publishes one GitHub review as the `vpole-bot`
 machine account, bound to the head commit it inspected:
 
@@ -275,8 +275,9 @@ token expires on 2027-03-22: renewing it is a maintainer action.
 
 Fix findings in new commits under the usual evidence rules and push them, then continue the same
 reviewer for its follow-up review of the new head. An approval means that no findings remain: the
-script then marks the draft ready, without waiting for CI. Documentation/mechanical exemptions use the
-primary agent's self-review, after which it marks the PR ready with `gh pr ready`. Keep watching CI and
+script then marks the draft ready, without waiting for CI. Every PR gets this review, because `master`
+requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
+lightweight review of intent, commands, links and authority wording. Keep watching CI and
 fix its failures; merge requires the green `Required verification` check and the user's approval.
 
 An approval covers only the commit it names. Any commit pushed after it, including a CI fix, needs a
