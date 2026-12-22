@@ -50,11 +50,19 @@ internal sealed class RedisDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, storageAddress),
                     tx.Session,
                     token);
-                return tx.Commit(new RedisPlanningReferences(target, compute, storage));
+                var placement = compute is null || storage is null
+                    ? await LoadCurrentPlacementAsync(
+                        operation.Context.TenantId,
+                        operation.Declaration.Address.Name,
+                        tx.Session,
+                        token)
+                    : null;
+                return tx.Commit(new RedisPlanningReferences(target, compute, storage, placement));
             },
             ct);
 
-        if (pinned.TargetId is null)
+        var targetId = pinned.TargetId;
+        if (targetId is null)
         {
             var found = await resolveTargetName(
                 new NamedDeploymentTargetRequest(
@@ -73,11 +81,21 @@ internal sealed class RedisDeclarationReferences(
                 ct);
             if (result is StaleGitExecution stale)
                 return stale;
+
+            targetId = ((GitReferencePinned)result.Value).ResourceId;
         }
 
+        // An accepted name keeps its ID for good, so only a profile that the placement may use is accepted.
         if (pinned.ComputeId is null)
         {
-            if (await findComputeId(computeAddress.Name, ct) is not { } computeId)
+            if (await findComputeId(computeAddress.Name, ct) is not { } computeId || await selectCompute(
+                    new PlacementProfileSelection(
+                        operation.Context.TenantId,
+                        ResourceType,
+                        computeId,
+                        targetId,
+                        pinned.Placement),
+                    ct) is PlacementProfileUnavailable)
                 return Blocked(RedisDeclarationError.ComputeProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
@@ -92,7 +110,15 @@ internal sealed class RedisDeclarationReferences(
 
         if (pinned.StorageId is null)
         {
-            if (await findStorageId(storageAddress.Name, ct) is not { } storageId)
+            if (await findStorageId(storageAddress.Name, ct) is not { } storageId || await selectStorage(
+                    new PlacementProfileSelection(
+                        operation.Context.TenantId,
+                        ResourceType,
+                        storageId,
+                        targetId,
+                        pinned.Placement),
+                    spec.Storage.SizeGb,
+                    ct) is PlacementProfileUnavailable)
                 return Blocked(RedisDeclarationError.StorageProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
@@ -181,6 +207,7 @@ internal sealed class RedisDeclarationReferences(
     private sealed record RedisPlanningReferences(
         string? TargetId,
         string? ComputeId,
-        string? StorageId
+        string? StorageId,
+        ResourceDeploymentPlanningItem? Placement
     );
 }

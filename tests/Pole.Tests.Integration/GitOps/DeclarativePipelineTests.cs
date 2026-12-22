@@ -1114,6 +1114,26 @@ public sealed class DeclarativePipelineCoreGlobalTests(
     }
 
     [Fact]
+    public async Task Switch_applies_after_the_disabled_profile_is_deleted_and_its_name_is_created_again()
+    {
+        await ApplyConfiguredAsync();
+        var closed = TestData.SeedComputeProfile(Id(), isDefault: false, technicalName: "large") with
+        {
+            IsEnabled = false,
+        };
+        await Profiles.InsertOneAsync(closed);
+        Assert.Contains((await Apply(Snapshot(computeProfile: "large"))).Operations, IsUnavailableProfile);
+        await Profiles.DeleteOneAsync(item => item.Id == closed.Id);
+        var recreated = closed with { Id = Id(), IsEnabled = true };
+        await Profiles.InsertOneAsync(recreated);
+
+        var result = await Apply(Snapshot(computeProfile: "large"));
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
+        Assert.Equal(recreated.Id, (await PlacementAsync()).ResolvedPlacement.Compute.ComputeProfileId);
+    }
+
+    [Fact]
     public async Task Creation_finishes_after_the_selected_profile_is_disabled()
     {
         var prepared = await Apply();

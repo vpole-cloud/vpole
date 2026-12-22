@@ -47,11 +47,22 @@ internal sealed class WebServiceDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, profileAddress),
                     tx.Session,
                     ct);
-                return tx.Commit(new PlanningReferenceIds(target, profile));
+                if (profile is not null)
+                    return tx.Commit(new PlanningReferenceIds(target, profile, Placement: null));
+
+                var current = await services.Find(
+                        tx.Session,
+                        WebServiceFilters.ByTechnicalName(
+                            operation.Context.TenantId,
+                            operation.Declaration.Address.Name))
+                    .FirstOrDefaultAsync(ct);
+                var placement = await planningReader.LoadCurrentPlacementAsync(current, tx.Session, ct);
+                return tx.Commit(new PlanningReferenceIds(target, ProfileId: null, placement));
             },
             cancellationToken);
 
-        if (pinned.TargetId is null)
+        var targetId = pinned.TargetId;
+        if (targetId is null)
         {
             var found = await resolveTargetName(
                 new NamedDeploymentTargetRequest(
@@ -73,11 +84,21 @@ internal sealed class WebServiceDeclarationReferences(
                 cancellationToken);
             if (result is StaleGitExecution stale)
                 return stale;
+
+            targetId = ((GitReferencePinned)result.Value).ResourceId;
         }
 
+        // An accepted name keeps its ID for good, so only a profile that the placement may use is accepted.
         if (pinned.ProfileId is null)
         {
-            if (await findProfileId(profileAddress.Name, cancellationToken) is not { } profileId)
+            if (await findProfileId(profileAddress.Name, cancellationToken) is not { } profileId || await selectCompute(
+                    new PlacementProfileSelection(
+                        operation.Context.TenantId,
+                        ResourceType,
+                        profileId,
+                        targetId,
+                        pinned.Placement),
+                    cancellationToken) is PlacementProfileUnavailable)
                 return PlanningBlocked(WebServiceDeclarationError.ComputeProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
@@ -200,6 +221,7 @@ internal sealed class WebServiceDeclarationReferences(
 
     private sealed record PlanningReferenceIds(
         string? TargetId,
-        string? ProfileId
+        string? ProfileId,
+        ResourceDeploymentPlanningItem? Placement
     );
 }

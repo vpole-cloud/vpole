@@ -64,9 +64,9 @@ Names are immutable technical names, unique by `(tenant, kind, name)`; group and
 constraints, not address qualifiers. References are tenant-local, may cross source ownership, and never
 transfer it. Accepted IDs remain pinned; name reuse cannot silently rebind an accepted declaration.
 
-DeploymentTarget is referenced by technical name. ComputeProfile and StorageProfile require explicit
-technical name **and revision**, with immutable catalog history. GitHub connections have immutable
-tenant-unique technical names; account display names and Mongo IDs are not YAML connection identities.
+DeploymentTarget, ComputeProfile and StorageProfile are referenced by technical name. A profile name is
+accepted only after the placement may select that profile, so a blocked selection leaves the name free
+for a profile created later. GitHub connections have immutable tenant-unique technical names; account display names and Mongo IDs are not YAML connection identities.
 Generated runtime objects are never declarations.
 
 All rows describe implemented provider schemas. Creation-only identity changes require the explicit
@@ -159,7 +159,7 @@ concrete reviewed action. Failed read/preflight never authorizes deletion. The l
 ## Verification and delivery
 
 Required evidence covers current-schema BSON, factories, phases, normalized projections, explicit
-constructor inputs and pinned identities. Mongo checks cover all fourteen providers, catalog history/current
+constructor inputs and pinned identities. Mongo checks cover all fourteen providers, current catalog
 policy, mutation/quota/ownership/receipt/revision/outbox atomicity, fencing, retry, bootstrap recovery,
 rollout retention and absence of no-op side effects. Architecture checks enforce Domain ownership,
 provider boundaries, records and the three-parameter contract limit. No legacy documents exist.
@@ -346,7 +346,7 @@ to one. Omission resets managed optional fields to their documented defaults, no
 ## SeaweedFS object storage
 
 `SeaweedFSService` declares a private S3 instance: `resourceGroup`, `placement` (target, compute profile and
-optional isolation scope), `mode` (`SingleNode` or `Replicated`), `storage.sizeGb` with a pinned
+optional isolation scope), `mode` (`SingleNode` or `Replicated`), `storage.sizeGb` with a named
 StorageProfile, optional `metadata.postgresCluster` and `tags`. Existing PostgreSQL metadata is valid
 only for `Replicated`; omitting it selects a dedicated CNPG cluster. The referenced cluster may belong to
 another group or source and must be synchronous HA on the same target. Prepare creates an inert instance,

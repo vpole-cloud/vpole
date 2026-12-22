@@ -46,11 +46,19 @@ internal sealed class FunctionDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, computeAddress),
                     tx.Session,
                     token);
-                return tx.Commit(new FunctionPlanningReferences(target, compute));
+                var placement = compute is null
+                    ? await LoadCurrentPlacementAsync(
+                        operation.Context.TenantId,
+                        operation.Declaration.Address.Name,
+                        tx.Session,
+                        token)
+                    : null;
+                return tx.Commit(new FunctionPlanningReferences(target, compute, placement));
             },
             ct);
 
-        if (pinned.TargetId is null)
+        var targetId = pinned.TargetId;
+        if (targetId is null)
         {
             var found = await resolveTargetName(
                 new NamedDeploymentTargetRequest(
@@ -69,11 +77,21 @@ internal sealed class FunctionDeclarationReferences(
                 ct);
             if (result is StaleGitExecution stale)
                 return stale;
+
+            targetId = ((GitReferencePinned)result.Value).ResourceId;
         }
 
+        // An accepted name keeps its ID for good, so only a profile that the placement may use is accepted.
         if (pinned.ComputeId is null)
         {
-            if (await findComputeId(computeAddress.Name, ct) is not { } computeId)
+            if (await findComputeId(computeAddress.Name, ct) is not { } computeId || await selectCompute(
+                    new PlacementProfileSelection(
+                        operation.Context.TenantId,
+                        ResourceType,
+                        computeId,
+                        targetId,
+                        pinned.Placement),
+                    ct) is PlacementProfileUnavailable)
                 return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
@@ -207,6 +225,7 @@ internal sealed class FunctionDeclarationReferences(
 
     private sealed record FunctionPlanningReferences(
         string? TargetId,
-        string? ComputeId
+        string? ComputeId,
+        ResourceDeploymentPlanningItem? Placement
     );
 }
