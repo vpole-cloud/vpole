@@ -72,9 +72,19 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<DeleteWebServiceDeploymentHostnameRequest, DeleteWebServiceDeploymentHostnameOutcome>
 {
-    public async Task<DeleteWebServiceDeploymentHostnameOutcome> HandleAsync(
+    public Task<DeleteWebServiceDeploymentHostnameOutcome> HandleAsync(
         DeleteWebServiceDeploymentHostnameRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => DeploymentRevisionRetry.RunAsync(
+        ct => AttemptAsync(request, ct),
+        outcome => outcome.Value is WebServiceDeploymentHostnameError
+        {
+            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+        },
+        cancellationToken);
+
+    private async Task<DeleteWebServiceDeploymentHostnameOutcome> AttemptAsync(
+        DeleteWebServiceDeploymentHostnameRequest request,
+        CancellationToken cancellationToken)
     {
         var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
         if (webService is null)
