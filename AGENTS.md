@@ -56,17 +56,19 @@ npm run lint
 ```
 
 `npm run test:ui` runs the console in a real browser against a fake API and needs podman or docker for
-the pinned browser container. All four are required when the selected behavioral gate includes
-frontend. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
+the pinned browser container. All four run in PR CI and in the
+`pr`/`full` profiles; the local `draft` profile runs Vitest, lint and build when the frontend changed. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
 `docs/agent-delivery.md`; never present unrelated historical results as current evidence.
 
 A Docker-compatible container runtime (Docker or a configured Podman socket) is required for `tests/Pole.Tests.Integration`. Aspire E2E and live Kubernetes checks require their documented services and cluster prerequisites. Read `docs/testing.md`, `docs/aspire-local-development.md`, and `docs/aspire-e2e-testing.md`; never claim these lanes passed when their prerequisites were unavailable.
 
-Use the `pole-test-runner` skill for focused development checks. Before opening a PR, run
-`python3 scripts/quality_gate.py run --profile pr`: it selects verification from the complete PR diff.
+Use the `pole-test-runner` skill for focused development checks. Before opening a draft PR, run
+`python3 scripts/quality_gate.py run --profile draft`: it selects verification from the complete PR diff.
 Docs/proven formatting require structural evidence; template changes require generated-code evidence;
-behavioral/uncertain changes retain full PR suites. Use `--profile full` for broad/infrastructure work
-and manual CI. Every selected test must pass without filters/skips; the gate's verified E2E stub
+behavioral/uncertain changes run every fast project, the touched features' own tests and changed frontend
+checks without coverage. PR CI runs the complete `pr` profile, including central Integration, stub E2E
+and browser UI tests. Use local `--profile full` for broad/infrastructure work, because PR CI does not
+start the lab, and for manual CI. Every selected test must pass without filters/skips; the gate's verified E2E stub
 lane, which excludes `Requires=DataPlane` scenarios, is the only filter. Missing selected infrastructure
 and baseline failures block publication. See [agent delivery](docs/agent-delivery.md) for criteria,
 proof/reuse limits, canonical implementations and evidence commands.
@@ -93,7 +95,7 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 - GitHub Issues is the repository ticket system. The main branch is `master`.
 - History is linear and uses concise conventional-style subjects. Preserve that style and avoid merge commits.
 - Do not discard, rewrite, or revert changes you did not make. Other agents or the user may be editing the same checkout.
-- For work the user has asked for, the primary agent creates the task branch, commits, pushes it and opens its pull request without asking again. This includes follow-up pushes, such as CI fixes. Complete the verification and review below first, and report the pull request link. A request limited to discussion, investigation, review or local work stays at that stage.
+- For work the user has asked for, the primary agent creates the task branch, commits, pushes it and opens its pull request without asking again. This includes follow-up pushes, such as CI fixes. Open it as a draft after the local gate, then follow the review and readiness rules below, and report the pull request link. A request limited to discussion, investigation, review or local work stays at that stage.
 - Ask before merging, pushing to `master`, force-pushing, or deleting remote branches. A user's narrower instruction for the task wins.
 - Create the task branch after any required plan or diagnosis approval and before implementation changes.
 - In issue bodies, identify [agent-ready work and decisions for the maintainer](.claude/skills/pole-github-issue-planning/SKILL.md#issue-template).
@@ -109,15 +111,16 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 - Tests in separate worktrees are isolated, including Docker and Kubernetes resources. Docker-backed suites may run concurrently across worktrees. Kubernetes-backed suites may also overlap, but queue them by default because of host load; the primary agent coordinates heavy runs and permits overlap when capacity allows. See [test scheduling](docs/testing.md#parallelism-across-worktrees).
 - Within a worktree, build once before parallel `--no-build --no-restore` runs of distinct infrastructure-free projects; use the gate’s configured per-group limits. Kubernetes and E2E each default to one concurrent project.
 - For an explicit multi-issue/team-lead delivery workflow, use the `pole-deliver-issues` skill to coordinate scope, separate worktrees, review, verification and authorized PR/merge actions.
-- Before opening a pull request, complete the selected verification for the whole PR diff with zero failed/skipped selected tests. Docs/proven formatting and templates use their documented reduced lanes. Broad/infrastructure changes also require the full profile including Kubernetes, Harbor and Aspire E2E. Evidence proves only its selected boundaries.
+- Before opening a draft pull request, complete the selected `draft` verification for the whole PR diff with zero failed/skipped selected tests. Docs/proven formatting and templates use their documented reduced lanes. Broad/infrastructure changes also require the local full profile including Kubernetes, Harbor and Aspire E2E. Evidence proves only its selected boundaries; PR CI proves the rest.
 - For new features or repeated endpoint families, give agents exact canonical reference files and review one complete representative slice before repeating its pattern. This primary-agent checkpoint does not require another user approval.
-- Before a push or pull request for a non-trivial code change, complete the applicable gate profile and self-review, then delegate one independent review to a fresh built-in agent using the `pole-post-task-review` skill. Do not create a persistent reviewer persona or run multiple reviewers by default.
+- For a non-trivial code change, complete the applicable gate profile and self-review, open the draft PR, then delegate one independent review of the PR diff to a fresh built-in agent using the `pole-post-task-review` skill. Do not create a persistent reviewer persona or run multiple reviewers by default.
+- Mark the PR ready (`gh pr ready`) as soon as the review (or the self-review, for changes exempt from independent review) confirms that no findings remain; do not wait for CI. Keep watching CI and fix its failures; merge still requires the green `Required verification` check and the user's approval.
 - Give that reviewer a bounded prompt containing the request or issue, approved plan when present, base branch or commit, exact diff target, test commands and outcomes, skipped checks, and known risks. The reviewer inspects the shared checkout read-only, does not edit or delegate further, and returns prioritized findings with file and line references.
 - The primary agent owns triage and fixes, reruns affected checks, and requests at most one further independent pass when review fixes materially change behavior. Skip the independent agent for documentation, skills, agent guidance, or mechanical-only changes unless the user requests it or the change carries unusual risk.
 
 ## Completion
 
-- Run focused checks while developing, then the applicable local gate before PR publication. Use `scripts/quality_gate.py record-review`, `verify`, and `open-pr`; do not bypass current evidence with direct PR creation.
+- Run focused checks while developing, then the applicable local gate before PR publication. Use `scripts/quality_gate.py verify` and `open-pr`, which opens a draft; do not bypass current evidence with direct PR creation.
 - Before retrying a failed check, follow [diagnosis before retry](docs/agent-delivery.md#diagnose-before-retrying-a-failed-run).
 - If tests fail, the first sentence of every summary must name the tests and explain why (or state that diagnosis is pending). If suites cannot run, lead with the suite and missing prerequisite. This applies to progress summaries, handoffs, PR descriptions and final answers.
 - Turn recurring defects into a focused regression test, semantic rule, formatter rule or corrected canonical example; keep rules precise.

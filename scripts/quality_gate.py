@@ -64,6 +64,11 @@ def test_projects(root=ROOT):
 
 GROUPS = ("fast", "services", "kubernetes", "e2e")
 PROFILES = {"pr": ("fast", "services", "e2e"), "full": GROUPS}
+# The local pre-PR profile: every fast project plus the test projects of touched features, without
+# coverage. Central Integration, Kubernetes, E2E and browser UI tests run in PR CI instead.
+RUN_PROFILES = ("draft", "pr", "full")
+PROFILE_RANK = {"draft": 0, "pr": 1, "full": 2}
+FRONTEND = "src/api/frontend/"
 # One E2E suite runs against either cluster backend without knowing which. The stub lane excludes
 # exactly the scenarios that need running workloads; the lab lane runs every scenario.
 E2E_MODE_VARIABLE = "POLE_E2E_KUBERNETES"
@@ -106,6 +111,39 @@ def selected_projects(profile, root=ROOT, lane="all"):
         raise GateError(f"Unknown backend lane: {lane}")
     return [project for project in test_projects(root) if project_group(project) in PROFILES[profile]
             and lane in ("all", project_lane(project))]
+
+
+NON_BEHAVIORAL = {"documentation", "formatting", "template-format"}
+
+
+def touched_features(selection):
+    """Features whose behavior the diff can change; documentation and proven formatting do not count."""
+    return sorted({item["path"].split("/")[2] for item in selection["files"]
+                   if item["path"].startswith("src/features/") and item["path"].count("/") >= 3
+                   and item.get("kind") not in NON_BEHAVIORAL})
+
+
+def draft_projects(selection, root=ROOT):
+    """Fast projects plus every fast or service test project owned by a touched feature."""
+    features = touched_features(selection)
+    return [project for project in test_projects(root)
+            if project_group(project) == "fast"
+            or (project_group(project) == "services" and project.split("/")[:3] in
+                (["src", "features", feature] for feature in features))]
+
+
+def frontend_changed(selection):
+    return any(item["path"].startswith(FRONTEND) and item.get("kind") not in NON_BEHAVIORAL
+               for item in selection["files"])
+
+
+def template_inputs(selection):
+    """Draft evidence generates the feature template only for real template inputs; PR CI always does."""
+    return any(item.get("kind") == "template" for item in selection["files"])
+
+
+def draft_template_format(selection):
+    return any(item.get("kind") == "template-format" for item in selection["files"])
 
 
 def parse_shard(value):
@@ -328,9 +366,10 @@ def read_ui_junit(path):
     return {"total": counts["tests"], "passed": counts["tests"]}
 
 
-def check_backend_reports(directory, root=ROOT, profile="full", lane="all"):
+def check_backend_reports(directory, root=ROOT, profile="full", lane="all", projects=None):
     expected = set()
-    for project in selected_projects(profile, root, lane):
+    chosen = selected_projects(profile, root, lane) if projects is None else projects
+    for project in chosen:
         path = root / project
         assembly = ET.parse(path).findtext(".//AssemblyName") or path.stem
         expected.add(assembly.lower())
@@ -345,7 +384,8 @@ def check_backend_reports(directory, root=ROOT, profile="full", lane="all"):
                 observed.add(Path(codebase).stem.lower())
     if observed != expected:
         raise GateError(f"Backend report inventory differs: missing={sorted(expected - observed)}, unexpected={sorted(observed - expected)}")
-    check_e2e_lane(directory, profile, root, lane)
+    if any(project_group(project) == "e2e" for project in chosen):
+        check_e2e_lane(directory, profile, root, lane)
     print(f"Validated zero failures/skips in {len(reports)} backend reports.")
 
 
@@ -456,6 +496,13 @@ def save_receipt(receipt):
     temporary.replace(RECEIPT)
 
 
+def draft_matches(receipt, selection):
+    """Draft evidence covers a diff only for the same touched projects, frontend and template inputs."""
+    return (receipt.get("projects") == draft_projects(selection)
+            and frontend_changed(selection) == ("frontend" in receipt.get("tests", {}))
+            and (not template_inputs(selection) or receipt.get("validated", {}).get("template", False)))
+
+
 def require_current_receipt():
     if not RECEIPT.exists():
         raise GateError("No current test evidence; run scripts/quality_gate.py run with the required profile")
@@ -466,10 +513,14 @@ def require_current_receipt():
         raise GateError("Sources changed; run the gate to validate the delta or rerun the selected suites")
     if receipt.get("base_sha") != git("rev-parse", receipt["base"]):
         raise GateError("Review base changed; rerun the full local gate")
-    if receipt.get("mode", "all") == "reduced":
+    if receipt.get("mode", "all") in ("reduced", "draft"):
         required = scope.plan(receipt["base"], ROOT)
-        if required["behavioral"] or (required["template"] and not receipt.get("validated", {}).get("template")):
+        validated = receipt.get("validated", {})
+        template = template_inputs(required) if receipt.get("mode") == "draft" else required["template"]
+        if (required["behavioral"] and not validated.get("behavioral")) or (template and not validated.get("template")):
             raise GateError("Reduced evidence does not cover the complete PR diff")
+        if receipt.get("mode") == "draft" and not draft_matches(receipt, required):
+            raise GateError("Draft evidence no longer matches the projects and frontend touched by the diff")
     elif receipt.get("projects") != selected_projects(receipt.get("profile", "full")):
         raise GateError("Test project inventory changed; rerun the full local gate")
     return receipt
@@ -478,7 +529,7 @@ def require_current_receipt():
 def require_publication_base(receipt, branch):
     target = git("rev-parse", "--verify", f"refs/remotes/origin/{branch}")
     if target != receipt["base_sha"]:
-        raise GateError("PR target differs from the reviewed base; use open-pr --base with the tested target, or rerun the full gate against its origin ref")
+        raise GateError("PR target differs from the tested base; use open-pr --base with the tested target, or rerun the full gate against its origin ref")
 
 
 def capture_headroom(directory, phase, include_lab=True):
@@ -535,8 +586,8 @@ def sample_host_memory(stop, samples):
 
 
 def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
-                integration_max_parallel_threads=None, lane="all", shard="1/1"):
-    """Run every selected project of the lane with bounded per-group concurrency and coverage."""
+                integration_max_parallel_threads=None, lane="all", shard="1/1", projects=None, coverage=True):
+    """Run every selected project of the lane with bounded per-group concurrency and optional coverage."""
     shard_index, shard_count = parse_shard(shard)
     if shard_count > 1 and lane != "e2e":
         raise GateError("Only the e2e lane can be sharded")
@@ -549,13 +600,15 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
         raise GateError("Backend results require a fresh directory; previous evidence must be retained")
     steps = steps if steps is not None else []
     tests = tests if tests is not None else {}
-    projects = selected_projects(profile, lane=lane)
+    if projects is not None and (lane != "all" or shard_count > 1):
+        raise GateError("An explicit project list runs as one unsharded lane")
+    projects = selected_projects(profile, lane=lane) if projects is None else projects
     if not projects:
         raise GateError(f"The {lane} lane selects no {profile} projects")
     limits = limits or dict.fromkeys(GROUPS, 1)
     if integration_max_parallel_threads is None:
         integration_max_parallel_threads = gate_settings()["integrationMaxParallelThreads"]
-    manifest = {"status": "running", "coverage": True, "profile": profile, "parallelism": limits, "projects": projects, "steps": steps, "tests": tests}
+    manifest = {"status": "running", "coverage": coverage, "profile": profile, "parallelism": limits, "projects": projects, "steps": steps, "tests": tests}
     if lane != "all" or shard_count > 1:
         manifest.update(lane=lane, shard=shard)
     manifest["integrationMaxParallelThreads"] = integration_max_parallel_threads
@@ -566,21 +619,23 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
     environment = dict(os.environ)
     environment.setdefault("POLE_TEST_EVIDENCE_DIRECTORY", str(directory / "phases"))
     try:
-        coverage_settings, coverage_evidence = prepare_coverage(directory, steps)
-        manifest["coverage_settings"] = coverage_evidence
-        manifest["coverage_modules"] = {}
+        if coverage:
+            coverage_settings, coverage_evidence = prepare_coverage(directory, steps)
+            manifest["coverage_settings"] = coverage_evidence
+            manifest["coverage_modules"] = {}
         capture_headroom(directory, "before-backend", include_lab=profile == "full")
         def run_project(index, project):
             name = f"backend-{index}"
             output = directory / name
             command = ["dotnet", "test", project, "--no-build", "--no-restore", "--nologo", "-maxcpucount:1", "-nodeReuse:false",
-                       "--collect:Code Coverage;Format=Cobertura", "--settings", str(coverage_settings),
+                       *(["--collect:Code Coverage;Format=Cobertura", "--settings", str(coverage_settings)] if coverage else []),
                        "--logger", "trx;LogFileName=results.trx", "--results-directory", str(output)]
             if Path(project).stem == "Pole.Tests.Integration":
                 command.extend(["--", f"xUnit.MaxParallelThreads={integration_max_parallel_threads}"])
             if project_group(project) != "e2e":
                 execute(name, command, directory, steps, environment)
-                return read_trx(output / "results.trx"), read_coverage_reports(output, coverage_evidence["assemblies"])
+                result = read_trx(output / "results.trx")
+                return result, read_coverage_reports(output, coverage_evidence["assemblies"]) if coverage else None
             e2e_lane = E2E_LANES[profile]
             lane_environment = {**environment, E2E_MODE_VARIABLE: e2e_lane["mode"]}
             evidence = {"mode": e2e_lane["mode"]}
@@ -621,8 +676,7 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
                 scope = f" shard {shard}" if shard_count > 1 else ""
                 raise GateError(f"The {e2e_lane['mode']} E2E run{scope} of {project} did not execute exactly the unexcluded scenarios it planned")
             manifest["e2e"] = evidence
-            modules = read_coverage_reports(output, coverage_evidence["assemblies"])
-            return result, modules
+            return result, read_coverage_reports(output, coverage_evidence["assemblies"]) if coverage else None
 
         for group in GROUPS:
             jobs = [(index, project) for index, project in enumerate(projects) if project_group(project) == group]
@@ -635,13 +689,15 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
                 for future in as_completed(pending):
                     project = pending[future]
                     try:
-                        tests[project], manifest["coverage_modules"][project] = future.result()
+                        tests[project], modules = future.result()
+                        if coverage:
+                            manifest["coverage_modules"][project] = modules
                     except Exception as error:
                         failures.append(f"{project}: {error}")
                     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
             if failures:
                 raise GateError("\n".join(failures))
-        check_backend_reports(directory, ROOT, profile, lane)
+        check_backend_reports(directory, ROOT, profile, lane, projects)
         manifest["status"] = "passed"
         return tests
     finally:
@@ -745,6 +801,29 @@ def run_full(base, profile="full", config=None):
         save_receipt(receipt)
 
 
+def run_draft(selection, receipt, directory, config=None):
+    """Fast local evidence before a draft PR; PR CI runs the complete pr profile."""
+    steps = receipt["steps"]
+    settings = gate_settings(config)
+    receipt["configuration"] = settings
+    projects = draft_projects(selection)
+    receipt["projects"] = projects
+    run_shell_tests("pr", directory, steps)
+    execute("restore", ["dotnet", "restore", "Pole.slnx", *build_options(settings["buildMaxCpuCount"])], directory, steps)
+    execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
+    execute("openapi-snapshot", [sys.executable, "scripts/openapi_snapshot.py", "--check"], directory, steps)
+    run_backend(directory, steps, receipt["tests"], "draft", {group: settings[group] for group in GROUPS},
+                settings["integrationMaxParallelThreads"], projects=projects, coverage=False)
+    if frontend_changed(selection):
+        report = directory / "frontend.json"
+        execute("frontend-tests", ["npm", "test", "--prefix", "src/api/frontend", "--", "--reporter=json",
+                                   f"--outputFile={report}"], directory, steps)
+        receipt["tests"]["frontend"] = read_vitest(report)
+        execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
+        execute("frontend-build", ["npm", "run", "build", "--prefix", "src/api/frontend"], directory, steps)
+    receipt["validated"]["behavioral"] = True
+
+
 def run_structural_checks(selection, directory, steps):
     execute("documents", [sys.executable, "scripts/check_change_documents.py", "--base",
                           selection["diff_base_sha"]], directory, steps)
@@ -756,9 +835,13 @@ def run_structural_checks(selection, directory, steps):
     execute("diff-check", ["git", "diff", "--check", selection["diff_base_sha"]], directory, steps)
 
 
-def reusable_receipt(previous, selection):
+def reusable_receipt(previous, selection, profile="pr"):
     if (not previous or previous.get("status") != "passed" or not previous.get("committed")
             or previous.get("base_sha") != selection["base_sha"]):
+        return None
+    if selection["behavioral"] and PROFILE_RANK.get(previous.get("profile"), -1) < PROFILE_RANK[profile]:
+        return None
+    if previous.get("mode") == "draft" and not draft_matches(previous, selection):
         return None
     try:
         tested = scope.committed_tree(ROOT, previous["tested_head"])
@@ -775,7 +858,8 @@ def reusable_receipt(previous, selection):
     validated = previous.get("validated", {})
     if selection["behavioral"] and not validated.get("behavioral"):
         return None
-    if selection["template"] and not validated.get("template"):
+    template = template_inputs(selection) if previous.get("mode") == "draft" else selection["template"]
+    if template and not validated.get("template"):
         return None
     return delta
 
@@ -784,14 +868,16 @@ def run_selected(base, profile="pr", config=None):
     previous = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else None
     save_receipt({"status": "running", "base": base})
     selection = scope.plan(base, ROOT, force_full=profile == "full")
-    reuse = None if profile == "full" else reusable_receipt(previous, selection)
-    if selection["behavioral"] and reuse is None:
+    reuse = None if profile == "full" else reusable_receipt(previous, selection, profile)
+    if selection["behavioral"] and reuse is None and profile != "draft":
         run_full(base, profile, config)
         return
+    draft = selection["behavioral"] and reuse is None
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     directory = ARTIFACTS / str(time.time_ns())
     directory.mkdir()
-    receipt = {"version": 2, "mode": "all" if reuse and selection["behavioral"] else "reduced",
+    reused_mode = previous.get("mode", "all") if reuse is not None and selection["behavioral"] else None
+    receipt = {"version": 2, "mode": "draft" if draft or reused_mode == "draft" else "all" if reused_mode else "reduced",
                "profile": profile, "selection": selection, "base": base, "base_sha": selection["base_sha"],
                "fingerprint": selection["fingerprint"], "status": "running", "steps": [], "tests": {},
                "projects": [], "tested_head": git("rev-parse", "HEAD"),
@@ -813,10 +899,15 @@ def run_selected(base, profile="pr", config=None):
             report = directory / "scripts.json"
             execute("automation", [sys.executable, "scripts/run_script_tests.py", str(report)], directory, receipt["steps"])
             receipt["tests"]["automation"] = json.loads(report.read_text())
-        if (selection["template"] or selection["template_format"]):
+        if draft:
+            run_draft(selection, receipt, directory, config)
+        drafted = receipt["mode"] == "draft"
+        complete_template = template_inputs(selection) if drafted else selection["template"]
+        format_template = selection["template_format"] or (drafted and draft_template_format(selection))
+        if complete_template or format_template:
             output = ROOT / ".artifacts/feature-template" / directory.name
             command = [sys.executable, "scripts/check_feature_template.py", "--results-directory", str(output)]
-            if reuse is not None or not selection["template"]:
+            if reuse is not None or not complete_template:
                 command.append("--format-only")
             execute("feature-template", command, directory, receipt["steps"])
             mode = "format-only" if "--format-only" in command else "complete"
@@ -842,7 +933,7 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument("--base", default="origin/master")
         if name == "run":
-            sub.add_argument("--profile", choices=PROFILES, default="pr")
+            sub.add_argument("--profile", choices=RUN_PROFILES, default="draft")
             sub.add_argument("--config", type=Path)
     shell = commands.add_parser("shell-tests")
     shell.add_argument("--profile", choices=PROFILES, required=True)
@@ -882,9 +973,6 @@ def main():
     frontend_ui.add_argument("--report", type=Path, required=True)
     coverage = commands.add_parser("coverage-settings")
     coverage.add_argument("--results-directory", type=Path, required=True)
-    review = commands.add_parser("record-review")
-    review.add_argument("--agent", required=True)
-    review.add_argument("--summary-file", type=Path, required=True)
     publish = commands.add_parser("open-pr")
     publish.add_argument("--base", default="master")
     publish.add_argument("--title", required=True)
@@ -960,28 +1048,21 @@ def main():
             print(read_vitest(args.report))
         elif args.command == "check-frontend-ui-report":
             print(read_ui_junit(args.report))
-        elif args.command == "record-review":
-            receipt = require_current_receipt()
-            summary = args.summary_file.read_text().strip()
-            if not summary or not args.agent.strip():
-                raise GateError("Review summary is empty")
-            receipt["review"] = {"agent": args.agent, "summary": summary, "fingerprint": receipt["fingerprint"]}
-            save_receipt(receipt)
         else:
             receipt = require_current_receipt()
             if args.command == "open-pr":
                 require_publication_base(receipt, args.base)
-                if not receipt.get("review"):
-                    raise GateError("Record the completed review required by AGENTS.md before opening a PR")
                 if git("status", "--porcelain"):
-                    raise GateError("Commit the reviewed changes before opening a PR")
+                    raise GateError("Commit the tested changes before opening a PR")
                 branch = git("branch", "--show-current")
                 if not branch or branch == "master":
                     raise GateError("A task branch is required")
                 remote = git("ls-remote", "--exit-code", "origin", f"refs/heads/{branch}").split()
                 if not remote or remote[0] != git("rev-parse", "HEAD"):
                     raise GateError("Push the tested commit before opening a PR; remote branch differs")
-                subprocess.run(["gh", "pr", "create", "--base", args.base, "--head", branch, "--title", args.title, "--body-file", str(args.body_file.resolve())], cwd=ROOT, check=True)
+                # Pull requests start as drafts and become ready once the independent review has no findings.
+                subprocess.run(["gh", "pr", "create", "--draft", "--base", args.base, "--head", branch, "--title", args.title,
+                                "--body-file", str(args.body_file.resolve())], cwd=ROOT, check=True)
             else:
                 print(f"Current {receipt.get('mode', 'all')} verification evidence matches the source tree.")
     except (GateError, OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -237,11 +237,12 @@ project limits and runs groups in sequence. Each selected profile retains comple
 
 ## Publication requirement
 
-Before opening a PR, run `python3 scripts/quality_gate.py run --profile pr` on the final tree.
+Before opening a draft PR, run `python3 scripts/quality_gate.py run --profile draft` on the final tree.
 The complete PR diff selects structural-only, generated-template or behavioral lanes under
 [the verification criteria](agent-delivery.md#local-and-ci-gate-profiles). Docs and proven formatting
 do not require backend/frontend suites. Templates are validated through generated code. Behavioral
-changes retain the complete Fast/Services/stub-E2E/frontend profile. `--profile full` forces fresh
+changes run every Fast project, the touched features' own test projects and changed frontend checks
+without coverage; PR CI then runs the complete Fast/Services/stub-E2E/frontend profile. `--profile full` forces fresh
 Kubernetes and lab E2E verification for broad/infrastructure changes and manual CI. Selected tests
 must all pass without skips or filters. The one filter is the gate's own E2E stub lane: it excludes
 `Requires=DataPlane` scenarios and proves that it ran every other listed test method (theory cases
@@ -414,8 +415,8 @@ python3 scripts/quality_gate.py backend --results-directory .artifacts/backend-n
 
 Choose a fresh directory inside the worktree for every invocation; old manifests and TRX files are
 rejected. The executor records each project's command, outcome and coverage files, then rejects
-missing, failed, skipped, empty or aborted suites. `python3 scripts/quality_gate.py run` invokes this
-same backend lane as part of the complete publication gate.
+missing, failed, skipped, empty or aborted suites. `python3 scripts/quality_gate.py run --profile pr` and `full`
+invoke this same backend lane; the local `draft` profile runs its selected projects without coverage.
 
 The lane evaluates actual project roles and assembly names in one MSBuild invocation and writes
 `coverage.runsettings` plus `coverage-settings.json`. Only production and migration assemblies are
@@ -612,7 +613,8 @@ project, verifies the digest returned by BuildKit, and removes the project after
 Infrastructure-free tests of CI configuration, lab state parsing and cleanup helpers live in
 `tests/Pole.Testing.Tests`. They run in Fast on every PR.
 
-`python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff.
+`python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff; PR CI runs
+the same selection as parallel jobs, and agents run it locally only to reproduce CI.
 When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend
 (Vitest, UI tests, build and lint).
 `--profile full` forces all groups, including Kubernetes, and runs E2E on the lab.

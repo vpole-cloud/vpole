@@ -133,8 +133,8 @@ because a policy mentions the rule, or rerun a test manually merely to tick a se
 - **Transport, tenant and transactions:** use actual HTTP enum, tenant-isolation, serialization,
   rollback, concurrency and recovery regressions for the changed boundary. Inspect the assertions
   and production composition; a passing test name does not establish coverage.
-- **Publication:** `quality_gate.py run`, `record-review` and `verify` bind the complete local
-  checks and review to the current source. Follow their [delivery requirements](agent-delivery.md);
+- **Publication:** `quality_gate.py run` and `verify` bind the selected local checks to the current
+  source; `open-pr` opens a draft that becomes ready once the independent review has no findings. Follow their [delivery requirements](agent-delivery.md);
   focused or structural checks are development evidence, not publication evidence.
 
 ## Compact review record

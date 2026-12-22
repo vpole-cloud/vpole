@@ -473,8 +473,8 @@ live native ownership or end-to-end outage evidence.
 Redis/PostgreSQL/storage browser observation rollout, client reconnect/fallback reporting and
 final merged lifecycle evidence must be evaluated on their current source tree; the earlier
 WebService pilot is not their passing result. Serialize heavy lanes according to the documented
-worktree scheduling. Final publication still requires `python3 scripts/quality_gate.py run` with
-zero failed or skipped tests across all backend/frontend/automation/infrastructure lanes; missing
+worktree scheduling. Final publication still requires the selected gate profile (`draft` locally, `pr` in PR CI, local
+`full` for broad/infrastructure work) with zero failed or skipped tests in its selected lanes; missing
 prerequisites and pre-existing failures block it. No focused result alone is a full-gate claim.
 
 ## Journey synchronization and restoration contracts

@@ -192,8 +192,8 @@ providers own their endpoint knowledge and adapt it to the ResourceConnections c
 Focused tests cover tenant and role boundaries, exact target pairing, immutable identity,
 transaction rollback, endpoint refresh, cascade snapshots, stale writes, and recovery. Live CNI
 tests use ordinary pods, establish positive controls, and check exact source identity, direction,
-service-to-target port mapping, excluded ports, and revocation. Before publication, run the full
-[local quality gate](../../../docs/agent-delivery.md); focused tests are development evidence.
+service-to-target port mapping, excluded ports, and revocation. Before publication, run the
+[local quality gate](../../../docs/agent-delivery.md) with `--profile full`; focused tests are development evidence.
 
 See [resource groups](../ResourceGroups/README.md), [WebServices](../WebServices/README.md),
 [deployment targets](../../../docs/deployment-targets.md), and

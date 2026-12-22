@@ -24,7 +24,7 @@ public sealed class ArchitectureSourceDiscoveryTests
             ];
             string[] excluded =
             [
-                ".artifacts/runtime/context/Program", ".agents/local/Program",
+                ".artifacts/runtime/context/Program", ".agents/local/Program", ".claude/notes/sketch/Program",
                 "src/bin/Debug/Generated", "src/obj/Generated",
             ];
             foreach (var relative in included.Concat(excluded))

@@ -91,9 +91,9 @@ internal static class ArchitectureSources
 
         foreach (var child in Directory.EnumerateDirectories(directory))
         {
-            // Local agent metadata is not repository source and can disappear while tools detach.
+            // Local agent metadata and ignored notes are not repository source and can disappear while tools detach.
             if (Path.GetFileName(child) is "bin" or "obj" or ".artifacts" or ".tmp" or ".git" or ".agents"
-                or "node_modules")
+                or ".claude" or "node_modules")
                 continue;
 
             foreach (var path in SourceFiles(child, searchPattern))
