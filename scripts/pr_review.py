@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TOKEN_FILE = Path.home() / ".config" / "pole" / "review-bot-token"
 BOT = "vpole-bot"
 VERDICTS = {"approve": "APPROVE", "request-changes": "REQUEST_CHANGES", "comment": "COMMENT"}
+# Inherited credentials or targets must not redirect a bot call to another account, host or repository.
+GH_OVERRIDES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST", "GH_REPO")
 
 
 class ReviewError(Exception):
@@ -39,7 +41,7 @@ def read_token(path=None):
 
 def gh(token, *args, payload=None):
     """Run one gh command as the bot. The token lives only in this process environment."""
-    environment = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    environment = {key: value for key, value in os.environ.items() if key not in GH_OVERRIDES}
     environment["GH_TOKEN"] = token
     result = subprocess.run(["gh", *args], cwd=ROOT, env=environment, capture_output=True, text=True,
                             input=None if payload is None else json.dumps(payload))
@@ -110,7 +112,7 @@ def submit(number, verdict, head, body, comments, token_file=None):
     if latest["head"]["sha"] != head:
         raise ReviewError(f"Pull request #{number} moved to {latest['head']['sha']} after approval; it stays a draft")
     if latest.get("draft"):
-        gh(token, "pr", "ready", str(number))
+        gh(token, "pr", "ready", str(number), "--repo", repository)
         print(f"Marked pull request #{number} ready for review.")
     else:
         print(f"Pull request #{number} is already ready for review.")

@@ -31,7 +31,8 @@ class FakeGitHub:
 
     def __call__(self, argv, cwd=None, env=None, capture_output=None, text=None, input=None):
         payload = json.loads(input) if input else None
-        self.calls.append({"argv": argv, "token": env.get("GH_TOKEN"), "payload": payload})
+        self.calls.append({"argv": argv, "token": env.get("GH_TOKEN"), "payload": payload,
+                           "overrides": sorted(key for key in pr_review.GH_OVERRIDES if key in env and key != "GH_TOKEN")})
         args = argv[1:]
 
         def answer(stdout="", code=0, stderr=""):
@@ -80,13 +81,15 @@ class PullRequestReviewTests(unittest.TestCase):
             comments_file = self.root / "comments.json"
             comments_file.write_text(json.dumps(list(comments)))
             argv += ["--comments-file", str(comments_file)]
-        with patch.object(pr_review, "TOKEN_FILE", self.token_file), \
+        inherited = {"GITHUB_TOKEN": "maintainer-token", "GH_HOST": "other.example", "GH_REPO": "other/repo"}
+        with patch.object(pr_review, "TOKEN_FILE", self.token_file), patch.dict(pr_review.os.environ, inherited), \
                 patch.object(pr_review.subprocess, "run", side_effect=github), \
                 redirect_stdout(output), redirect_stderr(errors):
             result = pr_review.main(argv)
         for call in github.calls:
             self.assertNotIn(TOKEN, " ".join(call["argv"]))
             self.assertEqual(TOKEN, call["token"])
+            self.assertEqual([], call["overrides"])
         self.assertNotIn(TOKEN, output.getvalue() + errors.getvalue())
         return result, errors.getvalue()
 
@@ -97,6 +100,8 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertEqual(("APPROVE", HEAD, []), (review["event"], review["commit_id"], review["comments"]))
         self.assertIn(f"Reviewed head: `{HEAD}`", review["body"])
         self.assertTrue(github.readied())
+        ready = next(call["argv"] for call in github.calls if call["argv"][1:3] == ["pr", "ready"])
+        self.assertEqual(["--repo", "vpole-cloud/vpole"], ready[-2:])
 
     def test_findings_request_changes_without_marking_ready(self):
         github = FakeGitHub()
