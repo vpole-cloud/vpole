@@ -26,6 +26,12 @@ def test_run(number=1, conclusion="success", status="completed", **changes):
             "conclusion": conclusion, "html_url": RUN_URL, **changes}
 
 
+def report_job(conclusion="success", step="success"):
+    return {"name": "Backend report", "conclusion": conclusion,
+            "steps": [{"name": "Set up job", "conclusion": "success"},
+                      {"name": "Confirm that the run tested master", "conclusion": step}]}
+
+
 class FakeCommands:
     """Answers the git and gh commands for one push; tests change a single fact."""
 
@@ -33,7 +39,7 @@ class FakeCommands:
         self.pulls = [{"number": 5, "merged_at": "2026-12-22T00:00:00Z", "merge_commit_sha": COMMIT,
                        "base": {"ref": "master"}, "head": {"sha": HEAD}}]
         self.runs = [test_run()]
-        self.jobs = [{"name": "Backend report", "conclusion": "success"}, {"name": "Frontend", "conclusion": "success"}]
+        self.jobs = [report_job(), {"name": "Frontend", "conclusion": "success"}]
         self.parents, self.head_tree, self.merge_base = BEFORE, TREE, BEFORE
         self.fail = None
         self.raw = None
@@ -90,9 +96,10 @@ class VerifiedMergeTests(unittest.TestCase):
             "failed run": {"runs": [test_run(conclusion="failure")]},
             "running": {"runs": [test_run(conclusion=None, status="in_progress")]},
             "newer failed run": {"runs": [test_run(1), test_run(2, conclusion="failure")]},
-            "behavioral job skipped": {"jobs": [{"name": "Backend report", "conclusion": "skipped"}]},
+            "behavioral job skipped": {"jobs": [{"name": "Backend report", "conclusion": "skipped", "steps": []}]},
             "behavioral job missing": {"jobs": [{"name": "Frontend", "conclusion": "success"}]},
-            "run against another base": {"jobs": [{"name": "Backend report for base feature", "conclusion": "success"}]},
+            "run against another base": {"jobs": [report_job(step="skipped")]},
+            "run without the master step": {"jobs": [{**report_job(), "steps": []}]},
             "pull request lookup fails": {"fail": "/pulls"},
             "fetch fails": {"fail": "git fetch"},
             "run lookup fails": {"fail": "/runs?"},
@@ -126,8 +133,8 @@ class VerifiedMergeTests(unittest.TestCase):
     def test_workflow_keeps_the_names_and_conditions_this_proof_depends_on(self):
         workflow = (Path(__file__).parents[2] / ".github/workflows" / verified_merge.WORKFLOW).read_text()
         report = workflow[workflow.index("  backend-report:"):workflow.index("  frontend:")]
-        self.assertIn(f"name: {verified_merge.BEHAVIORAL_JOB}${{{{ github.base_ref && github.base_ref != 'master' "
-                      "&& format(' for base {0}', github.base_ref) || '' }}\n", report)
+        self.assertIn(f"name: {verified_merge.BEHAVIORAL_JOB}\n", report)
+        self.assertIn(f"- name: {verified_merge.MASTER_STEP}\n        if: github.base_ref == 'master'\n", report)
         self.assertIn("needs: [selection, backend]", report)
         self.assertIn("if: needs.selection.outputs.behavioral == 'true'", report)
         step = workflow[workflow.index("id: reuse"):workflow.index("- name: Upload selection evidence")]

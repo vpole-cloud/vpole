@@ -31,6 +31,7 @@ jobs:
     # A master push whose exact tree already passed in its pull request selects no further jobs.
     outputs:
       full: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
+      base: ${{ steps.scope.outputs.base }}
       behavioral: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.behavioral }}
       automation: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.automation }}
       template: ${{ steps.reuse.outputs.verified == 'true' && 'false' || steps.scope.outputs.template }}
@@ -51,11 +52,23 @@ jobs:
       - name: Select checks from the complete change
         id: scope
         env:
+          GH_TOKEN: ${{ github.token }}
           REVIEW_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/master' }}
           FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
         run: |
           force=()
-          if [[ "$FORCE_FULL" == true ]]; then force=(--force-full); fi
+          if [[ "$FORCE_FULL" == true ]]; then
+            force=(--force-full)
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # A newer push cancels the previous run, so compare with the last commit that passed.
+            if verified="$(python3 scripts/verified_base.py --commit "$GITHUB_SHA")"; then
+              REVIEW_BASE="$verified"
+            else
+              force=(--force-behavioral)
+            fi
+          fi
+          echo "Review base: $REVIEW_BASE ${force[*]}"
+          echo "base=$REVIEW_BASE" >> "$GITHUB_OUTPUT"
           python3 scripts/quality_gate.py plan --base "$REVIEW_BASE" "${force[@]}" --output .artifacts/scope.json --github-output "$GITHUB_OUTPUT"
           python3 scripts/quality_gate.py checks --base "$REVIEW_BASE" "${force[@]}"
       # Only a push can reuse evidence; the script rejects every other event, so nightly stays complete.
@@ -185,7 +198,7 @@ jobs:
       - name: Check source formatting
         if: env.CHECKS_LANE == 'true'
         env:
-          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/master' }}
+          FORMAT_BASE: ${{ needs.selection.outputs.base }}
         run: python3 scripts/quality_gate.py check-format --base "$FORMAT_BASE"
 
       - name: Upload CleanupCode report
@@ -293,9 +306,7 @@ jobs:
   backend-report:
     needs: [selection, backend]
     if: needs.selection.outputs.behavioral == 'true'
-    # A run against another base tests a merge that never reaches master. Its different name keeps
-    # scripts/verified_merge.py from accepting it as proof of the pull request head.
-    name: Backend report${{ github.base_ref && github.base_ref != 'master' && format(' for base {0}', github.base_ref) || '' }}
+    name: Backend report
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -341,6 +352,12 @@ jobs:
           name: backend-coverage
           path: .artifacts/coverage/backend/report
           retention-days: 14
+
+      # A run against another base tests a merge that never reaches master, so it skips this step.
+      # scripts/verified_merge.py accepts a run as proof of the pull request head only with this step.
+      - name: Confirm that the run tested master
+        if: github.base_ref == 'master'
+        run: echo "Every backend lane passed for a merge into master."
 
   frontend:
     needs: selection

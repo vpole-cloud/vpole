@@ -208,14 +208,14 @@ def classify_trees(before, after, proof=csharp_equivalent):
             "automation": broad or any(item["path"] in TEMPLATE_TOOLS for item in entries)}
 
 
-def plan(base, root=ROOT, force_full=False):
+def plan(base, root=ROOT, force_full=False, force_behavioral=False):
     base_sha = revision(root, base)
     diff_base = git_bytes(root, "merge-base", base_sha, "HEAD").decode().strip()
     current = working_tree(root)
     result = classify_trees(committed_tree(root, diff_base), current)
     result["fingerprint"] = fingerprint(current)
     result.update(base=base, base_sha=base_sha, diff_base_sha=diff_base, head=revision(root, "HEAD"))
-    if force_full:
+    if force_full or force_behavioral:
         result.update(behavioral=True, template=True, template_format=False, automation=True)
     result["force_full"] = force_full
     return result
