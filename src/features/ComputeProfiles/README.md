@@ -17,12 +17,12 @@ A profile contains:
 
 A name must always mean the same machine shape, so some values are fixed at creation:
 
-| Value | After creation |
-| --- | --- |
-| Technical name, CPU, memory, architecture, extended resources | Fixed. |
-| Node selector, affinity, tolerations and runtime class of an existing target mapping | Fixed. |
-| Target mappings | A new target can be added. A mapping can be removed while no placement uses the profile on that target. |
-| Display name, description, enabled, default, tenant access, allowed resource types | Editable. |
+| Value                                                                                | After creation                                                                                          |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Technical name, CPU, memory, architecture, extended resources                        | Fixed.                                                                                                  |
+| Node selector, affinity, tolerations and runtime class of an existing target mapping | Fixed.                                                                                                  |
+| Target mappings                                                                      | A new target can be added. A mapping can be removed while no placement uses the profile on that target. |
+| Display name, description, enabled, default, tenant access, allowed resource types   | Editable.                                                                                               |
 
 To use other fixed values, create another profile.
 
