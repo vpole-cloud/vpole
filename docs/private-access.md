@@ -53,8 +53,8 @@ that an operator may have placed in that namespace.
 
 A platform administrator can inspect one tenant and target with
 `GET /api/v1/platform/private-access/gateways/{tenantId}/{deploymentTargetId}`. The route
-does not need `X-Pole-Tenant-ID`. `Required` reflects applicable active grants and applied
-placements. Availability identifies disabled configuration or target, missing NetworkPolicy
+does not need `X-Pole-Tenant-ID`. `Required` reflects applicable active grants and placements that serve their applied generation, including during
+its periodic verification. Availability identifies disabled configuration or target, missing NetworkPolicy
 attestation, provisioning, waiting for the first connection, disconnection, expired identity,
 removal, or connection. `Connected` requires a matching live broker-owner lease and a gateway
 contact in the last 20 seconds, so this is a point-in-time observation, not a probe of the

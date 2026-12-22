@@ -72,14 +72,16 @@ reference in the same transaction. Session
 documents are eligible for TTL deletion only 30 days after that acknowledgment; audit metadata
 remains separate. Audit records never contain tickets, destination credentials, or database data.
 
-An active grant and applied placement make its endpoint part of the desired Access Gateway for
-that tenant and deployment target. Reconciliation installs or updates a single restricted gateway
+An active grant and a placement that serves its applied generation make its endpoint part of the
+desired Access Gateway for that tenant and deployment target. A placement serves while it is applied
+and while the periodic verification of that same generation is pending or running; a failure, a new
+generation or a deletion withdraws it. Reconciliation installs or updates a single restricted gateway
 Deployment and exact NetworkPolicies before registering its certificate pin. Revoked or expired
 grants remove their routes; when no routes remain, the owned gateway resources and registration
 are removed. The gateway opens one outbound mTLS control connection plus one outbound stream
 connection per TCP session. There is no session worker Job and no manual enrollment token.
 
-The platform status endpoint derives `Required` from applicable active grants and applied
+The platform status endpoint derives `Required` from applicable active grants and serving
 placements. `Connected` requires a current gateway registration, a matching active broker-owner
 lease, and contact within the last 20 seconds. Otherwise availability distinguishes feature or
 target disablement, missing NetworkPolicy attestation, provisioning, waiting for first contact,

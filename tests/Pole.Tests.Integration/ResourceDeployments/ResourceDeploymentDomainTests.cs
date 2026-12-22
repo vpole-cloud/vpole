@@ -186,6 +186,8 @@ public sealed class ResourceDeploymentDomainTests
         Assert.True(claimed.ServesAppliedGeneration);
         Assert.True(verified.ServesAppliedGeneration);
         Assert.False(failed.ServesAppliedGeneration);
+        // The automatic retry verifies the same applied generation again, so it serves until it fails too.
+        Assert.True(failed.Retry(CreatedAtUtc.AddMinutes(13)).ServesAppliedGeneration);
     }
 
     [Fact]
