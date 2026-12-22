@@ -53,8 +53,8 @@ public sealed record EffectiveTelemetryDestination(
 );
 
 /// <summary>
-///     The current answer for each resource that is registered in the tenant; others are absent. Read it again after an
-///     <c>effective-destination-changed</c> event. It does no authorization.
+///     The current answer for each resource that is registered in the tenant and has a bindable type; others are absent.
+///     Read it again after an <c>effective-destination-changed</c> event. It does no authorization.
 /// </summary>
 public delegate Task<IReadOnlyList<EffectiveTelemetryDestination>> LoadEffectiveTelemetryDestinations(
     LoadEffectiveTelemetryDestinationsRequest request,

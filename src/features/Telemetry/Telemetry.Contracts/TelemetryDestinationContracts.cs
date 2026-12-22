@@ -65,12 +65,19 @@ public sealed record TelemetryDestinationCredentials(
 
 public sealed record TelemetryDestinationNotFound;
 
-/// <summary>A referenced Secret key cannot be read now, for example because its grant was detached.</summary>
+/// <summary>
+///     The destination may not read a referenced Secret key, for example because its grant was detached. Stop using
+///     credentials read before; a <c>CredentialsChanged</c> event follows when the grant is restored.
+/// </summary>
+public sealed record TelemetryDestinationCredentialsDenied;
+
+/// <summary>The Secret encryption service is unavailable. Retry; credentials read before are still valid.</summary>
 public sealed record TelemetryDestinationCredentialsUnavailable;
 
 public union ReadTelemetryDestinationCredentialsOutcome(
     TelemetryDestinationCredentials,
     TelemetryDestinationNotFound,
+    TelemetryDestinationCredentialsDenied,
     TelemetryDestinationCredentialsUnavailable);
 
 /// <summary>Decrypts the destination's credentials for the control plane. It does no authorization.</summary>

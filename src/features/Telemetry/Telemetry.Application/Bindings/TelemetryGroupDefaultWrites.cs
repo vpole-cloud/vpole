@@ -55,7 +55,7 @@ public sealed class TelemetryGroupDefaultWrites(
     IMongoCollection<TelemetryGroupDefault> groupDefaults,
     MongoRunTransaction transactions,
     AdmitResourceGroups admitGroups,
-    LoadResourceGroupNames loadGroupNames,
+    GetResourceGroupOwnership getGroup,
     TelemetryDestinationReferences references,
     StoreOutboxWrites outbox,
     IActorTransaction actor,
@@ -155,7 +155,15 @@ public sealed class TelemetryGroupDefaultWrites(
     }
 
     private async Task<string> GroupNameAsync(string tenantId, string resourceGroupId, CancellationToken ct) =>
-        (await loadGroupNames(tenantId, [resourceGroupId], ct)).GetValueOrDefault(resourceGroupId, resourceGroupId);
+        await getGroup(tenantId, resourceGroupId, ct) switch
+        {
+            ResourceGroupOwnership group => group.Name,
+            ResourceGroupOwnershipError error => error switch
+            {
+                ResourceGroupOwnershipDeleting deleting => deleting.Name,
+                ResourceGroupOwnershipNotFound => resourceGroupId,
+            },
+        };
 
     private async Task<TelemetryGroupDefault?> LoadAsync(
         string tenantId,

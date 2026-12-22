@@ -25,10 +25,11 @@ internal sealed class MongoGetResourceGroupOwnership(
         return resourceGroup.Lifecycle switch
         {
             DeletingResourceGroupLifecycleState => new ResourceGroupOwnershipError(
-                new ResourceGroupOwnershipDeleting(resourceGroupId)),
+                new ResourceGroupOwnershipDeleting(resourceGroupId, resourceGroup.Name)),
             ActiveResourceGroupLifecycleState => new ResourceGroupOwnership(
                 resourceGroup.Id,
                 resourceGroup.TenantId,
+                resourceGroup.Name,
                 resourceGroup.DefaultIsolationScopeId,
                 ResourceGroupOwnershipLifecycle.Active),
             _ => throw new InvalidOperationException(

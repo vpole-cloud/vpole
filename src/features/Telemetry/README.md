@@ -31,8 +31,10 @@ Both operations need `pole/secrets.write` on every referenced Secret, also when 
 otherwise a caller could send credentials they cannot manage to an endpoint of their choice. Repeating the current
 settings keeps the revision and records nothing, but restores a grant that was detached by hand.
 
-A Secret keeps its ID when its values are rotated, so `ReportRotatedTelemetryCredentials` publishes
-`CredentialsRotated` for every destination of the Secret's group that references it.
+Rotated values, a detached grant and a restored grant do not change the destination, so
+`ReportChangedTelemetryCredentials` publishes `CredentialsChanged` for every destination of the Secret's group that
+references it. Secret events do not name the consumer of a grant, so a change of another consumer's grant is
+reported too.
 
 ## Effective destination
 
@@ -61,9 +63,11 @@ does not name the users, because they may be in hidden groups.
 `Telemetry.Contracts` serves the collectors of #197. Its callers are workers, so it takes a tenant ID and does no
 user authorization:
 
-- `LoadEffectiveTelemetryDestinations`: the effective result for each registered resource of the request.
+- `LoadEffectiveTelemetryDestinations`: the effective result for each registered resource of the request whose type
+  can be bound.
 - `LoadTelemetryDestination`: endpoint, protocol, TLS mode and header names, without Secret values.
-- `ReadTelemetryDestinationCredentials`: header values and the certificate. `ToString` does not print them.
+- `ReadTelemetryDestinationCredentials`: header values and the certificate. `ToString` does not print them. `Denied`
+  means the grant is gone and old values must not be used; `Unavailable` means retry.
 
 `pole.telemetry/v1/effective-destination-changed` says that results may have changed, for one resource or for a
 whole group. It carries no result, because events may arrive late or twice: a consumer reads the current state. A
@@ -96,14 +100,15 @@ group and scope, cannot change.
 
 `TelemetryDestinationWrites` commits the document, resource registration, Secret grants, outbox event and audit
 record together. `pole.telemetry/v1/telemetry-destination-changed` carries the destination ID, group, revision and
-one of `Created`, `SettingsChanged`, `CredentialsRotated` or `Deleted`, without settings; a consumer reads the current state. After a
+one of `Created`, `SettingsChanged`, `CredentialsChanged` or `Deleted`, without settings; a consumer reads the current state. After a
 deletion, Secrets removes the grants when it receives `resource-unregistered`. An isolation scope with a
 destination cannot be deleted.
 
 `TelemetryBindingWrites` and `TelemetryGroupDefaultWrites` commit the choice, its event and its audit record
 together. They fence the resource registration or the group, and advance `ReferenceFence` of the destination, so
 they cannot pass a concurrent deletion. `resource-unregistered` removes a resource's binding and
-`resource-group-deleted` a group's default.
+`resource-group-deleted` a group's default. While a group is being deleted its default can still be read and
+removed, but not set.
 
 ## Tests
 

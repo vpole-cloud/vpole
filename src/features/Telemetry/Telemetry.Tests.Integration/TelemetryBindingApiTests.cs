@@ -9,8 +9,10 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.ResourceGroups.Events;
+using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Events;
 using Pole.Features.Telemetry.Application.Consumers;
+using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
 using Pole.Testing;
@@ -258,7 +260,7 @@ public sealed class TelemetryBindingApiTests(
     }
 
     [Fact]
-    public async Task Rotated_credentials_are_reported_for_every_reference_and_read_by_contract()
+    public async Task Changed_credentials_are_reported_for_every_reference_and_read_by_contract()
     {
         await using var host = await setup.StartAsync();
         using var client = Client(host);
@@ -273,14 +275,18 @@ public sealed class TelemetryBindingApiTests(
         await DestinationAsync(client, placement, "unrelated", Settings(other));
 
         await using var scope = host.Services.CreateAsyncScope();
-        var consumer = ActivatorUtilities.CreateInstance<ReportRotatedTelemetryCredentials>(scope.ServiceProvider);
+        var consumer = ActivatorUtilities.CreateInstance<ReportChangedTelemetryCredentials>(scope.ServiceProvider);
         await consumer.Handle(Changed(new SecretMetadataUpdated()));
-        Assert.Empty(await RotationsAsync());
+        Assert.Empty(await CredentialChangesAsync());
         await consumer.Handle(Changed(new SecretRotated()));
-        var rotations = await RotationsAsync();
+        var rotations = await CredentialChangesAsync();
         Assert.Equal(2, rotations.Count);
         Assert.Contains(rotations, json => json.Contains(header, StringComparison.Ordinal));
         Assert.Contains(rotations, json => json.Contains(certificate, StringComparison.Ordinal));
+        await consumer.Handle(Changed(new SecretBindingRemoved("binding")));
+        Assert.Equal(4, (await CredentialChangesAsync()).Count);
+        await consumer.Handle(Changed(new SecretBindingAdded("binding")));
+        Assert.Equal(6, (await CredentialChangesAsync()).Count);
 
         var describe = scope.ServiceProvider.GetRequiredService<LoadTelemetryDestination>();
         var read = scope.ServiceProvider.GetRequiredService<ReadTelemetryDestinationCredentials>();
@@ -302,8 +308,20 @@ public sealed class TelemetryBindingApiTests(
         Assert.IsType<TelemetryDestinationNotFound>((await read(new(foreign, header))).Value);
         await mongo.Database.GetCollection<BsonDocument>("Secrets")
             .UpdateManyAsync(new BsonDocument(), Builders<BsonDocument>.Update.Set("Bindings", new BsonArray()));
-        Assert.IsType<TelemetryDestinationCredentialsUnavailable>(
+        Assert.IsType<TelemetryDestinationCredentialsDenied>(
             (await read(new(TestPlatformDefaults.TenantId, header))).Value);
+        using var restored = await client.PutAsJsonAsync(
+            $"{Route}/{header}",
+            new { expectedRevision = 1, settings = Settings(placement.SecretId) });
+        restored.EnsureSuccessStatusCode();
+        Assert.IsType<TelemetryDestinationCredentials>(
+            (await read(new(TestPlatformDefaults.TenantId, header))).Value);
+
+        var outage = new TelemetryDestinationConnections(
+            scope.ServiceProvider.GetRequiredService<TelemetryDestinationReads>(),
+            (_, _) => Task.FromResult<ReadConsumerSecretValuesOutcome>(new ManagedSecretEncryptionUnavailable()));
+        Assert.IsType<TelemetryDestinationCredentialsUnavailable>(
+            (await outage.ReadCredentialsAsync(new(TestPlatformDefaults.TenantId, header), default)).Value);
 
         SecretChangedEvent Changed(SecretChange change) => new(
             placement.SecretId,
@@ -314,10 +332,10 @@ public sealed class TelemetryBindingApiTests(
             "exporter",
             EventCore.Create(TestPlatformDefaults.TenantId));
 
-        async Task<List<string>> RotationsAsync() =>
+        async Task<List<string>> CredentialChangesAsync() =>
         [
             .. (await setup.EventsAsync()).Select(message => message.PayloadJson)
-            .Where(json => json.Contains("\"CredentialsRotated\"", StringComparison.Ordinal)),
+            .Where(json => json.Contains("\"CredentialsChanged\"", StringComparison.Ordinal)),
         ];
     }
 
@@ -362,6 +380,12 @@ public sealed class TelemetryBindingApiTests(
                     signals = new { logs = false, metrics = false, traces = false },
                 }));
         Assert.Equal(HttpStatusCode.BadRequest, noSignals.StatusCode);
+        await using (var scope = host.Services.CreateAsyncScope())
+            Assert.Empty(
+                await scope.ServiceProvider.GetRequiredService<LoadEffectiveTelemetryDestinations>()(
+                    new(
+                        TestPlatformDefaults.TenantId,
+                        [new(ResourceTypeId.Create(TestTelemetryService.Unbindable), unbindable)])));
 
         var otherTenant = ObjectId.GenerateNewId().ToString();
         await host.SeedTenantAsync(otherTenant);

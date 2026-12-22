@@ -19,7 +19,8 @@ public sealed record ResourceTelemetry(
 public sealed class EffectiveTelemetryReads(
     IMongoCollection<TelemetryBinding> bindings,
     IMongoCollection<TelemetryGroupDefault> groupDefaults,
-    LoadRegisteredResources loadResources
+    LoadRegisteredResources loadResources,
+    BindableTelemetryResources bindable
 )
 {
     public async Task<TelemetryGroupDefault?> LoadGroupDefaultAsync(
@@ -77,7 +78,8 @@ public sealed class EffectiveTelemetryReads(
         .. (await LoadAsync(
             request.TenantId,
             [
-                .. request.Resources.Distinct()
+                .. request.Resources.Where(resource => bindable.Contains(resource.ResourceType.Value))
+                    .Distinct()
                     .Select(resource => new RegisteredResourceIdentity(resource.ResourceType, resource.ResourceId)),
             ],
             ct)).Select(item => new EffectiveTelemetryDestination(

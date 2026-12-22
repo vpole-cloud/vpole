@@ -47,10 +47,17 @@ public sealed class TelemetryDestinationConnections(
                     keys.Key,
                     [.. keys.Select(key => key.Key)]),
                 ct);
-            if (outcome is not ConsumerSecretValues secret)
-                return new TelemetryDestinationCredentialsUnavailable();
-            foreach (var key in keys)
-                values.Add(key, secret.Values[key.Key]);
+            switch (outcome)
+            {
+                case ConsumerSecretValues secret:
+                    foreach (var key in keys)
+                        values.Add(key, secret.Values[key.Key]);
+                    break;
+                case ConsumerSecretAccessDenied:
+                    return new TelemetryDestinationCredentialsDenied();
+                case ManagedSecretEncryptionUnavailable:
+                    return new TelemetryDestinationCredentialsUnavailable();
+            }
         }
 
         return destination.Settings switch

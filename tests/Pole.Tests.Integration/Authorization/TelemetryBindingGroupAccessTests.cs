@@ -133,6 +133,34 @@ public sealed class TelemetryBindingGroupAccessTests(
         Assert.Equal(HttpStatusCode.NotFound, setDefault.StatusCode);
     }
 
+    [Fact]
+    public async Task The_default_of_a_deleting_group_can_be_read_and_removed_but_not_set()
+    {
+        (await SetDefaultAsync(0)).Dispose();
+        var group = await Fixture.DbContext.ResourceGroups.Find(item => item.Id == serviceGroup).SingleAsync();
+        await Fixture.DbContext.ResourceGroups.ReplaceOneAsync(
+            item => item.Id == serviceGroup,
+            group.RequestDeletion(group.UpdatedAtUtc.AddMinutes(1)));
+        var destinationRoute = $"/api/v1/telemetry/destinations/{destination.Id}?expectedRevision={destination.Revision}";
+
+        using var read = await Client.GetAsync($"{Defaults}/{serviceGroup}");
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using var set = await SetDefaultAsync(1);
+        Assert.Equal(HttpStatusCode.Conflict, set.StatusCode);
+        Assert.Contains("telemetry.group-unavailable", await set.Content.ReadAsStringAsync());
+        using var used = await Client.DeleteAsync(destinationRoute);
+        Assert.Equal(HttpStatusCode.Conflict, used.StatusCode);
+        Assert.Contains("telemetry.destination-in-use", await used.Content.ReadAsStringAsync());
+
+        using var removed = await Client.DeleteAsync($"{Defaults}/{serviceGroup}?expectedRevision=1");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        var activity = await Client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/audit-records/resource?resourceType=pole%2Fresource-group&resourceId={serviceGroup}");
+        var latest = activity.GetProperty("items")[0];
+        Assert.Contains("pole/telemetry-group-default.removed", latest.GetRawText());
+        Assert.Contains($"\"name\":\"{group.Name}\"", latest.GetRawText());
+    }
+
     private void Grant(TenantRole inServiceGroup, TenantRole inDestinationGroup) => access.Grant(
         Data.TenantId,
         new Dictionary<string, TenantRole>

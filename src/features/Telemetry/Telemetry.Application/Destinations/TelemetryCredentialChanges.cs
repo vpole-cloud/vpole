@@ -10,8 +10,8 @@ using Pole.Features.Telemetry.Events;
 
 namespace Pole.Features.Telemetry.Application.Destinations;
 
-/// <summary>Tells the readers of a destination that a Secret it references has new values.</summary>
-public sealed class TelemetryCredentialRotation(
+/// <summary>Tells the readers of a destination that its credentials may have changed.</summary>
+public sealed class TelemetryCredentialChanges(
     IMongoCollection<TelemetryDestination> destinations,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox
@@ -31,7 +31,7 @@ public sealed class TelemetryCredentialRotation(
                         [
                             .. affected.Select(destination => TelemetryDestinationNotifications.Changed(
                                 destination,
-                                TelemetryDestinationChange.CredentialsRotated)),
+                                TelemetryDestinationChange.CredentialsChanged)),
                         ],
                         token);
                 return transaction.Commit(affected.Count > 0);

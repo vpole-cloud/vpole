@@ -57,7 +57,7 @@ public static class TelemetryFeature
         services.AddScoped<TelemetryDestinationReads>();
         services.AddScoped<TelemetryDestinationReferences>();
         services.AddScoped<TelemetryDestinationConnections>();
-        services.AddScoped<TelemetryCredentialRotation>();
+        services.AddScoped<TelemetryCredentialChanges>();
         services.AddSingleton<BindableTelemetryResources>();
         services.AddScoped<TelemetryBindingWrites>();
         services.AddScoped<TelemetryGroupDefaultWrites>();

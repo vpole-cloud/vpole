@@ -9,10 +9,10 @@ namespace Pole.Features.Telemetry.Application.Bindings;
 
 /// <summary>
 ///     A group default is addressed by its group, also before it is set, so the group is what is located: a missing
-///     or hidden group is a 404.
+///     or hidden group is a 404. A group that is being deleted is still found, so its default can be read and removed.
 /// </summary>
 internal sealed class TelemetryGroupDefaultLocator(
-    LoadResourceGroupNames loadGroupNames
+    GetResourceGroupOwnership getGroup
 ) : IResourceGroupLocator<TelemetryGroupDefault>
 {
     public static ResourceNotFoundProblem GroupNotFound { get; } = new(
@@ -24,7 +24,14 @@ internal sealed class TelemetryGroupDefaultLocator(
         TenantReadScope scope,
         string resourceId,
         CancellationToken cancellationToken) => scope.Includes(resourceId) &&
-        (await loadGroupNames(scope.TenantId, [resourceId], cancellationToken)).ContainsKey(resourceId)
+        await ExistsAsync(scope.TenantId, resourceId, cancellationToken)
             ? resourceId
             : null;
+
+    private async Task<bool> ExistsAsync(string tenantId, string resourceGroupId, CancellationToken ct) =>
+        await getGroup(tenantId, resourceGroupId, ct) switch
+        {
+            ResourceGroupOwnership => true,
+            ResourceGroupOwnershipError error => error is ResourceGroupOwnershipDeleting,
+        };
 }
