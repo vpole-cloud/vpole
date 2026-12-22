@@ -125,6 +125,9 @@ internal sealed class RepositoryPipelineDriver(
                 var overrideCompiler = new ManifestCompiler(customProviders);
                 executorOverrides.Add(customProviders);
                 executorOverrides.Add(overrideCompiler);
+                executorOverrides.Add(
+                    new GitActorScopes(
+                        new ProviderOverrideScopes(services.GetRequiredService<IServiceScopeFactory>(), customProviders)));
                 workerOverrides.Add(overrideCompiler);
             }
 
@@ -201,4 +204,27 @@ internal sealed class RepositoryPipelineDriver(
         null,
         [],
         RepositoryPipelineStatus.StaleExecution);
+
+    // Operation scopes resolve the provider themselves, so an overridden registry must reach them too.
+    private sealed class ProviderOverrideScopes(
+        IServiceScopeFactory inner,
+        DeclarativeProviderRegistry providers
+    ) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new Scope(inner.CreateScope(), providers);
+
+        private sealed class Scope(
+            IServiceScope inner,
+            DeclarativeProviderRegistry providers
+        ) : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+
+            public object? GetService(Type serviceType) => serviceType == typeof(DeclarativeProviderRegistry)
+                ? providers
+                : inner.ServiceProvider.GetService(serviceType);
+
+            public void Dispose() => inner.Dispose();
+        }
+    }
 }

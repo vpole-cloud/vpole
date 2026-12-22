@@ -43,10 +43,14 @@ public sealed class HttpProblemMapperTests
     public void ActorRejectionsMapToForbiddenAndConflict()
     {
         var userRequired = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All).Map(new UserActorRequired());
+        var notCovered = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All)
+            .Map(new AutomationCommandNotCovered());
         var declined = ActorHttpProblemMappings.MapActorDeclined(new TestActorDeclined());
 
         Assert.Equal((int)HttpStatusCode.Forbidden, userRequired.StatusCode);
         Assert.Equal("authorization.user-required", userRequired.Code);
+        Assert.Equal((int)HttpStatusCode.Forbidden, notCovered.StatusCode);
+        Assert.Equal("authorization.automation-command-not-covered", notCovered.Code);
         Assert.Equal((int)HttpStatusCode.Conflict, declined.StatusCode);
         Assert.Equal("actor.declined", declined.Code);
     }

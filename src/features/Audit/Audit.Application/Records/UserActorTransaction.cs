@@ -7,39 +7,32 @@ using Pole.Features.Audit.Contracts;
 
 namespace Pole.Features.Audit.Application.Records;
 
+internal sealed class UserActorTransactions(
+    AppendTenantAuditRecords appendAuditRecords
+) : IActorTransactionFactory
+{
+    public IActorTransaction? Create(Actor actor) =>
+        actor is UserActor user ? new UserActorTransaction(user, appendAuditRecords) : null;
+}
+
 /// <summary>A signed-in user needs no authority beyond the pipeline's check and leaves tenant audit records.</summary>
 internal sealed class UserActorTransaction(
-    IActorContext actors,
+    UserActor user,
     AppendTenantAuditRecords appendAuditRecords
 ) : IActorTransaction
 {
-    public Task<EnterActorOutcome> EnterAsync(IClientSessionHandle session, CancellationToken cancellationToken)
-    {
-        _ = User();
-        return Task.FromResult<EnterActorOutcome>(new ActorEntered());
-    }
+    public Task<EnterActorOutcome> EnterAsync(IClientSessionHandle session, CancellationToken cancellationToken) =>
+        Task.FromResult<EnterActorOutcome>(new ActorEntered());
 
     public async Task<CompleteActorOutcome> CompleteAsync(
         ActorMutation mutation,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var user = User();
-        var actor = new AuditUserActor(user.UserId, user.Email);
         await appendAuditRecords(
-            mutation.Entries
-                .Select(entry => new AppendTenantAuditRecordRequest(
-                    mutation.TenantId,
-                    entry.ActionId,
-                    actor,
-                    entry.Subjects,
-                    entry.Changes))
-                .ToArray(),
+            mutation.RecordsOf(new AuditUserActor(user.UserId, user.Email)),
             session,
             cancellationToken);
         return new ActorCompleted();
     }
-
-    private UserActor User() => actors.Current as UserActor ??
-        throw new InvalidOperationException("The command's scope has no user actor to record.");
 }

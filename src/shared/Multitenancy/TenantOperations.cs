@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Actors;
+
 namespace Pole.Features.Core.Multitenancy;
 
 public static class TenantHeaders
@@ -18,6 +20,20 @@ public static class TenantHeaders
 public interface ITenantOperation
 {
     string? TenantId { get; }
+}
+
+/// <summary>
+///     A command that changes one resource named the way a manifest names it. An automation actor, such as a GitOps
+///     operation, may send only these commands, and only for the resource and effect its authority covers. The marker
+///     does not authorize a user: a resource-group permission still needs its own declared target.
+/// </summary>
+public interface ITenantResourceCommand : ITenantOperation
+{
+    string ResourceKind { get; }
+
+    string ResourceName { get; }
+
+    ResourceCommandEffect Effect { get; }
 }
 
 /// <summary>Requires the platform administrator role. It never grants tenant access.</summary>

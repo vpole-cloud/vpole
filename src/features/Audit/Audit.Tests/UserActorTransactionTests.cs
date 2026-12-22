@@ -46,14 +46,16 @@ public sealed class UserActorTransactionTests
         }
     }
 
-    private static UserActorTransaction Create(IActorContext actors, List<AppendTenantAuditRecordRequest> recorded) =>
+    private static ScopeActorTransaction Create(IActorContext actors, List<AppendTenantAuditRecordRequest> recorded) =>
         new(
             actors,
-            (requests, _, _) =>
-            {
-                recorded.AddRange(requests);
-                return Task.CompletedTask;
-            });
+            [
+                new UserActorTransactions((requests, _, _) =>
+                {
+                    recorded.AddRange(requests);
+                    return Task.CompletedTask;
+                }),
+            ]);
 
     private static ActorContext For(Actor actor)
     {

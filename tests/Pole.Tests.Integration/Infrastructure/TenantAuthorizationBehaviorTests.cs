@@ -17,6 +17,7 @@ public sealed class TenantAuthorizationBehaviorTests
 {
     private const string ReadPermission = "test/things.read";
     private const string WritePermission = "test/things.write";
+    private const string GroupPermission = "test/things.group-write";
     private const string SecretPermission = "test/things.secret.read";
 
     // Tenant-scoped: these undeclared operations test the tenant-level check. Resource-group targets are
@@ -29,6 +30,7 @@ public sealed class TenantAuthorizationBehaviorTests
                 new TenantPermission(ReadPermission, TenantPermissionScope.Tenant, TenantRole.Viewer),
                 new TenantPermission(WritePermission, TenantPermissionScope.Tenant, TenantRole.Member),
                 new TenantPermission(SecretPermission, TenantPermissionScope.Tenant, TenantRole.Admin),
+                new TenantPermission(GroupPermission, TenantPermissionScope.ResourceGroup, TenantRole.Member),
             ]),
     ]);
 
@@ -198,6 +200,64 @@ public sealed class TenantAuthorizationBehaviorTests
     }
 
     [Fact]
+    public async Task AnAutomationActorSendsOnlyTheResourceCommandItCovers()
+    {
+        // It has no tenant context, so nothing here depends on a membership or role.
+        var command = new WidgetCommand("tenant-1", "first", ResourceCommandEffect.Apply);
+        var automation = new WidgetAutomation(
+            new ResourceCommandTarget("tenant-1", "Widget", "first", ResourceCommandEffect.Apply));
+
+        var covered = await CreateBehaviorFor<WidgetCommand>(automation, null)
+            .Handle(command, Handled, CancellationToken.None);
+
+        Assert.Equal("handled", covered.Match(value => value, _ => "rejected"));
+        foreach (var other in new[]
+                 {
+                     command with { TenantId = "tenant-2" }, command with { TenantId = null },
+                     command with { ResourceName = "second" },
+                     command with { Effect = ResourceCommandEffect.Remove },
+                 })
+            Assert.IsType<AutomationCommandNotCovered>(
+                AssertRejected(
+                    await CreateBehaviorFor<WidgetCommand>(automation, null)
+                        .Handle(other, MustNotRun, CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task AnAutomationActorCannotSendAnyOtherOperation()
+    {
+        var automation = new WidgetAutomation(
+            new ResourceCommandTarget("tenant-1", "Widget", "first", ResourceCommandEffect.Apply));
+
+        await AssertUserRequired(new ReadRequest("tenant-1"), Context(TenantRole.Owner));
+        await AssertUserRequired(new PlatformRequest("tenant-1"), null);
+        await AssertUserRequired(new SelfServiceRequest(), null);
+        await AssertUserRequired(new PublicRequest(), null);
+        await AssertUserRequired(new MemberRequest("tenant-1"), null);
+        await AssertUserRequired(new CredentialRequest(), null);
+
+        async Task AssertUserRequired<TRequest>(TRequest request, TenantContext? tenant)
+            where TRequest : IMediatorRequest<string> => Assert.IsType<UserActorRequired>(
+            AssertRejected(
+                await CreateBehaviorFor<TRequest>(automation, tenant)
+                    .Handle(request, MustNotRun, CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task TheResourceCommandMarkerAloneDoesNotAuthorizeAUser()
+    {
+        var result = await CreateBehaviorFor<WidgetCommand>(
+                new UserActor("user-1", null, false),
+                Context(TenantRole.Owner))
+            .Handle(
+                new WidgetCommand("tenant-1", "first", ResourceCommandEffect.Apply),
+                MustNotRun,
+                CancellationToken.None);
+
+        Assert.IsType<OperationAccessUndeclared>(AssertRejected(result));
+    }
+
+    [Fact]
     public async Task AnAnonymousActorCanRunAPublicOperation()
     {
         var result = await CreateBehaviorFor<PublicRequest>(new AnonymousActor(), null)
@@ -322,11 +382,34 @@ public sealed class TenantAuthorizationBehaviorTests
         string? TenantId
     ) : IMediatorRequest<string>, ITenantOperation, IPlatformOperation;
 
+    [RequiresTenantPermission(GroupPermission)]
+    private sealed record WidgetCommand(
+        string? TenantId,
+        string ResourceName,
+        ResourceCommandEffect Effect
+    ) : IMediatorRequest<string>, ITenantResourceCommand
+    {
+        public string ResourceKind => "Widget";
+    }
+
+    private sealed record WidgetAutomation(
+        ResourceCommandTarget Target
+    ) : AutomationActor
+    {
+        public override bool Covers(ResourceCommandTarget target) => target == Target;
+    }
+
     private sealed record WorkerActor : Actor;
 
     private sealed record SelfServiceRequest : IMediatorRequest<string>, ISelfServiceOperation;
 
     private sealed record PublicRequest : IMediatorRequest<string>, IPublicOperation;
+
+    private sealed record MemberRequest(
+        string TenantId
+    ) : IMediatorRequest<string>, ITenantMemberOperation;
+
+    private sealed record CredentialRequest : IMediatorRequest<string>, ICredentialOperation;
 
     private sealed record UnclassifiedRequest : IMediatorRequest<string>;
 }
