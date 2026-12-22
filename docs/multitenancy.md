@@ -575,11 +575,15 @@ User creation stores an account setup request in the same transaction as the use
 asks Keycloak to send the email, so a mail failure is retried and never undoes the user. The link is valid
 for seven days and leads to the console root, taken from `Invitations:FrontendUrl`.
 
-The email asks only for what the account misses: a password, a verified address or both. It never resets an
-existing password, and an account that has a password and a verified address receives nothing. When the link
-has expired, or every delivery retry failed, a platform administrator requests the email again. The API
-answers `202` once the request is stored; delivery errors appear in the server log and the message bus error
-queue. Delivery is at least once, so a user can occasionally receive the email twice.
+The email asks only for what the account misses: a password, a verified address or both. An account that has a
+password is never asked to set another one, and one that also has a verified address receives nothing. When
+the link has expired, or every delivery retry failed, a platform administrator requests the email again. The
+API answers `202` once the request is stored; delivery errors, including a missing `Invitations:FrontendUrl`,
+appear in the server log and the message bus error queue.
+
+Delivery is at least once, so a user can occasionally receive more than one copy. Each link works once, but a
+new email does not cancel earlier links: until it expires, an unused link that asks for a password can still
+change the password, even if the user has set one through another link.
 
 ### Assigning roles
 
