@@ -1,16 +1,17 @@
 # Repository GitOps
 
 GitOps keeps tenant resources in step with the configuration files in tenant-owned GitHub repositories.
-It synchronizes repository sources through fourteen providers:
+It synchronizes repository sources through eighteen providers:
 ResourceGroup, IsolationScope, Secret, SecretBinding, WebService, PostgresCluster, RedisService,
-SeaweedFSService, FunctionApp, ResourceConnection, DomainZone, HostnameBinding, SourceRepository and SourceBuildConfiguration. The durable worker, polling, signed push webhooks and dependency recovery use
+SeaweedFSService, FunctionApp, ResourceConnection, DomainZone, HostnameBinding, SourceRepository, SourceBuildConfiguration,
+BackupDestination, BackupPolicy, TelemetryDestination and TelemetryBinding. The durable worker, polling, signed push webhooks and dependency recovery use
 phase-aware managed configuration planning. Every poll and Sync checks drift, including unchanged
 commits, repairs mutable configuration and records verified no-op without business revisions,
 resource events or releases.
 
 The [canonical repository contract](docs/repository-contracts.md) contains the coverage matrix, supported YAML schemas and examples, identity rules, catalog policy and phase
 semantics. The [authoring examples](examples/README.md) provide minimal, complete thirteen core kind,
-SeaweedFS and isolated lifecycle snapshots within the same #88/#98 PR.
+SeaweedFS, backup, telemetry and isolated lifecycle snapshots within the same #88/#98 PR.
 
 ## Compilation boundary
 
@@ -57,8 +58,10 @@ time; local scheduling uses `TimeProvider`.
 
 The worker opens one dependency-injection scope for each applied operation and for each removal, and establishes its
 actor there: `GitOperationActor` or `GitRemovalActor`. It resolves the provider from that scope, so a provider can
-change its resource by sending a Mediator command. No production provider sends one yet; all of them still write
-through `IGitOpsMutations.ExecuteAsync` or the session they receive.
+change its resource with the same code as the API. The Telemetry providers do so: they call the feature's write
+services, which use `CommandTransactions` and `IActorTransaction`. The other providers still write through
+`IGitOpsMutations.ExecuteAsync` or the session they receive. No production provider sends a Mediator command yet; one
+that does follows these rules:
 
 - The command implements `ITenantResourceCommand`. Authorization compares its tenant, kind, name and effect with the
   operation or removal that the actor holds. An operation can only apply and a removal can only remove.
@@ -279,7 +282,7 @@ full configuration applied; Configure verifies managed fields while preserving c
 and server credentials.
 
 The lifecycle API implements pause/resume, guarded deletion, adoption, prune, explicit replacement/rename,
-repository relocation and terminal detach for all fourteen providers. Detach uses an inventory-only
+repository relocation and terminal detach for all eighteen providers. Detach uses an inventory-only
 preview and works before any successful Git fetch. Confirmation is the sole durable entrypoint for
 reviewed intents; there is no separate detach command. Pause retains manual-write guards, while
 detach returns control after the complete inventory is released.

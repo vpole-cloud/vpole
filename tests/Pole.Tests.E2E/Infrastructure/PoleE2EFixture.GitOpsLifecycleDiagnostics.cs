@@ -65,7 +65,8 @@ public sealed partial class PoleE2EFixture
                      "ResourceGroups", "IsolationScopes", "ResourceRegistrations",
                      "ResourceDeployments", "RuntimeCells",
                      "WebServices", "FunctionApps", "PostgresClusters", "RedisServices", "Secrets",
-                     "ResourceConnections", "SourceRepositories", "SourceBuildConfigurations", "DomainZones",
+                     "ResourceConnections", "TelemetryDestinations", "TelemetryBindings",
+                     "SourceRepositories", "SourceBuildConfigurations", "DomainZones",
                      "HostnameBindings", "DeploymentTargets", "ComputeProfiles", "StorageProfiles",
                  })
         {

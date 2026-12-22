@@ -60,6 +60,7 @@ public union SetTelemetryBindingOutcome(
     TelemetryResourceUnsupported,
     TelemetryResourceUnavailable,
     TelemetryBindingRevisionConflict,
+    TelemetryBindingGitOwned,
     TelemetryDestinationMissing,
     ActorDeclined);
 
@@ -109,6 +110,7 @@ public sealed class SetTelemetryBindingHandler(
             TelemetryResourceUnsupported error => error,
             TelemetryResourceUnavailable error => error,
             TelemetryBindingRevisionConflict error => error,
+            TelemetryBindingGitOwned error => error,
             TelemetryDestinationMissing error => error,
             ActorDeclined declined => declined,
         };
@@ -128,6 +130,7 @@ public static class SetTelemetryBindingEndpoint
                     TelemetryResourceUnsupported error => MapResourceUnsupported(error),
                     TelemetryResourceUnavailable error => MapResourceUnavailable(error),
                     TelemetryBindingRevisionConflict error => MapBindingRevisionConflict(error),
+                    TelemetryBindingGitOwned error => MapBindingGitOwned(error),
                     TelemetryDestinationMissing error => MapDestinationMissing(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))

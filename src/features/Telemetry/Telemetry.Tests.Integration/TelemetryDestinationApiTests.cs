@@ -247,7 +247,7 @@ public sealed class TelemetryDestinationApiTests(
     [Fact]
     public async Task A_grant_that_Git_owns_is_not_released_and_the_update_changes_nothing()
     {
-        await using var host = await setup.StartAsync(gitOwnsBindings: true);
+        await using var host = await setup.StartAsync(gitOwns: kind => kind == "SecretBinding");
         using var client = Client(host);
         var placement = await PlacementAsync(client);
         var destination = await CreateAsync(client, placement, Settings(placement.SecretId));
@@ -264,6 +264,24 @@ public sealed class TelemetryDestinationApiTests(
         Assert.Equal(before, await setup.Destinations.Find(_ => true).SingleAsync());
         Assert.True(await CanReadAsync(host, placement, destination.Id, placement.SecretId, "token"));
         Assert.Single(await setup.EventsAsync());
+    }
+
+    [Fact]
+    public async Task A_destination_that_Git_manages_cannot_be_changed_or_deleted()
+    {
+        await using var host = await setup.StartAsync(gitOwns: kind => kind == "TelemetryDestination");
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await CreateAsync(client, placement, Settings(placement.SecretId));
+
+        using var changed = await client.PutAsJsonAsync(
+            $"{Route}/{destination.Id}",
+            new { expectedRevision = 1, settings = Settings(null) });
+        await AssertProblemAsync(changed, HttpStatusCode.Conflict, "telemetry.git-owned");
+        using var deleted = await client.DeleteAsync($"{Route}/{destination.Id}?expectedRevision=1");
+        await AssertProblemAsync(deleted, HttpStatusCode.Conflict, "telemetry.git-owned");
+
+        Assert.Equal(1, (await setup.Destinations.Find(_ => true).SingleAsync()).Revision);
     }
 
     [Fact]

@@ -23,6 +23,8 @@ const kinds = [
   'SecretBinding',
   'SourceRepository',
   'SourceBuildConfiguration',
+  'TelemetryDestination',
+  'TelemetryBinding',
 ]
 export function AdoptionPicker({
   sourceId,

@@ -28,6 +28,11 @@ public static class TelemetryBindingHttpMappings
         "telemetry.binding-revision-conflict",
         "Telemetry binding changed");
 
+    public static HttpProblem MapBindingGitOwned(TelemetryBindingGitOwned _) => Problem(
+        409,
+        "telemetry.git-owned",
+        "Telemetry binding is managed by Git");
+
     public static HttpProblem MapGroupUnavailable(TelemetryGroupUnavailable _) => Problem(
         409,
         "telemetry.group-unavailable",

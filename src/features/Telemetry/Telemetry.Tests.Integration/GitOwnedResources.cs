@@ -8,12 +8,13 @@ using Pole.Features.GitOps.Contracts;
 
 namespace Pole.Features.Telemetry.Tests.Integration;
 
-/// <summary>Answers that Git owns every Secret binding, and passes all other calls to the real service.</summary>
-public class GitOwnedSecretBindings : DispatchProxy
+/// <summary>Answers that Git owns every resource of the chosen kinds, and passes all other calls to the real service.</summary>
+public class GitOwnedResources : DispatchProxy
 {
     private IGitOpsMutations inner = null!;
+    private Func<string, bool> owns = null!;
 
-    internal static void ReplaceIn(IServiceCollection services)
+    internal static void ReplaceIn(IServiceCollection services, Func<string, bool> owns)
     {
         var real = services.Last(service => service.ServiceType == typeof(IGitOpsMutations));
         services.Replace(
@@ -21,8 +22,9 @@ public class GitOwnedSecretBindings : DispatchProxy
                 typeof(IGitOpsMutations),
                 provider =>
                 {
-                    var proxy = Create<IGitOpsMutations, GitOwnedSecretBindings>();
-                    ((GitOwnedSecretBindings)(object)proxy).inner = (IGitOpsMutations)(
+                    var proxy = Create<IGitOpsMutations, GitOwnedResources>();
+                    ((GitOwnedResources)(object)proxy).owns = owns;
+                    ((GitOwnedResources)(object)proxy).inner = (IGitOpsMutations)(
                         real.ImplementationFactory?.Invoke(provider) ??
                         ActivatorUtilities.CreateInstance(provider, real.ImplementationType!));
                     return proxy;
@@ -31,7 +33,7 @@ public class GitOwnedSecretBindings : DispatchProxy
     }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-        args?[0] is AuthorizeGitResourceMutationRequest { Kind: "SecretBinding" }
+        args?[0] is AuthorizeGitResourceMutationRequest request && owns(request.Kind)
             ? Task.FromResult(false)
             : targetMethod!.Invoke(inner, args);
 }

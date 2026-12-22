@@ -1,0 +1,11 @@
+apiVersion: pole.io/v1alpha1
+kind: TelemetryDestination
+metadata:
+  name: vendor
+spec:
+  resourceGroup: observability
+  external:
+    endpoint: https://otlp.example
+    protocol: Grpc
+    headers:
+      - { name: Authorization, secret: otlp-credentials, key: authorization }

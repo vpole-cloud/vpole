@@ -20,6 +20,9 @@ internal static class TelemetryDestinationFilters
         string id,
         long revision) => ById(tenantId, id) & Filter.Eq(destination => destination.Revision, revision);
 
+    internal static FilterDefinition<TelemetryDestination> ByName(string tenantId, string name) =>
+        Filter.ForTenant(tenantId) & Filter.Eq(destination => destination.Name, name);
+
     /// <summary>A destination the caller can see: within the read scope's tenant and groups.</summary>
     internal static FilterDefinition<TelemetryDestination> VisibleById(TenantReadScope scope, string id) =>
         ForList(scope) & Filter.Eq(destination => destination.Id, id);
@@ -51,6 +54,12 @@ internal static class TelemetryDestinationFilters
 internal static class TelemetryBindingFilters
 {
     private static FilterDefinitionBuilder<TelemetryBinding> Filter => Builders<TelemetryBinding>.Filter;
+
+    internal static FilterDefinition<TelemetryBinding> ById(string tenantId, string id) =>
+        Filter.ForTenant(tenantId) & Filter.Eq(binding => binding.Id, id);
+
+    internal static FilterDefinition<TelemetryBinding> ByDeclarationName(string tenantId, string name) =>
+        Filter.ForTenant(tenantId) & Filter.Eq(binding => binding.DeclarationName, name);
 
     internal static FilterDefinition<TelemetryBinding> ForResource(
         string tenantId,

@@ -94,14 +94,22 @@ public sealed class TelemetrySchemaTests(
             TestTelemetryService.Bindable,
             Id());
         var bindings = mongo.Database.GetCollection<TelemetryBinding>("TelemetryBindings");
-        var binding = TelemetryBindingFactory.Create(resource, delivery, Options());
+        var binding = TelemetryBindingFactory.Create(resource, delivery, null, Options());
         await bindings.InsertManyAsync(
         [
-            binding, TelemetryBindingFactory.Create(resource with { ResourceId = Id() }, new OptedOutDelivery(), Options()),
+            binding,
+            TelemetryBindingFactory.Create(
+                resource with { ResourceId = Id() },
+                new OptedOutDelivery(),
+                "opted-out",
+                Options()),
         ]);
         var secondBinding = await Assert.ThrowsAsync<MongoWriteException>(() =>
             bindings.InsertOneAsync(binding with { Id = Id() }));
         Assert.Contains("UX_TelemetryBindings_Tenant_Resource", secondBinding.Message);
+        var secondName = await Assert.ThrowsAsync<MongoWriteException>(() => bindings.InsertOneAsync(
+            binding with { Id = Id(), ResourceId = Id(), DeclarationName = "opted-out" }));
+        Assert.Contains("UX_TelemetryBindings_Tenant_DeclarationName", secondName.Message);
         await AssertRejectedAsync(
             "TelemetryBindings",
             () => (binding with { Id = Id(), ResourceId = Id() }).ToBsonDocument());

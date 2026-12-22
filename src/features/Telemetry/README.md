@@ -4,8 +4,7 @@ Telemetry owns the places that tenants send OpenTelemetry data to. A telemetry d
 resource group and isolation scope. Its settings are a closed set of kinds; `External` is an OTLP endpoint
 outside vPole. A resource is bound to a destination, opts out, or follows the default of its group.
 
-vPole does not send anything yet. The GitOps kinds follow in
-[#198](https://github.com/vpole-cloud/vpole/issues/198), and the collectors that export the data in
+vPole does not send anything yet. The collectors that export the data follow in
 [#197](https://github.com/vpole-cloud/vpole/issues/197).
 
 ## Settings of an external destination
@@ -48,7 +47,8 @@ reported too.
 The result is computed on every read and never stored, so a later change of the default applies at once to every
 resource without its own binding. A delivery selects at least one of logs, metrics and traces.
 
-A resource type can be bound when its feature registers `BindableTelemetryResource`: WebServices, Functions,
+A resource type can be bound when its feature registers `BindableTelemetryResource` with the type and its manifest
+kind: WebServices, Functions,
 PostgreSQL, Redis and SeaweedFS do. The destination may be in another group of the tenant. That needs
 `pole/telemetry.destinations.use` in the destination's group, in addition to `pole/telemetry.bindings.write` in
 the resource's group. Opting out and removing a binding name no destination, so they need only the latter. The
@@ -73,6 +73,20 @@ user authorization:
 whole group. It carries no result, because events may arrive late or twice: a consumer reads the current state. A
 group event also covers resources whose own binding hides the change. `telemetry-destination-changed` covers
 changes of the destination itself, so a consumer that caches settings or credentials needs both events.
+
+## GitOps
+
+The kinds `TelemetryDestination` and `TelemetryBinding` are described in the
+[repository contract](../GitOps/docs/repository-contracts.md#telemetry). The group default is API-only.
+
+- The providers in `Declarations` call `TelemetryDestinationWrites` and `TelemetryBindingWrites` in the scope of a Git
+  actor, so an API request and a manifest share the rules, events and audit records. The source is the audit actor.
+- A manifest grants Secret access with its own `SecretBinding`, so these writes get
+  `TelemetrySecretGrants.DeclaredSeparately` and neither grant nor release keys.
+- A user's change of a managed destination or binding is 409 `telemetry.git-owned`. Responses show the source in
+  `gitOps`.
+- `DeclarationName` identifies a binding in its manifest. It is null for a binding made through the API. A removal of
+  the service through Git deletes such a binding afterwards, but needs a managed one in the same reviewed plan.
 
 ## API
 
@@ -114,5 +128,7 @@ removed, but not set.
 
 - `Telemetry.Tests`: settings rules, transitions, stored shape and the event contract.
 - `Telemetry.Tests.Integration`: the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
+- `TelemetryDeclarationTests` in `tests/Pole.Tests.Integration`: apply, resync, blocking, ownership, replacement and
+  removal through a repository.
 - `TelemetryDestinationsReadScopeContractTests`, `TelemetryBindingGroupAccessTests` and `TelemetryRoleMatrixTests`
   in `tests/Pole.Tests.Integration`: group scope, write access to Secrets, destinations of other groups and roles.

@@ -41,6 +41,7 @@ public union UpdateTelemetryDestinationOutcome(
     TelemetryDestinationDto,
     TelemetryDestinationMissing,
     TelemetryDestinationRevisionConflict,
+    TelemetryDestinationGitOwned,
     TelemetryDestinationSecretAccessDenied,
     ActorDeclined);
 
@@ -73,12 +74,14 @@ public sealed class UpdateTelemetryDestinationHandler(
                 request.TenantId,
                 request.Id,
                 request.Body.ExpectedRevision,
-                request.Body.Settings.ToDomain()),
+                request.Body.Settings.ToDomain(),
+                TelemetrySecretGrants.WithDestination),
             ct) switch
         {
             TelemetryDestination changed => TelemetryDestinationDto.From(changed),
             TelemetryDestinationMissing error => error,
             TelemetryDestinationRevisionConflict error => error,
+            TelemetryDestinationGitOwned error => error,
             TelemetryDestinationSecretAccessDenied error => error,
             ActorDeclined declined => declined,
         };
@@ -97,6 +100,7 @@ public static class UpdateTelemetryDestinationEndpoint
                     TelemetryDestinationDto value => Results.Ok(value),
                     TelemetryDestinationMissing error => MapDestinationMissing(error),
                     TelemetryDestinationRevisionConflict error => MapDestinationRevisionConflict(error),
+                    TelemetryDestinationGitOwned error => MapDestinationGitOwned(error),
                     TelemetryDestinationSecretAccessDenied error => MapDestinationSecretAccessDenied(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))

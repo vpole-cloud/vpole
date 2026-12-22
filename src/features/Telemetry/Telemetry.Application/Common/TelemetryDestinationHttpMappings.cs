@@ -24,6 +24,11 @@ public static class TelemetryDestinationHttpMappings
         "telemetry.destination-revision-conflict",
         "Telemetry destination changed");
 
+    public static HttpProblem MapDestinationGitOwned(TelemetryDestinationGitOwned _) => Problem(
+        409,
+        "telemetry.git-owned",
+        "Telemetry destination is managed by Git");
+
     public static HttpProblem MapDestinationInUse(TelemetryDestinationInUse _) => Problem(
         409,
         "telemetry.destination-in-use",

@@ -8,10 +8,9 @@ using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Contracts;
-using Pole.Features.Secrets.Contracts;
-using Pole.Features.Secrets.Primitives;
 using Pole.Features.Telemetry.Application.Auditing;
 using Pole.Features.Telemetry.Application.Bindings;
+using Pole.Features.Telemetry.Application.Declarations;
 using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Application.Endpoints;
 using Pole.Features.Telemetry.Application.Mongo;
@@ -43,14 +42,7 @@ public static class TelemetryFeature
         services.AddSingleton(TelemetryAudit.DestinationActions);
         services.AddSingleton(TelemetryBindingAudit.BindingActions);
         services.AddSingleton(TelemetryBindingAudit.DefaultActions);
-        services.AddSingleton(
-            new SecretDeclarationConsumer(
-                TelemetryDeclarationKinds.Destination,
-                TelemetryResourceTypes.Destination,
-                SecretBindingUsage.TelemetryExport,
-                SecretConsumerProjectionPolicy.ControlPlaneOnly,
-                SecretConsumerPlacementRequirement.AllowBeforePlacement,
-                SecretConsumerValueAccess.GrantedKeys));
+        services.AddTelemetryDeclarations();
         services.AddScoped<IIsolationScopeReferenceGuard, TelemetryDestinationScopeGuard>();
         services.AddScoped<TelemetryDestinationSecretAccess>();
         services.AddScoped<TelemetryDestinationWrites>();

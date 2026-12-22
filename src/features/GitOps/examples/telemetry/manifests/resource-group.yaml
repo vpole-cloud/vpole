@@ -1,0 +1,6 @@
+apiVersion: pole.io/v1alpha1
+kind: ResourceGroup
+metadata:
+  name: observability
+spec:
+  description: Telemetry destinations of the tenant

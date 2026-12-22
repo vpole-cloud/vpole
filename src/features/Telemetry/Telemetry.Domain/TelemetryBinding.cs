@@ -9,7 +9,8 @@ namespace Pole.Features.Telemetry.Domain;
 
 /// <summary>
 ///     The one telemetry choice of a registered resource. It lives in the group of that resource; its destination may
-///     be in another group.
+///     be in another group. <see cref="DeclarationName" /> is the name in the manifest that created the binding; a
+///     binding made through the API has none.
 /// </summary>
 public sealed record TelemetryBinding(
     [property: BsonId]
@@ -22,6 +23,7 @@ public sealed record TelemetryBinding(
     string ResourceType,
     string ResourceId,
     TelemetryDelivery Delivery,
+    string? DeclarationName,
     long Revision,
     TelemetryTimestamps Timestamps
 ) : IResourceGroupOwned
@@ -78,7 +80,12 @@ public static class TelemetryBindingFactory
         string ResourceId
     );
 
-    public static TelemetryBinding Create(Resource resource, TelemetryDelivery delivery, CreateOptions options)
+    /// <summary><paramref name="declarationName" /> is null for a binding made through the API.</summary>
+    public static TelemetryBinding Create(
+        Resource resource,
+        TelemetryDelivery delivery,
+        string? declarationName,
+        CreateOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resource.ResourceType);
         ArgumentException.ThrowIfNullOrWhiteSpace(resource.ResourceId);
@@ -89,6 +96,7 @@ public static class TelemetryBindingFactory
             resource.ResourceType,
             resource.ResourceId,
             delivery,
+            declarationName,
             1,
             TelemetryTimestamps.CreatedAt(options.CreatedAtUtc));
     }

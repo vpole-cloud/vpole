@@ -65,6 +65,14 @@ public sealed class SecretBindingConsumerCatalog
 
     public SecretDeclarationConsumer Get(string kind) => consumers[kind];
 
+    /// <summary>
+    ///     Whether the binding lets its consumer reference the Secret's keys: through a projection, or only for the
+    ///     control plane.
+    /// </summary>
+    public bool GrantsReferences(SecretBinding binding) => GrantsProjection(binding) ||
+        (byResourceType.GetValueOrDefault(binding.Consumer.ResourceType)?.Projection ==
+            SecretConsumerProjectionPolicy.ControlPlaneOnly && AcceptsBindingPurpose(binding));
+
     private static ImmutableArray<SecretDeclarationConsumer> Validate(
         IEnumerable<SecretDeclarationConsumer> capabilities)
     {

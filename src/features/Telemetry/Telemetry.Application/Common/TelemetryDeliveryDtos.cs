@@ -4,6 +4,7 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Telemetry.Domain;
 using Pole.Validation;
 
@@ -51,11 +52,13 @@ public sealed record DestinationDeliveryDto(
 
 public sealed record OptedOutDeliveryDto : TelemetryDeliveryDto;
 
+/// <summary><see cref="GitOps" /> is set when a GitOps source manages the binding.</summary>
 public sealed record TelemetryBindingDto(
     TelemetryDeliveryDto Delivery,
     long Revision,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
+    DateTime UpdatedAtUtc,
+    GitResourceStatus? GitOps
 );
 
 public enum TelemetryDeliverySourceDto
@@ -124,6 +127,14 @@ internal static class TelemetryDeliveryMapping
     {
         DestinationDeliveryInput destination => destination.ToDomain(),
         OptedOutDeliveryInput => new OptedOutDelivery(),
+    };
+
+    public static TelemetryDeliveryInput ToInput(this TelemetryDelivery delivery) => delivery switch
+    {
+        DestinationDelivery destination => new DestinationDeliveryInput(
+            destination.DestinationId,
+            destination.Signals.ToDto()),
+        OptedOutDelivery => new OptedOutDeliveryInput(),
     };
 
     /// <summary>A choice that names a destination needs the permission to use it, in the destination's group.</summary>

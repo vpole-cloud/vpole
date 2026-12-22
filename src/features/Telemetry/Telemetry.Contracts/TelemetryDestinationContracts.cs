@@ -71,7 +71,7 @@ public sealed record TelemetryDestinationNotFound;
 /// </summary>
 public sealed record TelemetryDestinationCredentialsDenied;
 
-/// <summary>The Secret encryption service is unavailable. Retry; credentials read before are still valid.</summary>
+/// <summary>The Secret encryption service is unavailable. Retry; credentials read before may be kept until then.</summary>
 public sealed record TelemetryDestinationCredentialsUnavailable;
 
 public union ReadTelemetryDestinationCredentialsOutcome(
