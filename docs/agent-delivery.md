@@ -283,7 +283,9 @@ findings to the user before another round. The reviewer requests changes while a
 fixed and otherwise approves, listing optional notes in the approval. The fine-grained bot token
 cannot mark a draft ready, so the primary agent then runs `mark-ready` with its own account, without
 waiting for CI. It never reads the bot token and refuses unless the bot's latest review approves the
-current head. Every PR gets this review, because `master`
+current head. Because `master` requires resolved conversations, it first resolves the bot's open review
+threads from earlier reviews, whose fixes that approval confirmed; threads attached to the approval
+itself stay open for the author to read and resolve. Every PR gets this review, because `master`
 requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
 lightweight review of intent, commands, links and authority wording. Keep watching CI and
 fix its failures; merge requires the green `Required verification` check and the user's approval.

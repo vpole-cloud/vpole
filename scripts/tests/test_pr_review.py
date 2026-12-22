@@ -23,11 +23,14 @@ class FakeGitHub:
     """Answers gh calls like GitHub and records every argv, environment token and payload."""
 
     def __init__(self, login="vpole-bot", heads=(HEAD,), draft=True, reject_comments=False, fail_user=False,
-                 review_error=None, fail_ready=False, bot_reviews=()):
+                 review_error=None, fail_ready=False, bot_reviews=(), threads=()):
         self.login, self.heads, self.draft = login, list(heads), draft
         self.reject_comments, self.fail_user = reject_comments, fail_user
         self.review_error, self.fail_ready = review_error, fail_ready
         self.bot_reviews = list(bot_reviews)
+        # Threads: (id, author, originating review id, resolved); review ids are 1-based positions in bot_reviews.
+        self.threads = list(threads)
+        self.resolved = []
         self.calls = []
 
     def __call__(self, argv, cwd=None, env=None, capture_output=None, text=None, input=None):
@@ -45,8 +48,17 @@ class FakeGitHub:
         if args[:2] == ["repo", "view"]:
             return answer("vpole-cloud/vpole\n")
         if args[:2] == ["api", "--paginate"]:
-            return answer("".join(json.dumps({"state": state, "commit_id": commit}) + "\n"
-                                  for state, commit in self.bot_reviews))
+            return answer("".join(json.dumps({"id": index, "state": state, "commit_id": commit}) + "\n"
+                                  for index, (state, commit) in enumerate(self.bot_reviews, 1)))
+        if args[:2] == ["api", "graphql"]:
+            if "resolveReviewThread" in args[3]:
+                self.resolved.append(args[5].removeprefix("id="))
+                return answer(json.dumps({"data": {"resolveReviewThread": {"thread": {"isResolved": True}}}}))
+            nodes = [{"id": thread, "isResolved": resolved, "comments": {"nodes": [
+                {"author": {"login": author}, "pullRequestReview": {"databaseId": review}}]}}
+                     for thread, author, review, resolved in self.threads]
+            return answer(json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": {
+                "pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}}))
         if args[0] == "api" and args[1].endswith("/reviews"):
             if self.reject_comments and payload.get("comments"):
                 return answer(stderr="HTTP 422 Line could not be resolved", code=1)
@@ -129,6 +141,22 @@ class PullRequestReviewTests(unittest.TestCase):
             self.assertIn("does not approve head", output)
             self.assertFalse(github.readied())
 
+    def test_mark_ready_resolves_only_bot_threads_the_approval_confirmed(self):
+        threads = [("T1", "vpole-bot", 1, False), ("T2", "vpole-bot", 2, False), ("T3", "vpole-bot", 1, True),
+                   ("T4", "vpole-bot", 3, False), ("T5", "maintainer", 1, False)]
+        github = FakeGitHub(login="maintainer", threads=threads,
+                            bot_reviews=[("CHANGES_REQUESTED", "b" * 40), ("CHANGES_REQUESTED", "c" * 40), ("APPROVED", HEAD)])
+        result, output = self.mark_ready(github)
+        self.assertEqual(0, result, output)
+        self.assertEqual(["T1", "T2"], github.resolved)
+        self.assertIn("Resolved 2 vpole-bot review thread(s)", output)
+        resolve = [index for index, call in enumerate(github.calls) if "resolveReviewThread" in " ".join(call["argv"])]
+        ready = next(index for index, call in enumerate(github.calls) if call["argv"][1:3] == ["pr", "ready"])
+        self.assertLess(max(resolve), ready)
+        refused = FakeGitHub(login="maintainer", threads=threads, bot_reviews=[("APPROVED", HEAD), ("CHANGES_REQUESTED", HEAD)])
+        self.assertEqual(1, self.mark_ready(refused)[0])
+        self.assertEqual([], refused.resolved)
+
     def test_mark_ready_runs_only_with_the_primary_agents_account(self):
         github = FakeGitHub(bot_reviews=[("APPROVED", HEAD)])
         result, output = self.mark_ready(github)
@@ -138,7 +166,9 @@ class PullRequestReviewTests(unittest.TestCase):
 
     def test_mark_ready_reports_an_already_ready_or_failed_transition(self):
         github = FakeGitHub(login="maintainer", draft=False, bot_reviews=[("APPROVED", HEAD)])
-        self.assertEqual((0, "Pull request #7 is already ready for review.\n"), self.mark_ready(github))
+        result, output = self.mark_ready(github)
+        self.assertEqual(0, result)
+        self.assertTrue(output.endswith("Pull request #7 is already ready for review.\n"), output)
         self.assertFalse(github.readied())
         github = FakeGitHub(login="maintainer", fail_ready=True, bot_reviews=[("APPROVED", HEAD)])
         result, output = self.mark_ready(github)

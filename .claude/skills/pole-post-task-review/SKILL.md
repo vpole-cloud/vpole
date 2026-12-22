@@ -101,7 +101,9 @@ at a time; never read, print or copy the token yourself. Only the reviewer runs 
 primary agent never uses the bot token or approves its own pull request. Return the same findings
 and the posted review link to the primary agent. After an approval, the primary agent runs
 `python3 scripts/pr_review.py mark-ready --pr <n>` with its own account; the command marks the
-draft ready only when the bot's latest review approves the current head.
+draft ready only when the bot's latest review approves the current head, after resolving the bot's
+review threads from earlier reviews. Put line comments only on findings that must be fixed, so an
+approval confirms they are; keep optional notes in the approval body.
 
 ## Independent Or Review-only
 

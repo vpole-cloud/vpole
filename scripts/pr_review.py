@@ -9,7 +9,8 @@ passed to one `gh` process at a time through its environment; it never appears i
 review text. Any problem with the token or account fails closed: nothing is published and no other
 account is used. The fine-grained bot token cannot mark a draft ready, so the primary agent runs
 `mark-ready` with its own account; it never reads the bot token and requires the bot's approval of the
-current head.
+current head. It then resolves the bot's review threads from earlier reviews, whose fixes that approval
+confirmed, because `master` requires resolved conversations.
 """
 
 import argparse
@@ -130,15 +131,40 @@ def mark_ready(number):
     head = current["head"]["sha"]
     reviews = [json.loads(line) for line in own_gh(
         "api", "--paginate", f"repos/{repository}/pulls/{number}/reviews?per_page=100",
-        "--jq", f'.[] | select(.user.login == "{BOT}") | {{state, commit_id}}').splitlines() if line.strip()]
-    if not reviews or reviews[-1] != {"state": "APPROVED", "commit_id": head}:
-        latest = reviews[-1] if reviews else "none"
+        "--jq", f'.[] | select(.user.login == "{BOT}") | {{id, state, commit_id}}').splitlines() if line.strip()]
+    if not reviews or (reviews[-1]["state"], reviews[-1]["commit_id"]) != ("APPROVED", head):
+        latest = {key: reviews[-1][key] for key in ("state", "commit_id")} if reviews else "none"
         raise ReviewError(f"The latest {BOT} review ({latest}) does not approve head {head}; request a follow-up review")
+    resolved = resolve_confirmed_threads(repository, number, {review["id"] for review in reviews[:-1]})
+    print(f"Resolved {resolved} {BOT} review thread(s) whose fixes the approval of {head} confirmed.")
     if not current.get("draft"):
         print(f"Pull request #{number} is already ready for review.")
         return
     own_gh("pr", "ready", str(number), "--repo", repository)
     print(f"Marked pull request #{number} ready: {BOT} approved head {head}.")
+
+
+THREADS = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { id isResolved
+      comments(first: 1) { nodes { author { login } pullRequestReview { databaseId } } } } } } } }"""
+RESOLVE = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
+
+
+def resolve_confirmed_threads(repository, number, earlier_reviews):
+    """Resolve open bot threads opened by reviews before the approval; threads on the approval stay open."""
+    owner, name = repository.split("/")
+    data = json.loads(own_gh("api", "graphql", "-f", f"query={THREADS}", "-f", f"owner={owner}",
+                             "-f", f"name={name}", "-F", f"number={number}"))
+    threads = data["data"]["repository"]["pullRequest"]["reviewThreads"]
+    if threads["pageInfo"]["hasNextPage"]:
+        raise ReviewError(f"Pull request #{number} has more than 100 review threads; resolve them by hand")
+    confirmed = [thread["id"] for thread in threads["nodes"] if not thread["isResolved"] and thread["comments"]["nodes"]
+                 and (first := thread["comments"]["nodes"][0])["author"]["login"] == BOT
+                 and (first.get("pullRequestReview") or {}).get("databaseId") in earlier_reviews]
+    for thread in confirmed:
+        own_gh("api", "graphql", "-f", f"query={RESOLVE}", "-f", f"id={thread}")
+    return len(confirmed)
 
 
 def main(argv=None):
