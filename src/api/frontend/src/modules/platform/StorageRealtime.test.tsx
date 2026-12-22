@@ -657,3 +657,27 @@ it.each([
   expect(container.textContent).toContain('Refresh it and save again.')
   expect(button('Save changes').disabled).toBe(false)
 })
+
+it('sends nothing when the target connection changes while a save waits, then saves again', async () => {
+  const held = await editDuringInventoryRead()
+  await act(async () => button('Save changes').click())
+  storageConnectionVersion = 2
+  storageObservationVersion = 3
+  pendingDiscovery = undefined
+  await act(async () =>
+    connections[0].changed({
+      version: 1,
+      topic: 'deployment-targets',
+      resourceId: 'target',
+      revision: 100,
+    }),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  await act(async () => held.resolve(observation({ connectionVersion: 1, observationVersion: 2 })))
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(writes()).toBe(0)
+  expect(field()?.value).toBe('Changed during a refresh')
+  await act(async () => button('Save changes').click())
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(writes()).toBe(1)
+})

@@ -24,6 +24,21 @@ const group = resourceGroup('group-apps', { name: 'Applications' })
 const service = webService('svc-checkout', group, { name: 'checkout' })
 const postgres = postgresCluster('pg-orders', group, { name: 'orders' })
 const redis = redisService('rd-sessions', group, { name: 'sessions' })
+const secret = {
+  id: 'secret-db',
+  tenantId: alpha.id,
+  resourceGroupId: group.id,
+  isolationScopeId: group.defaultIsolationScopeId,
+  name: 'database-credentials',
+  purpose: 'Generic',
+  keyNames: ['PASSWORD'],
+  currentVersion: 1,
+  revision: 1,
+  lifecycle: 'Active',
+  createdAtUtc: '2026-11-01T09:00:00Z',
+  updatedAtUtc: '2026-11-01T09:00:00Z',
+  missingValueKeys: [],
+}
 const profiles = '/api/v1/platform/storage/profiles'
 const workspace = (view: string, id: string, section: string) =>
   `/?view=${view}&resource=${id}&tenant=${alpha.id}&section=${section}`
@@ -122,6 +137,22 @@ const actions: Record<
     },
     button: (page) => page.getByRole('button', { name: 'Create Secret' }),
     sends: ['POST', '/api/v1/secrets'],
+  },
+  'binding a Secret': {
+    url: workspace('secrets', secret.id, 'bindings'),
+    world: (api) => {
+      serviceWorkspace(api, group, [service])
+      api.json('GET', `/api/v1/secrets/${secret.id}`, secret)
+      api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [])
+      api.json('GET', '/api/v1/resource-deployments', service.deployments)
+      api.json('POST', `/api/v1/secrets/${secret.id}/bindings`, secret)
+    },
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Add binding' }).click()
+      await page.getByLabel('Consuming resource').selectOption(`registration-${service.id}`)
+    },
+    button: (page) => page.getByRole('button', { name: 'Create binding' }),
+    sends: ['POST', `/api/v1/secrets/${secret.id}/bindings`],
   },
   // This form also needs a current storage inventory, so it waits for the refresh before sending.
   'creating a storage profile': {

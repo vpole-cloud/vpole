@@ -101,10 +101,11 @@ function useGitPages<T>(
         latest.current.observing &&
         latest.current.identity === identity &&
         scope.isCurrent() &&
-        !query.isFetching &&
+        !query.isFetchingNextPage &&
         query.hasNextPage
       )
-        void query.fetchNextPage({ cancelRefetch: false })
+        // Replaces a running refresh; joining it would never read the next page.
+        void query.fetchNextPage()
     },
   }
 }

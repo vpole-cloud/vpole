@@ -376,3 +376,26 @@ it('reports a failed Git read after its choices were loaded', async () => {
   expect(state.status).toBe('error')
   expect(state.branchStatus).toBe('error')
 })
+
+it('loads the next repository page when it is requested during a refresh', async () => {
+  const page = (id: string, number: number, hasMore: boolean) => ({
+    items: [
+      { id, name: id, fullName: `team/${id}`, htmlUrl: '', isPrivate: true, defaultBranch: 'main' },
+    ],
+    page: number,
+    pageSize: 100,
+    hasMore,
+  })
+  vi.mocked(api.fetchProviderRepositories).mockResolvedValue(page('repo', 1, true))
+  await act(async () => root.render(<Probe />))
+  vi.mocked(api.fetchProviderRepositories).mockClear()
+  vi.mocked(api.fetchProviderRepositories)
+    .mockReturnValueOnce(new Promise<never>(() => {}))
+    .mockResolvedValueOnce(page('second', 2, false))
+  await act(async () => state.refresh())
+  expect(api.fetchProviderRepositories).toHaveBeenCalledTimes(1)
+  expect(state.repositoryStatus).toBe('success')
+  await act(async () => state.loadMoreRepositories())
+  expect(vi.mocked(api.fetchProviderRepositories).mock.calls[1]?.[5]).toBe(2)
+  expect(state.repositories.map((item) => item.id)).toEqual(['repo', 'second'])
+})
