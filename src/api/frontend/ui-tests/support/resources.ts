@@ -403,6 +403,18 @@ export const hostnameBinding = (
   technicalName: null,
 })
 
+/** `hostnameBinding` as the zone lists it, with the web service that claims it. */
+export const hostnameUsage = (service: Service, group: { id: string }) => {
+  const [deployment] = service.deployments
+  return {
+    binding: hostnameBinding(service, deployment),
+    resourceDisplayName: service.name,
+    resourceGroupId: group.id,
+    placement: deployment,
+    gitOps: null,
+  }
+}
+
 const targetCapabilities = {
   canGet: true,
   canCreate: true,
@@ -447,6 +459,24 @@ export const deploymentTarget = {
   isDefault: true,
   createdAtUtc: '2026-11-01T09:00:00Z',
   updatedAtUtc: '2026-11-01T09:00:00Z',
+  technicalName: 'primary',
+  networkPolicy: {
+    enforcement: 'Supported',
+    readiness: 'EnforcementAttested',
+    reason: 'OperatorAttestedSupported',
+    lastCheckedAtUtc: null,
+    evidenceSource: 'OperatorAttestation',
+    overrideEnabled: false,
+  },
+}
+
+/** `deploymentTarget` as it is offered to a tenant. */
+export const availableDeploymentTarget = {
+  id: 'target-1',
+  displayName: 'Primary cluster',
+  workloadConfigurationRevision: 1,
+  hasPublicIngress: false,
+  publicBaseDomain: null,
   technicalName: 'primary',
   networkPolicy: {
     enforcement: 'Supported',

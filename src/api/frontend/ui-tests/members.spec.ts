@@ -5,6 +5,7 @@ import type { TenantRole } from '../src/api/types'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { invitation, member } from './support/members'
 import { resourceGroup } from './support/resources'
 import { ada, alpha, memberOf, noResourceGroups, page as groupPage } from './support/world'
 
@@ -12,36 +13,8 @@ const members = `/api/v1/tenants/${alpha.id}/members`
 const invitations = `/api/v1/tenants/${alpha.id}/invitations`
 const view = '/?view=members'
 
-const member = (
-  id: string,
-  email: string,
-  role: TenantRole | null,
-  resourceGroupRoles: { resourceGroupId: string; role: TenantRole }[] = [],
-) => ({
-  id,
-  tenantId: alpha.id,
-  userId: `user-${id}`,
-  email,
-  role,
-  resourceGroupRoles,
-  isDefault: true,
-  revision: 1,
-})
 const adaOwner = member('m-ada', 'ada@example.com', 'Owner')
 const grace = member('m-grace', 'grace@example.com', 'Member')
-
-const invitation = (id: string, email: string, changes = {}) => ({
-  id,
-  tenantId: alpha.id,
-  email,
-  role: 'Viewer' as TenantRole | null,
-  resourceGroupRoles: [] as { resourceGroupId: string; role: TenantRole }[],
-  revision: 1,
-  expiresAtUtc: '2099-01-01T00:00:00Z',
-  status: 'Pending',
-  deliveryStatus: 'Sent',
-  ...changes,
-})
 
 const payments = resourceGroup('group-a', { name: 'Payments' })
 const reports = resourceGroup('group-b', { name: 'Reports' })

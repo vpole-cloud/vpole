@@ -10,90 +10,49 @@ import {
   resourceGroup,
   running,
   serviceWorkspace,
-  availableStorageProfile,
+  availableComputeProfile,
+  availableDeploymentTarget,
 } from './support/resources'
+import {
+  s3Endpoint,
+  seaweedFSBucket,
+  seaweedFSInstance,
+  seaweedFSStorageProfile,
+  type SeaweedFSBucket,
+  type SeaweedFSInstance,
+} from './support/seaweedfs'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 const group = resourceGroup('group-data', { name: 'customer-data-'.repeat(3) + 'group' })
 // Restore is offered only before the stored deadline.
 const retainedUntil = '2099-01-01T00:00:00Z'
 
-const instance = (id: string, changes: Record<string, unknown> = {}) => ({
-  id,
-  name: id,
-  resourceGroupId: group.id,
-  spec: {
-    mode: 'SingleNode',
-    storage: { sizeGb: 10, storageProfileId: 'standard' },
-    existingPostgresId: null as string | null,
-  },
-  tags: [] as string[],
-  placement: placement(id, group) as ReturnType<typeof placement> | null,
-  revision: 1,
-  lifecycle: 'Active',
-  deletionDeadlineUtc: null as string | null,
-  gitOps: null as Record<string, unknown> | null,
-  ...changes,
-})
-type Instance = ReturnType<typeof instance>
-
-const bucket = (owner: Instance, id: string, changes: Record<string, unknown> = {}) => ({
-  id,
-  seaweedFSId: owner.id,
-  name: id,
-  secretId: `${id}-secret`,
-  revision: 1,
-  lifecycle: 'Active',
-  deletionDeadlineUtc: null as string | null,
-  ...changes,
-})
-type Bucket = ReturnType<typeof bucket>
+const instance = (id: string, changes: Record<string, unknown> = {}) =>
+  seaweedFSInstance(id, group, changes)
 
 const media = instance('media-' + 'objects-'.repeat(2) + 'store', { tags: ['media', 'private'] })
-const assets = bucket(media, 'assets-' + 'thumbnails-'.repeat(3) + 'bucket')
-const archive = bucket(media, 'archive', {
+const assets = seaweedFSBucket(media, 'assets-' + 'thumbnails-'.repeat(3) + 'bucket')
+const archive = seaweedFSBucket(media, 'archive', {
   revision: 2,
   lifecycle: 'Deleting',
   deletionDeadlineUtc: retainedUntil,
 })
 
-const s3Endpoint = {
-  id: 's3',
-  displayName: 'S3 endpoint',
-  protocol: 's3',
-  transport: 'TCP',
-  port: 8333,
-  configuration: [
-    {
-      key: 'host',
-      displayName: 'Host',
-      value: 'gateway.' + 'customer-data-group.'.repeat(3) + 'svc',
-    },
-  ],
-}
-
-const profiles = [
-  {
-    ...availableStorageProfile,
-    allowedResourceTypes: [...availableStorageProfile.allowedResourceTypes, 'pole/seaweedfs'],
-  },
-]
-
-const path = (item: Instance, suffix = '') => `/api/v1/seaweedfs/${item.id}${suffix}`
-const workspace = (item: Instance) =>
+const path = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.id}${suffix}`
+const workspace = (item: SeaweedFSInstance) =>
   `/?view=seaweedfs&resource=${item.id}&tenant=${alpha.id}&section=overview`
 const tenantOf = (headers: Record<string, string>) => headers['x-pole-tenant-id']
 
 /** The tenant's SeaweedFS instances and their buckets, healthy unless an instance says otherwise. */
 const world = (
   api: FakePoleApi,
-  instances: Instance[],
-  buckets: Record<string, Bucket[]> = {},
+  instances: SeaweedFSInstance[],
+  buckets: Record<string, SeaweedFSBucket[]> = {},
   tenant = alpha,
 ) => {
   memberOf(api, tenant)
   serviceWorkspace(api, group, [])
-  api.json('GET', '/api/v1/storage-profiles', profiles)
+  api.json('GET', '/api/v1/storage-profiles', [seaweedFSStorageProfile])
   api.on('GET', '/api/v1/seaweedfs', (request) => ({ body: pageOf(request, instances) }))
   api.on('GET', '/api/v1/seaweedfs/capacity', (request) => ({
     body: {
@@ -306,7 +265,7 @@ test('a Git-owned instance keeps bucket operations but not its desired configura
       configurationApplied: true,
     },
   })
-  world(api, [owned], { [owned.id]: [bucket(owned, 'uploads')] })
+  world(api, [owned], { [owned.id]: [seaweedFSBucket(owned, 'uploads')] })
 
   await page.goto(workspace(owned))
 
@@ -321,44 +280,13 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   api,
 }) => {
   world(api, [])
-  const target = {
-    id: 'target-1',
-    displayName: 'Primary cluster',
-    workloadConfigurationRevision: 1,
-    hasPublicIngress: false,
-    publicBaseDomain: null,
-    technicalName: 'primary',
-    networkPolicy: {
-      enforcement: 'Supported',
-      readiness: 'EnforcementAttested',
-      reason: 'OperatorAttestedSupported',
-      lastCheckedAtUtc: null,
-      evidenceSource: 'OperatorAttestation',
-      overrideEnabled: false,
-    },
-  }
-  api.json('GET', '/api/v1/deployment-targets/available', [target])
-  api.json('GET', '/api/v1/compute-profiles/available', [
-    {
-      id: 'small',
-      displayName: 'Small',
-      description: '',
-      resources: {
-        requests: { cpuMillis: 100, memoryMi: 128 },
-        limits: { cpuMillis: 200, memoryMi: 256 },
-      },
-      architecture: 'amd64',
-      extendedResources: [],
-      isDefault: true,
-      revision: 1,
-      technicalName: 'small',
-    },
-  ])
+  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
+  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
   api.json('GET', '/api/v1/postgres/managed-database-candidates', [
     {
       id: 'pg-shared',
       name: 'shared-ha',
-      deploymentTargetId: target.id,
+      deploymentTargetId: availableDeploymentTarget.id,
       resourceGroupId: group.id,
       isolationScopeId: group.defaultIsolationScopeId,
       instances: 3,
@@ -391,7 +319,7 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
     page.getByRole('main').getByRole('heading', { name: 'objects', exact: true }),
   ).toBeVisible()
   const [candidates] = api.requestsTo('GET', '/api/v1/postgres/managed-database-candidates')
-  expect(candidates.query.get('deploymentTargetId')).toBe(target.id)
+  expect(candidates.query.get('deploymentTargetId')).toBe(availableDeploymentTarget.id)
   const [creation] = api.requestsTo('POST', '/api/v1/seaweedfs')
   expect(tenantOf(creation.headers)).toBe(alpha.id)
   expect(creation.body).toMatchObject({
@@ -403,7 +331,10 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
       storage: { sizeGb: 1, storageProfileId: 'standard' },
     },
     computeProfileId: 'small',
-    placement: { isolationScopeId: group.defaultIsolationScopeId, deploymentTargetId: target.id },
+    placement: {
+      isolationScopeId: group.defaultIsolationScopeId,
+      deploymentTargetId: availableDeploymentTarget.id,
+    },
   })
 })
 

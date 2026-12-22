@@ -3,6 +3,7 @@
 
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
+import { backupArchive, backupDestination, backupOperation, backupPolicy } from './support/backups'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import { ada, alpha, beta, memberOf, noResourceGroups } from './support/world'
 
@@ -10,66 +11,12 @@ const root = '/api/v1/backups'
 const view = '/?view=backups'
 const at = '2026-11-01T09:00:00Z'
 
-const destination = (id: string, changes = {}) => ({
-  id,
-  name: id,
-  resourceGroupId: 'group-apps',
-  isolationScopeId: 'group-apps-default',
-  endpoint: 'https://s3.example.com',
-  bucket: 'pole-backups',
-  prefix: 'tenant-a',
-  credentialSecretId: 'secret-s3',
-  accessKeyIdKey: 'accessKeyId',
-  secretAccessKeyKey: 'secretAccessKey',
-  revision: 3,
-  gitOps: null,
-  ...changes,
-})
-
-const policy = (id: string, changes = {}) => ({
-  id,
-  name: id,
-  resourceGroupId: 'group-orders',
-  resourceType: 'pole/postgres',
-  resourceId: 'pg-orders',
-  destinationId: 'dest-s3',
-  schedule: '0 3 * * *',
-  suspended: false,
-  retentionDays: 14,
-  revision: 1,
-  appliedRevision: 1,
-  archiveId: 'archive-orders',
-  failureCode: null,
-  deleting: false,
-  nextScheduledAt: null,
-  lastSuccessfulBackupAt: null,
-  walArchivingStatus: null,
-  gitOps: null,
-  ...changes,
-})
-
-const operation = (id: string, changes = {}) => ({
-  id,
-  resourceGroupId: 'group-orders',
-  policyId: 'nightly',
-  archiveId: 'archive-orders',
-  kind: 'Backup',
-  state: 'Running',
-  createdAt: at,
-  updatedAt: at,
-  failureCode: null,
-  newResourceId: null,
-  backupId: null,
-  targetTime: null,
-  ...changes,
-})
-
-const s3 = destination('dest-s3', { name: 'Offsite S3' })
-const nightly = policy('nightly', { name: 'Nightly orders', suspended: true })
+const s3 = backupDestination('dest-s3', { name: 'Offsite S3' })
+const nightly = backupPolicy('nightly', { name: 'Nightly orders', suspended: true })
 
 const inventory = (
   api: FakePoleApi,
-  { destinations = [s3], policies = [nightly], operations = [operation('op-1')] } = {},
+  { destinations = [s3], policies = [nightly], operations = [backupOperation('op-1')] } = {},
 ) => {
   api.json('GET', `${root}/destinations`, destinations)
   api.json('GET', `${root}/policies`, policies)
@@ -119,21 +66,7 @@ test('a platform administrator who is a viewer cannot restore or forget archives
   await signIn({ ...ada, roles: ['pole-platform-admin'] })
   memberOf(api, { ...beta, isDefault: true })
   inventory(api)
-  api.json('GET', `${root}/archives`, [
-    {
-      id: 'archive-retired',
-      resourceGroupId: 'group-orders',
-      resourceType: 'pole/postgres',
-      resourceId: 'pg-orders',
-      resourceName: 'orders',
-      destinationId: s3.id,
-      serverName: 'orders-1',
-      active: false,
-      createdAt: at,
-      supportsPointInTimeRecovery: true,
-      storageGiB: 10,
-    },
-  ])
+  api.json('GET', `${root}/archives`, [backupArchive('archive-retired')])
   api.json('GET', `${root}/archives/archive-retired/backups`, [
     { backupId: 'backup-1', completedAt: at },
   ])
@@ -161,7 +94,7 @@ test('one failed list is reported while the others remain usable', async ({ page
 test('a failed operation shows its failure code', async ({ page, api }) => {
   memberOf(api, alpha)
   inventory(api, {
-    operations: [operation('op-failed', { state: 'Failed', failureCode: 'bucket-denied' })],
+    operations: [backupOperation('op-failed', { state: 'Failed', failureCode: 'bucket-denied' })],
   })
 
   await page.goto(view)
@@ -171,7 +104,7 @@ test('a failed operation shows its failure code', async ({ page, api }) => {
 
 test('storage owned by GitOps cannot be disconnected here', async ({ page, api }) => {
   memberOf(api, alpha)
-  const owned = destination('dest-git', {
+  const owned = backupDestination('dest-git', {
     name: 'Declared S3',
     gitOps: {
       sourceId: 'source-1',
@@ -221,7 +154,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.setViewportSize(mobile)
     await useTheme(page, theme)
     memberOf(api, alpha)
-    const long = destination('dest-long', {
+    const long = backupDestination('dest-long', {
       name: 'Offsite '.repeat(8),
       endpoint: `https://${'storage-gateway.'.repeat(5)}example.com`,
       prefix: 'tenant/'.repeat(12),

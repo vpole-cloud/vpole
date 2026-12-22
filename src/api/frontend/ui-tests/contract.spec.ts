@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test'
 import { FakePoleApi } from './support/fakePoleApi'
 import { test as fixtures } from './support/fixtures'
 import { OpenApiContract } from './support/openApiContract'
+import { attachFakeApi } from './support/playwrightApi'
 import { ada } from './support/world'
 import { placement } from './support/resources'
 
@@ -191,7 +192,7 @@ test.describe('in the browser', () => {
     async ({ page, contract: shared, signIn }) => {
       // A fake of its own, rather than the `api` fixture, lets this test inspect the failure.
       const api = new FakePoleApi(shared)
-      await api.attach(page)
+      await attachFakeApi(page, api)
       api.json('GET', '/api/v1/tenants', [{ ...tenant, region: 'eu' }])
       await signIn(ada)
 

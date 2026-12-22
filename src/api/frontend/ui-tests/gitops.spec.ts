@@ -16,18 +16,12 @@ import {
   mobile,
   useTheme,
 } from './support/layout'
+import { gitOpsSource } from './support/gitops'
 import { ada, alpha, beta, gitOpsPage, memberOf, noResourceGroups } from './support/world'
 
 const sources = '/api/v1/gitops/sources'
 
-const source = (id: string, changes: Partial<GitOpsSource> = {}): GitOpsSource => ({
-  ...gitOpsSourceFixture,
-  id,
-  latestRun: { ...gitOpsSourceFixture.latestRun!, sourceId: id },
-  ...changes,
-})
-
-const applied = source('source-applied', {
+const applied = gitOpsSource('source-applied', {
   status: 'ConfigurationApplied',
   repository: { ...gitOpsSourceFixture.repository, displayUrl: 'https://github.com/acme/platform' },
   synchronization: { ...gitOpsSourceFixture.synchronization, fullyAppliedCommit: 'c0ffee1' },
@@ -141,7 +135,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.setViewportSize(mobile)
     await useTheme(page, theme)
     memberOf(api, alpha)
-    const long = source('source-long', {
+    const long = gitOpsSource('source-long', {
       repository: {
         ...gitOpsSourceFixture.repository,
         displayUrl: `https://github.com/${'a-very-long-organisation-name'.repeat(3)}/${'repository'.repeat(6)}`,
@@ -295,7 +289,7 @@ test.describe('a source', () => {
 })
 
 test.describe('every GitOps screen fits desktop and phone and stays readable', () => {
-  const long = source('source-long', {
+  const long = gitOpsSource('source-long', {
     status: 'ConfigurationApplied',
     repository: {
       ...gitOpsSourceFixture.repository,
