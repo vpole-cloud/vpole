@@ -21,7 +21,8 @@ import type {
   LoadStatus,
   PlatformDeploymentTarget,
   StorageProfile,
-  StorageProfileInput,
+  CreateStorageProfileInput,
+  UpdateStorageProfileInput,
   StorageObservation,
 } from '../../types'
 
@@ -238,7 +239,7 @@ export function useStorageSettingsManager({
       refetchType: 'active',
     })
   }
-  const create = async (input: StorageProfileInput) => {
+  const create = async (input: CreateStorageProfileInput) => {
     if (!canWrite()) return
     setAccepted(null)
     const command = structuredClone(input)
@@ -247,7 +248,7 @@ export function useStorageSettingsManager({
       saved,
     )
   }
-  const update = async (id: string, input: StorageProfileInput) => {
+  const update = async (id: string, input: UpdateStorageProfileInput) => {
     if (!canWrite()) return
     setAccepted(null)
     const command = structuredClone(input)

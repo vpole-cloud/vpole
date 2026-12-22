@@ -18,8 +18,14 @@ public union ValidateComputeProfileTargetMappingsOutcome(
     ComputeProfileTargetMappingsValid,
     ComputeProfileTargetMappingsInvalid);
 
+/// <summary>
+///     Checks the mappings of <paramref name="profile" /> against their clusters. A mapping that
+///     <paramref name="current" /> already has is fixed and is not checked again, so an unavailable target does not
+///     block other changes to the profile.
+/// </summary>
 public delegate Task<ValidateComputeProfileTargetMappingsOutcome> ValidateComputeProfileTargetMappings(
     ComputeProfile profile,
+    ComputeProfile? current,
     CancellationToken cancellationToken = default);
 
 public sealed class KubernetesComputeProfileTargetMappingValidator(
@@ -31,12 +37,18 @@ public sealed class KubernetesComputeProfileTargetMappingValidator(
 
     public async Task<ValidateComputeProfileTargetMappingsOutcome> InvokeAsync(
         ComputeProfile profile,
+        ComputeProfile? current,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var existingTargetIds = (current?.TargetMappings ?? []).Select(mapping => mapping.DeploymentTargetId)
+            .ToHashSet(StringComparer.Ordinal);
         for (var index = 0; index < profile.TargetMappings.Count; index++)
         {
             var mapping = profile.TargetMappings[index];
+            if (existingTargetIds.Contains(mapping.DeploymentTargetId))
+                continue;
+
             var validation = await ValidateMappingAsync(
                 mapping,
                 profile.Architecture,

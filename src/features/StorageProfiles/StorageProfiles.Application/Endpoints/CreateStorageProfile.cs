@@ -36,8 +36,6 @@ public sealed record CreateStorageProfileRequestBody(
 ) : StorageProfileMutationRequestBody(
     DisplayName,
     Description,
-    MediaType,
-    PerformanceTier,
     IsEnabled,
     IsDefault,
     TargetMappings,
@@ -69,9 +67,8 @@ public sealed class CreateStorageProfileHandler(
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var profile = request.Body.ToDomain(
-            request.Body.TechnicalName,
             new StorageProfileFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
-        var targetValidation = await validateTargetMappings(profile, cancellationToken);
+        var targetValidation = await validateTargetMappings(profile, current: null, cancellationToken);
         switch (targetValidation)
         {
             case StorageProfileTargetMappingsInvalid error:
@@ -103,9 +100,21 @@ public sealed class CreateStorageProfileRequestValidator : AbstractValidator<Cre
 public sealed class CreateStorageProfileRequestBodyValidator
     : StorageProfileMutationRequestBodyValidator<CreateStorageProfileRequestBody>
 {
-    public CreateStorageProfileRequestBodyValidator() => RuleFor(body => body.TechnicalName)
-        .Must(ResourceTechnicalName.IsValid)
-        .WithMessage("A lowercase technical name starting with a letter is required (maximum 63 characters).");
+    public CreateStorageProfileRequestBodyValidator()
+    {
+        RuleFor(body => body.TechnicalName)
+            .Must(ResourceTechnicalName.IsValid)
+            .WithMessage("A lowercase technical name starting with a letter is required (maximum 63 characters).");
+        RuleFor(body => body.MediaType)
+            .Must(BeDefinedEnumValue<StorageMediaType>)
+            .WithMessage("Media type is invalid.");
+        RuleFor(body => body.PerformanceTier)
+            .Must(BeDefinedEnumValue<StoragePerformanceTier>)
+            .WithMessage("Performance tier is invalid.");
+    }
+
+    private static bool BeDefinedEnumValue<TEnum>(string? value)
+        where TEnum : struct, Enum => Enum.GetNames<TEnum>().Contains(value?.Trim(), StringComparer.OrdinalIgnoreCase);
 }
 
 public static class CreateStorageProfileEndpoint

@@ -56,19 +56,28 @@ export type AvailableStorageProfile = Omit<
   'isEnabled' | 'targetMappings' | 'tenantAccess'
 >
 
-export interface StorageProfileInput {
-  technicalName: string
+/** The policy that can change after creation. An existing target mapping can only be kept or removed. */
+export interface StorageProfilePolicyInput {
   displayName: string
   description: string
-  mediaType: StorageMediaType
-  performanceTier: StoragePerformanceTier
   isEnabled: boolean
   isDefault: boolean
   targetMappings: Array<{ deploymentTargetId: string; storageClassName: string }>
-  revision?: number
   allowedResourceTypes: PoleResourceType[]
   tenantAccess: StorageProfileTenantAccess
-  sizeLimits?: StorageProfileSizeLimits | null
+  sizeLimits: StorageProfileSizeLimits | null
+}
+
+/** Adds the values that are fixed at creation. */
+export interface CreateStorageProfileInput extends StorageProfilePolicyInput {
+  technicalName: string
+  mediaType: StorageMediaType
+  performanceTier: StoragePerformanceTier
+}
+
+/** The server rejects an update that names a value fixed at creation. */
+export interface UpdateStorageProfileInput extends StorageProfilePolicyInput {
+  revision: number
 }
 
 export interface KubernetesStorageClass {

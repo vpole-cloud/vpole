@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
@@ -17,15 +19,19 @@ using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Mediator;
 using Pole.Validation;
+using static Pole.Features.ResourceDeployments.Contracts.HttpMapping.ResourceDeploymentContractHttpMappings;
 using static Pole.Features.StorageProfiles.Application.Common.StorageProfileHttpMappings;
 
 namespace Pole.Features.StorageProfiles.Application.Endpoints;
 
+/// <summary>
+///     The complete new policy of a profile. An unknown member is rejected, so a caller cannot believe that it changed
+///     a value fixed at creation.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateStorageProfileRequestBody(
     string DisplayName,
     string Description,
-    string MediaType,
-    string PerformanceTier,
     bool IsEnabled,
     bool IsDefault,
     IReadOnlyCollection<StorageProfileTargetMappingRequestBody> TargetMappings,
@@ -36,8 +42,6 @@ public sealed record UpdateStorageProfileRequestBody(
 ) : StorageProfileMutationRequestBody(
     DisplayName,
     Description,
-    MediaType,
-    PerformanceTier,
     IsEnabled,
     IsDefault,
     TargetMappings,
@@ -56,6 +60,7 @@ public union UpdateStorageProfileOutcome(
     StorageProfileNotFound,
     StorageProfileRevisionConflict,
     StorageProfileTargetMappingsInvalid,
+    StorageProfileTargetsReferenced,
     KubernetesStorageDiscoveryUnavailable);
 
 public sealed class UpdateStorageProfileHandler(
@@ -75,14 +80,19 @@ public sealed class UpdateStorageProfileHandler(
         if (existing.Revision != request.Body.Revision)
             return new StorageProfileRevisionConflict(request.Id);
 
+        var targetMappings = request.Body.ToTargetMappings();
+        var changedTargetIds = existing.ChangedTargetMappings(targetMappings);
+        if (changedTargetIds.Count > 0)
+            return StorageProfileTargetMappingsInvalid.Changed(changedTargetIds);
+
         var now = timeProvider.GetUtcNow().UtcDateTime;
         if (now < existing.UpdatedAtUtc)
             now = existing.UpdatedAtUtc;
-        var updated = request.Body.Reconfigure(existing, now);
+        var updated = request.Body.Reconfigure(existing, targetMappings, now);
         if (updated.Revision == existing.Revision)
             return existing.ToDto();
 
-        var targetValidation = await validateTargetMappings(updated, cancellationToken);
+        var targetValidation = await validateTargetMappings(updated, existing, cancellationToken);
         switch (targetValidation)
         {
             case StorageProfileTargetMappingsInvalid error:
@@ -100,6 +110,7 @@ public sealed class UpdateStorageProfileHandler(
         {
             StorageProfile profile => profile.ToDto(),
             StorageProfileRevisionConflict error => error,
+            StorageProfileTargetsReferenced error => error,
         };
     }
 }
@@ -136,6 +147,7 @@ public static class UpdateStorageProfileEndpoint
                         StorageProfileNotFound error => MapNotFound(error),
                         StorageProfileRevisionConflict error => MapRevisionConflict(error),
                         StorageProfileTargetMappingsInvalid error => MapTargetMappingsInvalid(error),
+                        StorageProfileTargetsReferenced error => MapStorageProfileTargetsReferenced(error),
                         KubernetesStorageDiscoveryUnavailable error => MapDiscoveryUnavailable(error),
                     });
                 })

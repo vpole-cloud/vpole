@@ -13,14 +13,17 @@ public sealed class ResourceDeploymentComputeProfileIndexMigration : IMigration
 
     public string Name => "Resource deployment compute profile references";
 
-    public string Description => "Indexes resolved compute profile references used by compute profile deletion safety.";
+    public string Description =>
+        "Indexes resolved compute profile references used to delete a compute profile or its target mapping safely.";
 
     public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default)
     {
         var deployments = context.GetCollection<BsonDocument>("ResourceDeployments");
         return deployments.Indexes.CreateOneAsync(
             new CreateIndexModel<BsonDocument>(
-                Builders<BsonDocument>.IndexKeys.Ascending("ResolvedPlacement.Compute.ComputeProfileId"),
+                Builders<BsonDocument>.IndexKeys
+                    .Ascending("ResolvedPlacement.Compute.ComputeProfileId")
+                    .Ascending("ResolvedPlacement.DeploymentTargetId"),
                 new CreateIndexOptions
                 {
                     Name = "IX_ResourceDeployments_ComputeProfile",

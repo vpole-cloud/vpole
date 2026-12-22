@@ -100,8 +100,6 @@ public sealed class StorageProfileAuditTests(
     private static UpdateStorageProfileRequestBody UpdateBody(long revision, string displayName) => new(
         displayName,
         "Audited storage",
-        "SSD",
-        "Fast",
         IsEnabled: true,
         IsDefault: false,
         [new StorageProfileTargetMappingRequestBody(TestData.DefaultDeploymentTargetId, "fast")],

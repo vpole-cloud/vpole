@@ -439,13 +439,8 @@ public sealed class PostgresIntegrationTests(
         var (cluster, deployment) = await CreateClusterAsync();
         var currentProfile = PostgresTestData.SeedComputeProfile();
         var updatedProfile = currentProfile.Reconfigure(
-            currentProfile.DisplayName,
+            "Renamed compute",
             currentProfile.Description,
-            ComputeProfileResourceRequirements.Create(
-                ComputeProfileResourceQuantity.Create(425, 480),
-                currentProfile.Resources.Limits),
-            currentProfile.Architecture,
-            currentProfile.ExtendedResources,
             currentProfile.AllowedResourceTypes.Select(ResourceTypeId.Create),
             currentProfile.TenantAccess,
             currentProfile.TargetMappings,
@@ -472,8 +467,7 @@ public sealed class PostgresIntegrationTests(
             .Find(item => item.Id == deployment.Id)
             .SingleAsync();
         Assert.Equal(updatedProfile.Revision, updatedDeployment.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(425, updatedDeployment.ResolvedPlacement.Compute.Requests.CpuMillis);
-        Assert.Equal(480, updatedDeployment.ResolvedPlacement.Compute.Requests.MemoryMi);
+        Assert.Equal("Renamed compute", updatedDeployment.ResolvedPlacement.Compute.DisplayName);
     }
 
     [Fact]

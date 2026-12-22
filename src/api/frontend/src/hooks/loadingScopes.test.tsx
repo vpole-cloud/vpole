@@ -12,7 +12,7 @@ import { useApiScope } from '../data/useApiScope'
 import { useScopedQuery } from '../data/useScopedQuery'
 import { useScopedMutation } from './useScopedMutation'
 import { useStorageSettingsManager } from '../modules/platform/useStorageSettingsManager'
-import type { StorageProfileInput } from '../types'
+import type { CreateStorageProfileInput } from '../types'
 
 vi.mock('../api', () => ({
   fetchTenants: vi.fn(),
@@ -277,7 +277,7 @@ it('does not append a completed zone mutation to a different tenant', async () =
 it.each(['create', 'update'] as const)(
   'keeps an accepted storage %s across token refresh and reads with current credentials',
   async (operation) => {
-    const input: StorageProfileInput = {
+    const input: CreateStorageProfileInput = {
       technicalName: 'test-disk',
       displayName: 'Old',
       description: '',
@@ -286,9 +286,9 @@ it.each(['create', 'update'] as const)(
       isEnabled: true,
       isDefault: false,
       targetMappings: [{ deploymentTargetId: 'target', storageClassName: 'standard' }],
-      revision: 1,
       allowedResourceTypes: ['pole/redis'],
       tenantAccess: { mode: 'AllTenants', tenantIds: [] },
+      sizeLimits: null,
     }
     const mutation = deferred<Awaited<ReturnType<typeof api.createStorageProfile>>>()
     vi.mocked(api.createStorageProfile).mockReturnValue(mutation.promise)
@@ -328,7 +328,10 @@ it.each(['create', 'update'] as const)(
     })
     let submit!: Promise<void>
     await act(async () => {
-      submit = operation === 'create' ? state.create(input) : state.update('profile', input)
+      submit =
+        operation === 'create'
+          ? state.create(input)
+          : state.update('profile', { ...input, revision: 1 })
     })
     await act(async () => {
       root.render(<Probe token="new" />)

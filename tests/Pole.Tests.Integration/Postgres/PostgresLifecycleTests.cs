@@ -544,9 +544,6 @@ public sealed class PostgresLifecycleTests(
         var renamedCompute = compute.Reconfigure(
             "Renamed compute",
             compute.Description,
-            compute.Resources,
-            compute.Architecture,
-            compute.ExtendedResources,
             compute.AllowedResourceTypes.Select(ResourceTypeId.Create),
             compute.TenantAccess,
             compute.TargetMappings,
@@ -556,8 +553,6 @@ public sealed class PostgresLifecycleTests(
         var renamedStorage = storage.Reconfigure(
             "Renamed storage",
             storage.Description,
-            storage.MediaType,
-            storage.PerformanceTier,
             storage.IsEnabled,
             storage.IsDefault,
             storage.TargetMappings,

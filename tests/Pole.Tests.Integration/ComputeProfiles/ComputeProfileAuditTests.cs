@@ -33,7 +33,7 @@ public sealed class ComputeProfileAuditTests(
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         services.RemoveAll<ValidateComputeProfileTargetMappings>();
-        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _) =>
+        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _, _) =>
             Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid()));
     }
 
@@ -133,9 +133,6 @@ public sealed class ComputeProfileAuditTests(
     private static UpdateComputeProfileRequestBody UpdateBody(ComputeProfileDto profile, string displayName) => new(
         displayName,
         "",
-        Resources(),
-        "Any",
-        [],
         ["pole/web-service"],
         new ComputeProfileTenantAccessRequestBody("all-tenants", []),
         [new ComputeProfileTargetMappingRequestBody(TestData.DefaultDeploymentTargetId, [], [], [], [], null)],

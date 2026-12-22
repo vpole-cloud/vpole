@@ -116,7 +116,8 @@ and lifecycle. See [workload placement](workload-placement.md).
 
 ComputeProfile target mappings also register references with owner type `compute-profile` in the
 same transaction as catalog changes. The reference protects the mapping; the profile remains the
-source of truth. Mapping validation inspects node labels, architecture, extended-resource
+source of truth. An existing mapping cannot change, and it can be removed only while no placement
+uses the profile on that target; the same rule applies to StorageProfile mappings. Mapping validation inspects node labels, architecture, extended-resource
 allocatable quantities, and RuntimeClass scheduling against the target cluster without treating
 temporary cordon/readiness state as permanent capability.
 

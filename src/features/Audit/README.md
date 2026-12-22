@@ -339,7 +339,8 @@ What is recorded:
   actor `pole/compute-profile-bootstrap`), `updated` and `deleted`. `pole/storage-profile`:
   `created` and `updated`; storage profiles have no delete endpoint. Making a profile the default
   also writes an `updated` record `isDefault: true → false` for each demoted default, in the same
-  transaction. An unchanged update records nothing.
+  transaction. An unchanged update records nothing. Values fixed at creation, such as CPU, memory or
+  the storage media type, appear only in `created`.
 - `pole/deployment-target`: `created` (also by the bootstrap of the default target, as the System
   actor `pole/deployment-target-bootstrap`), `updated`, `network-policy-attested`,
   `credentials-rotated`, `deletion-requested` when the deletion fence is first set, `deleted` in

@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using MongoDB.Driver.Core.Events;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
+using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.ComputeProfiles.Migrations;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -80,7 +81,7 @@ public sealed class ComputeProfilePersistenceTests(
         var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
         var currentOutcome = await create(ComputeProfileTestData.CreateProfile(firstTarget.Id), TestAuditActors.User);
         var current = Assert.IsType<ComputeProfile>(currentOutcome.Value);
-        var replacement = Reconfigure(current, secondTarget.Id, "Moved");
+        var replacement = Reconfigure(current, "Moved", secondTarget.Id);
 
         var updatedOutcome = await update(current, replacement, TestAuditActors.User);
         var updated = Assert.IsType<ComputeProfile>(updatedOutcome.Value);
@@ -92,7 +93,7 @@ public sealed class ComputeProfilePersistenceTests(
         var reference = Assert.Single(references);
         Assert.Equal(secondTarget.Id, reference.DeploymentTargetId);
 
-        var staleReplacement = Reconfigure(current, secondTarget.Id, "Stale");
+        var staleReplacement = Reconfigure(current, "Stale", secondTarget.Id);
         var stale = await update(current, staleReplacement, TestAuditActors.User);
         Assert.IsType<ComputeProfileRevisionConflict>(stale.Value);
         var persisted = await Fixture.Database
@@ -101,6 +102,102 @@ public sealed class ComputeProfilePersistenceTests(
             .SingleAsync();
         Assert.Equal(updated.Revision, persisted.Revision);
         Assert.Equal("Moved", persisted.Description);
+    }
+
+    [Fact]
+    public async Task Update_removes_a_mapping_only_when_no_placement_uses_the_profile_on_that_target()
+    {
+        await PrepareDatabaseAsync();
+        var firstTarget = ComputeProfileTestData.CreateTarget();
+        var secondTarget = ComputeProfileTestData.CreateTarget();
+        await Fixture.DbContext.DeploymentTargets.InsertManyAsync([firstTarget, secondTarget]);
+        using var host = new ComputeProfilePersistenceTestHost(Fixture);
+        var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
+        var current = Assert.IsType<ComputeProfile>(
+            (await host.GetRequiredService<PersistCreatedComputeProfile>()(
+                ComputeProfileTestData.CreateProfile(firstTarget.Id),
+                TestAuditActors.User)).Value);
+        var both = Assert.IsType<ComputeProfile>(
+            (await update(
+                current,
+                Reconfigure(current, "Both targets", firstTarget.Id, secondTarget.Id),
+                TestAuditActors.User)).Value);
+        await Deployments.InsertOneAsync(Placement(both.Id, firstTarget.Id));
+
+        var used = await update(both, Reconfigure(both, "Used", secondTarget.Id), TestAuditActors.User);
+
+        var referenced = Assert.IsType<ComputeProfileTargetsReferenced>(used.Value);
+        Assert.Equal(both.Id, referenced.ComputeProfileId);
+        Assert.Equal([firstTarget.Id], referenced.DeploymentTargetIds);
+        Assert.Equal(2, await CountReferencesAsync(both.Id));
+
+        var unused = await update(both, Reconfigure(both, "Unused", firstTarget.Id), TestAuditActors.User);
+
+        var updated = Assert.IsType<ComputeProfile>(unused.Value);
+        Assert.Equal(firstTarget.Id, Assert.Single(updated.TargetMappings).DeploymentTargetId);
+        Assert.Equal(1, await CountReferencesAsync(both.Id));
+    }
+
+    [Fact]
+    public async Task Mapping_removal_racing_a_new_placement_never_leaves_the_placement_without_its_mapping()
+    {
+        await PrepareDatabaseAsync();
+        var firstTarget = ComputeProfileTestData.CreateTarget();
+        var secondTarget = ComputeProfileTestData.CreateTarget();
+        await Fixture.DbContext.DeploymentTargets.InsertManyAsync([firstTarget, secondTarget]);
+        using var host = new ComputeProfilePersistenceTestHost(Fixture);
+        var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
+        var fence = host.GetRequiredService<FenceResolvedComputeProfiles>();
+        var current = Assert.IsType<ComputeProfile>(
+            (await host.GetRequiredService<PersistCreatedComputeProfile>()(
+                ComputeProfileTestData.CreateProfile(firstTarget.Id),
+                TestAuditActors.User)).Value);
+        var admitted = new ComputeProfileResolutionFenceRequest(
+            current.Id,
+            current.Revision,
+            firstTarget.Id,
+            ComputeProfileTestData.TenantId,
+            ResourceTypeId.Create("pole/web-service"));
+
+        // The placement transaction is open while the removal starts, and commits first.
+        using (var session = await Fixture.DbContext.Client.StartSessionAsync())
+        {
+            session.StartTransaction();
+            Assert.IsType<ComputeProfilesFenced>((await fence([admitted], session)).Value);
+            await Deployments.InsertOneAsync(session, Placement(current.Id, firstTarget.Id));
+            var removal = Task.Run(() =>
+                update(current, Reconfigure(current, "Moved", secondTarget.Id), TestAuditActors.User));
+            await Task.WhenAny(removal, Task.Delay(TimeSpan.FromMilliseconds(200)));
+            await session.CommitTransactionAsync();
+            Assert.True((await removal).Value is ComputeProfileTargetsReferenced or ComputeProfileRevisionConflict);
+        }
+
+        var profiles = Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
+        var fenced = await profiles.Find(ComputeProfileById(current.Id)).SingleAsync();
+        Assert.Equal(firstTarget.Id, Assert.Single(fenced.TargetMappings).DeploymentTargetId);
+
+        // The removal commits first, so the placement that was admitted before it is rejected.
+        await Deployments.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty);
+        Assert.IsType<ComputeProfile>(
+            (await update(fenced, Reconfigure(fenced, "Moved", secondTarget.Id), TestAuditActors.User)).Value);
+        using var late = await Fixture.DbContext.Client.StartSessionAsync();
+        late.StartTransaction();
+        Assert.IsType<ComputeProfileResolutionFenceRejected>((await fence([admitted], late)).Value);
+        await late.AbortTransactionAsync();
+    }
+
+    [Fact]
+    public async Task Update_refuses_a_replacement_that_changes_a_fixed_value()
+    {
+        await PrepareDatabaseAsync();
+        using var host = new ComputeProfilePersistenceTestHost(Fixture);
+        var update = host.GetRequiredService<PersistUpdatedComputeProfile>();
+        var current = ComputeProfileTestData.CreateProfile(ObjectId.GenerateNewId().ToString());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => update(
+            current,
+            current with { Architecture = ComputeArchitecture.Arm64, Revision = 2 },
+            TestAuditActors.User));
     }
 
     [Fact]
@@ -155,9 +252,6 @@ public sealed class ComputeProfilePersistenceTests(
         var demotion = defaultProfile.Reconfigure(
             defaultProfile.DisplayName,
             defaultProfile.Description,
-            defaultProfile.Resources,
-            defaultProfile.Architecture,
-            defaultProfile.ExtendedResources,
             defaultProfile.AllowedResourceTypes.Select(ResourceTypeId.Create),
             defaultProfile.TenantAccess,
             defaultProfile.TargetMappings,
@@ -352,19 +446,31 @@ public sealed class ComputeProfilePersistenceTests(
 
     private static ComputeProfile Reconfigure(
         ComputeProfile current,
-        string targetId,
-        string description) => current.Reconfigure(
+        string description,
+        params string[] targetIds) => current.Reconfigure(
         current.DisplayName,
         description,
-        current.Resources,
-        current.Architecture,
-        current.ExtendedResources,
         current.AllowedResourceTypes.Select(ResourceTypeId.Create),
         current.TenantAccess,
-        [ComputeProfileTestData.CreateMapping(targetId)],
+        targetIds.Select(ComputeProfileTestData.CreateMapping),
         current.IsEnabled,
         current.IsDefault,
         current.UpdatedAtUtc.AddMinutes(1));
+
+    private IMongoCollection<BsonDocument> Deployments =>
+        Fixture.Database.GetCollection<BsonDocument>("ResourceDeployments");
+
+    private static BsonDocument Placement(string computeProfileId, string targetId) => new()
+    {
+        ["ResolvedPlacement"] = new BsonDocument
+        {
+            ["DeploymentTargetId"] = ObjectId.Parse(targetId),
+            ["Compute"] = new BsonDocument { ["ComputeProfileId"] = ObjectId.Parse(computeProfileId) },
+        },
+    };
+
+    private Task<long> CountReferencesAsync(string computeProfileId) =>
+        Fixture.DbContext.DeploymentTargetReferences.CountDocumentsAsync(ComputeProfileReferences(computeProfileId));
 
     private static FilterDefinition<ComputeProfile> AllComputeProfiles() => Builders<ComputeProfile>.Filter.Empty;
 

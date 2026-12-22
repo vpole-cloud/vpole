@@ -26,8 +26,6 @@ internal static class PlatformTestProfiles
             {
                 displayName = current.GetProperty("displayName").GetString(),
                 description = current.GetProperty("description").GetString(),
-                mediaType = current.GetProperty("mediaType").GetString(),
-                performanceTier = current.GetProperty("performanceTier").GetString(),
                 isEnabled = false,
                 isDefault = false,
                 targetMappings = current.GetProperty("targetMappings"),

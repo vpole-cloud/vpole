@@ -12,7 +12,8 @@ namespace Pole.Features.ComputeProfiles.Application.Auditing;
 /// <summary>
 ///     Platform audit actions of the compute-profile catalog. A profile is named by its display name. Its
 ///     description, extended resources, allowed resource types, tenant access and target mappings are recorded
-///     by field name only; the other settings with their values. Demoting a previous default is an
+///     by field name only; the other settings with their values. The architecture, resources and extended
+///     resources are fixed at creation, so only <see cref="Created" /> records them. Demoting a previous default is an
 ///     <see cref="Updated" /> record of that profile in the same transaction.
 /// </summary>
 internal static class ComputeProfileAudit
@@ -25,17 +26,16 @@ internal static class ComputeProfileAudit
     /// <summary>The startup bootstrap of the first default profile.</summary>
     public static readonly AuditActor Bootstrap = new AuditSystemActor("pole/compute-profile-bootstrap");
 
-    private static readonly string[] ValueFields =
-    [
-        "displayName", "isEnabled", "isDefault", "architecture", "requests.cpu", "requests.memory", "limits.cpu",
-        "limits.memory",
-    ];
+    private static readonly string[] PolicyValueFields = ["displayName", "isEnabled", "isDefault"];
+
+    private static readonly string[] FixedValueFields =
+        ["architecture", "requests.cpu", "requests.memory", "limits.cpu", "limits.memory"];
 
     public static PlatformAuditActions Actions { get; } = new(
         Namespace,
         [
-            new PlatformAuditAction(Created, ValueFields),
-            new PlatformAuditAction(Updated, ValueFields),
+            new PlatformAuditAction(Created, [.. PolicyValueFields, .. FixedValueFields]),
+            new PlatformAuditAction(Updated, PolicyValueFields),
             new PlatformAuditAction(Deleted, []),
         ]);
 

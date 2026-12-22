@@ -8,6 +8,7 @@ using Pole.Database;
 using Pole.Features.Audit.Application;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Outbox.Application;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Discovery;
@@ -43,6 +44,10 @@ public sealed class StorageProfileProductionDiTests
             _, _,
             _) => Task.FromResult<FenceDeploymentTargetObservationOutcome>(new DeploymentTargetObservationFenced()));
         services.AddSingleton<IObservationReadBudget, ObservationReadBudget>();
+        services.AddSingleton<EnsureStorageProfileTargetsUnreferenced>((
+            _, _,
+            _) => Task.FromResult<EnsureStorageProfileTargetsUnreferencedOutcome>(
+            new StorageProfileTargetsUnreferenced()));
         services.AddOutboxPersistence();
         services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddStorageProfilesFeature();

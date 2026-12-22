@@ -9,7 +9,17 @@ public sealed record SelectedComputeProfileTenantsNotFound(
 
 public sealed record ComputeProfileTargetMappingsInvalid(
     IReadOnlyDictionary<string, string[]> Errors
-);
+)
+{
+    /// <summary>The request changes mappings that the profile already has.</summary>
+    public static ComputeProfileTargetMappingsInvalid Changed(IEnumerable<string> deploymentTargetIds) => new(
+        new Dictionary<string, string[]>
+        {
+            ["TargetMappings"] = deploymentTargetIds.Select(id =>
+                    $"The mapping for deployment target '{id}' cannot change. Create another profile for new values.")
+                .ToArray(),
+        });
+}
 
 public sealed record DefaultComputeProfileCannotBeDemoted(
     string ComputeProfileId

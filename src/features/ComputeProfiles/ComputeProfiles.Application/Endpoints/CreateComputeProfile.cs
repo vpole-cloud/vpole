@@ -36,9 +36,6 @@ public sealed record CreateComputeProfileRequestBody(
 ) : ComputeProfileMutationRequestBody(
     DisplayName,
     Description,
-    Resources,
-    Architecture,
-    ExtendedResources,
     AllowedResourceTypes,
     TenantAccess,
     TargetMappings,
@@ -70,14 +67,13 @@ public sealed class CreateComputeProfileHandler(
         CancellationToken cancellationToken = default)
     {
         var profile = request.Body.ToDomain(
-            request.Body.TechnicalName,
             new ComputeProfileFactory.CreateOptions(
                 ObjectId.GenerateNewId().ToString(),
                 timeProvider.GetUtcNow().UtcDateTime));
         var tenantValidation = await validateTenantAccess(profile.TenantAccess, cancellationToken);
         if (tenantValidation is SelectedComputeProfileTenantsNotFound tenantError)
             return tenantError;
-        var targetValidation = await validateTargetMappings(profile, cancellationToken);
+        var targetValidation = await validateTargetMappings(profile, current: null, cancellationToken);
         if (targetValidation is ComputeProfileTargetMappingsInvalid targetError)
             return targetError;
 
@@ -105,8 +101,21 @@ public sealed class CreateComputeProfileRequestValidator : AbstractValidator<Cre
 public sealed class CreateComputeProfileRequestBodyValidator
     : ComputeProfileMutationRequestBodyValidator<CreateComputeProfileRequestBody>
 {
-    public CreateComputeProfileRequestBodyValidator() =>
+    public CreateComputeProfileRequestBodyValidator()
+    {
         RuleFor(body => body.TechnicalName).Must(ResourceTechnicalName.IsValid);
+        RuleFor(body => body.Architecture)
+            .Must(ComputeProfileRequestParsing.IsDefined<ComputeArchitecture>)
+            .WithMessage("Architecture is invalid.");
+        RuleFor(body => body.Resources).NotNull().SetValidator(new ComputeResourceRequirementsRequestBodyValidator());
+        RuleFor(body => body.ExtendedResources)
+            .NotNull()
+            .Must(ComputeProfileRequestValidation.HaveUniqueExtendedResourceNames)
+            .WithMessage("Extended resource names must be unique.");
+        RuleForEach(body => body.ExtendedResources)
+            .NotNull()
+            .SetValidator(new ComputeExtendedResourceRequestBodyValidator());
+    }
 }
 
 public static class CreateComputeProfileEndpoint

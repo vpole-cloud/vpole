@@ -323,9 +323,6 @@ public sealed class ComputeProfileResolutionTests(
     private static ComputeProfile Reconfigure(ComputeProfile current, string description) => current.Reconfigure(
         current.DisplayName,
         description,
-        current.Resources,
-        current.Architecture,
-        current.ExtendedResources,
         current.AllowedResourceTypes.Select(ResourceTypeId.Create),
         current.TenantAccess,
         current.TargetMappings,

@@ -73,6 +73,7 @@ public sealed class ComputeProfileSchemaValidationTests(
         await new ComputeProfileSchemaValidationMigration().Up(Fixture.Database);
         await new ComputeProfileIndexesMigration().Up(Fixture.Database);
         await new ResourceDeploymentComputeProfileIndexMigration().Up(Fixture.Database);
+        await new ResourceDeploymentStorageProfileIndexMigration().Up(Fixture.Database);
 
         var profileIndexNames
             = (await Fixture.Database.GetCollection<BsonDocument>(CollectionName).Indexes.List().ToListAsync())
@@ -87,6 +88,7 @@ public sealed class ComputeProfileSchemaValidationTests(
             .Select(index => index["name"].AsString)
             .ToHashSet(StringComparer.Ordinal);
         Assert.Contains("IX_ResourceDeployments_ComputeProfile", deploymentIndexNames);
+        Assert.Contains("IX_ResourceDeployments_StorageProfile", deploymentIndexNames);
     }
 
     private MongoDocumentContractTester<ComputeProfile> CreateContract() => new(Fixture.Database, CollectionName);

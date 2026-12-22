@@ -26,7 +26,7 @@ public sealed class ComputeProfileTargetMappingValidatorTests
             new SchedulingApiHandler(runtimeClassExists: true, nodePool: "accelerated", gpuCapacity: 2));
         var validator = new KubernetesComputeProfileTargetMappingValidator(new FixedProvider(kubernetes), AdmitTarget);
 
-        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: "kata"));
+        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: "kata"), current: null);
 
         Assert.IsType<ComputeProfileTargetMappingsValid>(result.Value);
     }
@@ -38,7 +38,7 @@ public sealed class ComputeProfileTargetMappingValidatorTests
             new SchedulingApiHandler(runtimeClassExists: true, nodePool: "accelerated", gpuCapacity: 0));
         var validator = new KubernetesComputeProfileTargetMappingValidator(new FixedProvider(kubernetes), AdmitTarget);
 
-        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: "kata"));
+        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: "kata"), current: null);
 
         var error = Assert.IsType<ComputeProfileTargetMappingsInvalid>(result.Value);
         Assert.Contains("TargetMappings[0].Scheduling", error.Errors.Keys);
@@ -51,7 +51,7 @@ public sealed class ComputeProfileTargetMappingValidatorTests
             new SchedulingApiHandler(runtimeClassExists: false, nodePool: "accelerated", gpuCapacity: 2));
         var validator = new KubernetesComputeProfileTargetMappingValidator(new FixedProvider(kubernetes), AdmitTarget);
 
-        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: "kata"));
+        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: "kata"), current: null);
 
         var error = Assert.IsType<ComputeProfileTargetMappingsInvalid>(result.Value);
         Assert.Contains("TargetMappings[0].RuntimeClassName", error.Errors.Keys);
@@ -66,10 +66,21 @@ public sealed class ComputeProfileTargetMappingValidatorTests
     {
         var validator = new KubernetesComputeProfileTargetMappingValidator(new ThrowIfUsedProvider(), RejectTarget);
 
-        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: null));
+        var result = await validator.InvokeAsync(CreateProfile(runtimeClassName: null), current: null);
 
         var error = Assert.IsType<ComputeProfileTargetMappingsInvalid>(result.Value);
         Assert.Contains("TargetMappings[0].DeploymentTargetId", error.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Mapping_that_the_profile_already_has_is_not_checked_again()
+    {
+        var validator = new KubernetesComputeProfileTargetMappingValidator(new ThrowIfUsedProvider(), RejectTarget);
+        var profile = CreateProfile(runtimeClassName: "kata");
+
+        var result = await validator.InvokeAsync(profile, current: profile);
+
+        Assert.IsType<ComputeProfileTargetMappingsValid>(result.Value);
     }
 
     [Fact]
@@ -80,7 +91,7 @@ public sealed class ComputeProfileTargetMappingValidatorTests
             AdmitTarget);
 
         var failure = await Assert.ThrowsAsync<DeploymentTargetUnavailableException>(() =>
-            validator.InvokeAsync(CreateProfile(runtimeClassName: null)));
+            validator.InvokeAsync(CreateProfile(runtimeClassName: null), current: null));
 
         Assert.Equal(DeploymentTargetUnavailableReason.ConnectionUnavailable, failure.Reason);
     }

@@ -1048,9 +1048,7 @@ public sealed class DeclarativePipelineCoreGlobalTests(
         var replacement = current with
         {
             Revision = current.Revision + 1,
-            Resources = ComputeProfileResourceRequirements.Create(
-                ComputeProfileResourceQuantity.Create(500, 512),
-                ComputeProfileResourceQuantity.Create(1000, 1024)),
+            DisplayName = "Renamed compute",
         };
         Assert.IsType<ComputeProfile>(
             (await Services.GetRequiredService<PersistUpdatedComputeProfile>()(
@@ -1064,19 +1062,19 @@ public sealed class DeclarativePipelineCoreGlobalTests(
             .Find(Builders<ResourceDeployment>.Filter.Empty)
             .SingleAsync();
         Assert.Equal(1, placement.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(250, placement.ResolvedPlacement.Compute.Requests.CpuMillis);
+        Assert.Equal(current.DisplayName, placement.ResolvedPlacement.Compute.DisplayName);
         var changed = await Apply(Snapshot(profileRevision: 2));
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, changed.Status);
         Assert.Equal(
-            500,
+            "Renamed compute",
             (await DbContext.ResourceDeployments.Find(Builders<ResourceDeployment>.Filter.Empty).SingleAsync())
-            .ResolvedPlacement.Compute.Requests.CpuMillis);
+            .ResolvedPlacement.Compute.DisplayName);
         var historical = await Apply(Snapshot(profileRevision: 1));
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, historical.Status);
         Assert.Equal(
-            250,
+            current.DisplayName,
             (await DbContext.ResourceDeployments.Find(Builders<ResourceDeployment>.Filter.Empty).SingleAsync())
-            .ResolvedPlacement.Compute.Requests.CpuMillis);
+            .ResolvedPlacement.Compute.DisplayName);
         var missing = await Apply(Snapshot(profileRevision: 99));
         Assert.Contains(
             missing.Operations,

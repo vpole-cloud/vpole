@@ -3,7 +3,9 @@
 
 import type {
   StorageProfile,
-  StorageProfileInput,
+  StorageProfilePolicyInput,
+  CreateStorageProfileInput,
+  UpdateStorageProfileInput,
   StorageMediaType,
   StoragePerformanceTier,
   StorageProfileTenantAccessMode,
@@ -17,6 +19,7 @@ export interface StorageDraft {
   performanceTier: StoragePerformanceTier
   isEnabled: boolean
   isDefault: boolean
+  /** The class for the selected target; empty when the profile does not use that target. */
   storageClassName: string
   allowedResourceTypes: PoleResourceType[]
   tenantAccessMode: StorageProfileTenantAccessMode
@@ -24,28 +27,75 @@ export interface StorageDraft {
   minSizeGb: string
   maxSizeGb: string
 }
-export function storageProfileCommand(
+type TargetMappings = StorageProfile['targetMappings']
+
+const invalidTechnicalName = (name: string) =>
+  !/^[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(name) || name.length > 63
+
+/** Shapes a new profile. `copied` are the mappings of the profile it is a copy of. */
+export function createStorageProfileCommand(
   draft: StorageDraft,
-  baseline: StorageProfile | null,
+  copied: TargetMappings,
   deploymentTargetId: string,
-): { input: StorageProfileInput } | { error: string } {
+): { input: CreateStorageProfileInput } | { error: string } {
+  if (invalidTechnicalName(draft.technicalName))
+    return {
+      error:
+        'Technical name must be a lowercase DNS label starting with a letter (maximum 63 characters).',
+    }
+  const policy = storageProfilePolicy(draft, copied, deploymentTargetId)
+  if ('error' in policy) return policy
+  return {
+    input: {
+      technicalName: draft.technicalName,
+      mediaType: draft.mediaType,
+      performanceTier: draft.performanceTier,
+      ...policy.input,
+    },
+  }
+}
+
+/** Shapes an update. It leaves out every value fixed at creation and never changes an existing mapping. */
+export function updateStorageProfileCommand(
+  draft: StorageDraft,
+  baseline: StorageProfile,
+  deploymentTargetId: string,
+): { input: UpdateStorageProfileInput } | { error: string } {
+  const existing = baseline.targetMappings.find(
+    (mapping) => mapping.deploymentTargetId === deploymentTargetId,
+  )
+  const storageClassName =
+    existing && draft.storageClassName ? existing.storageClassName : draft.storageClassName
+  const policy = storageProfilePolicy(
+    { ...draft, storageClassName },
+    baseline.targetMappings,
+    deploymentTargetId,
+  )
+  if ('error' in policy) return policy
+  return { input: { ...policy.input, revision: baseline.revision } }
+}
+
+function storageProfilePolicy(
+  draft: StorageDraft,
+  current: TargetMappings,
+  deploymentTargetId: string,
+): { input: StorageProfilePolicyInput } | { error: string } {
   const tenantIds = draft.tenantIdsText
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
   const minSize = draft.minSizeGb.trim() ? Number(draft.minSizeGb) : null
   const maxSize = draft.maxSizeGb.trim() ? Number(draft.maxSizeGb) : null
-  if (
-    !baseline &&
-    (!/^[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(draft.technicalName) || draft.technicalName.length > 63)
-  )
-    return {
-      error:
-        'Technical name must be a lowercase DNS label starting with a letter (maximum 63 characters).',
-    }
   if (!draft.displayName.trim()) return { error: 'Display name is required.' }
-  if (!draft.storageClassName.trim())
-    return { error: 'A storage class is required for this target.' }
+  const storageClassName = draft.storageClassName.trim()
+  const isSelected = (mapping: { deploymentTargetId: string }) =>
+    mapping.deploymentTargetId === deploymentTargetId
+  const selected = storageClassName ? [{ deploymentTargetId, storageClassName }] : []
+  const targetMappings = current.some(isSelected)
+    ? current.flatMap((mapping) => (isSelected(mapping) ? selected : [{ ...mapping }]))
+    : [...current.map((mapping) => ({ ...mapping })), ...selected]
+  if (!targetMappings.length)
+    return { error: 'A profile needs a storage class on at least one deployment target.' }
   if (!draft.allowedResourceTypes.length)
     return { error: 'At least one resource type is required.' }
   if (draft.tenantAccessMode === 'SelectedTenants' && !tenantIds.length)
@@ -56,23 +106,13 @@ export function storageProfileCommand(
     return { error: 'Size limits must be positive whole numbers.' }
   if (minSize !== null && maxSize !== null && minSize > maxSize)
     return { error: 'Minimum size must be less than or equal to maximum size.' }
-  const mapping = { deploymentTargetId, storageClassName: draft.storageClassName.trim() }
-  const targetMappings = (baseline?.targetMappings ?? []).map((current) =>
-    current.deploymentTargetId === deploymentTargetId ? mapping : { ...current },
-  )
-  if (!targetMappings.some((current) => current.deploymentTargetId === deploymentTargetId))
-    targetMappings.push(mapping)
   return {
     input: {
-      technicalName: baseline?.technicalName ?? draft.technicalName,
       displayName: draft.displayName.trim(),
       description: draft.description.trim(),
-      mediaType: draft.mediaType,
-      performanceTier: draft.performanceTier,
       isEnabled: draft.isEnabled,
       isDefault: draft.isDefault,
       targetMappings,
-      ...(baseline ? { revision: baseline.revision } : {}),
       allowedResourceTypes: [...draft.allowedResourceTypes],
       tenantAccess: {
         mode: draft.tenantAccessMode,

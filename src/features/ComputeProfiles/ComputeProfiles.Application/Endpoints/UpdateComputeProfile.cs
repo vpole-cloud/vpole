@@ -16,21 +16,24 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.ComputeProfiles.Application.Common.ComputeProfileHttpMappings;
 using static Pole.Features.ComputeProfiles.Contracts.HttpMapping.ComputeProfileContractHttpMappings;
 using static Pole.Features.DeploymentTargets.Contracts.HttpMapping.DeploymentTargetContractHttpMappings;
+using static Pole.Features.ResourceDeployments.Contracts.HttpMapping.ResourceDeploymentContractHttpMappings;
 
 namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 
+/// <summary>
+///     The complete new policy of a profile. An unknown member is rejected, so a caller cannot believe that it changed
+///     a value fixed at creation.
+/// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateComputeProfileRequestBody(
     string DisplayName,
     string Description,
-    ComputeResourceRequirementsRequestBody Resources,
-    string Architecture,
-    IReadOnlyCollection<ComputeExtendedResourceRequestBody> ExtendedResources,
     IReadOnlyCollection<string> AllowedResourceTypes,
     ComputeProfileTenantAccessRequestBody TenantAccess,
     IReadOnlyCollection<ComputeProfileTargetMappingRequestBody> TargetMappings,
@@ -40,9 +43,6 @@ public sealed record UpdateComputeProfileRequestBody(
 ) : ComputeProfileMutationRequestBody(
     DisplayName,
     Description,
-    Resources,
-    Architecture,
-    ExtendedResources,
     AllowedResourceTypes,
     TenantAccess,
     TargetMappings,
@@ -62,6 +62,7 @@ public union UpdateComputeProfileOutcome(
     SelectedComputeProfileTenantsNotFound,
     ComputeProfileTargetMappingsInvalid,
     DefaultComputeProfileCannotBeDemoted,
+    ComputeProfileTargetsReferenced,
     DeploymentTargetReferenceChangeRejected);
 
 public sealed class UpdateComputeProfileHandler(
@@ -82,17 +83,22 @@ public sealed class UpdateComputeProfileHandler(
         if (current.Revision != request.Body.Revision)
             return new ComputeProfileRevisionConflict(request.ComputeProfileId);
 
+        var targetMappings = request.Body.ToTargetMappings();
+        var changedTargetIds = current.ChangedTargetMappings(targetMappings);
+        if (changedTargetIds.Count > 0)
+            return ComputeProfileTargetMappingsInvalid.Changed(changedTargetIds);
+
         var updatedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
         if (updatedAtUtc < current.UpdatedAtUtc)
             updatedAtUtc = current.UpdatedAtUtc;
-        var replacement = request.Body.Reconfigure(current, updatedAtUtc);
+        var replacement = request.Body.Reconfigure(current, targetMappings, updatedAtUtc);
         if (replacement.Revision == current.Revision)
             return current.ToDto();
 
         var tenantValidation = await validateTenantAccess(replacement.TenantAccess, cancellationToken);
         if (tenantValidation is SelectedComputeProfileTenantsNotFound tenantError)
             return tenantError;
-        var targetValidation = await validateTargetMappings(replacement, cancellationToken);
+        var targetValidation = await validateTargetMappings(replacement, current, cancellationToken);
         if (targetValidation is ComputeProfileTargetMappingsInvalid targetError)
             return targetError;
 
@@ -106,6 +112,7 @@ public sealed class UpdateComputeProfileHandler(
             ComputeProfile profile => profile.ToDto(),
             ComputeProfileRevisionConflict error => error,
             DefaultComputeProfileCannotBeDemoted error => error,
+            ComputeProfileTargetsReferenced error => error,
             DeploymentTargetReferenceChangeRejected error => error,
         };
     }
@@ -145,6 +152,7 @@ public static class UpdateComputeProfileEndpoint
                         SelectedComputeProfileTenantsNotFound error => MapSelectedTenantsNotFound(error),
                         ComputeProfileTargetMappingsInvalid error => MapTargetMappingsInvalid(error),
                         DefaultComputeProfileCannotBeDemoted error => MapDefaultDemotionRejected(error),
+                        ComputeProfileTargetsReferenced error => MapComputeProfileTargetsReferenced(error),
                         DeploymentTargetReferenceChangeRejected error => MapReferenceChangeRejected(error),
                     });
                 })

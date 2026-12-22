@@ -60,6 +60,8 @@ public sealed class ResourceDeploymentCreationContractTests(
         _ = Services.GetRequiredService<EnsureNoUnfinishedResourceGroupDeployments>();
         _ = Services.GetRequiredService<EnsureNoUnfinishedIsolationScopeDeployments>();
         _ = Services.GetRequiredService<EnsureComputeProfileUnreferenced>();
+        _ = Services.GetRequiredService<EnsureComputeProfileTargetsUnreferenced>();
+        _ = Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>();
         _ = Services.GetRequiredService<GetResourceDeploymentFinalizationReadiness>();
         _ = Services.GetRequiredService<PurgeDeletedResourceDeployments>();
         _ = Services.GetRequiredService<GetExactResourceDeploymentFinalizationReadiness>();
@@ -81,6 +83,8 @@ public sealed class ResourceDeploymentCreationContractTests(
     {
         var resourceGroupGuard = Services.GetRequiredService<EnsureNoUnfinishedResourceGroupDeployments>();
         var computeProfileGuard = Services.GetRequiredService<EnsureComputeProfileUnreferenced>();
+        var computeTargetsGuard = Services.GetRequiredService<EnsureComputeProfileTargetsUnreferenced>();
+        var storageTargetsGuard = Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>();
         using var session = await DbContext.Client.StartSessionAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => resourceGroupGuard(
@@ -88,6 +92,16 @@ public sealed class ResourceDeploymentCreationContractTests(
             session: session));
         await Assert.ThrowsAsync<InvalidOperationException>(() => computeProfileGuard(
             "507f1f77bcf86cd799439019",
+            session));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => computeTargetsGuard(
+            new EnsureComputeProfileTargetsUnreferencedRequest(
+                "507f1f77bcf86cd799439019",
+                ["507f1f77bcf86cd799439071"]),
+            session));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storageTargetsGuard(
+            new EnsureStorageProfileTargetsUnreferencedRequest(
+                "507f1f77bcf86cd799439019",
+                ["507f1f77bcf86cd799439071"]),
             session));
     }
 

@@ -116,6 +116,9 @@ internal sealed class ComputeProfilePersistenceTestHost : IDisposable
         services.AddSingleton<MongoEnsureComputeProfileUnreferenced>();
         services.AddSingleton<EnsureComputeProfileUnreferenced>(provider =>
             provider.GetRequiredService<MongoEnsureComputeProfileUnreferenced>().InvokeAsync);
+        services.AddSingleton<MongoEnsureProfileTargetsUnreferenced>();
+        services.AddSingleton<EnsureComputeProfileTargetsUnreferenced>(provider =>
+            provider.GetRequiredService<MongoEnsureProfileTargetsUnreferenced>().ComputeAsync);
         services.AddSingleton<MongoRunTransaction>();
         services.AddSingleton<RunMongoOutcomeTransaction<DeleteComputeProfileOutcome>>(provider => provider
             .GetRequiredService<MongoRunTransaction>()
