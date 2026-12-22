@@ -81,7 +81,9 @@ account, through `scripts/pr_review.py` only. Run it after the review is complet
    file/line, failure scenario and proposed correction, then the verification note and compact review record.
    Optional line comments go to a JSON file: `[{"path": "...", "line": 12, "body": "..."}]`, with
    `line` taken from the PR head version of the file.
-3. Submit against the exact head you reviewed (`gh pr view <n> --json headRefOid`):
+3. Submit against the commit you inspected: record `git rev-parse HEAD` when the review starts and
+   pass that SHA as `--head`. Never take it from `gh pr view --json headRefOid` at submit time;
+   compare that value only to detect a newer push, and review the new commits first if it differs.
 
     ```bash
     python3 scripts/pr_review.py submit --pr <n> --head <sha> --verdict <verdict> \
