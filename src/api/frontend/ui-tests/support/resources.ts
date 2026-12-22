@@ -106,6 +106,7 @@ export const operation = (
   resource: { id: string; name: string },
   resourceGroupId: string,
   deployment: { deploymentId: string; desiredGeneration: number },
+  changes: Record<string, unknown> = {},
 ) => ({
   deployment: {
     id: deployment.deploymentId,
@@ -124,6 +125,7 @@ export const operation = (
   retryNotBeforeUtc: null,
   operationGeneration: deployment.desiredGeneration,
   targetDisplayName: 'Primary cluster',
+  ...changes,
 })
 
 const operationsPage = (request: RecordedRequest, items: ReturnType<typeof operation>[]) => ({
@@ -132,6 +134,71 @@ const operationsPage = (request: RecordedRequest, items: ReturnType<typeof opera
     counts: { waiting: 0, accepted: 0, running: 0, applied: items.length, failed: 0 },
     checkedAtUtc: created,
   },
+})
+
+/** What the target reports about a deployment: one ready replica unless `workload` says otherwise. */
+export const observation = (
+  deployment: { deploymentId: string; deploymentRevision?: number; desiredGeneration: number },
+  workload: Record<string, unknown> = {},
+) => ({
+  deploymentId: deployment.deploymentId,
+  deploymentRevision: deployment.deploymentRevision,
+  desiredGeneration: deployment.desiredGeneration,
+  checkedAtUtc: created,
+  observationVersion: 1,
+  observation: {
+    kind: 'Observed',
+    ready: true,
+    rolloutCurrent: true,
+    desiredReplicas: 1,
+    currentReplicas: 1,
+    updatedReplicas: 1,
+    readyReplicas: 1,
+    availableReplicas: 1,
+    podsTruncated: false,
+    pods: [],
+    events: [],
+    eventsUnavailableReason: null,
+    ...workload,
+  },
+})
+
+/** The endpoints a resource offers to connections. */
+export const connectionEndpoints = (
+  resourceType: string,
+  resource: { id: string; name: string },
+  endpoints: unknown[],
+) => ({
+  resourceType,
+  resourceId: resource.id,
+  displayName: resource.name,
+  availability: 'Supported',
+  endpoints,
+  topology: { status: 'Eligible', reasonCode: null },
+})
+
+/** The isolation scope every group starts with. */
+export const defaultIsolationScope = (group: { id: string }) => ({
+  id: `${group.id}-default`,
+  resourceGroupId: group.id,
+  name: 'default',
+  isDefault: true,
+  lifecycle: 'active',
+  revision: 1,
+  createdAtUtc: created,
+  updatedAtUtc: created,
+  gitOps: null,
+})
+
+/** A resource as its group lists it. */
+export const registration = (resourceTypeId: string, resource: { id: string; name: string }) => ({
+  registrationId: `registration-${resource.id}`,
+  resourceId: resource.id,
+  resourceTypeId,
+  displayName: resource.name,
+  owningPluginId: null,
+  createdAtUtc: created,
+  updatedAtUtc: created,
 })
 
 /**
@@ -162,39 +229,14 @@ export const running = (
     'GET',
     '/api/v1/resource-connections/endpoints',
     (request) => request.query.get('resourceId') === resource.id,
-    () => ({
-      body: {
-        resourceType,
-        resourceId: resource.id,
-        displayName: resource.name,
-        availability: 'Available',
-        endpoints,
-        topology: { status: 'Eligible', reasonCode: null },
-      },
-    }),
+    () => ({ body: connectionEndpoints(resourceType, resource, endpoints) }),
   )
   for (const deployment of placements)
-    api.json('GET', `/api/v1/resource-deployments/${deployment.deploymentId}/observation`, {
-      deploymentId: deployment.deploymentId,
-      deploymentRevision: deployment.deploymentRevision,
-      desiredGeneration: deployment.desiredGeneration,
-      checkedAtUtc: created,
-      observationVersion: 1,
-      observation: {
-        kind: 'Observed',
-        ready: true,
-        rolloutCurrent: true,
-        desiredReplicas: 1,
-        currentReplicas: 1,
-        updatedReplicas: 1,
-        readyReplicas: 1,
-        availableReplicas: 1,
-        podsTruncated: false,
-        pods: [],
-        events: [],
-        eventsUnavailableReason: null,
-      },
-    })
+    api.json(
+      'GET',
+      `/api/v1/resource-deployments/${deployment.deploymentId}/observation`,
+      observation(deployment),
+    )
 }
 
 type Group = ReturnType<typeof resourceGroup>
@@ -208,30 +250,12 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/resource-groups', (request) => ({ body: page(request, [group]) }))
   api.json('GET', `/api/v1/resource-groups/${group.id}`, group)
   api.json('GET', `/api/v1/resource-groups/${group.id}/isolation-scopes`, [
-    {
-      id: `${group.id}-default`,
-      resourceGroupId: group.id,
-      name: 'default',
-      isDefault: true,
-      lifecycle: 'active',
-      revision: 1,
-      createdAtUtc: created,
-      updatedAtUtc: created,
-      gitOps: null,
-    },
+    defaultIsolationScope(group),
   ])
   api.on('GET', `/api/v1/resource-groups/${group.id}/resources`, (request) => ({
     body: page(
       request,
-      services.map((service) => ({
-        registrationId: `registration-${service.id}`,
-        resourceId: service.id,
-        resourceTypeId: 'pole/web-service',
-        displayName: service.name,
-        owningPluginId: null,
-        createdAtUtc: created,
-        updatedAtUtc: created,
-      })),
+      services.map((service) => registration('pole/web-service', service)),
     ),
   }))
   api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request, services) }))

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
+import { sandbox } from './sandbox/vitePlugin.ts'
 
 const source = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const uiTestRealtime = source('./src/test/uiTestRealtime.ts')
@@ -17,18 +18,32 @@ const uiTestModules = new Map([
   [source('./src/realtime/enabled.ts'), uiTestRealtime],
 ])
 
-const uiTestReplacements = (): Plugin => ({
-  name: 'pole-ui-test-modules',
+/** The sandbox also signs in through a fake identity and leaves realtime off. */
+const sandboxModules = new Map([
+  ...uiTestModules,
+  [source('./src/auth/keycloak.ts'), source('./sandbox/keycloak.ts')],
+])
+
+const replaceModules = (modules: ReadonlyMap<string, string>): Plugin => ({
+  name: 'pole-replace-modules',
   enforce: 'pre',
   async resolveId(source, importer, options) {
     const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
-    return (resolved && uiTestModules.get(resolved.id)) ?? null
+    return (resolved && modules.get(resolved.id)) ?? null
   },
 })
 
+const modePlugins = (mode: string, command: 'build' | 'serve') => {
+  if (mode === 'ui-test') return [replaceModules(uiTestModules)]
+  if (mode !== 'sandbox') return []
+  if (command === 'build')
+    throw new Error('The sandbox only runs in the dev server: npm run dev:sandbox')
+  return [replaceModules(sandboxModules), sandbox()]
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), ...(mode === 'ui-test' ? [uiTestReplacements()] : [])],
+export default defineConfig(({ mode, command }) => ({
+  plugins: [react(), ...modePlugins(mode, command)],
   test: {
     setupFiles: ['./src/test/setup.ts'],
     // Playwright owns ui-tests; see playwright.config.ts.

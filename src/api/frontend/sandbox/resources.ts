@@ -1,0 +1,379 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { TenantRole } from '../src/types'
+import { previewFixture } from '../src/modules/gitops/previewFixtures'
+import { gitOpsRunFixture, gitOpsSourceFixture } from '../src/modules/gitops/testFixtures'
+import {
+  backupArchive,
+  backupDestination,
+  backupOperation,
+  backupPolicy,
+} from '../ui-tests/support/backups'
+import { gitOpsSource } from '../ui-tests/support/gitops'
+import { invitation, member } from '../ui-tests/support/members'
+import {
+  domainZone,
+  placement,
+  postgresCluster,
+  redisService,
+  resourceGroup,
+  webService,
+} from '../ui-tests/support/resources'
+import { seaweedFSBucket, seaweedFSInstance } from '../ui-tests/support/seaweedfs'
+import { tenantSecret } from '../ui-tests/support/secrets'
+import { buildConfiguration, buildJob, sourceRepository } from '../ui-tests/support/sourceBuilds'
+import type { SandboxState } from './state'
+
+type Deployments = SandboxState['deployments']
+
+/** How a placement, its operation and its workload look in each deployment state. */
+const deploymentStates = {
+  healthy: {
+    placement: {},
+    operation: {},
+    workload: { pods: [pod('Running', true)] },
+    release: {},
+  },
+  progressing: {
+    placement: { status: 'Reconciling', desiredGeneration: 2, observedGeneration: 1 },
+    operation: { phase: 'Running' },
+    workload: {
+      ready: false,
+      rolloutCurrent: false,
+      desiredReplicas: 2,
+      updatedReplicas: 1,
+      pods: [pod('Running', true), pod('Pending', false, ['ContainerCreating'])],
+    },
+    release: { outcome: 'Pending', completedAtUtc: null },
+  },
+  failed: {
+    placement: {
+      status: 'Failed',
+      failureCode: 'ProgressDeadlineExceeded',
+      desiredGeneration: 2,
+      observedGeneration: 1,
+    },
+    operation: { phase: 'Failed', attemptCount: 5, retryable: true },
+    workload: {
+      ready: false,
+      readyReplicas: 0,
+      availableReplicas: 0,
+      pods: [pod('Running', false, ['CrashLoopBackOff'], 12)],
+      events: [{ reason: 'BackOff', count: 12, lastSeenAtUtc: '2026-11-01T09:00:00Z' }],
+    },
+    release: { outcome: 'Failed', failureMessage: 'The new pods did not become ready in time.' },
+  },
+} satisfies Record<Deployments, Record<string, Record<string, unknown>>>
+
+function pod(phase: string, ready: boolean, reasons: string[] = [], restartCount = 0) {
+  return {
+    name: `workload-7d9f8c6b5-${ready ? 'x2k4p' : 'q8m1z'}`,
+    phase,
+    ready,
+    currentGeneration: true,
+    restartCount,
+    reasons,
+  }
+}
+
+export const deploymentState = (deployments: Deployments) => deploymentStates[deployments]
+
+/** `count` items after the named ones, so a long inventory still starts with the familiar resources. */
+const more = <T>(count: number, create: (number: string) => T) =>
+  Array.from({ length: count }, (_, index) => create(String(index + 1).padStart(2, '0')))
+
+/**
+ * The resources of tenant Alpha. `many` adds enough of each to page through. Empty content uses the
+ * typical resources too: lists then hide them, but a resource "created" by a form still opens.
+ */
+export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployments'>) => {
+  const many = state.content === 'many'
+  const count = (items: number) => (many ? items : 0)
+  const placed = deploymentState(state.deployments).placement
+  const at = (id: string, group: { defaultIsolationScopeId: string }) =>
+    placement(id, group, placed)
+
+  const applications = resourceGroup('group-apps', {
+    name: 'Applications',
+    description: 'Customer-facing services',
+    tags: ['production'],
+  })
+  const data = resourceGroup('group-data', {
+    name: 'Customer data',
+    description: 'Databases, caches and objects',
+  })
+  const groups = [
+    applications,
+    data,
+    ...more(count(28), (number) =>
+      resourceGroup(`group-team-${number}`, { name: `Team ${number}` }),
+    ),
+  ]
+
+  const service = (id: string, changes: Parameters<typeof webService>[2] = {}) => ({
+    ...webService(id, applications, changes),
+    deployments: [at(id, applications)],
+  })
+  const checkout = service('svc-checkout', { name: 'checkout', tags: ['production', 'public'] })
+  const source = gitOpsSource('source-platform', {
+    status: 'ConfigurationApplied',
+    repository: {
+      ...gitOpsSourceFixture.repository,
+      displayUrl: 'https://github.com/example-organisation/platform',
+      manifestDirectory: 'clusters/production',
+    },
+    synchronization: {
+      ...gitOpsSourceFixture.synchronization,
+      observedCommit: 'c0ffee1'.padEnd(40, '0'),
+      attemptedCommit: 'c0ffee1'.padEnd(40, '0'),
+      fullyAppliedCommit: 'c0ffee1'.padEnd(40, '0'),
+    },
+    inventory: { owned: 1, pendingRemoval: 0, revision: 4 },
+  })
+  const payments = service('svc-payments', {
+    name: 'payments-gateway',
+    gitOps: {
+      sourceId: source.id,
+      sourceUrl: source.repository.displayUrl,
+      blocker: null,
+      pendingRemoval: false,
+      configurationApplied: true,
+    },
+  })
+  const services = [
+    checkout,
+    payments,
+    service('svc-storefront', { name: 'storefront' }),
+    ...more(count(60), (number) => service(`svc-worker-${number}`, { name: `worker-${number}` })),
+  ]
+
+  const postgres = [
+    postgresCluster('pg-orders', data, {
+      name: 'orders-primary',
+      placement: at('pg-orders', data),
+      spec: {
+        instances: 3,
+        storage: 100,
+        storageProfileId: 'standard',
+        version: 17,
+        replicationMode: 'SynchronousHa',
+      },
+    }),
+    postgresCluster('pg-analytics', data, {
+      name: 'analytics',
+      placement: at('pg-analytics', data),
+    }),
+    ...more(count(40), (number) =>
+      postgresCluster(`pg-tenant-${number}`, data, {
+        name: `tenant-db-${number}`,
+        placement: at(`pg-tenant-${number}`, data),
+      }),
+    ),
+  ]
+  const redis = [
+    redisService('rd-sessions', data, {
+      name: 'sessions-cache',
+      placement: at('rd-sessions', data),
+    }),
+    ...more(count(40), (number) =>
+      redisService(`rd-cache-${number}`, data, {
+        name: `cache-${number}`,
+        placement: at(`rd-cache-${number}`, data),
+      }),
+    ),
+  ]
+  const seaweedFS = [
+    seaweedFSInstance('sw-media', data, {
+      name: 'media-store',
+      tags: ['media'],
+      placement: at('sw-media', data),
+    }),
+    ...more(count(30), (number) =>
+      seaweedFSInstance(`sw-archive-${number}`, data, {
+        name: `archive-${number}`,
+        placement: at(`sw-archive-${number}`, data),
+      }),
+    ),
+  ]
+  const buckets = [
+    seaweedFSBucket(seaweedFS[0], 'thumbnails'),
+    seaweedFSBucket(seaweedFS[0], 'old-uploads', {
+      revision: 2,
+      lifecycle: 'Deleting',
+      deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+    }),
+  ]
+  const secrets = [
+    tenantSecret('secret-db', applications, {
+      name: 'payments-database',
+      keyNames: ['DATABASE_PASSWORD', 'DATABASE_USER'],
+      currentVersion: 3,
+      revision: 3,
+    }),
+    tenantSecret('secret-s3', data, {
+      name: 'backup-storage',
+      keyNames: ['accessKeyId', 'secretAccessKey'],
+    }),
+    ...more(count(60), (number) =>
+      tenantSecret(`secret-api-${number}`, applications, { name: `api-key-${number}` }),
+    ),
+  ]
+  const zone = { ...domainZone, domain: 'shop.example.com' }
+  const zones = [
+    zone,
+    ...more(count(30), (number) => ({
+      ...zone,
+      id: `zone-customer-${number}`,
+      label: `Customer ${number}`,
+      domain: `customer-${number}.example.com`,
+    })),
+  ]
+
+  const repository = sourceRepository()
+  const configuration = buildConfiguration(checkout, repository, {
+    recipe: { dockerfile: 'FROM node:24-alpine\nCOPY . .\nCMD ["node", "server.js"]' },
+  })
+  const jobs = [
+    ...(state.deployments === 'progressing'
+      ? [
+          buildJob('build-running', configuration, repository, {
+            status: 'Running',
+            phase: 'Building',
+            completedAtUtc: null,
+            imageReference: null,
+            imageDigest: null,
+            releaseId: null,
+          }),
+        ]
+      : []),
+    buildJob('build-ok', configuration, repository),
+    buildJob('build-failed', configuration, repository, {
+      status: 'Failed',
+      imageReference: null,
+      imageDigest: null,
+      releaseId: null,
+      failureCode: 'BuildFailed',
+      failureMessage: 'The Dockerfile step COPY failed: file not found.',
+    }),
+    ...more(count(40), (number) => buildJob(`build-${number}`, configuration, repository)),
+  ]
+
+  const run = {
+    ...gitOpsRunFixture,
+    id: 'run-7',
+    sourceId: source.id,
+    commit: 'c0ffee1'.padEnd(40, '0'),
+    status: 'ConfigurationApplied' as const,
+  }
+  const sources = [
+    { ...source, latestRun: run },
+    gitOpsSource('source-previews', { status: 'Blocked', activity: 'Paused' }),
+    ...more(count(60), (number) => gitOpsSource(`source-${number}`)),
+  ]
+  const runs = [run, ...more(count(60), (number) => ({ ...run, id: `run-old-${number}` }))]
+
+  const destination = backupDestination('dest-s3', {
+    name: 'Offsite S3',
+    resourceGroupId: data.id,
+    isolationScopeId: data.defaultIsolationScopeId,
+  })
+  const policy = backupPolicy('nightly', {
+    name: 'Nightly orders',
+    resourceGroupId: data.id,
+    resourceType: 'pole/postgresql',
+    resourceId: postgres[0].id,
+    destinationId: destination.id,
+  })
+  const archive = { resourceGroupId: data.id, resourceType: 'pole/postgresql' }
+  const operations = [
+    backupOperation('backup-running', { resourceGroupId: data.id }),
+    backupOperation('backup-failed', {
+      resourceGroupId: data.id,
+      state: 'Failed',
+      failureCode: 'BucketAccessDenied',
+    }),
+    ...more(count(60), (number) =>
+      backupOperation(`backup-${number}`, { resourceGroupId: data.id, state: 'Succeeded' }),
+    ),
+  ]
+
+  const roles: TenantRole[] = ['Admin', 'Member', 'Viewer']
+  const members = [
+    { ...member('m-ada', 'ada@example.com', 'Owner'), userId: 'user-ada' },
+    member('m-grace', 'grace@example.com', 'Admin'),
+    member('m-linus', 'linus@example.com', null, [
+      { resourceGroupId: applications.id, role: 'Member' },
+      { resourceGroupId: data.id, role: 'Viewer' },
+    ]),
+    ...more(count(40), (number) =>
+      member(`m-${number}`, `person-${number}@example.com`, roles[Number(number) % roles.length]),
+    ),
+  ]
+  const invitations = [
+    invitation('invitation-1', 'new.colleague@example.com'),
+    invitation('invitation-2', 'bounced@example.com', { deliveryStatus: 'Failed' }),
+  ]
+
+  return {
+    groups,
+    services,
+    postgres,
+    redis,
+    seaweedFS,
+    buckets,
+    secrets,
+    zones,
+    repositories: [repository],
+    configurations: [configuration],
+    jobs,
+    sources,
+    runs,
+    previews: [{ ...previewFixture(3), id: 'preview-1' }],
+    backups: {
+      destinations: [destination],
+      policies: [policy],
+      archives: [
+        backupArchive('archive-orders', {
+          ...archive,
+          resourceId: postgres[0].id,
+          resourceName: postgres[0].name,
+          active: true,
+        }),
+        backupArchive('archive-retired', {
+          ...archive,
+          resourceId: 'pg-legacy',
+          resourceName: 'legacy-billing',
+          serverName: 'legacy-billing-1',
+        }),
+      ],
+      operations,
+    },
+    members,
+    invitations,
+  }
+}
+
+export type SandboxResources = ReturnType<typeof sandboxResources>
+
+/** Every resource with a deployment, with the resource type it is registered under. */
+export const deployedResources = (resources: SandboxResources) => [
+  ...resources.services.map((resource) => ({
+    type: 'pole/web-service',
+    resource,
+    placements: resource.deployments,
+  })),
+  ...(
+    [
+      ['pole/postgresql', resources.postgres],
+      ['pole/redis', resources.redis],
+      ['pole/seaweedfs', resources.seaweedFS],
+    ] as const
+  ).flatMap(([type, items]) =>
+    items.map((resource) => ({
+      type,
+      resource,
+      placements: resource.placement ? [resource.placement] : [],
+    })),
+  ),
+]

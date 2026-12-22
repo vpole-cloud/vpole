@@ -9,6 +9,11 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+const noFakes = {
+  group: ['**/sandbox/**', '**/ui-tests/**'],
+  message: 'The console must not depend on the sandbox or the UI tests.',
+}
+
 export default defineConfig([
   globalIgnores(['dist', 'dist-ui-test', 'coverage', 'test-results', 'playwright-report']),
   {
@@ -32,6 +37,7 @@ export default defineConfig([
     rules: {
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
+      'no-restricted-imports': ['error', { patterns: [noFakes] }],
     },
   },
   {
@@ -41,6 +47,7 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            noFakes,
             {
               group: ['**/modules/**'],
               message: 'Shared data adapters accept loaders; concrete modules own their queries.',

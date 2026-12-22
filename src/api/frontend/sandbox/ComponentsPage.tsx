@@ -1,0 +1,346 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import '../src/index.css'
+import '../src/App.css'
+import './panel.css'
+import { useState, type ReactNode } from 'react'
+import { appRegistry } from '../src/modules'
+import { postgresPermissions } from '../src/modules/postgres/permissions'
+import { AppContext } from '../src/shell/AppContext'
+import type { AppServices, Theme } from '../src/shell/contracts'
+import type { ResourcePlacement } from '../src/types'
+import {
+  Button,
+  ConfirmationDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  Notice,
+  StatusBadge,
+} from '../src/ui/components'
+import { GitOwnershipNotice } from '../src/ui/GitOwnershipNotice'
+import { GroupOptions } from '../src/ui/GroupOptions'
+import { InventorySearch, Pagination } from '../src/ui/InventoryControls'
+import { PlacementSummary } from '../src/ui/PlacementSummary'
+import { ResourceEndpoints } from '../src/ui/ResourceEndpoints'
+import { ResourceHealth } from '../src/ui/ResourceHealth'
+import { ResourceLink } from '../src/ui/ResourceLink'
+import { ResourceOperations } from '../src/ui/ResourceOperations'
+import { ResourceWorkspace } from '../src/ui/ResourceWorkspace'
+import { TabPanel, Tabs } from '../src/ui/Tabs'
+import { TenantAccessGate } from '../src/ui/TenantAccessGate'
+import { alpha } from '../ui-tests/support/world'
+import { sandboxResources } from './resources'
+import { sandboxOptions, stateBasePath, type SandboxState } from './state'
+
+/** The component page: the same components side by side in each theme. */
+export const Themes = () => (
+  <main className="sandbox-themes">
+    {(['light', 'dark'] as const).map((theme) => (
+      <iframe key={theme} title={`Components, ${theme}`} src={`?theme=${theme}`} />
+    ))}
+  </main>
+)
+
+const ignore = () => {}
+
+/** What the shell gives a view; `state` decides how the fake API answers the components inside. */
+const services = (theme: Theme, state: Partial<SandboxState>, can: boolean): AppServices => ({
+  auth: {
+    initialized: true,
+    authenticated: true,
+    userId: 'user-ada',
+    isPlatformAdmin: false,
+    login: ignore,
+    logout: ignore,
+  },
+  tenant: { active: alpha, can: () => can },
+  api: { baseUrl: stateBasePath(state), token: 'sandbox', tenantId: alpha.id },
+  navigation: {
+    viewId: 'overview',
+    search: '',
+    setSearch: ignore,
+    goTo: ignore,
+    openResource: ignore,
+    resourceHref: () => '#',
+    registerUnsavedChanges: () => ignore,
+  },
+  theme: { value: theme, set: ignore },
+  notifications: { publish: ignore },
+  resourceTypes: appRegistry.resourceTypes,
+})
+
+const Group = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section aria-label={title}>
+    <h2>{title}</h2>
+    {children}
+  </section>
+)
+const State = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="sandbox-components__state">
+    <h3>{name}</h3>
+    {children}
+  </div>
+)
+
+const service = (deployments: SandboxState['deployments']) =>
+  sandboxResources({ content: 'typical', deployments }).services[0]
+const git = {
+  sourceId: 'source-platform',
+  sourceUrl: 'https://github.com/example-organisation/platform',
+  blocker: null,
+  pendingRemoval: false,
+  configurationApplied: false,
+}
+const groups = [
+  { id: 'group-apps', name: 'Applications' },
+  { id: 'group-data', name: 'Customer data' },
+]
+const longText = 'payments-gateway-for-the-europe-west-region-'.repeat(4)
+
+/** One frame of the component page. */
+export function Components({ theme }: { theme: Theme }) {
+  const [tab, setTab] = useState('overview')
+  const [dialog, setDialog] = useState<'ready' | 'busy' | 'disabled' | null>(null)
+  const [pageNumber, setPageNumber] = useState(2)
+  const [pageSize, setPageSize] = useState(20)
+  const within = (state: Partial<SandboxState>, children: ReactNode, can = true) => (
+    <AppContext.Provider value={services(theme, state, can)}>{children}</AppContext.Provider>
+  )
+  return within(
+    {},
+    <main className="sandbox-components">
+      <h1>Shared components, {theme}</h1>
+      <Group title="Button">
+        {(['default', 'primary', 'danger'] as const).map((variant) => (
+          <State key={variant} name={variant}>
+            <div className="row-actions">
+              <Button variant={variant}>Save changes</Button>
+              <Button variant={variant} disabled>
+                Disabled
+              </Button>
+            </div>
+          </State>
+        ))}
+      </Group>
+      <Group title="Status badge">
+        <div className="row-actions">
+          {(['neutral', 'info', 'success', 'warning', 'danger'] as const).map((tone) => (
+            <StatusBadge key={tone} tone={tone}>
+              {tone}
+            </StatusBadge>
+          ))}
+        </div>
+      </Group>
+      <Group title="Notice">
+        {(['info', 'success', 'warning', 'error'] as const).map((tone) => (
+          <Notice key={tone} tone={tone}>
+            A notice with the {tone} tone.
+          </Notice>
+        ))}
+        <Notice>{longText}</Notice>
+      </Group>
+      <Group title="Git ownership">
+        <GitOwnershipNotice status={{ ...git, configurationApplied: true }} />
+        <GitOwnershipNotice status={{ ...git, blocker: 'DependencyMissing' }} />
+        <GitOwnershipNotice status={{ ...git, pendingRemoval: true }} />
+      </Group>
+      <Group title="Empty state">
+        <EmptyState title="No web services yet.">
+          <Button>Create web service</Button>
+        </EmptyState>
+        <EmptyState title="Unable to load web services." error>
+          The API is unavailable.
+        </EmptyState>
+      </Group>
+      <Group title="Field">
+        <Field label="Name" hint="Lowercase letters, digits and hyphens.">
+          <input className="field__control" defaultValue="checkout" />
+        </Field>
+        <Field label="Disabled">
+          <input className="field__control" defaultValue="checkout" disabled />
+        </Field>
+        <Field label="Invalid">
+          <input className="field__control" defaultValue="Check out" aria-invalid />
+        </Field>
+        <Field label="Description">
+          <textarea className="field__control" defaultValue={longText} />
+        </Field>
+        <Field label="Resource group">
+          <select className="field__control">
+            <GroupOptions groups={groups} selected="group-apps" />
+          </select>
+        </Field>
+        <Field label="Resource group without choices">
+          <select className="field__control">
+            <GroupOptions groups={[]} selected="" />
+          </select>
+        </Field>
+        <Field label="Resource group that is no longer available">
+          <select className="field__control" defaultValue="group-gone">
+            <GroupOptions groups={groups} selected="group-gone" />
+          </select>
+        </Field>
+      </Group>
+      <Group title="Table and inventory controls">
+        <InventorySearch search="check" placeholder="Name" onSearch={ignore} />
+        <DataTable
+          label="Services"
+          items={[
+            { id: 'a', name: 'checkout', status: 'Applied' },
+            { id: 'b', name: longText, status: 'Failed' },
+          ]}
+          itemKey={(item) => item.id}
+          selectedKey="a"
+          columns={[
+            {
+              id: 'name',
+              label: 'Name',
+              render: (item) => (
+                <ResourceLink href="#" onNavigate={ignore}>
+                  {item.name}
+                </ResourceLink>
+              ),
+            },
+            { id: 'status', label: 'Status', render: (item) => item.status },
+          ]}
+        />
+        {[false, true].map((compact) => (
+          <Pagination
+            key={String(compact)}
+            label={compact ? 'Compact' : 'Services'}
+            page={{ totalCount: 63, pageNumber, pageSize }}
+            pageNumber={pageNumber}
+            pageSize={pageSize}
+            onPage={setPageNumber}
+            onPageSize={setPageSize}
+            compact={compact}
+          />
+        ))}
+      </Group>
+      <Group title="Tabs">
+        {(['workspace', 'section'] as const).map((variant) => (
+          <State key={variant} name={variant}>
+            <Tabs
+              id={`tabs-${variant}`}
+              label={`Tabs, ${variant}`}
+              variant={variant}
+              activeId={tab}
+              onSelect={setTab}
+              tabs={[
+                { id: 'overview', label: 'Overview' },
+                { id: 'changed', label: 'Unsaved', dirty: true, onClose: ignore },
+                { id: 'closable', label: 'Closable', onClose: ignore },
+              ]}
+            />
+            {['overview', 'changed', 'closable'].map((id) => (
+              <TabPanel key={id} id={`tabs-${variant}`} tabId={id} activeId={tab}>
+                Content of {id}
+              </TabPanel>
+            ))}
+          </State>
+        ))}
+      </Group>
+      <Group title="Confirmation dialog">
+        <div className="row-actions">
+          {(['ready', 'busy', 'disabled'] as const).map((state) => (
+            <Button key={state} onClick={() => setDialog(state)}>
+              Open: {state}
+            </Button>
+          ))}
+        </div>
+        {dialog && (
+          <ConfirmationDialog
+            title="Delete checkout?"
+            confirmLabel="Delete"
+            busy={dialog === 'busy'}
+            confirmDisabled={dialog === 'disabled'}
+            onCancel={() => setDialog(null)}
+            onConfirm={() => setDialog(null)}
+          >
+            <p>This removes the service and its deployments.</p>
+            {dialog === 'busy' && (
+              <Button onClick={() => setDialog(null)}>Close the example</Button>
+            )}
+          </ConfirmationDialog>
+        )}
+      </Group>
+      <Group title="Deployment, health and operations">
+        {sandboxOptions.deployments.map((deployments) => {
+          const item = service(deployments)
+          const placements = item.deployments as ResourcePlacement[]
+          return (
+            <State key={deployments} name={deployments}>
+              {within(
+                { deployments },
+                <>
+                  <PlacementSummary placement={placements[0]} targetName="Primary cluster" />
+                  <ResourceHealth
+                    placements={placements}
+                    active
+                    targetNames={{ 'target-1': 'Primary cluster' }}
+                    resourceType="pole/web-service"
+                  />
+                  <ResourceOperations
+                    filter={{ resourceType: 'pole/web-service', resourceId: item.id }}
+                    onRetry={() => Promise.resolve()}
+                  />
+                </>,
+              )}
+            </State>
+          )
+        })}
+        <State name="API unavailable">
+          {within(
+            { api: 'failing' },
+            <>
+              <ResourceHealth
+                placements={service('healthy').deployments as ResourcePlacement[]}
+                active
+              />
+              <ResourceOperations filter={{ resourceType: 'pole/web-service' }} />
+            </>,
+          )}
+        </State>
+      </Group>
+      <Group title="Connection endpoints">
+        <State name="published">
+          <ResourceEndpoints resourceType="pole/web-service" resourceId="svc-checkout" />
+        </State>
+        <State name="API unavailable">
+          {within(
+            { api: 'failing' },
+            <ResourceEndpoints resourceType="pole/web-service" resourceId="svc-checkout" />,
+          )}
+        </State>
+      </Group>
+      <Group title="Access and workspace">
+        <State name="no access">
+          {within(
+            {},
+            <TenantAccessGate title="Members" permission={postgresPermissions.write}>
+              Hidden
+            </TenantAccessGate>,
+            false,
+          )}
+        </State>
+        <State name="workspace">
+          <ResourceWorkspace
+            id="sandbox-example"
+            label="databases"
+            newLabel="New database"
+            sections={['overview']}
+            defaultSection="overview"
+            createPermission={postgresPermissions.write}
+            Catalog={ExampleCatalog}
+            Create={ExampleCatalog}
+            Resource={ExampleCatalog}
+          />
+        </State>
+      </Group>
+    </main>,
+  )
+}
+
+const ExampleCatalog = () => <EmptyState title="The catalog of a resource type." />

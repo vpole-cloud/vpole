@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:sandbox": "vite --mode sandbox --open",
     "build": "tsc -b && vite build && node scripts/assertProductionBundle.mjs dist",
     "lint": "npm run format:check && eslint .",
     "preview": "vite preview",

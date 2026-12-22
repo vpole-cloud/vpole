@@ -1,0 +1,160 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// @vitest-environment node
+
+import { readFileSync } from 'node:fs'
+import { expect, it, test } from 'vitest'
+import { sandboxMarkers } from '../scripts/assertProductionBundle.mjs'
+import { recordRequest } from '../ui-tests/support/fakePoleApi'
+import { OpenApiContract } from '../ui-tests/support/openApiContract'
+import { sandboxResources } from './resources'
+import { scenario } from './scenario'
+import {
+  formatState,
+  formatStateCookie,
+  parseState,
+  sandboxOptions,
+  stateFromCookies,
+  type SandboxState,
+} from './state'
+import { sandboxWrites } from './writes'
+
+const contract = new OpenApiContract()
+const defaults = parseState('')
+
+const get = async (state: SandboxState, path: string, tenant?: string) => {
+  const request = recordRequest(
+    'GET',
+    new URL(`/api/v1${path}`, 'http://sandbox.invalid'),
+    tenant ? { 'x-pole-tenant-id': tenant } : {},
+    null,
+  )
+  const api = scenario(state, request, contract)
+  const answer = await api.answer(request)
+  return { answer, problems: api.problems() }
+}
+
+const lists = [
+  '/resource-groups?pageNumber=1&pageSize=20',
+  '/resource-deployments/operations?pageNumber=1&pageSize=20',
+  '/web-services?pageNumber=2&pageSize=20',
+  '/postgres?pageNumber=1&pageSize=20',
+  '/postgres/managed-database-candidates?deploymentTargetId=target-1',
+  '/redis-services?pageNumber=1&pageSize=20',
+  '/seaweedfs?pageNumber=1&pageSize=20',
+  '/secrets?pageSize=20',
+  '/domain-zones',
+  '/gitops/sources?page=1&pageSize=20',
+  '/git-provider-connections',
+  '/source-repositories',
+  '/source-build-configurations',
+  '/source-build-jobs?pageNumber=1&pageSize=20',
+  '/backups/destinations',
+  '/backups/policies',
+  '/backups/archives',
+  '/backups/operations?pageSize=20',
+  '/tenants/tenant-a/members',
+  '/tenants/tenant-a/invitations',
+  '/audit-records?pageSize=20',
+  '/search?query=o&pageNumber=1&pageSize=20',
+]
+const details = [
+  '/resource-groups/group-apps',
+  '/resource-groups/group-apps/resources?pageNumber=1&pageSize=20',
+  '/resource-groups/group-apps/isolation-scopes',
+  '/web-services/svc-checkout',
+  '/web-services/svc-checkout/releases?pageNumber=1&pageSize=20',
+  '/web-services/svc-checkout/deployments/svc-checkout-deployment/hostnames',
+  '/resource-deployments/operations?resourceType=pole/web-service&resourceId=svc-checkout',
+  '/resource-deployments/svc-checkout-deployment/observation',
+  '/resource-deployments/svc-checkout-deployment/diagnostics',
+  '/resource-connections?pageNumber=1&pageSize=20&sourceResourceType=pole/web-service&sourceResourceId=svc-checkout',
+  '/resource-connections/endpoints?resourceType=pole/postgresql&resourceId=pg-orders',
+  '/postgres/pg-orders',
+  '/redis-services/rd-sessions',
+  '/seaweedfs/sw-media',
+  '/seaweedfs/sw-media/buckets',
+  '/secrets/secret-db',
+  '/secrets/secret-db/usage',
+  '/secrets/secret-db/projections',
+  '/domain-zones/zone-1/bindings?pageNumber=1&pageSize=20',
+  '/gitops/sources/source-platform/resources?page=1&pageSize=20',
+  '/gitops/sources/source-platform/runs?page=1&pageSize=20',
+  '/gitops/sources/source-platform/previews?page=1&pageSize=20',
+  '/source-build-jobs/build-failed/logs?webServiceId=svc-checkout&afterSequence=0',
+  '/audit-records/resource?resourceType=pole/redis&resourceId=rd-sessions',
+]
+const platform = [
+  '/platform/deployment-targets',
+  '/platform/storage/profiles',
+  '/platform/storage/observation?deploymentTargetId=target-1',
+  '/platform/audit-records?pageSize=20',
+]
+
+for (const content of sandboxOptions.content)
+  for (const deployments of sandboxOptions.deployments)
+    it(`answers as the server could with ${content} content and ${deployments} deployments`, async () => {
+      const state = { ...defaults, content, deployments }
+      for (const path of [...lists, ...details])
+        expect(await get(state, path, 'tenant-a'), path).toMatchObject({
+          answer: { status: 200 },
+          problems: [],
+        })
+      for (const path of platform)
+        expect(await get({ ...state, user: 'administrator' }, path), path).toMatchObject({
+          answer: { status: 200 },
+          problems: [],
+        })
+    })
+
+it('answers every write as the server could', () => {
+  for (const [method, path, status, body] of sandboxWrites(sandboxResources(defaults))) {
+    const concrete = `/api/v1${path.replaceAll('*', 'x')}`
+    const name = `${method} ${path}`
+    expect(contract.operation(method, concrete), name).toBeDefined()
+    const request = recordRequest(method, new URL(concrete, 'http://sandbox.invalid'), {}, null)
+    expect(contract.checkResponse(method, concrete, status, body?.(request)), name).toEqual([])
+  }
+})
+
+test('the second tenant is empty and does not know the resources of the first', async () => {
+  const list = await get(defaults, '/postgres?pageNumber=1&pageSize=20', 'tenant-b')
+  expect(JSON.parse(list.answer.body)).toMatchObject({ items: [], totalCount: 0 })
+  expect((await get(defaults, '/postgres/pg-orders', 'tenant-b')).answer.status).toBe(404)
+})
+
+test('only the platform administrator reads the platform, and has no tenant', async () => {
+  expect((await get(defaults, platform[0])).answer.status).toBe(403)
+  const tenants = await get({ ...defaults, user: 'administrator' }, '/tenants')
+  expect(JSON.parse(tenants.answer.body)).toEqual([])
+})
+
+test('a failing API still answers the reads that open the console', async () => {
+  const state = { ...defaults, api: 'failing' as const }
+  expect((await get(state, '/tenants')).answer.status).toBe(200)
+  expect((await get(state, '/tenants/tenant-a/access')).answer.status).toBe(200)
+  expect((await get(state, '/tenants/tenant-a/members', 'tenant-a')).answer.status).toBe(503)
+})
+
+test('the state survives its cookie, and unknown values fall back to the defaults', () => {
+  const state: SandboxState = {
+    content: 'many',
+    user: 'viewer',
+    deployments: 'failed',
+    api: 'slow',
+  }
+  const [cookie] = formatStateCookie(state).split(';')
+  expect(stateFromCookies(`other=1; ${cookie}`)).toEqual(state)
+  expect(parseState(formatState(state))).toEqual(state)
+  expect(stateFromCookies('')).toEqual(defaults)
+  expect(parseState('user=root&content=empty')).toEqual({ ...defaults, content: 'empty' })
+})
+
+test('the production bundle check looks for strings the sandbox modules carry', () => {
+  const modules = ['state.ts', 'Panel.tsx', 'resources.ts'].map((name) =>
+    readFileSync(new URL(name, import.meta.url), 'utf8'),
+  )
+  expect(sandboxMarkers).toHaveLength(modules.length)
+  sandboxMarkers.forEach((marker, index) => expect(modules[index]).toContain(marker))
+})

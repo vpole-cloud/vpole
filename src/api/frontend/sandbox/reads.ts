@@ -1,0 +1,724 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleApi'
+import {
+  auditRecord,
+  availableComputeProfile,
+  availableDeploymentTarget,
+  connectionEndpoints,
+  defaultIsolationScope,
+  deploymentTarget,
+  hostnameBinding,
+  hostnameUsage,
+  observation,
+  operation,
+  registration,
+  serviceRelease,
+  storageProfile,
+} from '../ui-tests/support/resources'
+import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from '../ui-tests/support/runtime'
+import { s3Endpoint, seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
+import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
+import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
+import { alpha, gitOpsPage, page } from '../ui-tests/support/world'
+import { deployedResources, deploymentState, type SandboxResources } from './resources'
+import type { SandboxState } from './state'
+
+const v1 = '/api/v1'
+
+/** A query parameter; ASP.NET Core binds them case-insensitively. */
+const parameter = (request: RecordedRequest, name: string) =>
+  [...request.query].find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1]
+
+const slice = <T>(items: readonly T[], number: number, size: number) =>
+  items.slice((number - 1) * size, number * size)
+
+/** One page of `items`, filtered by the request's text and group where an item has a name or group. */
+export const listing = <T extends object>(request: RecordedRequest, items: readonly T[]) => {
+  const text = parameter(request, 'search')?.toLowerCase()
+  const group = parameter(request, 'resourceGroupId')
+  const matching = items.filter(
+    (item) =>
+      (!text || !('name' in item) || String(item.name).toLowerCase().includes(text)) &&
+      (!group || !('resourceGroupId' in item) || item.resourceGroupId === group),
+  )
+  const frame = page<T>(request)
+  return {
+    ...frame,
+    items: slice(matching, frame.pageNumber, frame.pageSize),
+    totalCount: matching.length,
+  }
+}
+
+const gitOpsListing = <T>(request: RecordedRequest, items: readonly T[]) => {
+  const { page: number, pageSize } = gitOpsPage(request)
+  return gitOpsPage(request, slice(items, number, pageSize), items.length > number * pageSize)
+}
+
+/** One page of a cursor listing; the cursor is the offset of the next item. */
+const cursorListing = <T>(request: RecordedRequest, items: readonly T[]) => {
+  const start = Number(parameter(request, 'after') ?? 0)
+  const end = start + Number(parameter(request, 'pageSize') ?? 25)
+  return { items: items.slice(start, end), nextCursor: items.length > end ? String(end) : null }
+}
+
+const idAt = (request: RecordedRequest, index: number) =>
+  decodeURIComponent(request.path.split('/')[index])
+
+const notFound = {
+  status: 404,
+  headers: { 'Content-Type': 'application/problem+json' },
+  body: { status: 404, title: 'Not Found', detail: 'The resource was not found.' },
+}
+
+/** Answers `GET <root>/<id><suffix>` for each item by its ID, and 404 for any other ID. */
+const byId = <T extends { id: string }>(
+  api: FakePoleApi,
+  root: string,
+  items: readonly T[],
+  body: (item: T, request: RecordedRequest) => unknown = (item) => item,
+  suffix = '',
+) => {
+  const index = root.split('/').length
+  api.on('GET', new RegExp(`^${root}/[^/]+${suffix}$`), (request) => {
+    const item = items.find((candidate) => candidate.id === idAt(request, index))
+    return item ? { body: body(item, request) } : notFound
+  })
+}
+
+/**
+ * Everything a member of a tenant reads. Lists show `listed`; one resource is found in `known`, so
+ * an empty tenant can still open what a form "created".
+ */
+export const tenantReads = (
+  api: FakePoleApi,
+  state: Pick<SandboxState, 'deployments'>,
+  listed: SandboxResources,
+  known: SandboxResources,
+) => {
+  const now = new Date().toISOString()
+  const deployment = deploymentState(state.deployments)
+  const running = deployedResources(known)
+  const groupOf = (id: string) => known.groups.find((group) => group.id === id)
+
+  // Resource groups
+  const inventory = deployedResources(listed)
+  const counted = listed.groups.map((group) => ({
+    ...group,
+    resourceCount: inventory.filter((item) => item.resource.resourceGroupId === group.id).length,
+  }))
+  api.on('GET', `${v1}/resource-groups`, (request) => ({ body: listing(request, counted) }))
+  byId(api, `${v1}/resource-groups`, known.groups)
+  byId(
+    api,
+    `${v1}/resource-groups`,
+    known.groups,
+    (group) => [defaultIsolationScope(group)],
+    '/isolation-scopes',
+  )
+  byId(
+    api,
+    `${v1}/resource-groups`,
+    known.groups,
+    (group, request) =>
+      listing(
+        request,
+        inventory
+          .filter((item) => item.resource.resourceGroupId === group.id)
+          .map((item) => registration(item.type, item.resource)),
+      ),
+    '/resources',
+  )
+
+  // Deployments
+  const operationsOf = (items: ReturnType<typeof deployedResources>) =>
+    items.flatMap(({ type, resource, placements }) =>
+      placements.map((placement) =>
+        operation(type, resource, resource.resourceGroupId, placement, deployment.operation),
+      ),
+    )
+  api.on('GET', `${v1}/resource-deployments/operations`, (request) => {
+    const id = parameter(request, 'resourceId')
+    const type = parameter(request, 'resourceType')
+    const group = parameter(request, 'resourceGroupId')
+    const shown = operationsOf(id ? running : inventory).filter(
+      (item) =>
+        (!id || item.deployment.resourceId === id) &&
+        (!type || item.deployment.resourceType === type) &&
+        (!group || item.deployment.resourceGroupId === group),
+    )
+    const count = (phase: string) => shown.filter((item) => item.phase === phase).length
+    return {
+      body: {
+        ...listing(request, shown),
+        counts: {
+          waiting: 0,
+          accepted: 0,
+          running: count('Running'),
+          applied: count('Applied'),
+          failed: count('Failed'),
+        },
+        checkedAtUtc: now,
+      },
+    }
+  })
+  const placed = running.flatMap(({ type, resource, placements }) =>
+    placements.map((placement) => ({ id: placement.deploymentId, type, resource, placement })),
+  )
+  const deployments = `${v1}/resource-deployments`
+  api.on('GET', deployments, (request) => ({
+    body: placed
+      .filter((item) => item.resource.id === parameter(request, 'resourceId'))
+      .map((item) => item.placement),
+  }))
+  // The console marks an observation stale after 45 seconds, so it is always taken just now.
+  byId(
+    api,
+    deployments,
+    placed,
+    ({ placement }) => ({ ...observation(placement, deployment.workload), checkedAtUtc: now }),
+    '/observation',
+  )
+  byId(
+    api,
+    deployments,
+    placed,
+    ({ type, resource, placement }) => ({
+      ...runtimeDiagnostics(type, resource.id, placement, {
+        kind: 'Available',
+        instances: [
+          runtimeInstance(`${resource.name}-7d9f8c6b5-x2k4p`, [
+            { name: 'main', kind: 'Main', previousAvailable: state.deployments === 'failed' },
+          ]),
+        ],
+        instancesTruncated: false,
+        events: [],
+        eventsTruncated: false,
+        eventsUnavailableReason: null,
+      }),
+      deploymentRevision: placement.deploymentRevision,
+      desiredGeneration: placement.desiredGeneration,
+      checkedAtUtc: now,
+    }),
+    '/diagnostics',
+  )
+  api.on('GET', new RegExp(`^${deployments}/[^/]+/runtime-logs$`), () => ({
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    text: runtimeLogStream(
+      ['Starting', 'Listening on port 80', 'GET / 200 3ms', 'GET /health 200 1ms', ''].join('\n'),
+      'EndOfWindow',
+    ),
+  }))
+
+  // Web services
+  const services = `${v1}/web-services`
+  api.on('GET', services, (request) => ({ body: listing(request, listed.services) }))
+  byId(api, services, known.services)
+  byId(api, services, known.services, (service) => service.deployments, '/deployments')
+  byId(
+    api,
+    services,
+    known.services,
+    (service, request) => ({
+      activeRevision: service.activeRevision,
+      releases: listing(request, [
+        serviceRelease(service, { id: `${service.id}-release-2`, ...deployment.release }),
+        serviceRelease(service, { action: 'Create' }),
+      ]),
+    }),
+    '/releases',
+  )
+  byId(
+    api,
+    services,
+    known.services,
+    (service) =>
+      service.id === known.services[0].id
+        ? [
+            {
+              ...hostnameBinding(service, service.deployments[0]),
+              hostname: `${service.name}.${known.zones[0].domain}`,
+              gitOps: null,
+            },
+          ]
+        : [],
+    '/deployments/[^/]+/hostnames',
+  )
+  const [checkout] = known.services
+  const [orders] = known.postgres
+  api.on('GET', `${v1}/resource-connections`, (request) => ({
+    body: listing(
+      request,
+      parameter(request, 'sourceResourceId') === checkout.id
+        ? [
+            {
+              id: 'connection-orders',
+              name: 'orders-database',
+              sourceResourceType: 'pole/web-service',
+              sourceResourceId: checkout.id,
+              sourceResourceGroupId: checkout.resourceGroupId,
+              destinationResourceType: 'pole/postgresql',
+              destinationResourceId: orders.id,
+              destinationResourceGroupId: orders.resourceGroupId,
+              endpointId: 'primary',
+              status: 'Active',
+              generation: 1,
+              targets: [
+                {
+                  targetId: 'target-1',
+                  phase: 'Apply',
+                  status: 'Applied',
+                  host: `${orders.name}.${orders.resourceGroupId}.svc`,
+                  port: 5432,
+                  failureCode: null,
+                },
+              ],
+              gitOps: null,
+            },
+          ]
+        : [],
+    ),
+  }))
+  api.on('GET', `${v1}/resource-connections/endpoints`, (request) => {
+    const type = parameter(request, 'resourceType') ?? ''
+    const id = parameter(request, 'resourceId')
+    const item = running.find((candidate) => candidate.resource.id === id)
+    return item ? { body: connectionEndpoints(type, item.resource, endpoints(type)) } : notFound
+  })
+
+  // Source builds
+  const connections = `${v1}/git-provider-connections`
+  api.json('GET', connections, listed.repositories.length ? [gitConnection] : [])
+  api.on('GET', new RegExp(`^${connections}/[^/]+/repositories$`), () => ({
+    body: {
+      items: known.repositories.map(offeredRepository),
+      page: 1,
+      pageSize: 100,
+      hasMore: false,
+    },
+  }))
+  api.on('GET', new RegExp(`^${connections}/[^/]+/repositories/[^/]+/branches$`), () => ({
+    body: {
+      items: ['main', 'develop'].map((name) => ({
+        name,
+        commitSha: 'c'.repeat(40),
+        isProtected: name === 'main',
+      })),
+      page: 1,
+      pageSize: 100,
+      hasMore: false,
+    },
+  }))
+  api.json('GET', `${v1}/source-repositories`, listed.repositories)
+  api.json('GET', `${v1}/source-build-configurations`, listed.configurations)
+  api.on('GET', `${v1}/source-build-jobs`, (request) => {
+    const service = parameter(request, 'webServiceId')
+    return {
+      body: listing(
+        request,
+        listed.jobs.filter((job) => !service || job.webServiceId === service),
+      ),
+    }
+  })
+  byId(api, `${v1}/source-build-jobs`, known.jobs)
+  byId(
+    api,
+    `${v1}/source-build-jobs`,
+    known.jobs,
+    (job, request) => {
+      const log = buildLog(job, ['Step 1/3 : FROM node:24-alpine', 'Step 2/3 : COPY . .'])
+      const after = Number(parameter(request, 'afterSequence') ?? 0)
+      return { ...log, entries: log.entries.filter((entry) => entry.sequence > after) }
+    },
+    '/logs',
+  )
+
+  // Managed services
+  api.on('GET', `${v1}/postgres`, (request) => ({ body: listing(request, listed.postgres) }))
+  byId(api, `${v1}/postgres`, known.postgres)
+  byId(
+    api,
+    `${v1}/postgres`,
+    known.postgres,
+    (cluster) => ({ connectionString: `postgresql://app:sandbox@${cluster.name}.svc:5432/app` }),
+    '/connection-string',
+  )
+  api.json('GET', `${v1}/postgres/supported-versions`, { from: 15, to: 17 })
+  api.json(
+    'GET',
+    `${v1}/postgres/managed-database-candidates`,
+    listed.postgres
+      .filter((cluster) => cluster.spec.instances > 1)
+      .map((cluster) => ({
+        id: cluster.id,
+        name: cluster.name,
+        deploymentTargetId: cluster.placement.deploymentTargetId,
+        resourceGroupId: cluster.resourceGroupId,
+        isolationScopeId: cluster.placement.isolationScopeId,
+        instances: cluster.spec.instances,
+        replicationMode: cluster.spec.replicationMode,
+      })),
+  )
+  // Redis answers a plain array instead of a page.
+  api.on('GET', `${v1}/redis-services`, (request) => ({
+    body: listing(request, listed.redis).items,
+  }))
+  byId(api, `${v1}/redis-services`, known.redis)
+  api.on('GET', `${v1}/seaweedfs`, (request) => ({ body: listing(request, listed.seaweedFS) }))
+  byId(api, `${v1}/seaweedfs`, known.seaweedFS)
+  byId(
+    api,
+    `${v1}/seaweedfs`,
+    known.seaweedFS,
+    (instance) => known.buckets.filter((bucket) => bucket.seaweedFSId === instance.id),
+    '/buckets',
+  )
+  for (const suffix of ['/credentials', '/buckets/[^/]+/credentials'])
+    byId(
+      api,
+      `${v1}/seaweedfs`,
+      known.seaweedFS,
+      () => ({ accessKey: 'sandbox-access-key', secretKey: 'sandbox-secret-key' }),
+      suffix,
+    )
+  api.on('GET', `${v1}/seaweedfs/capacity`, (request) => ({
+    body: {
+      storageGb: Number(parameter(request, 'sizeGb')) * 3,
+      workloadInstances: parameter(request, 'usesExistingPostgres') === 'true' ? 9 : 12,
+    },
+  }))
+
+  // Secrets and domains
+  api.on('GET', `${v1}/secrets`, (request) => ({ body: cursorListing(request, listed.secrets) }))
+  byId(api, `${v1}/secrets`, known.secrets)
+  const used = (id: string) => id === known.secrets[0].id
+  byId(
+    api,
+    `${v1}/secrets`,
+    known.secrets,
+    (secret) => (used(secret.id) ? [secretUsage(checkout, 'ORDERS_PASSWORD')] : []),
+    '/usage',
+  )
+  byId(
+    api,
+    `${v1}/secrets`,
+    known.secrets,
+    (secret) =>
+      used(secret.id)
+        ? [
+            secretProjection(checkout.deployments[0], {
+              desiredVersion: secret.currentVersion,
+              appliedVersion: secret.currentVersion,
+            }),
+          ]
+        : [],
+    '/projections',
+  )
+  api.json('GET', `${v1}/domain-zones`, listed.zones)
+  byId(api, `${v1}/domain-zones`, known.zones)
+  byId(
+    api,
+    `${v1}/domain-zones`,
+    known.zones,
+    (zone, request) =>
+      listing(
+        request,
+        zone.id === known.zones[0].id
+          ? [hostnameUsage(checkout, groupOf(checkout.resourceGroupId)!)]
+          : [],
+      ),
+    '/bindings',
+  )
+
+  // GitOps
+  const sources = `${v1}/gitops/sources`
+  api.on('GET', sources, (request) => ({ body: gitOpsListing(request, listed.sources) }))
+  byId(api, sources, known.sources)
+  byId(
+    api,
+    sources,
+    known.sources,
+    (source, request) => ({
+      ...gitOpsListing(
+        request,
+        known.services
+          .filter((service) => service.gitOps?.sourceId === source.id)
+          .map((service) => ({
+            kind: 'WebService',
+            name: service.name,
+            resourceId: service.id,
+            resourceTypeId: 'pole/web-service',
+            materialization: 'Created',
+            pendingRemoval: false,
+            blocker: null,
+            lastRunId: known.runs[0].id,
+          })),
+      ),
+      inventoryRevision: source.inventory.revision,
+    }),
+    '/resources',
+  )
+  byId(
+    api,
+    sources,
+    known.sources,
+    (source, request) =>
+      gitOpsListing(
+        request,
+        known.runs.map((run) => ({ ...run, sourceId: source.id })),
+      ),
+    '/runs',
+  )
+  api.on('GET', new RegExp(`^${sources}/[^/]+/runs/[^/]+$`), (request) => {
+    const run = known.runs.find((item) => item.id === idAt(request, 7))
+    return run ? { body: { ...run, sourceId: idAt(request, 5) } } : notFound
+  })
+  byId(
+    api,
+    sources,
+    known.sources,
+    (_, request) => gitOpsListing(request, []),
+    '/runs/[^/]+/operations',
+  )
+  byId(
+    api,
+    sources,
+    known.sources,
+    (_, request) => gitOpsListing(request, known.previews),
+    '/previews',
+  )
+  api.on('GET', new RegExp(`^${sources}/[^/]+/previews/[^/]+$`), (request) => {
+    const preview = known.previews.find((item) => item.id === idAt(request, 7))
+    return preview ? { body: preview } : notFound
+  })
+  byId(
+    api,
+    sources,
+    known.sources,
+    (_, request) =>
+      gitOpsListing(
+        request,
+        known.services
+          .filter(() => parameter(request, 'kind') === 'WebService')
+          .map((service) => ({
+            kind: 'WebService',
+            name: service.name,
+            resourceId: service.id,
+            ownerSourceId: service.gitOps?.sourceId ?? null,
+            selectable: !service.gitOps,
+            blocker: null,
+            presence: 'Active',
+            binding: null,
+          })),
+      ),
+    '/adoption-candidates',
+  )
+
+  // Backups
+  const backups = `${v1}/backups`
+  for (const kind of ['destinations', 'policies', 'archives'] as const)
+    api.json('GET', `${backups}/${kind}`, listed.backups[kind])
+  api.on('GET', `${backups}/operations`, (request) => ({
+    body: cursorListing(request, listed.backups.operations),
+  }))
+  byId(api, `${backups}/destinations`, known.backups.destinations)
+  byId(api, `${backups}/policies`, known.backups.policies)
+  byId(api, `${backups}/operations`, known.backups.operations)
+  byId(
+    api,
+    `${backups}/archives`,
+    known.backups.archives,
+    () => [{ backupId: 'backup-20261101T030000', completedAt: '2026-11-01T03:10:00Z' }],
+    '/backups',
+  )
+
+  // Members
+  const tenant = `${v1}/tenants/${alpha.id}`
+  api.json('GET', `${tenant}/members`, listed.members)
+  api.json('GET', `${tenant}/invitations`, listed.invitations)
+  api.json('GET', `${v1}/private-access/grants/manage`, [])
+
+  // Choices in create forms
+  api.json('GET', `${v1}/compute-profiles/available`, [availableComputeProfile])
+  api.json('GET', `${v1}/deployment-targets/available`, [availableDeploymentTarget])
+  api.json('GET', `${v1}/storage-profiles`, [seaweedFSStorageProfile])
+
+  // Activity and search
+  const record = (type: string, resource: { id: string; name: string; resourceGroupId?: string }) =>
+    auditRecord(
+      { ...resource, resourceGroupId: resource.resourceGroupId ?? '' },
+      type === 'pole/web-service'
+        ? {}
+        : {
+            actionId: `${type}.updated`,
+            subjects: [
+              {
+                type,
+                id: resource.id,
+                name: resource.name,
+                resourceGroupId: resource.resourceGroupId ?? null,
+              },
+            ],
+            changes: [{ field: 'tags', values: null }],
+          },
+    )
+  const audited = [
+    ...inventory.map(({ type, resource }) => record(type, resource)),
+    ...listed.groups.map((group) =>
+      record('pole/resource-group', { ...group, resourceGroupId: group.id }),
+    ),
+    ...listed.secrets.map((secret) => record('pole/secret', secret)),
+    ...listed.zones.map((zone) => record('pole/domain-zone', { id: zone.id, name: zone.domain })),
+  ]
+  api.on('GET', `${v1}/audit-records`, (request) => {
+    const type = parameter(request, 'subjectType')
+    return {
+      body: cursorListing(
+        request,
+        audited.filter((item) => !type || item.subjects.some((subject) => subject.type === type)),
+      ),
+    }
+  })
+  api.on('GET', `${v1}/audit-records/resource`, (request) => ({
+    body: cursorListing(request, [
+      record(parameter(request, 'resourceType') ?? '', {
+        id: parameter(request, 'resourceId') ?? '',
+        name: 'this resource',
+        resourceGroupId: known.groups[0].id,
+      }),
+    ]),
+  }))
+  api.on('GET', `${v1}/search`, (request) => {
+    const query = (parameter(request, 'query') ?? '').toLowerCase()
+    const hits = [
+      ...inventory.map(({ type, resource }) => ({ type, resource, status: deployment.placement })),
+      ...listed.groups.map((group) => ({ type: 'pole/resource-group', resource: group })),
+      ...listed.secrets.map((secret) => ({ type: 'pole/secret', resource: secret })),
+    ].filter(({ resource }) => resource.name.toLowerCase().includes(query))
+    return {
+      body: listing(
+        request,
+        hits.map(({ type, resource }) => ({
+          resourceTypeId: type,
+          sourceType: type,
+          sourceId: resource.id,
+          title: resource.name,
+          ...('resourceGroupId' in resource
+            ? {
+                resourceGroupId: resource.resourceGroupId,
+                resourceGroupName: groupOf(resource.resourceGroupId)?.name ?? null,
+              }
+            : { resourceGroupId: null, resourceGroupName: null }),
+          operationalStatus: null,
+        })),
+      ),
+    }
+  })
+}
+
+const endpoints = (resourceType: string) => {
+  if (resourceType === 'pole/seaweedfs')
+    return [{ ...s3Endpoint, configuration: [host('media-store')] }]
+  const ports: Record<string, [protocol: string, port: number]> = {
+    'pole/web-service': ['http', 80],
+    'pole/postgresql': ['postgresql', 5432],
+    'pole/redis': ['redis', 6379],
+  }
+  const known = ports[resourceType]
+  if (!known) return []
+  const [protocol, port] = known
+  return [
+    {
+      id: 'primary',
+      displayName: 'Primary endpoint',
+      protocol,
+      transport: 'TCP',
+      port,
+      configuration: [host('primary')],
+    },
+  ]
+}
+const host = (name: string) => ({ key: 'host', displayName: 'Host', value: `${name}.group.svc` })
+
+/** What only a platform administrator reads. Its requests carry no tenant. */
+export const platformReads = (api: FakePoleApi, resources: SandboxResources) => {
+  const platform = `${v1}/platform`
+  const target = { ...deploymentTarget, displayName: 'Primary cluster' }
+  api.json('GET', `${platform}/deployment-targets`, [target])
+  api.json('GET', `${platform}/storage/profiles`, [
+    { ...storageProfile, allowedResourceTypes: seaweedFSStorageProfile.allowedResourceTypes },
+    {
+      ...storageProfile,
+      id: 'archive',
+      technicalName: 'archive',
+      displayName: 'Archive HDD',
+      description: 'Large volumes that are rarely read.',
+      isDefault: false,
+      mediaType: 'HDD',
+      performanceTier: 'Bulk',
+    },
+  ])
+  const owner = (resource: { id: string; name: string; resourceGroupId: string }) => ({
+    tenantId: alpha.id,
+    resourceGroupId: resource.resourceGroupId,
+    resourceType: 'pole/postgresql',
+    resourceId: resource.id,
+    resourceName: resource.name,
+  })
+  const volumes = resources.postgres.map((cluster) => ({
+    name: `pvc-${cluster.id}`,
+    capacity: `${cluster.spec.storage}Gi`,
+    status: 'Bound',
+    storageClassName: 'standard-rwo',
+    boundClaimNamespace: `tenant-a-${cluster.resourceGroupId}`,
+    boundClaimName: `data-${cluster.name}-1`,
+    reclaimPolicy: 'Delete',
+    owner: owner(cluster),
+  }))
+  api.on('GET', `${platform}/storage/observation`, () => ({
+    body: {
+      deploymentTargetId: target.id,
+      connectionVersion: 1,
+      observationVersion: 1,
+      checkedAtUtc: new Date().toISOString(),
+      complete: true,
+      storageClasses: [
+        {
+          name: 'standard-rwo',
+          provisioner: 'csi.example.com',
+          isDefault: true,
+          reclaimPolicy: 'Delete',
+          volumeBindingMode: 'WaitForFirstConsumer',
+          allowVolumeExpansion: true,
+        },
+      ],
+      persistentVolumes: volumes,
+      persistentVolumeClaims: volumes.map((volume) => ({
+        name: volume.boundClaimName,
+        namespace: volume.boundClaimNamespace,
+        capacity: volume.capacity,
+        requestedCapacity: volume.capacity,
+        status: 'Bound',
+        storageClassName: volume.storageClassName,
+        volumeName: volume.name,
+        owner: volume.owner,
+      })),
+    },
+  }))
+  api.on('GET', `${platform}/audit-records`, (request) => ({
+    body: cursorListing(request, [
+      {
+        id: 'platform-quota',
+        actionId: 'pole/tenant-quota.updated',
+        occurredAtUtc: '2026-12-09T10:00:00Z',
+        actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+        subjects: [{ type: 'pole/tenant', id: alpha.id, name: alpha.name, resourceGroupId: null }],
+        changes: [
+          { field: 'limits.webServiceCount', values: { before: 'unlimited', after: '30' } },
+        ],
+        requestContext: null,
+      },
+    ]),
+  }))
+}
