@@ -88,6 +88,26 @@ Keep the task's changes committed and its working tree clean; do not discard unr
 agent work to obtain that state. Self-review during implementation may inspect a working diff,
 but an uncommitted patch does not replace the committed result handed to the user.
 
+### Review comments
+
+Every review comment needs a reaction, but not always a reply:
+
+| Comment                               | Primary agent                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| Must fix, fixed as proposed           | Fix it in its own commit; no reply                                             |
+| Must fix, fixed differently           | Reply in the thread with what was done and why                                 |
+| Must fix, but the finding looks wrong | Do not change the code; reply with the evidence and continue the same reviewer |
+| Optional note                         | No reply; name the notes left out in one line of the PR description            |
+| From a person                         | Always reply                                                                   |
+
+The reviewer withdraws a disputed finding or keeps it with an answer. If it keeps the finding and the primary
+agent still disagrees, the maintainer decides; neither side repeats the argument. If the maintainer rejects
+the finding, the primary agent records that decision in the thread and continues the same reviewer, which closes
+the finding as decided by the maintainer and approves the current head when nothing else must be fixed. Reply to a line comment with
+`gh api "repos/{owner}/{repo}/pulls/<n>/comments/<comment-id>/replies" -F body=@<file>`.
+When the finding is only in the review summary, use `gh pr comment <n> --body-file <file>` and name the finding. Start each reply with
+`Agent:`, because it is posted from the maintainer's account.
+
 ## Automated rules
 
 The repository compiler diagnostics complement review:

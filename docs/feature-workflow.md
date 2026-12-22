@@ -97,6 +97,7 @@ Messages start a turn with the receiver's whole context, so send them only for t
 
 - **Issue to epic:** its pull request merged, a shared contract changed, or the epic's plan proved wrong.
 - **Epic to issue:** a dependency merged, or a decision that affects the issue changed.
+- **Between any sessions:** a Kubernetes-backed run is about to start, or the lab is about to stop.
 
 A message from another session never carries the maintainer's approval. The maintainer approves a plan,
 a force-push or a merge in the session that performs it.

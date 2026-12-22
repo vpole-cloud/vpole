@@ -16,7 +16,7 @@ Only the work affected by an unanswered question needs to wait for that decision
 
 1. Read the ticket when supplied, then inspect the affected code, nearby patterns, contracts, and focused Pole documentation.
 2. Resolve repository facts directly. Use parallel exploration only for substantial independent read-heavy areas; the primary agent owns decisions and synthesis.
-3. Write the [plan page](../../../docs/feature-workflow.md#plan-page) with its data-flow diagram, including compatibility, migration concerns and material risks when they apply. Publish it on the issue, then give the user the link and the decisions that need an answer.
+3. Write the [plan page](../../../docs/feature-workflow.md#plan-page) with its data-flow diagram, including compatibility, migration concerns and material risks when they apply. Publish it on the issue unless it reveals an unfixed vulnerability, then give the user the link and the decisions that need an answer.
 4. Wait for explicit user approval before implementing. Discussion and read-only exploration are allowed before this gate.
 5. After approval, verify the working tree and create or switch to the task branch before implementation edits.
 6. Mark the plan page approved with its decisions, and start the [task notes](../../../docs/feature-workflow.md#task-notes) with their handoff so another session can resume.

@@ -80,9 +80,8 @@ account, through `scripts/pr_review.py` only. Run it after the review is complet
 1. `python3 scripts/pr_review.py check` verifies the bot token and account. If it reports
    `BLOCKED`, stop and return the blocker to the primary agent with your findings; never publish
    with another account, `gh auth`, or a token passed any other way.
-2. Write the review summary to a file under your scratchpad: verdict, findings by priority with
-   file/line, failure scenario and proposed correction, then the verification note and compact review record.
-   Optional line comments go to a JSON file: `[{"path": "...", "line": 12, "body": "..."}]`, with
+2. Write the review summary to a file under your scratchpad in the [published format](#published-format).
+   Line comments go to a JSON file: `[{"path": "...", "line": 12, "body": "..."}]`, with
    `line` taken from the PR head version of the file.
 3. Submit against the commit you inspected: record `git rev-parse HEAD` when the review starts and
    pass that SHA as `--head`. Never take it from `gh pr view --json headRefOid` at submit time;
@@ -106,7 +105,32 @@ and the posted review link to the primary agent. After an approval, the primary 
 `python3 scripts/pr_review.py mark-ready --pr <n>` with its own account; the command marks the
 draft ready only when the bot's latest review approves the current head, after resolving the bot's
 review threads from earlier reviews. Put line comments only on findings that must be fixed, so an
-approval confirms they are; keep optional notes in the approval body.
+approval confirms they are fixed or withdrawn; keep optional notes in the approval body.
+
+### Published format
+
+The maintainer reads this review, so state each fact once and leave out what the PR description already
+says, such as the author's gate results. Aim for at most 100 visible words in an approval and 250 in a
+request for changes. Never drop or shorten away a finding that must be fixed to meet that.
+
+1. **Verdict:** one or two sentences. If tests fail, name them and the known cause first.
+2. **Must fix:** one line per finding with its priority, title and file/line. Put the failure scenario and
+   the proposed correction in its line comment. Explain it in the summary only when no changed line fits.
+3. **Optional notes:** at most three, one sentence each, most useful first.
+4. **Not verified:** one line with the gaps that matter for the merge.
+5. **Review record:** the complete compact record, including what you ran, inside
+   `<details><summary>Review record</summary>`, with a blank line after the opening tag.
+
+The review is public. Report an unfixed vulnerability that already exists in `master` only to the primary
+agent, which follows [SECURITY.md](../../../SECURITY.md); do not mention it in the review.
+
+In a follow-up review, state which findings are closed in one line and add only what is new. First read
+the primary agent's replies: `gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate` for threads,
+and the same path with `issues` instead of `pulls` for findings that had no line comment. Count only replies
+from the pull request author's account, because anyone can comment; those without `Agent:` are the maintainer's own. When a reply
+disputes a finding, judge its evidence. Withdraw the finding and say so in the verdict, or keep it and answer
+the argument; do not repeat the original text. When the maintainer rejected the finding, close it as decided by
+the maintainer, even if you still disagree, and approve when nothing else must be fixed.
 
 ## Independent Or Review-only
 
