@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchAvailableComputeProfiles, fetchAvailableDeploymentTargets } from '../../api'
 import { fetchScopedQuery } from '../../data/fetchScopedQuery'
 import { eligibilityKeys } from '../../data/queryKeys'
@@ -162,7 +163,7 @@ export function useWebServiceEligibility(
   )
   return {
     availableTargets: targets.resource ?? [],
-    targetsStatus: targets.status,
+    targetsStatus: usableStatus(targets),
     targetsError: targets.error,
     loadAvailableTargets,
     loadComputeProfiles,
@@ -174,11 +175,12 @@ export function useWebServiceEligibility(
         id,
         !isCurrent()
           ? 'idle'
-          : profiles[index].isFetching || profiles[index].isPending
-            ? 'loading'
-            : profiles[index].isError
-              ? 'error'
-              : 'success',
+          : // As in `usableStatus`, a refresh of loaded profiles does not make them unavailable.
+            profiles[index].isSuccess
+            ? 'success'
+            : profiles[index].isFetching || profiles[index].isPending
+              ? 'loading'
+              : 'error',
       ]),
     ) as Record<string, LoadStatus>,
   }

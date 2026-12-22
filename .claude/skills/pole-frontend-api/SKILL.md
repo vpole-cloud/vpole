@@ -29,6 +29,8 @@ Preserve backend contracts, tenant isolation and the verified query/draft/worksp
 
 Use data presence to keep loaded content mounted during background loading/errors. Expose initial loading and background refresh separately. Retries are false; staleTime, gcTime, mount/reconnect/focus behavior and intervals are explicit. Poll only active visible screens and coalesce slow reads with `refresh()`; do not cancel them on each timer tick. `refresh()` returns null on failed current reads while retaining display data. `refreshAfterWrite()` cancels pre-write reads before fetching fresh state.
 
+`useScopedQuery` reports `loading` during every background read. Never disable a write control or show a loading line because of `status` alone: a control disabled, or moved by the changed layout, between mouse down and mouse up loses the click. Pass `usableStatus(query)` to components that take a status, and add the action to `ui-tests/background-refresh.spec.ts`.
+
 Metadata commands use `hasHealthyCurrentQueryData` to keep healthy current cached values actionable during background reads. Keep permission, scope, revision, phase and eligibility checks in the feature. Capture the selected command tuple for confirmations and recheck it before submitting; changed metadata or failed refresh requires review. This predicate does not prove native observation freshness.
 
 Imperative metadata reads use `fetchScopedQuery`; never store a different data envelope under a shared query key. Its temporary active observer preserves coalesced reads when rendered consumers disable. Bind ownership to `useApiScope.onExit`; cancel only after the last active owner leaves.

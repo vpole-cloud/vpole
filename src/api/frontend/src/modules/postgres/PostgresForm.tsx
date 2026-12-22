@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } from '../../api'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
@@ -105,7 +106,7 @@ export function NewPostgresView({
       })
   }, [active])
   const fieldError = (field: string) => validationMessage(mutation.error, field)
-  const allowed = capabilities.status === 'success' && capabilities.isCurrent && choicesReady
+  const allowed = hasHealthyCurrentQueryData(capabilities) && choicesReady
   const versions = capabilities.resource
     ? Array.from(
         { length: Math.max(0, capabilities.resource.to - capabilities.resource.from + 1) },

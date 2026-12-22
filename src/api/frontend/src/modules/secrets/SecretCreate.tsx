@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { useEffect, useState } from 'react'
 import { createSecret, fetchIsolationScopes } from '../../api'
@@ -62,8 +63,8 @@ function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection
     return () => onDirty('create', false)
   }, [onDirty, dirty])
   const allowed =
-    groups.status === 'success' &&
-    scopes.status === 'success' &&
+    hasHealthyCurrentQueryData(groups) &&
+    hasHealthyCurrentQueryData(scopes) &&
     groups.items.some((item) => item.id === group) &&
     scopes.items.some((item) => item.id === isolation && item.lifecycle === 'active')
   return (

@@ -403,6 +403,61 @@ export const hostnameBinding = (
   technicalName: null,
 })
 
+const targetCapabilities = {
+  canGet: true,
+  canCreate: true,
+  canUpdate: true,
+  canPatch: true,
+  canDelete: true,
+}
+
+/** A healthy target as the platform administration API returns it. */
+export const deploymentTarget = {
+  id: 'target-1',
+  displayName: 'Primary cluster in europe-west with a long display name',
+  clusterIdentity: 'cluster-' + 'f'.repeat(32),
+  connection: { kind: 'InCluster', version: 1 },
+  health: {
+    status: 'Healthy',
+    lastCheckedAtUtc: '2026-11-01T09:00:00Z',
+    lastHealthyAtUtc: '2026-11-01T09:00:00Z',
+    failureCode: null,
+    failureMessage: null,
+  },
+  capabilities: {
+    isKnown: true,
+    observedAtUtc: '2026-11-01T09:00:00Z',
+    kubernetesVersion: 'v1.34.1',
+    namespace: targetCapabilities,
+    networkPolicy: targetCapabilities,
+  },
+  workloadConfiguration: {
+    revision: 1,
+    ingress: {
+      ingressClassName: 'traefik',
+      clusterIssuerName: 'letsencrypt',
+      publicBaseDomain: null,
+    },
+    networkSources: { entries: {} },
+  },
+  revision: 1,
+  enabled: true,
+  acceptsWorkloads: true,
+  deletionRequestedAtUtc: null,
+  isDefault: true,
+  createdAtUtc: '2026-11-01T09:00:00Z',
+  updatedAtUtc: '2026-11-01T09:00:00Z',
+  technicalName: 'primary',
+  networkPolicy: {
+    enforcement: 'Supported',
+    readiness: 'EnforcementAttested',
+    reason: 'OperatorAttestedSupported',
+    lastCheckedAtUtc: null,
+    evidenceSource: 'OperatorAttestation',
+    overrideEnabled: false,
+  },
+}
+
 export const storageProfile = {
   id: 'standard',
   technicalName: 'standard',
@@ -416,6 +471,22 @@ export const storageProfile = {
   allowedResourceTypes: ['pole/postgresql', 'pole/redis'],
   tenantAccess: { mode: 'AllTenants', tenantIds: [] as string[] },
   sizeLimits: { minSizeGb: 1, maxSizeGb: 500 },
+  revision: 1,
+}
+
+/** A compute profile as it is offered to a tenant. */
+export const availableComputeProfile = {
+  id: 'small',
+  technicalName: 'small',
+  displayName: 'Small',
+  description: '',
+  resources: {
+    requests: { cpuMillis: 100, memoryMi: 128 },
+    limits: { cpuMillis: 200, memoryMi: 256 },
+  },
+  architecture: 'amd64',
+  extendedResources: [],
+  isDefault: true,
   revision: 1,
 }
 

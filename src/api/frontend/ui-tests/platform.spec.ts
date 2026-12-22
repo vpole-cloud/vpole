@@ -3,62 +3,8 @@
 
 import { expect, test } from './support/fixtures'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { storageProfile } from './support/resources'
+import { deploymentTarget, storageProfile } from './support/resources'
 import { ada, alpha, memberOf, noResourceGroups } from './support/world'
-
-const capabilities = {
-  canGet: true,
-  canCreate: true,
-  canUpdate: true,
-  canPatch: true,
-  canDelete: true,
-}
-
-const deploymentTarget = {
-  id: 'target-1',
-  displayName: 'Primary cluster in europe-west with a long display name',
-  clusterIdentity: 'cluster-' + 'f'.repeat(32),
-  connection: { kind: 'InCluster', version: 1 },
-  health: {
-    status: 'Healthy',
-    lastCheckedAtUtc: '2026-11-01T09:00:00Z',
-    lastHealthyAtUtc: '2026-11-01T09:00:00Z',
-    failureCode: null,
-    failureMessage: null,
-  },
-  capabilities: {
-    isKnown: true,
-    observedAtUtc: '2026-11-01T09:00:00Z',
-    kubernetesVersion: 'v1.34.1',
-    namespace: capabilities,
-    networkPolicy: capabilities,
-  },
-  workloadConfiguration: {
-    revision: 1,
-    ingress: {
-      ingressClassName: 'traefik',
-      clusterIssuerName: 'letsencrypt',
-      publicBaseDomain: null,
-    },
-    networkSources: { entries: {} },
-  },
-  revision: 1,
-  enabled: true,
-  acceptsWorkloads: true,
-  deletionRequestedAtUtc: null,
-  isDefault: true,
-  createdAtUtc: '2026-11-01T09:00:00Z',
-  updatedAtUtc: '2026-11-01T09:00:00Z',
-  technicalName: 'primary',
-  networkPolicy: {
-    enforcement: 'Supported',
-    readiness: 'EnforcementAttested',
-    reason: 'OperatorAttestedSupported',
-    lastCheckedAtUtc: null,
-    evidenceSource: 'OperatorAttestation',
-    overrideEnabled: false,
-  },
-}
 
 test.describe('storage settings fit desktop and phone', () => {
   const profiles = [

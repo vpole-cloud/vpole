@@ -321,3 +321,22 @@ it('links a named repository without build analysis and clears its name on selec
   await act(async () => state.link())
   expect(api.linkProviderRepository).toHaveBeenCalledTimes(1)
 })
+
+it('keeps loaded Git choices usable while they are read again', async () => {
+  await select()
+  const statuses = () => [state.status, state.repositoryStatus, state.branchStatus]
+  expect(statuses()).toEqual(Array(3).fill('success'))
+  const reads = [
+    api.fetchGitProviderConnections,
+    api.fetchSourceRepositories,
+    api.fetchProviderRepositories,
+    api.fetchProviderBranches,
+  ]
+  for (const read of reads) {
+    vi.mocked(read).mockClear()
+    vi.mocked(read).mockReturnValue(new Promise<never>(() => {}))
+  }
+  await act(async () => void state.refresh())
+  for (const read of reads) expect(read).toHaveBeenCalled()
+  expect(statuses()).toEqual(Array(3).fill('success'))
+})

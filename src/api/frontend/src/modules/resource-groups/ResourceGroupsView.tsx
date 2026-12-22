@@ -3,6 +3,7 @@
 
 import { useWorkspaceController } from '../../shell/useWorkspaceController'
 import { useCallback, useEffect } from 'react'
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { ResourceGroupsPage } from '../../components/ResourceGroupsPage'
 import { useResourceGroupInventory } from './useResourceGroups'
@@ -153,7 +154,7 @@ export function ResourceGroupsView() {
         <ResourceGroupsPage
           items={inventory.items}
           page={inventory.page}
-          status={inventory.status}
+          status={usableStatus(inventory)}
           error={inventory.error}
           pageNumber={route.pageNumber}
           pageSize={route.pageSize}

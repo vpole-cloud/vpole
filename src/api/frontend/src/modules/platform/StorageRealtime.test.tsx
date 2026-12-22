@@ -514,7 +514,7 @@ it('clears private caches and late work on credential claim loss without a serve
   expect(session).toBe(originalSession)
 })
 
-it('preserves the dirty form and disables saving while a native hint and connection rotation resync storage', async () => {
+it('preserves the dirty form and keeps saving available while a native hint and connection rotation resync storage', async () => {
   await act(async () => render())
   await act(async () => vi.advanceTimersByTimeAsync(1000))
   await act(async () => button('Edit').click())
@@ -535,7 +535,7 @@ it('preserves the dirty form and disables saving while a native hint and connect
   await act(async () => vi.advanceTimersByTimeAsync(250))
   expect(field()).toBe(original)
   expect(field()?.value).toBe('Dirty retained profile')
-  expect(button('Save changes').disabled).toBe(true)
+  expect(button('Save changes').disabled).toBe(false)
   storageConnectionVersion = 2
   storageObservationVersion = 3
   await act(async () =>
@@ -549,7 +549,7 @@ it('preserves the dirty form and disables saving while a native hint and connect
   await act(async () => vi.advanceTimersByTimeAsync(250))
   expect(field()).toBe(original)
   expect(field()?.value).toBe('Dirty retained profile')
-  expect(button('Save changes').disabled).toBe(true)
+  expect(button('Save changes').disabled).toBe(false)
   pendingDiscovery = undefined
   await act(async () =>
     held.resolve(
@@ -582,4 +582,102 @@ it('preserves the dirty form and disables saving while a native hint and connect
   await act(async () => vi.advanceTimersByTimeAsync(1000))
   expect(field()).toBe(original)
   expect(field()?.value).toBe('Dirty retained profile')
+})
+
+const observation = (changes: Record<string, unknown> = {}) =>
+  new Response(
+    JSON.stringify({
+      deploymentTargetId: 'target',
+      connectionVersion: storageConnectionVersion,
+      observationVersion: storageObservationVersion,
+      checkedAtUtc: new Date().toISOString(),
+      complete: true,
+      storageClasses: [{ name: 'fast', provisioner: 'test', isDefault: true }],
+      persistentVolumes: [],
+      persistentVolumeClaims: [],
+      ...changes,
+    }),
+  )
+const writes = () => http.fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').length
+/** Edits the profile, then starts an inventory re-read that stays pending. */
+async function editDuringInventoryRead() {
+  await act(async () => render())
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  await act(async () => button('Edit').click())
+  await fill('Changed during a refresh')
+  const held = deferred<Response>()
+  pendingDiscovery = held.promise
+  storageObservationVersion = 2
+  await act(async () =>
+    connections[0].changed({
+      version: 1,
+      topic: 'storage-observations',
+      resourceId: 'target',
+      revision: 1,
+      observationVersion: 2,
+    }),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  return held
+}
+
+it('sends a profile saved during an inventory read once that read confirms the inventory', async () => {
+  const held = await editDuringInventoryRead()
+  await act(async () => button('Save changes').click())
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(writes()).toBe(0)
+  pendingDiscovery = undefined
+  await act(async () => held.resolve(observation()))
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(writes()).toBe(1)
+})
+
+it.each([
+  ['the read fails', () => new Response('Unavailable', { status: 503 })],
+  ['the read is older than the announced change', () => observation({ observationVersion: 1 })],
+  [
+    'the read has expired',
+    () => observation({ checkedAtUtc: new Date(Date.now() - 60000).toISOString() }),
+  ],
+])('keeps the draft and sends nothing when %s', async (_reason, response) => {
+  const held = await editDuringInventoryRead()
+  await act(async () => button('Save changes').click())
+  // Every further read answers the same, so confirmation cannot succeed.
+  pendingDiscovery = undefined
+  const baseline = http.fetch.getMockImplementation()!
+  http.fetch.mockImplementation((input, init) =>
+    String(input).includes('/platform/storage/observation')
+      ? Promise.resolve(response())
+      : baseline(input, init),
+  )
+  await act(async () => held.resolve(response()))
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(writes()).toBe(0)
+  expect(field()?.value).toBe('Changed during a refresh')
+  expect(container.textContent).toContain('Refresh it and save again.')
+  expect(button('Save changes').disabled).toBe(false)
+})
+
+it('sends nothing when the target connection changes while a save waits, then saves again', async () => {
+  const held = await editDuringInventoryRead()
+  await act(async () => button('Save changes').click())
+  storageConnectionVersion = 2
+  storageObservationVersion = 3
+  pendingDiscovery = undefined
+  await act(async () =>
+    connections[0].changed({
+      version: 1,
+      topic: 'deployment-targets',
+      resourceId: 'target',
+      revision: 100,
+    }),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  await act(async () => held.resolve(observation({ connectionVersion: 1, observationVersion: 2 })))
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(writes()).toBe(0)
+  expect(field()?.value).toBe('Changed during a refresh')
+  await act(async () => button('Save changes').click())
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(writes()).toBe(1)
 })

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
-import { hasHealthyCurrentQueryData } from './hasHealthyCurrentQueryData'
+import { hasHealthyCurrentQueryData, usableStatus } from './hasHealthyCurrentQueryData'
 
 const loaded = { resource: [], isCurrent: true, status: 'success' as const, error: '' }
 
@@ -28,4 +28,11 @@ it.each([
   },
 ])('rejects $label without treating retained data as healthy evidence', ({ query }) => {
   expect(hasHealthyCurrentQueryData(query)).toBe(false)
+})
+
+it('reports loaded data as usable during its refresh and keeps every other status', () => {
+  expect(usableStatus({ ...loaded, status: 'loading' })).toBe('success')
+  expect(usableStatus({ ...loaded, resource: null, status: 'loading' })).toBe('loading')
+  expect(usableStatus({ ...loaded, isCurrent: false, status: 'loading' })).toBe('loading')
+  expect(usableStatus({ ...loaded, status: 'error', error: 'Read failed.' })).toBe('error')
 })

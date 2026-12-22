@@ -506,7 +506,7 @@ it('creates network access only with the write permission in the source and dest
   await input(controls('Connection endpoint')[0], 'orders')
   expect(button('Create network access').disabled).toBe(true)
 })
-it('retains endpoint choices but blocks network writes while discovery refresh is pending or failed', async () => {
+it('keeps network writes available during a discovery refresh and blocks them after it fails', async () => {
   connectionItems = []
   await render()
   await input(controls('Destination resource')[0], 'registration')
@@ -527,7 +527,7 @@ it('retains endpoint choices but blocks network writes while discovery refresh i
     })
   })
   expect(controls('Connection endpoint')[0].value).toBe('orders')
-  expect(button('Create network access').disabled).toBe(true)
+  expect(button('Create network access').disabled).toBe(false)
   await act(async () => {
     read.resolve(new Response('Discovery unavailable', { status: 503 }))
     await refresh

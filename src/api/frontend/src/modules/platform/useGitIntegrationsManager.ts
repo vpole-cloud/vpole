@@ -20,6 +20,7 @@ import {
   type IntegrationSelectionAction,
 } from './integrationsState'
 import { useApiScope } from '../../data/useApiScope'
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import type { LoadStatus } from '../../types'
@@ -314,9 +315,11 @@ export function useGitIntegrationsManager({
     repositories: repositoryQuery.resource?.items ?? [],
     branches: branchQuery.resource?.items ?? [],
     selection,
-    status: (connections.status !== 'success' ? connections.status : sources.status) as LoadStatus,
-    repositoryStatus: repositoryQuery.status,
-    branchStatus: branchQuery.status,
+    status: (usableStatus(connections) !== 'success'
+      ? connections.status
+      : usableStatus(sources)) as LoadStatus,
+    repositoryStatus: usableStatus(repositoryQuery),
+    branchStatus: usableStatus(branchQuery),
     actionStatus: (mutation.busy || analysisMutation.busy
       ? 'loading'
       : actionError

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { useState } from 'react'
 import {
@@ -203,7 +204,7 @@ export function SecretBindings({
         <BindingForm
           secret={secret}
           resources={inventory.resource ?? []}
-          resourcesCurrent={inventory.status === 'success'}
+          resourcesCurrent={hasHealthyCurrentQueryData(inventory)}
           existing={
             usage.resource?.map(
               (item) => `${item.binding.consumerType}:${item.binding.consumerId}`,
@@ -317,7 +318,7 @@ function BindingForm({
     placements.resource ?? [],
     secret.isolationScopeId,
   )
-  const eligible = resourcesCurrent && placements.status === 'success' && matchesScope
+  const eligible = resourcesCurrent && hasHealthyCurrentQueryData(placements) && matchesScope
   const mutation = useScopedMutation(scope)
   return (
     <form
