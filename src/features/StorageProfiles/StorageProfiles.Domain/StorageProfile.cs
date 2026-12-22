@@ -367,12 +367,13 @@ internal static class StorageProfileValueGuard
         return normalized;
     }
 
+    // Mongo returns IDs in lower case, so the same ID in upper case must not count as another one.
     public static string ObjectId(string? value, string parameterName)
     {
         var normalized = Required(value, parameterName, maximumLength: 24);
-        if (!MongoDB.Bson.ObjectId.TryParse(normalized, out _))
-            throw new ArgumentException("The value must be a MongoDB ObjectId.", parameterName);
-        return normalized;
+        return MongoDB.Bson.ObjectId.TryParse(normalized, out var id)
+            ? id.ToString()
+            : throw new ArgumentException("The value must be a MongoDB ObjectId.", parameterName);
     }
 
     public static string StorageClassName(string? value, string parameterName)

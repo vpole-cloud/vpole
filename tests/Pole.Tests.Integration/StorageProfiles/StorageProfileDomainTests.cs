@@ -109,6 +109,20 @@ public sealed class StorageProfileDomainTests
     }
 
     [Fact]
+    public void TargetMappings_TreatTheSameIdInUpperCaseAsTheSameTarget()
+    {
+        const string target = "507f1f77bcf86cd7994390ab";
+        var mapping = StorageProfileTargetMapping.Create(target, "standard");
+        var profile = CreateProfile([mapping]);
+        var upper = target.ToUpperInvariant();
+
+        Assert.Equal([mapping], Remap(profile, StorageProfileTargetMapping.Create(upper, "standard")));
+        Assert.Equal([target], profile.ChangedTargetMappings([StorageProfileTargetMapping.Create(upper, "fast")]));
+        Assert.Throws<ArgumentException>(() =>
+            Remap(profile, mapping, StorageProfileTargetMapping.Create(upper, "standard")));
+    }
+
+    [Fact]
     public void HasSameFixedValues_DetectsEveryChangedFixedValue()
     {
         var profile = CreateProfile([StorageProfileTargetMapping.Create(FirstTargetId, "first-standard")]);

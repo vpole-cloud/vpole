@@ -81,6 +81,22 @@ public sealed class StorageProfileUpdateApiTests(
             Assert.Single(problem.GetProperty("deploymentTargetIds").EnumerateArray()).GetString());
     }
 
+    [Fact]
+    public async Task One_target_listed_in_two_letter_cases_is_a_duplicate()
+    {
+        var body = UpdateBody("Standard");
+        body["targetMappings"]!.AsArray().Add(
+            new JsonObject
+            {
+                ["deploymentTargetId"] = TestData.DefaultDeploymentTargetId.ToUpperInvariant(),
+                ["storageClassName"] = "fast",
+            });
+
+        using var response = await Client.PutAsJsonAsync(Profile, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private static JsonObject UpdateBody(string displayName) => new()
     {
         ["displayName"] = displayName,

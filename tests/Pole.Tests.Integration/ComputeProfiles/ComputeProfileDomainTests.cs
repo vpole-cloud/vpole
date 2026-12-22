@@ -222,6 +222,48 @@ public sealed class ComputeProfileDomainTests
     }
 
     [Fact]
+    public void ChangedTargetMappings_TellsOneAffinityTermFromTwo()
+    {
+        var zone = ComputeProfileNodeAffinityExpression.Create("zone", ComputeNodeAffinityOperator.In, ["a"]);
+        var disk = ComputeProfileNodeAffinityExpression.Create("disk", ComputeNodeAffinityOperator.In, ["ssd"]);
+        var both = ComputeProfileNodeAffinityTerm.Create([zone, disk]);
+        ComputeProfileNodeAffinityTerm[] either =
+            [ComputeProfileNodeAffinityTerm.Create([zone]), ComputeProfileNodeAffinityTerm.Create([disk])];
+
+        AssertChanged(
+            ComputeProfileTargetMapping.Create(FirstTargetId, requiredNodeAffinity: [both]),
+            ComputeProfileTargetMapping.Create(FirstTargetId, requiredNodeAffinity: either));
+        AssertChanged(
+            ComputeProfileTargetMapping.Create(
+                FirstTargetId,
+                preferredNodeAffinity: [ComputeProfilePreferredNodeAffinityTerm.Create(10, both)]),
+            ComputeProfileTargetMapping.Create(
+                FirstTargetId,
+                preferredNodeAffinity: either.Select(term => ComputeProfilePreferredNodeAffinityTerm.Create(10, term))));
+
+        static void AssertChanged(ComputeProfileTargetMapping current, ComputeProfileTargetMapping replacement)
+        {
+            var profile = CreateProfile([current], AllTenantsComputeProfileAccess.Create());
+            Assert.Equal([FirstTargetId], profile.ChangedTargetMappings([replacement]));
+            Assert.Throws<ArgumentException>(() => Remap(profile, replacement));
+        }
+    }
+
+    [Fact]
+    public void TargetMappings_TreatTheSameIdInUpperCaseAsTheSameTarget()
+    {
+        const string target = "507f1f77bcf86cd7994390ab";
+        var profile = CreateProfile([Mapping(target)], AllTenantsComputeProfileAccess.Create());
+        var upper = target.ToUpperInvariant();
+
+        Assert.Equal([target], Remap(profile, Mapping(upper)));
+        Assert.Equal(
+            [target],
+            profile.ChangedTargetMappings([ComputeProfileTargetMapping.Create(upper, runtimeClassName: "runc")]));
+        Assert.Throws<ArgumentException>(() => Remap(profile, Mapping(target), Mapping(upper)));
+    }
+
+    [Fact]
     public void HasSameFixedValues_DetectsEveryChangedFixedValue()
     {
         var profile = CreateProfile([Mapping(FirstTargetId)], AllTenantsComputeProfileAccess.Create());

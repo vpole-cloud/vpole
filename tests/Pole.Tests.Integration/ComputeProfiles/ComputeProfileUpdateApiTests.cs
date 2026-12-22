@@ -122,6 +122,21 @@ public sealed class ComputeProfileUpdateApiTests(
             Assert.Single((await LoadAsync(created)).TargetMappings).DeploymentTargetId);
     }
 
+    [Fact]
+    public async Task One_target_listed_in_two_letter_cases_is_a_duplicate()
+    {
+        var created = await CreateAsync();
+        var body = UpdateBody(created);
+        body["targetMappings"] = new JsonArray(
+            Mapping(TestData.DefaultDeploymentTargetId),
+            Mapping(TestData.DefaultDeploymentTargetId.ToUpperInvariant()));
+
+        using var response = await Client.PutAsJsonAsync($"{Profiles}/{created["id"]}", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Single((await LoadAsync(created)).TargetMappings);
+    }
+
     private async Task<JsonObject> CreateAsync()
     {
         using var response = await Client.PostAsJsonAsync(

@@ -44,8 +44,8 @@ DELETE /api/v1/platform/compute-profiles/{id}
 
 `PUT` replaces the editable values and takes the complete list of target mappings:
 
-- a body that names a fixed value, or any unknown field, is rejected with `400`, even when the value
-  is unchanged;
+- a body that names a fixed value, or any other unknown top-level field, is rejected with `400`,
+  even when the value is unchanged;
 - a changed existing mapping is rejected with `422` (`compute-profiles.target-mappings.invalid`);
 - removing a mapping that a placement uses is rejected with `409`
   (`resource-deployments.compute-profile-targets-referenced`), which lists the targets;

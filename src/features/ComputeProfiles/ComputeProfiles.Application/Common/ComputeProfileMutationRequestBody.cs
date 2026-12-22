@@ -289,7 +289,7 @@ internal static class ComputeProfileRequestValidation
     public static bool HaveUniqueDeploymentTargets(
         IReadOnlyCollection<ComputeProfileTargetMappingRequestBody>? mappings) => mappings is null ||
         (mappings.All(mapping => mapping is not null) && mappings.Select(mapping => mapping.DeploymentTargetId?.Trim())
-            .Distinct(StringComparer.Ordinal)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count() == mappings.Count);
 
     public static bool HaveUniqueSelectorKeys(IReadOnlyCollection<ComputeNodeSelectorRequestBody>? selectors) =>

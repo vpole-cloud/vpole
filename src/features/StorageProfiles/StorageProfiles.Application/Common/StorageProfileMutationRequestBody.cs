@@ -60,7 +60,7 @@ public abstract class StorageProfileMutationRequestBodyValidator<TBody> : Abstra
     private static bool HaveUniqueDeploymentTargets(
         IReadOnlyCollection<StorageProfileTargetMappingRequestBody>? mappings) => mappings is null ||
         (mappings.All(mapping => mapping is not null) && mappings.Select(mapping => mapping!.DeploymentTargetId?.Trim())
-            .Distinct(StringComparer.Ordinal)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count() == mappings.Count);
 }
 

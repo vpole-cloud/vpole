@@ -332,12 +332,13 @@ public sealed record ComputeProfileNodeAffinityTerm(
     ImmutableList<ComputeProfileNodeAffinityExpression> Expressions
 )
 {
+    // The brackets keep one term with two expressions (both must match) apart from two terms (either may match).
     [BsonIgnore]
     internal string SortKey =>
-        string.Join(
+        $"[{string.Join(
             '|',
             Expressions.Select(expression =>
-                $"{expression.Key}:{expression.Operator}:{string.Join(',', expression.Values)}"));
+                $"{expression.Key}:{expression.Operator}:{string.Join(',', expression.Values)}"))}]";
 
     public static ComputeProfileNodeAffinityTerm Create(IEnumerable<ComputeProfileNodeAffinityExpression> expressions)
     {
@@ -573,9 +574,10 @@ internal static class ComputeProfileValueGuard
         ? value
         : throw new ArgumentOutOfRangeException(parameterName, "The value must be positive.");
 
+    // Mongo returns IDs in lower case, so the same ID in upper case must not count as another one.
     public static string ObjectId(string? value, string parameterName) =>
-        !string.IsNullOrWhiteSpace(value) && MongoDB.Bson.ObjectId.TryParse(value.Trim(), out _)
-            ? value.Trim()
+        !string.IsNullOrWhiteSpace(value) && MongoDB.Bson.ObjectId.TryParse(value.Trim(), out var id)
+            ? id.ToString()
             : throw new ArgumentException("The value must be a MongoDB ObjectId.", parameterName);
 
     public static DateTime Utc(DateTime value, string parameterName) => value.Kind == DateTimeKind.Utc
