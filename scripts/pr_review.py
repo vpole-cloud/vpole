@@ -97,10 +97,11 @@ def submit(number, verdict, head, body, comments, token_file=None):
     endpoint = f"repos/{repository}/pulls/{number}/reviews"
     try:
         posted = gh(token, "api", endpoint, "--method", "POST", "--input", "-", payload={**review, "comments": comments})
-    except ReviewError:
-        if not comments:
+    except ReviewError as error:
+        # GitHub rejects a line outside the diff with 422 and creates nothing; keep those findings in the
+        # body. Any other failure may have created the review already, so it is never retried.
+        if not comments or "HTTP 422" not in str(error):
             raise
-        # GitHub rejects a line outside the diff; keep the findings in the review body instead.
         posted = gh(token, "api", endpoint, "--method", "POST", "--input", "-", payload={**review, "body": fold(body, comments)})
     print(f"Posted {VERDICTS[verdict]} review as {BOT}: {json.loads(posted).get('html_url', '')}")
     if verdict != "approve":

@@ -22,9 +22,11 @@ HEAD = "a" * 40
 class FakeGitHub:
     """Answers gh calls like GitHub and records every argv, environment token and payload."""
 
-    def __init__(self, login="vpole-bot", heads=(HEAD,), draft=True, reject_comments=False, fail_user=False):
+    def __init__(self, login="vpole-bot", heads=(HEAD,), draft=True, reject_comments=False, fail_user=False,
+                 review_error=None, fail_ready=False):
         self.login, self.heads, self.draft = login, list(heads), draft
         self.reject_comments, self.fail_user = reject_comments, fail_user
+        self.review_error, self.fail_ready = review_error, fail_ready
         self.calls = []
 
     def __call__(self, argv, cwd=None, env=None, capture_output=None, text=None, input=None):
@@ -42,6 +44,8 @@ class FakeGitHub:
         if args[0] == "api" and args[1].endswith("/reviews"):
             if self.reject_comments and payload.get("comments"):
                 return answer(stderr="HTTP 422 Line could not be resolved", code=1)
+            if self.review_error:
+                return answer(stderr=self.review_error, code=1)
             return answer(json.dumps({"html_url": "https://example.test/review"}))
         if args[0] == "api" and "/pulls/" in args[1]:
             head = self.heads.pop(0) if len(self.heads) > 1 else self.heads[0]
@@ -111,6 +115,14 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertEqual(1, len(rejected["comments"]))
         self.assertNotIn("comments", accepted)
         self.assertIn("`docs/testing.md:900`: Outside the diff.", accepted["body"])
+
+    def test_other_review_failures_are_not_retried(self):
+        github = FakeGitHub(review_error="HTTP 502 Bad Gateway")
+        comment = {"path": "docs/testing.md", "line": 3, "body": "Note."}
+        result, errors = self.submit(github, "comment", body="Summary.", comments=[comment])
+        self.assertEqual(1, result)
+        self.assertIn("HTTP 502", errors)
+        self.assertEqual(1, len(github.posted()))
 
     def test_missing_token_fails_closed_without_calling_github(self):
         self.token_file.unlink()
