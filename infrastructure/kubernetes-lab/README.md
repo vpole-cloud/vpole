@@ -64,7 +64,7 @@ Names also begin with `pole-<worktree-id>-`. Ordinary teardown deletes only the 
 created, after verifying its UID and ownership labels. Linked worktrees resolve the same state and
 lifecycle lock beneath the primary worktree, while deriving their own IDs from their own Git
 metadata. This lets independent worktrees share one lab safely. Lab lifecycle commands (`up`,
-`reset`, and `down`) are serialized by that shared lock.
+`stop`, `reset`, and `down`) are serialized by that shared lock.
 
 Use the recovery command only after stopping tests in the current worktree:
 
@@ -129,9 +129,16 @@ with a smaller profile.
 ```bash
 ./infrastructure/kubernetes-lab/lab.sh status
 ./infrastructure/kubernetes-lab/lab.sh verify
+./infrastructure/kubernetes-lab/lab.sh stop
 ./infrastructure/kubernetes-lab/lab.sh reset
 ./infrastructure/kubernetes-lab/lab.sh down
 ```
+
+The full lab holds several gigabytes of memory even when idle, and only the `full` gate profile and
+Kubernetes-backed tests need it. `stop` frees that memory and keeps the clusters, the registry and their
+data; `up` starts them again. All worktrees share the lab, so `stop` refuses while any worktree has a
+test namespace. Tests that have not created a namespace yet are invisible to it: ask the other active
+sessions first. `stop --force` skips the check, for leftovers of a crashed run.
 
 Generated state, standalone kubeconfigs, local credentials, and downloaded tools stay beneath
 `.tmp/kubernetes-lab/`. The lab never updates the default kubeconfig or switches its current
@@ -176,6 +183,7 @@ Infrastructure-free recovery regression tests:
 ```bash
 bash infrastructure/kubernetes-lab/tests/recovery.sh
 bash infrastructure/kubernetes-lab/tests/harbor-dns.sh
+bash infrastructure/kubernetes-lab/tests/stop.sh
 bash infrastructure/kubernetes-lab/tests/verification-port-forward.sh
 ```
 

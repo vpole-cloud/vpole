@@ -63,7 +63,11 @@ Usage:
   ./infrastructure/kubernetes-lab/lab.sh audit-tests
   ./infrastructure/kubernetes-lab/lab.sh clean-tests
   ./infrastructure/kubernetes-lab/lab.sh reset [full|minimal|multi|topology] [--overlay NAME]...
+  ./infrastructure/kubernetes-lab/lab.sh stop [--force]
   ./infrastructure/kubernetes-lab/lab.sh down
+
+'stop' frees the lab's memory and keeps its data; 'up' starts it again. It refuses while test
+namespaces from any worktree exist, unless --force is given. 'down' deletes the lab.
 
 The lab writes only beneath .tmp/kubernetes-lab, never updates the default
 kubeconfig, and never switches the user's current context.
@@ -1707,6 +1711,57 @@ verify_lab() {
     info "Profile '${PROFILE}' passed lab verification."
 }
 
+# Tests of every worktree share the lab, so unlike audit-tests this checks all of them.
+require_no_test_namespaces() {
+    local cluster_name="$1"
+    local namespaces
+    namespaces="$("${KUBECTL_BIN}" --kubeconfig "$(kubeconfig_path_for "${cluster_name}")" \
+        --context "$(expected_context_for "${cluster_name}")" --request-timeout=15s \
+        get namespaces --selector pole.dev/owned-by=pole-tests --output name)" \
+        || die "Cannot check cluster '${cluster_name}' for running tests. Use 'lab.sh stop --force' only when no session uses the lab."
+    [[ -z "${namespaces}" ]] \
+        || die "Cluster '${cluster_name}' has test namespaces: ${namespaces//$'\n'/, }. Wait for those tests; for leftovers, run 'lab.sh clean-tests' in their worktree or use 'lab.sh stop --force'."
+}
+
+stop_lab() {
+    local force=false
+    if [[ "$#" -eq 1 && "$1" == --force ]]; then
+        force=true
+    elif [[ "$#" -ne 0 ]]; then
+        die "The stop command accepts only --force."
+    fi
+    prepare_runtime
+    if [[ ! -f "${LAB_STATE_FILE}" ]]; then
+        info "No Pole Kubernetes lab state exists; nothing to stop."
+        return
+    fi
+    validate_state_contract teardown
+
+    # Check everything before stopping anything, so a refusal leaves the lab as it was.
+    local -a active_clusters=()
+    local cluster_name status
+    for cluster_name in "${PROFILE_CLUSTER_NAMES[@]}"; do
+        status="$(cluster_runtime_status "${cluster_name}")"
+        [[ "${status}" == running || "${status}" == partial ]] || continue
+        validate_cluster_container_ownership "${cluster_name}"
+        [[ "${force}" == true ]] || require_no_test_namespaces "${cluster_name}"
+        active_clusters+=("${cluster_name}")
+    done
+    local registry_status
+    registry_status="$(registry_runtime_status)"
+    [[ "${registry_status}" != running ]] || validate_registry_container_ownership
+
+    for cluster_name in "${active_clusters[@]}"; do
+        info "Stopping owned cluster '${cluster_name}'"
+        run_k3d cluster stop "${cluster_name}"
+    done
+    if [[ "${registry_status}" == running ]]; then
+        info "Stopping owned registry '${LAB_REGISTRY_NAME}'"
+        run_container stop "${LAB_REGISTRY_CONTAINER_ID}" >/dev/null
+    fi
+    info "Pole Kubernetes lab '${PROFILE}' is stopped. Run 'lab.sh up' with the same profile and overlays to start it again."
+}
+
 delete_cluster_if_present() {
     local cluster_name="$1"
     if cluster_exists "${cluster_name}"; then
@@ -1992,6 +2047,11 @@ main() {
             acquire_lifecycle_lock
             shift
             reset_lab "$@"
+            ;;
+        stop)
+            acquire_lifecycle_lock
+            shift
+            stop_lab "$@"
             ;;
         down)
             acquire_lifecycle_lock
