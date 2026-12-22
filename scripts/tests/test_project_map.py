@@ -90,7 +90,14 @@ class ProjectMapTests(unittest.TestCase):
     def test_what_cannot_be_placed_is_an_error(self):
         self.consumer("UnknownEvent")
         self.assert_error("consumes UnknownEvent")
+        for form in ("Batch<ShopOpenedEvent>", "global::Shops.ShopOpenedEvent"):
+            with self.subTest(form=form):
+                self.consumer(form)
+                self.assert_error("Cannot read every consumed event in .*Consumer.cs")
         self.consumer("ShopOpenedEvent")
+        self.project("Orders", "Domain", "$(Features)/Shops/Shops.Contracts/Shops.Contracts.csproj")
+        self.assert_error("Orders.Domain.csproj references .*use a literal path")
+        self.project("Orders", "Domain")
         self.write("src/features/Shops/Shops.Events/Odd.cs", "public partial interface Odd<T> : IPoleEvent;")
         self.assert_error("Cannot read every integration event in .*Odd.cs")
 

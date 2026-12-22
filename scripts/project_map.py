@@ -25,7 +25,7 @@ ROLE_NAMES = {"Platform": "Platform", "BuiltIn": "Built-in", "ServiceProvider": 
 
 CSHARP_EVENT = re.compile(r"\b(?:record|class)\s+(\w+)\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*:\s*[^{;]*\bIPoleEvent\b")
 FSHARP_TYPE = re.compile(r"(?m)^type\s+(\w+)")
-CONSUMER = re.compile(r"\bIConsumer<\s*([\w.]+)\s*>")
+CONSUMER = re.compile(r"\bIConsumer\s*<\s*([\w.]+)\s*>")
 
 
 class MapError(Exception):
@@ -79,6 +79,8 @@ def contract_uses(root, feature, projects):
     for project in projects[feature]:
         for reference in ET.parse(project).iter("ProjectReference"):
             include = (reference.get("Include") or "").replace("\\", "/")
+            if "$(" in include or "*" in include:
+                raise MapError(f"{project.name} references {include}; use a literal path so the map can follow it")
             target = (project.parent / include).resolve()
             if not target.is_relative_to((root / FEATURES).resolve()):
                 continue
@@ -120,7 +122,10 @@ def cross_feature_events(projects, owners):
     for feature, files in projects.items():
         for project in files:
             for path, text in sources(project):
-                for message in CONSUMER.findall(text):
+                messages = CONSUMER.findall(text)
+                if len(messages) != len(re.findall(r"\bIConsumer\s*<", text)):
+                    raise MapError(f"Cannot read every consumed event in {path}")
+                for message in messages:
                     name = message.rsplit(".", 1)[-1]
                     if name not in owners:
                         raise MapError(f"{path} consumes {name}, which is not a known integration event")

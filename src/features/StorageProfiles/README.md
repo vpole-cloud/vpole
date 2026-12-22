@@ -73,8 +73,11 @@ RedisServices, Postgres and SeaweedFS call `ResolveStorageProfile` when they cre
 profile state, tenant access, resource type, size limits and target mapping, and then checks in the cluster
 that the storage class exists. This check always reads the cluster, never the shared inventory snapshot.
 
+Postgres repeats this check on every API update of a cluster, even when the storage does not change. The update
+is rejected when the profile is disabled or no longer allows the tenant or resource type.
+
 `ResourceDeployment` keeps the resolved profile ID, revision and storage class, so later profile edits do not
-change existing workloads. The placement transaction also increments the profile's resolution fence. A profile
+change the storage of existing workloads. The placement transaction also increments the profile's resolution fence. A profile
 update that started from an older state then fails with `409` instead of removing a mapping that is in use.
 
 Declarative workloads name a profile and an exact revision. An older revision supplies the storage class, but
@@ -100,7 +103,8 @@ otherwise. The protocol is described in [shared observation](../../shared/Observ
 
 ## Limitations
 
-- There is no delete endpoint. Disable a profile to stop new use.
+- There is no delete endpoint. Disable a profile to stop new use. This also blocks API updates of existing
+  PostgreSQL clusters that use it.
 - Pole creates no default profile at startup. An administrator must create the first one.
 - An inventory larger than the configured limits is reported as unavailable, not as a partial list.
 
