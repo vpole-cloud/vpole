@@ -145,7 +145,8 @@ The default `python3 scripts/quality_gate.py run` (`--profile draft`) selects th
 changes take their union. For behavioral changes the draft profile runs restore/build, the OpenAPI
 snapshot, the PR shell tests, every Fast project and every Fast or Services test project under a
 touched `src/features/<Feature>/`, without coverage. It adds frontend Vitest, lint and build only when
-`src/api/frontend` changed. Central `Pole.Tests.Integration`, Kubernetes, E2E and browser UI tests
+`src/api/frontend` changed, and generates the feature template only when template inputs changed
+(the `Generated feature example` CI job covers every behavioral PR). Central `Pole.Tests.Integration`, Kubernetes, E2E and browser UI tests
 stay in PR CI; when a change edits those tests, run the affected classes with the `pole-test-runner`
 skill while developing. `--profile pr` runs the complete PR profile locally, for example to reproduce
 a CI failure. `--profile full` explicitly forces every lane, including Kubernetes and

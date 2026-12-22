@@ -56,8 +56,8 @@ npm run lint
 ```
 
 `npm run test:ui` runs the console in a real browser against a fake API and needs podman or docker for
-the pinned browser container. All four are required when the selected behavioral gate includes
-frontend. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
+the pinned browser container. All four run in PR CI and in the
+`pr`/`full` profiles; the local `draft` profile runs Vitest, lint and build when the frontend changed. Documentation/proven-formatting exemptions and recorded safe-delta reuse follow
 `docs/agent-delivery.md`; never present unrelated historical results as current evidence.
 
 A Docker-compatible container runtime (Docker or a configured Podman socket) is required for `tests/Pole.Tests.Integration`. Aspire E2E and live Kubernetes checks require their documented services and cluster prerequisites. Read `docs/testing.md`, `docs/aspire-local-development.md`, and `docs/aspire-e2e-testing.md`; never claim these lanes passed when their prerequisites were unavailable.
@@ -114,7 +114,7 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 - Before opening a draft pull request, complete the selected `draft` verification for the whole PR diff with zero failed/skipped selected tests. Docs/proven formatting and templates use their documented reduced lanes. Broad/infrastructure changes also require the local full profile including Kubernetes, Harbor and Aspire E2E. Evidence proves only its selected boundaries; PR CI proves the rest.
 - For new features or repeated endpoint families, give agents exact canonical reference files and review one complete representative slice before repeating its pattern. This primary-agent checkpoint does not require another user approval.
 - For a non-trivial code change, complete the applicable gate profile and self-review, open the draft PR, then delegate one independent review of the PR diff to a fresh built-in agent using the `pole-post-task-review` skill. Do not create a persistent reviewer persona or run multiple reviewers by default.
-- Mark the PR ready (`gh pr ready`) as soon as the review confirms that no findings remain; do not wait for CI. Keep watching CI and fix its failures; merge still requires the green `Required verification` check and the user's approval.
+- Mark the PR ready (`gh pr ready`) as soon as the review (or the self-review, for changes exempt from independent review) confirms that no findings remain; do not wait for CI. Keep watching CI and fix its failures; merge still requires the green `Required verification` check and the user's approval.
 - Give that reviewer a bounded prompt containing the request or issue, approved plan when present, base branch or commit, exact diff target, test commands and outcomes, skipped checks, and known risks. The reviewer inspects the shared checkout read-only, does not edit or delegate further, and returns prioritized findings with file and line references.
 - The primary agent owns triage and fixes, reruns affected checks, and requests at most one further independent pass when review fixes materially change behavior. Skip the independent agent for documentation, skills, agent guidance, or mechanical-only changes unless the user requests it or the change carries unusual risk.
 

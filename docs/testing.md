@@ -613,8 +613,8 @@ project, verifies the digest returned by BuildKit, and removes the project after
 Infrastructure-free tests of CI configuration, lab state parsing and cleanup helpers live in
 `tests/Pole.Testing.Tests`. They run in Fast on every PR.
 
-`python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff; PR CI runs it,
-and agents run it locally only to reproduce CI.
+`python3 scripts/quality_gate.py run --profile pr` selects checks by the complete PR diff; PR CI runs
+the same selection as parallel jobs, and agents run it locally only to reproduce CI.
 When behavioral suites are required it runs Fast, Services and E2E on stub clusters plus frontend
 (Vitest, UI tests, build and lint).
 `--profile full` forces all groups, including Kubernetes, and runs E2E on the lab.
