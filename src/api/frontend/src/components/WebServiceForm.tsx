@@ -89,13 +89,19 @@ export function WebServiceForm({
   const [imageName, setImageName] = useState(initialValue?.spec.image?.name ?? '')
   const [imageTag, setImageTag] = useState(initialValue?.spec.image?.tag ?? 'latest')
   const [probePath, setProbePath] = useState(initialValue?.spec.probes?.readiness.path ?? '/health')
-  const [probePort, setProbePort] = useState(initialValue?.spec.probes?.readiness.port ?? '8080')
   const [servicePort, setServicePort] = useState(
     String(initialValue?.spec.config.portMappings[0]?.servicePort ?? 80),
   )
   const [targetPort, setTargetPort] = useState(
     initialValue?.spec.config.portMappings[0]?.targetPort ?? '8080',
   )
+  // Undefined means that the probe port follows the container port.
+  const [editedProbePort, setEditedProbePort] = useState(
+    initialValue && fieldsFor(initialValue).probePort,
+  )
+  const probePort = editedProbePort ?? targetPort
+  const probePortDiffers =
+    probePort.trim() !== '' && targetPort.trim() !== '' && probePort.trim() !== targetPort.trim()
   const [portName, setPortName] = useState(
     initialValue?.spec.config.portMappings[0]?.name ?? 'http',
   )
@@ -164,7 +170,7 @@ export function WebServiceForm({
     setImageName(fields.imageName)
     setImageTag(fields.imageTag)
     setProbePath(fields.probePath)
-    setProbePort(fields.probePort)
+    setEditedProbePort(fields.probePort)
     setServicePort(fields.servicePort)
     setTargetPort(fields.targetPort)
     setPortName(fields.portName)
@@ -603,24 +609,6 @@ export function WebServiceForm({
 
           <div className="form-grid form-grid--three">
             <label className="field">
-              <span className="field__label">Probe path</span>
-              <input
-                className="field__control"
-                value={probePath}
-                onChange={(event) => setProbePath(event.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field__label">Probe port</span>
-              <input
-                className="field__control"
-                value={probePort}
-                onChange={(event) => setProbePort(event.target.value)}
-              />
-            </label>
-          </div>
-          <div className="form-grid form-grid--three">
-            <label className="field">
               <span className="field__label">Service port</span>
               <input
                 className="field__control"
@@ -632,7 +620,7 @@ export function WebServiceForm({
               />
             </label>
             <label className="field">
-              <span className="field__label">Target port</span>
+              <span className="field__label">Container port</span>
               <input
                 className="field__control"
                 value={targetPort}
@@ -648,6 +636,31 @@ export function WebServiceForm({
               />
             </label>
           </div>
+          <div className="form-grid form-grid--three">
+            <label className="field">
+              <span className="field__label">Probe path</span>
+              <input
+                className="field__control"
+                value={probePath}
+                onChange={(event) => setProbePath(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span className="field__label">Probe port</span>
+              <input
+                className="field__control"
+                value={probePort}
+                aria-describedby={probePortDiffers ? `${fieldId}-probe-port-warning` : undefined}
+                onChange={(event) => setEditedProbePort(event.target.value)}
+              />
+            </label>
+          </div>
+          {probePortDiffers && (
+            <Notice tone="warning" id={`${fieldId}-probe-port-warning`}>
+              Health probes check port {probePort.trim()}, but traffic goes to container port{' '}
+              {targetPort.trim()}. Make sure that the application listens on both.
+            </Notice>
+          )}
 
           <label className="field">
             <span className="field__label">Environment variables</span>
