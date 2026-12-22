@@ -566,11 +566,12 @@ record selection, accepted revision/generation and stream transitions using type
 an exact deployment/UID/container request observation before a single Follow action; allow native
 actionability waiting to finish before starting the request-completion deadline.
 
-Evidence accepts only phases, monotonic elapsed times, request numbers, HTTP status, typed
-revision/generation values supplied by the authoritative parser, and hashed resource/instance/
+Evidence accepts only phases, monotonic elapsed times, request numbers, HTTP status, the stable `code`
+of a problem response, typed revision/generation values supplied by the authoritative parser, and hashed resource/instance/
 container/scenario identifiers. It never records credentials, cookies, headers, complete URLs,
-arbitrary request/response payloads, exception messages or workload logs. Files have at most 1024
-records. Storage failures cannot replace the original scenario failure. A missing evidence file is
+arbitrary request/response payloads, exception messages or workload logs. CI exports a code only when it is a literal in the API source. Files have at most 1024
+records: a longer scenario keeps its first 512 and at least its last 256, and a `Truncated` record
+between them counts the omitted ones. Storage failures cannot replace the original scenario failure. A missing evidence file is
 a diagnostic gap, never proof that a request succeeded or no request happened.
 
 CI always exports allowlisted TRX outcomes plus JSON phase and headroom summaries, including on

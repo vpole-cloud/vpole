@@ -75,6 +75,7 @@ public sealed class E2eApiClient(
                 request.RequestUri,
                 requestId,
                 (int)response.StatusCode);
+            await RecordProblemAsync(journal, request.RequestUri, requestId, response, ct);
             return response;
         }
         catch (OperationCanceledException)
@@ -86,6 +87,35 @@ public sealed class E2eApiClient(
         {
             PhaseRequestEvidence.Record(journal, TestPhase.RequestFailed, request.RequestUri, requestId);
             throw;
+        }
+    }
+
+    private static async Task RecordProblemAsync(
+        TestPhaseJournal? journal,
+        Uri? uri,
+        long requestId,
+        HttpResponseMessage response,
+        CancellationToken ct)
+    {
+        if (journal is null ||
+            !PhaseRequestEvidence.IsProblem((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType))
+            return;
+        try
+        {
+            // Buffering keeps the body readable for the caller.
+            await response.Content.LoadIntoBufferAsync(ct);
+            var code = PhaseRequestEvidence.ProblemCode(await response.Content.ReadAsStringAsync(ct));
+            PhaseRequestEvidence.Record(
+                journal,
+                TestPhase.ProblemReceived,
+                uri,
+                requestId,
+                (int)response.StatusCode,
+                code);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException)
+        {
+            // The caller meets the same failure when it reads the body.
         }
     }
 

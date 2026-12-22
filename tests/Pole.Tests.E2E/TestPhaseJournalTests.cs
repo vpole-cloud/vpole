@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.Json;
 using k8s.Autorest;
 using Pole.Testing;
+using Pole.Tests.E2E.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.E2E;
@@ -95,6 +96,17 @@ public sealed class TestPhaseJournalTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"code":"redis-services.update.concurrent-change","detail":"canary"}""", "redis-services.update.concurrent-change")]
+    [InlineData("""{"code":"Bearer canary"}""", null)]
+    [InlineData("""{"code":"canary"}""", null)]
+    [InlineData("""{"code":{"value":"redis-services.update"}}""", null)]
+    [InlineData("""{"title":"canary"}""", null)]
+    [InlineData("""["canary"]""", null)]
+    [InlineData("canary", null)]
+    public void Reads_only_a_well_formed_error_code_from_a_problem(string problem, string? expected) =>
+        Assert.Equal(expected, PhaseRequestEvidence.ProblemCode(problem));
+
     [Fact]
     public void Bounds_records_and_does_not_replace_a_scenario_failure_when_storage_disappears()
     {
@@ -102,12 +114,35 @@ public sealed class TestPhaseJournalTests
         try
         {
             var journal = new TestPhaseJournal("bounded", directory);
-            for (var index = 0; index < 1100; index++)
-                journal.Record(TestPhase.StreamReading);
-            var lines = File.ReadAllLines(journal.Path);
-            Assert.Equal(1024, lines.Length);
-            using var last = JsonDocument.Parse(lines[^1]);
-            Assert.Equal("Truncated", last.RootElement.GetProperty("phase").GetString());
+            for (var index = 1; index <= 5000; index++)
+            {
+                Assert.True(journal.Record(TestPhase.StreamReading, request: index));
+                if (index % 500 == 0)
+                    Assert.InRange(File.ReadLines(journal.Path).Count(), 1, 1024);
+            }
+
+            var records = File.ReadAllLines(journal.Path).Select(line => JsonDocument.Parse(line)).ToArray();
+            try
+            {
+                var phases = records.Select(record => record.RootElement.GetProperty("phase").GetString()).ToArray();
+                var gap = Array.IndexOf(phases, "Truncated");
+                Assert.Single(phases, "Truncated");
+                Assert.Equal("Started", phases[0]);
+                long Request(int index) => records[index].RootElement.GetProperty("request").GetInt64();
+                // The start and the end of the scenario stay readable, and the gap says how much is missing.
+                Assert.Equal(Enumerable.Range(1, gap - 1).Select(number => (long)number), Enumerable.Range(1, gap - 1).Select(Request));
+                Assert.Equal(5000, Request(records.Length - 1));
+                Assert.InRange(records.Length - gap - 1, 256, 1024);
+                Assert.Equal(5001 - (records.Length - 1), records[gap].RootElement.GetProperty("omitted").GetInt64());
+                Assert.Equal(Request(gap + 1) - Request(gap - 1) - 1, records[gap].RootElement.GetProperty("omitted").GetInt64());
+            }
+            finally
+            {
+                foreach (var record in records)
+                    record.Dispose();
+            }
+
+            Assert.Equal(new[] { journal.Path }, Directory.GetFiles(directory));
             var unavailable = new TestPhaseJournal("unavailable", directory);
             Directory.Delete(directory, recursive: true);
             Assert.False(unavailable.Record(TestPhase.Failed));

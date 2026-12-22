@@ -14,17 +14,22 @@ public enum TestPhase
     Started, Discovery, Selection, Action, RequestStarted, ResponseReceived,
     RequestCancelled, RequestFailed, SnapshotAccepted, StreamOpening, StreamReading,
     StreamEnded, StreamFailed, Cleanup, Completed, Failed, Truncated, BodyCompleted,
+    ProblemReceived,
 }
 
 /// <summary>Bounded diagnostic metadata. Caller-owned identifiers are hashed; payloads are never accepted.</summary>
 public sealed class TestPhaseJournal
 {
     private static readonly AsyncLocal<TestPhaseJournal?> Ambient = new();
+    private const int MaximumRecords = 1024;
+    private const int FirstRecords = 512;
+    private const int LastRecords = 256;
+    private readonly List<string> _lines = [];
     private readonly Lock _lock = new();
     private readonly string _scenario;
     private readonly long _started = Stopwatch.GetTimestamp();
-    private int _count;
     private long _nextRequest;
+    private long _omitted;
     private bool _unavailable;
 
     public TestPhaseJournal(string scenario, string? directory = null)
@@ -67,14 +72,13 @@ public sealed class TestPhaseJournal
         int? status = null,
         long? revision = null,
         long? generation = null,
-        long? observationVersion = null)
+        long? observationVersion = null,
+        string? code = null)
     {
         lock (_lock)
         {
-            if (_unavailable || _count >= 1024 || !Enum.IsDefined(phase))
+            if (_unavailable || !Enum.IsDefined(phase))
                 return false;
-            if (_count == 1023)
-                phase = TestPhase.Truncated;
             var line = JsonSerializer.Serialize(
                 new
                 {
@@ -89,11 +93,14 @@ public sealed class TestPhaseJournal
                     revision,
                     generation,
                     observationVersion,
+                    code,
                 });
             try
             {
+                if (_lines.Count == MaximumRecords)
+                    OmitMiddle();
                 File.AppendAllText(Path, line + Environment.NewLine);
-                _count++;
+                _lines.Add(line);
                 return true;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -103,6 +110,23 @@ public sealed class TestPhaseJournal
                 return false;
             }
         }
+    }
+
+    /// <summary>A failure shows at the end of a long scenario, so its middle is dropped instead.</summary>
+    private void OmitMiddle()
+    {
+        var removed = MaximumRecords - FirstRecords - LastRecords;
+        _lines.RemoveRange(FirstRecords, removed);
+        // An earlier gap record is always the first removed line; it is not an omitted event.
+        _omitted += _omitted == 0 ? removed : removed - 1;
+        _lines.Insert(
+            FirstRecords,
+            JsonSerializer.Serialize(
+                new { scenario = _scenario, phase = nameof(TestPhase.Truncated), omitted = _omitted }));
+        // An interrupted rewrite must leave the previous journal intact.
+        var replacement = Path + ".tmp";
+        File.WriteAllLines(replacement, _lines);
+        File.Move(replacement, Path, overwrite: true);
     }
 
     private static string? Hash(string? value) =>
