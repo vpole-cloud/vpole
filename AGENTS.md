@@ -33,7 +33,8 @@ The local CLI uses its CPU-based MSBuild worker limit. The gate defaults to two 
 its outputs. Central Integration uses four tenant collections with distinct Mongo containers and
 four global collections with a fresh database per case. Process environment mutation has an exclusive
 collection. Its xUnit worker limit defaults to four
-locally and two in CI; `integrationMaxParallelThreads` overrides that separately from project limits.
+locally and two in CI (four in the dedicated PR Integration job, which runs beside the other
+parallel lanes); `integrationMaxParallelThreads` overrides that separately from project limits.
 
 After that build, independent infrastructure-free suites may run concurrently with `--no-build --no-restore`:
 

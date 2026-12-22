@@ -51,6 +51,8 @@ Follow [test scheduling](../../../docs/testing.md#parallelism-across-worktrees).
   existing lock; do not stop/reset shared services during other tests.
 - The quality-gate runner bounds concurrent projects separately for Fast, Services, Kubernetes and E2E.
   Local limits default to 4, 2, 1 and 1. CI defaults to 2, 1, 1 and 1. Groups execute sequentially.
+  PR CI also runs `--lane fast|integration|e2e` and E2E `--shard` slices as parallel jobs; local runs
+  keep the single `all` lane, so do not shard locally to save time.
 
 ## Report
 
