@@ -418,6 +418,26 @@ class EvidenceTests(unittest.TestCase):
             self.assertTrue(gate.draft_matches(receipt, selection))
             self.assertFalse(gate.draft_matches({**receipt, "validated": {"behavioral": True}}, selection))
 
+    def test_draft_reuse_reruns_when_touched_projects_or_frontend_drift(self):
+        selection = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
+                                   ("src/api/frontend/README.md", "documentation"),
+                                   ("src/api/frontend/package.json", "formatting"))
+        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "head",
+                    "fingerprint": "tested", "validated": {"behavioral": True}, "profile": "draft",
+                    "mode": "draft", "projects": self.DRAFT_INVENTORY[:3], "tests": {}}
+        drifted = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
+                                 ("src/api/frontend/src/api.ts", "behavioral"))
+        with patch.object(gate, "test_projects", return_value=self.DRAFT_INVENTORY), \
+                patch.object(gate.scope, "committed_tree", return_value={}), \
+                patch.object(gate.scope, "fingerprint", return_value="tested"), \
+                patch.object(gate.scope, "working_tree", return_value={}), \
+                patch.object(gate.scope, "classify_trees", return_value={"files": []}):
+            selection["fingerprint"] = drifted["fingerprint"] = "tested"
+            self.assertFalse(gate.frontend_changed(selection))
+            self.assertIsNotNone(gate.reusable_receipt(previous, selection, "draft"))
+            self.assertIsNone(gate.reusable_receipt(previous, drifted, "draft"))
+            self.assertIsNone(gate.reusable_receipt({**previous, "projects": self.DRAFT_INVENTORY[:2]}, selection, "draft"))
+
     def test_reuse_never_upgrades_weaker_profile_evidence(self):
         selection = {"behavioral": True, "template": False, "base_sha": "base"}
         previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "head",

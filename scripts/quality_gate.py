@@ -133,7 +133,8 @@ def draft_projects(selection, root=ROOT):
 
 
 def frontend_changed(selection):
-    return any(item["path"].startswith(FRONTEND) for item in selection["files"])
+    return any(item["path"].startswith(FRONTEND) and item.get("kind") not in NON_BEHAVIORAL
+               for item in selection["files"])
 
 
 def template_inputs(selection):
@@ -839,6 +840,8 @@ def reusable_receipt(previous, selection, profile="pr"):
             or previous.get("base_sha") != selection["base_sha"]):
         return None
     if selection["behavioral"] and PROFILE_RANK.get(previous.get("profile"), -1) < PROFILE_RANK[profile]:
+        return None
+    if previous.get("mode") == "draft" and not draft_matches(previous, selection):
         return None
     try:
         tested = scope.committed_tree(ROOT, previous["tested_head"])
