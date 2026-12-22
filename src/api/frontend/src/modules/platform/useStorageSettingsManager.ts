@@ -14,6 +14,7 @@ import { usePageVisible } from '../../realtime/usePageVisible'
 import { useRealtime } from '../../realtime/context'
 import type { StorageContext } from '../../realtime/runtimeContext'
 import { useApiScope } from '../../data/useApiScope'
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import type { ScopedQueryData } from '../../data/querySession'
@@ -157,29 +158,49 @@ export function useStorageSettingsManager({
     return () => window.clearTimeout(timer)
   }, [enabled, visible, checkedAtUtc])
   const state = managed ? controller!.observationReadState(apiBaseUrl, context) : undefined
+  const isFresh = (
+    observed: StorageObservation,
+    epoch: number | undefined,
+    fence: typeof state,
+    at: number,
+  ) =>
+    observed.complete &&
+    at - Date.parse(observed.checkedAtUtc) <= 45000 &&
+    observed.connectionVersion === connectionVersion &&
+    (!fence ||
+      (epoch === fence.epoch &&
+        (observed.observationVersion === null
+          ? fence.floor === 0
+          : observed.observationVersion >= fence.floor)))
   // A response can arrive after its own expiry and after the previous snapshot's
   // timer fired. Query owns the acceptance timestamp; render stays pure.
   const discoveryCurrent = Boolean(
     snapshot &&
-    snapshot.complete &&
-    Math.max(now, discovery.updatedAt) - Date.parse(snapshot.checkedAtUtc) <= 45000 &&
-    snapshot.connectionVersion === connectionVersion &&
     discovery.status !== 'error' &&
-    (!state ||
-      (discovery.resource?.epoch === state.epoch &&
-        (snapshot.observationVersion === null
-          ? state.floor === 0
-          : snapshot.observationVersion >= state.floor))),
+    isFresh(snapshot, discovery.resource?.epoch, state, Math.max(now, discovery.updatedAt)),
   )
   const writableDiscovery = useRef({ targetId: deploymentTargetId, current: discoveryCurrent })
   useLayoutEffect(() => {
     writableDiscovery.current = { targetId: deploymentTargetId, current: discoveryCurrent }
   }, [deploymentTargetId, discoveryCurrent])
-  const canWrite = () =>
-    enabled &&
-    current() &&
-    writableDiscovery.current.targetId === deploymentTargetId &&
-    writableDiscovery.current.current
+  const canWrite = () => enabled && current()
+  // A profile is saved only against current inventory. An observation or reconnection can outdate it at
+  // any moment, so read it again instead of refusing the save.
+  const confirmDiscovery = async (signal: AbortSignal) => {
+    if (
+      writableDiscovery.current.targetId === deploymentTargetId &&
+      writableDiscovery.current.current
+    )
+      return
+    // The first refresh can join a read that started before the change and is therefore rejected.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const read = await discovery.refresh()
+      if (signal.aborted || !canWrite()) throw new DOMException('Aborted', 'AbortError')
+      const fence = managed ? controller!.observationReadState(apiBaseUrl, context) : undefined
+      if (read && isFresh(read.snapshot, read.epoch, fence, Date.now())) return
+    }
+    throw new Error('Storage inventory is stale or incomplete. Refresh it and save again.')
+  }
   // Privileged evidence must not remain cached when administrator permission is revoked.
   const client = origin.session.client
   const makeKey = origin.key
@@ -243,19 +264,19 @@ export function useStorageSettingsManager({
     if (!canWrite()) return
     setAccepted(null)
     const command = structuredClone(input)
-    await mutation.run(
-      (signal) => createStorageProfile(apiBaseUrl, command, origin.credential(), signal),
-      saved,
-    )
+    await mutation.run(async (signal) => {
+      await confirmDiscovery(signal)
+      return createStorageProfile(apiBaseUrl, command, origin.credential(), signal)
+    }, saved)
   }
   const update = async (id: string, input: UpdateStorageProfileInput) => {
     if (!canWrite()) return
     setAccepted(null)
     const command = structuredClone(input)
-    await mutation.run(
-      (signal) => updateStorageProfile(apiBaseUrl, id, command, origin.credential(), signal),
-      saved,
-    )
+    await mutation.run(async (signal) => {
+      await confirmDiscovery(signal)
+      return updateStorageProfile(apiBaseUrl, id, command, origin.credential(), signal)
+    }, saved)
   }
   return {
     profiles: inventory.resource?.profiles ?? [],
@@ -269,10 +290,10 @@ export function useStorageSettingsManager({
     persistentVolumeClaims: snapshot?.persistentVolumeClaims ?? [],
     status: (!enabled
       ? 'idle'
-      : inventory.status !== 'success'
+      : usableStatus(inventory) !== 'success'
         ? inventory.status
         : deploymentTargetId
-          ? discovery.status
+          ? usableStatus(discovery)
           : 'success') as LoadStatus,
     error: inventory.error || discovery.error,
     submitStatus: (!enabled

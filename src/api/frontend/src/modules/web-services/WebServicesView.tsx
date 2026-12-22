@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useWorkspaceController } from '../../shell/useWorkspaceController'
 import { useCallback, useEffect } from 'react'
@@ -133,7 +134,12 @@ export function WebServicesView() {
         <WebServicesPage
           items={services.items}
           resourceGroups={groups.items}
-          status={services.status}
+          status={usableStatus({
+            resource: services.page,
+            isCurrent: services.isCurrentPage,
+            status: services.status,
+            error: services.error,
+          })}
           error={services.error}
           resourceHref={(id) =>
             navigation.resourceHref({

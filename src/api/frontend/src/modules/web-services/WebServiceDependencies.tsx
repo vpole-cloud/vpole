@@ -276,13 +276,13 @@ export function WebServiceDependencies({
     tenant.can(permission, { resourceGroupId: destination })
   const canCreate =
     canInBoth(resourceConnectionPermissions.write, service.resourceGroupId, groupId) &&
-    inventory.status === 'success' &&
-    groups.status === 'success' &&
-    discovery.status === 'success' &&
-    discovery.resource?.topology.status === 'Eligible' &&
+    hasHealthyCurrentQueryData(inventory) &&
+    hasHealthyCurrentQueryData(groups) &&
+    hasHealthyCurrentQueryData(discovery) &&
+    discovery.resource.topology.status === 'Eligible' &&
     discovery.resource.endpoints.some((endpoint) => endpoint.id === endpointId) &&
     !duplicate &&
-    connections.status === 'success'
+    hasHealthyCurrentQueryData(connections)
   return (
     <div className="dependency-workflow">
       <section className="panel">

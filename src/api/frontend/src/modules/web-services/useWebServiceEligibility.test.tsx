@@ -285,3 +285,71 @@ it('refreshes canonical provisioning choices, preserves native resource filters 
   await act(async () => vi.advanceTimersByTimeAsync(120000))
   expect(api.fetchAvailableDeploymentTargets).not.toHaveBeenCalled()
 })
+
+it('keeps web-service choices usable during their refresh and rejects them after it fails', async () => {
+  await act(async () => renderWs())
+  await act(async () => {
+    await ws.loadAvailableTargets('scope', true)
+    await ws.loadComputeProfiles('target')
+  })
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  const targets = deferred<AvailableDeploymentTarget[]>()
+  const profiles = deferred<AvailableComputeProfile[]>()
+  vi.mocked(api.fetchAvailableDeploymentTargets).mockReturnValue(targets.promise)
+  vi.mocked(api.fetchAvailableComputeProfiles).mockReturnValue(profiles.promise)
+  vi.mocked(api.fetchAvailableDeploymentTargets).mockClear()
+  await act(async () =>
+    connection.changed({
+      version: 1,
+      topic: 'workspace-inventory',
+      tenantId: 'tenant',
+      resourceGroupId: 'group',
+    }),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(api.fetchAvailableDeploymentTargets).toHaveBeenCalled()
+  expect(ws.targetsStatus).toBe('success')
+  expect(ws.computeProfilesStatusByTarget).toEqual({ target: 'success' })
+  await act(async () => {
+    targets.reject(new Error('Unavailable'))
+    profiles.reject(new Error('Unavailable'))
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(ws.targetsStatus).toBe('error')
+  expect(ws.computeProfilesStatusByTarget).toEqual({ target: 'error' })
+})
+
+it('keeps provisioning allowed during a refresh of its choices and stops it after the refresh fails', async () => {
+  const services = gitOpsTestServices()
+  await act(async () =>
+    root.render(
+      <RealtimeProvider baseUrl="api" token="current" enabled>
+        <AppContext.Provider value={services}>
+          <ChoicesProbe />
+        </AppContext.Provider>
+      </RealtimeProvider>,
+    ),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  expect(choices.allowed).toBe(true)
+  const targets = deferred<AvailableDeploymentTarget[]>()
+  vi.mocked(api.fetchAvailableDeploymentTargets).mockClear()
+  vi.mocked(api.fetchAvailableDeploymentTargets).mockReturnValue(targets.promise)
+  await act(async () =>
+    connection.changed({
+      version: 1,
+      topic: 'resource-groups',
+      tenantId: 'tenant',
+      resourceId: 'group',
+      resourceGroupId: 'group',
+    }),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(api.fetchAvailableDeploymentTargets).toHaveBeenCalled()
+  expect(choices.allowed).toBe(true)
+  await act(async () => {
+    targets.reject(new Error('Unavailable'))
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(choices.allowed).toBe(false)
+})

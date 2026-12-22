@@ -171,8 +171,9 @@ request is recorded, so tests assert `Authorization` and `X-Pole-Tenant-ID` dire
 Realtime is off unless a test calls `realtime.enable()`; the ui-test build then connects to a fake
 hub (`src/test/uiTestRealtime.ts`) that the test drives as the server would, sending changes,
 interrupting the connection or revoking access, and inspecting the console's subscriptions.
-`ui-tests/realtime.spec.ts` is the example. `npm run build` rejects a production bundle that contains
-the ui-test sign-in or realtime hub.
+`ui-tests/realtime.spec.ts` is the example. `api.holdReads()` keeps a refresh running while a test acts;
+`ui-tests/background-refresh.spec.ts` uses it to prove that a refresh does not swallow a click.
+`npm run build` rejects a production bundle that contains the ui-test sign-in or realtime hub.
 
 The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exchange against
 `ui-tests/openapi.json`, the server's OpenAPI document: a request to an operation the server lacks, a

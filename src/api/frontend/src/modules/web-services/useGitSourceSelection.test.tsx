@@ -342,3 +342,37 @@ it('cancels analysis when its picker becomes inactive and rejects a late result'
   await act(async () => state.link('application'))
   expect(api.linkProviderRepository).not.toHaveBeenCalled()
 })
+
+it('keeps Git choices usable while they are read again', async () => {
+  await act(async () => root.render(<Probe />))
+  await act(async () => state.selectRepository('repo'))
+  expect([state.status, state.repositoryStatus, state.branchStatus]).toEqual(
+    Array(3).fill('success'),
+  )
+  const reads = [
+    api.fetchGitProviderConnections,
+    api.fetchSourceRepositories,
+    api.fetchProviderRepositories,
+    api.fetchProviderBranches,
+  ]
+  for (const read of reads) {
+    vi.mocked(read).mockClear()
+    vi.mocked(read).mockReturnValue(new Promise<never>(() => {}))
+  }
+  await act(async () => state.refresh())
+  for (const read of reads) expect(read).toHaveBeenCalled()
+  expect([state.status, state.repositoryStatus, state.branchStatus]).toEqual(
+    Array(3).fill('success'),
+  )
+})
+
+it('reports a failed Git read after its choices were loaded', async () => {
+  await act(async () => root.render(<Probe />))
+  await act(async () => state.selectRepository('repo'))
+  vi.mocked(api.fetchSourceRepositories).mockRejectedValue(new Error('Unavailable'))
+  vi.mocked(api.fetchProviderBranches).mockRejectedValue(new Error('Unavailable'))
+  await act(async () => state.refresh())
+  await act(async () => {})
+  expect(state.status).toBe('error')
+  expect(state.branchStatus).toBe('error')
+})

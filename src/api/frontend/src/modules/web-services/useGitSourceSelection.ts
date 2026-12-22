@@ -12,6 +12,7 @@ import {
   linkProviderRepository,
 } from '../../api'
 import { useApiScope } from '../../data/useApiScope'
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { usePageVisible } from '../../realtime/usePageVisible'
@@ -77,11 +78,12 @@ function useGitPages<T>(
     status:
       !enabled || !allowed
         ? ('idle' as const)
-        : query.isFetching || query.isPending
-          ? ('loading' as const)
-          : query.isError
-            ? ('error' as const)
-            : ('success' as const),
+        : // As in `usableStatus`, a refresh of loaded pages does not make them unavailable.
+          query.isSuccess && !query.isFetchingNextPage
+          ? ('success' as const)
+          : query.isFetching || query.isPending
+            ? ('loading' as const)
+            : ('error' as const),
     error: query.error instanceof Error ? query.error.message : '',
     hasMore: query.hasNextPage,
     refresh: () => {
@@ -260,7 +262,7 @@ export function useGitSourceSelection(api: AppServices['api'], allowed = true, a
     status:
       connections.status === 'error' || sources.status === 'error'
         ? ('error' as const)
-        : connections.status === 'loading' || sources.status === 'loading'
+        : usableStatus(connections) === 'loading' || usableStatus(sources) === 'loading'
           ? ('loading' as const)
           : ('success' as const),
     repositoryStatus: repositories.status,

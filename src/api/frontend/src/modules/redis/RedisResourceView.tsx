@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { eligibilityKeys } from '../../data/queryKeys'
@@ -507,8 +508,8 @@ function RedisConfiguration({
           if (mutation.busy || !dirty || conflict || awaitingRefresh) return
           if (
             computeId &&
-            (compute.status !== 'success' ||
-              !compute.resource?.some((item) => item.id === computeId))
+            (!hasHealthyCurrentQueryData(compute) ||
+              !compute.resource.some((item) => item.id === computeId))
           ) {
             setValidation('Choose an available compute profile.')
             return

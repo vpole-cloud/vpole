@@ -372,7 +372,6 @@ export function StorageSettingsPage({
             profile={selectedProfile}
             copySource={copySource}
             storageClasses={storageClasses}
-            inventoryCurrent={discoveryCurrent}
             submitStatus={submitStatus}
             submitError={submitError}
             onUpdate={async (id, input) => {
@@ -416,7 +415,7 @@ export function StorageSettingsPage({
       )}
       {canManage && hasDiscovery && !discoveryCurrent && (
         <p role="status">
-          Storage inventory is stale or incomplete. Refresh before saving a profile.
+          Storage inventory is stale or incomplete. Saving a profile reads it again first.
         </p>
       )}
       <div className="storage-inventory-grid">
@@ -443,7 +442,7 @@ export function StorageSettingsPage({
                 </span>
               </div>
             ))}
-            {discoveryCurrent && storageClasses.length === 0 && (
+            {hasDiscovery && storageClasses.length === 0 && (
               <div className="empty-state">No storage classes discovered.</div>
             )}
           </div>
@@ -471,7 +470,7 @@ export function StorageSettingsPage({
                 <span>{ownerLabel(item.owner)}</span>
               </div>
             ))}
-            {discoveryCurrent && persistentVolumeClaims.length === 0 && (
+            {hasDiscovery && persistentVolumeClaims.length === 0 && (
               <div className="empty-state">No volume claims discovered.</div>
             )}
           </div>
@@ -490,7 +489,6 @@ interface StorageProfileFormProps {
   /** The profile that prefills a new one. */
   copySource: StorageProfile | null
   storageClasses: KubernetesStorageClass[]
-  inventoryCurrent: boolean
   submitStatus: LoadStatus
   submitError?: string
   onCreate: (input: CreateStorageProfileInput) => Promise<void>
@@ -507,7 +505,6 @@ function StorageProfileForm({
   profile,
   copySource,
   storageClasses,
-  inventoryCurrent,
   submitStatus,
   submitError,
   onCreate,
@@ -568,7 +565,7 @@ function StorageProfileForm({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (submitStatus === 'loading' || conflict || !inventoryCurrent) return
+    if (submitStatus === 'loading' || conflict) return
 
     const draft = {
       technicalName,
@@ -872,7 +869,7 @@ function StorageProfileForm({
           <div className="resource-group-form__actions">
             <button
               className="button button--primary"
-              disabled={submitStatus === 'loading' || conflict || !inventoryCurrent}
+              disabled={submitStatus === 'loading' || conflict}
               type="submit"
             >
               {submitStatus === 'loading'

@@ -44,6 +44,7 @@ export class FakePoleApi {
   private readonly unexpected: string[] = []
   private readonly violations: string[] = []
   private readonly contract?: OpenApiContract
+  private heldReads?: { count: number; released: Promise<void> }
 
   /** @param contract checks every request and fake response against the server's OpenAPI document. */
   constructor(contract?: OpenApiContract) {
@@ -105,6 +106,23 @@ export class FakePoleApi {
     )
   }
 
+  /**
+   * Holds the answers to GET requests, so the console stays in the middle of a refresh. Returns the
+   * number of held requests and a function that answers them and stops holding.
+   */
+  holdReads() {
+    let release = () => {}
+    this.heldReads = { count: 0, released: new Promise<void>((resolve) => (release = resolve)) }
+    const held = this.heldReads
+    return {
+      count: () => held.count,
+      release: () => {
+        this.heldReads = undefined
+        release()
+      },
+    }
+  }
+
   /** The recorded requests to a method and path. */
   requestsTo(method: HttpMethod, path: string | RegExp): RecordedRequest[] {
     return this.recorded.filter(
@@ -161,6 +179,10 @@ export class FakePoleApi {
         body: JSON.stringify({ status: 501, title: 'Unexpected request in a UI test' }),
       })
       return
+    }
+    if (recorded.method === 'GET' && this.heldReads) {
+      this.heldReads.count++
+      await this.heldReads.released
     }
     handler.remaining--
     if (this.contract) this.violations.push(...this.contract.checkRequest(recorded))

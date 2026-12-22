@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useEffect, useState } from 'react'
+import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { groupInterests } from '../../realtime/resourceInterests'
@@ -60,6 +61,7 @@ export function NewWebServiceView({
   })
   const scopeChoices = {
     ...scopesQuery,
+    status: usableStatus(scopesQuery),
     items: (scopesQuery.resource ?? []).filter(
       (scope) => scope.resourceGroupId === groupId && scope.lifecycle === 'active',
     ),

@@ -9,6 +9,7 @@ import {
   fetchIsolationScopes,
 } from '../api'
 import { useApiScope } from './useApiScope'
+import { hasHealthyCurrentQueryData } from './hasHealthyCurrentQueryData'
 import { useScopedQuery } from './useScopedQuery'
 import { useResourceGroupChoices } from '../hooks/useResourceGroupChoices'
 import { groupInterests } from '../realtime/resourceInterests'
@@ -131,8 +132,8 @@ export function useResourceChoices(
     profiles.find((item) => item.isDefault)?.id ||
     (profiles.length === 1 ? profiles[0].id : '')
   const allowed =
-    [groups, scopes, targets, compute, storage].every(
-      (query) => query.status === 'success' && query.isCurrent,
+    [groups, scopes, targets, compute, storage].every((query) =>
+      hasHealthyCurrentQueryData<unknown>(query),
     ) &&
     groups.items.some((item) => item.id === group) &&
     scopes.items.some((item) => item.id === isolation) &&

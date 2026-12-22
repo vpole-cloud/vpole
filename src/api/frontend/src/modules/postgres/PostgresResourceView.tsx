@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { eligibilityKeys } from '../../data/queryKeys'
@@ -579,8 +580,8 @@ function PostgresConfiguration({
             !Number.isInteger(storage) ||
             storage < cluster.spec.storage ||
             (computeProfileId &&
-              (compute.status !== 'success' ||
-                !compute.resource?.some((profile) => profile.id === computeProfileId)))
+              (!hasHealthyCurrentQueryData(compute) ||
+                !compute.resource.some((profile) => profile.id === computeProfileId)))
           ) {
             setValidation(
               'Choose valid capacity and an available compute profile. Storage cannot shrink.',

@@ -19,3 +19,11 @@ export function hasHealthyCurrentQueryData<T>(
     query.isCurrent && query.resource !== null && query.status !== 'error' && query.error === ''
   )
 }
+
+/**
+ * The status for controls that act on loaded data. A background refresh keeps `success`: a control
+ * that turned off for its duration would lose a click made at that moment.
+ */
+export function usableStatus<T>(query: QueryDataState<T>): LoadStatus {
+  return hasHealthyCurrentQueryData(query) ? 'success' : query.status
+}

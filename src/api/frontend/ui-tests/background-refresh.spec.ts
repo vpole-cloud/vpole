@@ -1,0 +1,194 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Realtime events and timers re-read data at any moment. A click must work during such a refresh:
+// a control that is disabled between mouse down and mouse up loses the click without a trace.
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './support/fixtures'
+import type { FakePoleApi, HttpMethod } from './support/fakePoleApi'
+import {
+  availableComputeProfile,
+  availableStorageProfile,
+  deploymentTarget,
+  postgresCluster,
+  redisService,
+  resourceGroup,
+  running,
+  serviceWorkspace,
+  storageProfile,
+  webService,
+} from './support/resources'
+import { ada, alpha, memberOf, noResourceGroups } from './support/world'
+
+const group = resourceGroup('group-apps', { name: 'Applications' })
+const service = webService('svc-checkout', group, { name: 'checkout' })
+const postgres = postgresCluster('pg-orders', group, { name: 'orders' })
+const redis = redisService('rd-sessions', group, { name: 'sessions' })
+const profiles = '/api/v1/platform/storage/profiles'
+const workspace = (view: string, id: string, section: string) =>
+  `/?view=${view}&resource=${id}&tenant=${alpha.id}&section=${section}`
+
+const actions: Record<
+  string,
+  {
+    url: string
+    platformAdmin?: boolean
+    world: (api: FakePoleApi) => void
+    prepare: (page: Page) => Promise<void>
+    button: (page: Page) => Locator
+    sends: [HttpMethod, string]
+  }
+> = {
+  'deleting a web service': {
+    url: '/?view=web-services',
+    world: (api) => {
+      serviceWorkspace(api, group, [service])
+      api.json(
+        'DELETE',
+        `/api/v1/web-services/${service.id}`,
+        { id: service.id, deployments: [] },
+        202,
+      )
+    },
+    prepare: (page) => page.getByRole('button', { name: 'Delete checkout' }).click(),
+    button: (page) => page.getByRole('dialog').getByRole('button', { name: 'Delete service' }),
+    sends: ['DELETE', `/api/v1/web-services/${service.id}`],
+  },
+  'deleting a resource group': {
+    url: '/?view=resource-groups',
+    world: (api) => {
+      serviceWorkspace(api, group, [])
+      api.on('DELETE', `/api/v1/resource-groups/${group.id}`, () => ({ status: 204 }))
+    },
+    prepare: (page) => page.getByRole('button', { name: 'Delete Applications' }).click(),
+    button: (page) => page.getByRole('dialog').getByRole('button', { name: 'Delete group' }),
+    sends: ['DELETE', `/api/v1/resource-groups/${group.id}`],
+  },
+  'saving a PostgreSQL configuration': {
+    url: workspace('postgres', postgres.id, 'configuration'),
+    world: (api) => {
+      serviceWorkspace(api, group, [])
+      api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
+      running(api, 'pole/postgresql', postgres, group.id, [postgres.placement])
+      api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+      api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+      api.json(
+        'PUT',
+        `/api/v1/postgres/${postgres.id}`,
+        { id: postgres.id, placement: postgres.placement },
+        202,
+      )
+    },
+    prepare: async (page) => {
+      await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+      await page.getByLabel('Replication mode').selectOption('SynchronousHa')
+      await page.getByLabel('Instances', { exact: true }).fill('3')
+      await page.getByLabel('Storage per instance (GiB)').fill('20')
+    },
+    button: (page) => page.getByRole('button', { name: 'Save changes' }),
+    sends: ['PUT', `/api/v1/postgres/${postgres.id}`],
+  },
+  'saving a Redis configuration': {
+    url: workspace('redis', redis.id, 'configuration'),
+    world: (api) => {
+      serviceWorkspace(api, group, [])
+      api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
+      running(api, 'pole/redis', redis, group.id, [redis.placement])
+      api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+      api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+      api.json(
+        'PUT',
+        `/api/v1/redis-services/${redis.id}`,
+        { id: redis.id, placement: redis.placement },
+        202,
+      )
+    },
+    prepare: async (page) => {
+      await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+    },
+    button: (page) => page.getByRole('button', { name: 'Save changes' }),
+    sends: ['PUT', `/api/v1/redis-services/${redis.id}`],
+  },
+  'creating a Secret': {
+    url: `/?view=secrets&resource=create&tenant=${alpha.id}`,
+    world: (api) => {
+      serviceWorkspace(api, group, [])
+      api.problem('POST', '/api/v1/secrets', 409, { detail: 'The name is taken.' })
+    },
+    prepare: async (page) => {
+      await page.getByLabel('Name', { exact: true }).fill('database-credentials')
+      await page.getByRole('textbox', { name: 'Key 1' }).fill('PASSWORD')
+      await page.getByLabel('Value 1', { exact: true }).fill('not-a-real-value')
+    },
+    button: (page) => page.getByRole('button', { name: 'Create Secret' }),
+    sends: ['POST', '/api/v1/secrets'],
+  },
+  // This form also needs a current storage inventory, so it waits for the refresh before sending.
+  'creating a storage profile': {
+    url: '/?view=storage',
+    platformAdmin: true,
+    world: (api) => {
+      noResourceGroups(api)
+      api.json('GET', '/api/v1/platform/deployment-targets', [deploymentTarget])
+      api.json('GET', profiles, [])
+      api.json('POST', profiles, storageProfile, 201)
+      api.on('GET', '/api/v1/platform/storage/observation', () => ({
+        body: {
+          deploymentTargetId: deploymentTarget.id,
+          connectionVersion: 1,
+          observationVersion: 1,
+          checkedAtUtc: new Date().toISOString(),
+          complete: true,
+          storageClasses: [
+            {
+              name: 'standard-rwo',
+              provisioner: 'pd.csi.storage.gke.io',
+              isDefault: true,
+              reclaimPolicy: 'Delete',
+              volumeBindingMode: 'WaitForFirstConsumer',
+              allowVolumeExpansion: true,
+            },
+          ],
+          persistentVolumes: [],
+          persistentVolumeClaims: [],
+        },
+      }))
+    },
+    prepare: async (page) => {
+      await page.getByLabel('Technical name').fill('standard')
+      await page.getByLabel('Display name').fill('Standard SSD')
+    },
+    button: (page) => page.getByRole('button', { name: 'Create profile' }),
+    sends: ['POST', profiles],
+  },
+}
+
+for (const [name, action] of Object.entries(actions))
+  test(`${name} works when a refresh starts during the click`, async ({
+    page,
+    api,
+    signIn,
+    realtime,
+  }) => {
+    await signIn(action.platformAdmin ? { ...ada, roles: ['pole-platform-admin'] } : ada)
+    await realtime.enable()
+    memberOf(api, alpha)
+    action.world(api)
+    await page.goto(action.url)
+    await action.prepare(page)
+    const button = action.button(page)
+    await expect(button).toBeEnabled()
+    // Connecting re-reads covered data once; the click below must meet only its own refresh.
+    await expect.poll(() => realtime.subscriptions()).not.toEqual([])
+    await page.waitForLoadState('networkidle')
+
+    await button.hover()
+    await page.mouse.down()
+    const reads = api.holdReads()
+    await realtime.reconnect()
+    await expect.poll(reads.count).toBeGreaterThan(0)
+    await page.mouse.up()
+    reads.release()
+
+    await expect.poll(() => api.requestsTo(...action.sends).length).toBe(1)
+  })
