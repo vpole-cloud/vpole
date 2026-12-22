@@ -8,6 +8,7 @@ A squash merge of an up-to-date pull request creates a commit with the same tree
 head, so running the behavioral suites again proves nothing new. The push may reuse that evidence only
 when all of these hold:
 
+- the event is a push, so pull requests, manual and nightly runs always verify for themselves;
 - the pushed commit is the single squash commit of one merged pull request;
 - the head tree equals the pushed tree, and the head already contained the previous master commit;
 - the latest `Test` run of that head succeeded and executed the behavioral suites. The last part rejects
@@ -83,8 +84,10 @@ def successful_run(head):
     return latest
 
 
-def verified_run(commit, before):
+def verified_run(event, commit, before):
     """Return the pull request and its run that verified this exact tree, or raise NotVerified."""
+    if event != "push":
+        raise NotVerified(f"a {event} run always verifies for itself")
     try:
         pull = merged_pull(commit)
         head = pull["head"]["sha"]
@@ -102,15 +105,16 @@ def append(path, text):
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--event", required=True, help="the GitHub event that started this run")
     parser.add_argument("--commit", required=True, help="the pushed master commit")
-    parser.add_argument("--before", required=True, help="the previous master commit")
+    parser.add_argument("--before", required=True, help="the previous master commit; empty unless the event is a push")
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(arguments)
     try:
-        number, url = verified_run(args.commit, args.before)
+        number, url = verified_run(args.event, args.commit, args.before)
     except NotVerified as reason:
-        verified, message = False, f"Behavioral suites run for this push: {reason}."
+        verified, message = False, f"Behavioral suites run: {reason}."
     else:
         verified = True
         message = (f"Behavioral suites are not repeated for this push: pull request #{number} verified "

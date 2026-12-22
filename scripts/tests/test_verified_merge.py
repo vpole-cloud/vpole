@@ -59,11 +59,11 @@ class FakeCommands:
 
 
 class VerifiedMergeTests(unittest.TestCase):
-    def decide(self, commands):
+    def decide(self, commands, event="push", before=BEFORE):
         with tempfile.TemporaryDirectory() as directory, patch.object(subprocess, "run", commands), \
                 redirect_stdout(io.StringIO()):
             output, summary = Path(directory) / "output", Path(directory) / "summary"
-            self.assertEqual(0, verified_merge.main(["--commit", COMMIT, "--before", BEFORE,
+            self.assertEqual(0, verified_merge.main(["--event", event, "--commit", COMMIT, "--before", before,
                                                      "--github-output", str(output), "--summary", str(summary)]))
             return output.read_text(), summary.read_text()
 
@@ -106,7 +106,15 @@ class VerifiedMergeTests(unittest.TestCase):
                     setattr(commands, key, value)
                 output, summary = self.decide(commands)
                 self.assertEqual("verified=false\n", output)
-                self.assertIn("Behavioral suites run for this push", summary)
+                self.assertIn("Behavioral suites run:", summary)
+
+    def test_only_a_push_can_reuse_evidence(self):
+        def unexpected(command, **_):
+            raise AssertionError(f"{command} must not run")
+
+        for event in ("schedule", "workflow_dispatch", "pull_request"):
+            with self.subTest(event):
+                self.assertEqual("verified=false\n", self.decide(unexpected, event, before="")[0])
 
     def test_timeout_selects_the_normal_run(self):
         def hang(command, **options):
@@ -121,7 +129,7 @@ class VerifiedMergeTests(unittest.TestCase):
         self.assertIn("needs: [selection, backend]", report)
         self.assertIn("if: needs.selection.outputs.behavioral == 'true'", report)
         step = workflow[workflow.index("id: reuse"):workflow.index("- name: Upload selection evidence")]
-        self.assertIn("if: github.event_name == 'push' && ", step)
+        self.assertIn('--event "$GITHUB_EVENT_NAME"', step)
         self.assertIn("continue-on-error: true", step)
         for output in ("behavioral", "automation", "template", "template_format"):
             self.assertRegex(workflow, re.escape(

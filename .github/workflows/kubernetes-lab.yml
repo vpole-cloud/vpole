@@ -58,16 +58,17 @@ jobs:
           if [[ "$FORCE_FULL" == true ]]; then force=(--force-full); fi
           python3 scripts/quality_gate.py plan --base "$REVIEW_BASE" "${force[@]}" --output .artifacts/scope.json --github-output "$GITHUB_OUTPUT"
           python3 scripts/quality_gate.py checks --base "$REVIEW_BASE" "${force[@]}"
+      # Only a push can reuse evidence; the script rejects every other event, so nightly stays complete.
       # Any doubt or error leaves the output unset or false, which keeps the normal selection.
       - name: Look for the same tree verified in the merged pull request
         id: reuse
-        if: github.event_name == 'push' && steps.scope.outputs.behavioral == 'true'
+        if: steps.scope.outputs.behavioral == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: >-
-          python3 scripts/verified_merge.py --commit "$GITHUB_SHA" --before "$PUSH_BEFORE"
+          python3 scripts/verified_merge.py --event "$GITHUB_EVENT_NAME" --commit "$GITHUB_SHA" --before "$PUSH_BEFORE"
           --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload selection evidence
         uses: actions/upload-artifact@v4
