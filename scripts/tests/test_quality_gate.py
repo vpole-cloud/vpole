@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import threading
 from pathlib import Path
 import subprocess
@@ -352,11 +353,11 @@ class EvidenceTests(unittest.TestCase):
         return projects, calls, execute
 
     def e2e_fixture(self, executed=("Pole.E2E.Journey.Stub_scenario",),
-                    excluded=("Pole.E2E.Journey.Lab_scenario(case: 1)", "Pole.E2E.Journey.Lab_scenario(case: 2)")):
+                    excluded=("Pole.E2E.Journey.Lab_scenario(case: 1)", "Pole.E2E.Journey.Lab_scenario(case: 2)"),
+                    listed=("Pole.E2E.Journey.Stub_scenario", "Pole.E2E.Journey.Lab_scenario(case: 1)",
+                            "Pole.E2E.Journey.Lab_scenario(case: 2)")):
         projects, calls, execute = self.backend_fixture(names=("Pole.Tests.E2E",))
-        listings = {"backend-0-list": ["Pole.E2E.Journey.Stub_scenario", "Pole.E2E.Journey.Lab_scenario(case: 1)",
-                                       "Pole.E2E.Journey.Lab_scenario(case: 2)"],
-                    "backend-0-list-excluded": list(excluded)}
+        listings = {"backend-0-list": list(listed), "backend-0-list-excluded": list(excluded)}
 
         def lanes(name, command, directory, steps, environment=None):
             if name in listings:
@@ -426,6 +427,157 @@ class EvidenceTests(unittest.TestCase):
         with patch.object(gate, "test_projects", return_value=projects), \
                 self.assertRaisesRegex(gate.GateError, "stub cluster mode"):
             gate.check_backend_reports(output, self.root, "pr")
+
+    SHARDED = ("Pole.E2E.Heavy.A", "Pole.E2E.Heavy.Lab(case: 1)", "Pole.E2E.Light.B", "Pole.E2E.Other.C")
+
+    def sharded_run(self, shard, executed, output="output"):
+        projects, calls, execute = self.e2e_fixture(executed=executed, excluded=("Pole.E2E.Heavy.Lab(case: 1)",),
+                                                    listed=self.SHARDED)
+        weights = {"Pole.E2E.Heavy": 100}
+        # Other lanes' projects stay in the inventory: a shard must check only its own reports.
+        projects = ["tests/A.csproj", "tests/Pole.Tests.Integration.csproj", *projects]
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"), \
+                patch.object(gate, "load_shard_weights", return_value=lambda name: weights.get(name, 1)):
+            gate.run_backend(self.root / output, profile="pr", lane="e2e", shard=shard)
+        return projects, calls
+
+    def test_lanes_partition_the_profile_into_fast_integration_and_e2e(self):
+        projects = ["tests/A.Tests.csproj", "tests/A.Tests.Integration.csproj", "tests/Pole.Tests.Integration.csproj",
+                    "tests/A.Tests.Kubernetes.csproj", "tests/Pole.Tests.E2E.csproj"]
+        with patch.object(gate, "test_projects", return_value=projects):
+            lanes = {lane: gate.selected_projects("pr", lane=lane) for lane in ("fast", "integration", "e2e")}
+            self.assertEqual({"fast": projects[:2], "integration": [projects[2]], "e2e": [projects[4]]}, lanes)
+            self.assertEqual([projects[0], projects[1], projects[3]], gate.selected_projects("full", lane="fast"))
+            with self.assertRaises(gate.GateError):
+                gate.selected_projects("pr", lane="unknown")
+
+    def test_ci_matrix_runs_pr_lanes_in_parallel_and_full_in_one_job(self):
+        pr = gate.ci_matrix("pr", shards=3)
+        self.assertEqual(["fast", "integration", "e2e-1", "e2e-2", "e2e-3"], [job["name"] for job in pr])
+        self.assertEqual(["1/3", "2/3", "3/3"], [job["shard"] for job in pr if job["lane"] == "e2e"])
+        self.assertIn("--integration-max-parallel-threads 4", pr[1]["args"])
+        self.assertEqual([("all", "1/1", "full")], [(job["lane"], job["shard"], job["profile"]) for job in gate.ci_matrix("full")])
+
+    def test_shards_assign_whole_classes_deterministically_and_balance_heavy_ones(self):
+        weights = {"Heavy1": 300, "Heavy2": 290, "Mid": 90}.get
+        classes = {"Heavy1", "Heavy2", "Mid", "Small1", "Small2"}
+        shards = gate.assign_shards(classes, 3, lambda name: weights(name, 5))
+        self.assertEqual(shards, gate.assign_shards(set(sorted(classes, reverse=True)), 3, lambda name: weights(name, 5)))
+        self.assertEqual(sorted(classes), sorted(name for shard in shards for name in shard))
+        self.assertEqual([["Heavy1"], ["Heavy2"], ["Mid", "Small1", "Small2"]], shards)
+
+    def test_repository_shard_weights_are_valid(self):
+        weight = gate.load_shard_weights()
+        self.assertGreater(weight("Pole.Tests.E2E.RealtimeBrowserE2ETests"), weight("Unknown.Class"))
+
+    def test_class_filter_matches_whole_class_names_only(self):
+        self.assertEqual("FullyQualifiedName~A.B.|FullyQualifiedName~A.C+D.", gate.class_filter(["A.C+D", "A.B"]))
+        for invalid in ("A|B", "A&B", "A(B)", "A=B", ""):
+            with self.subTest(invalid=invalid), self.assertRaises(gate.GateError):
+                gate.class_filter([invalid])
+
+    def test_shard_specification_is_validated(self):
+        self.assertEqual((2, 3), gate.parse_shard("2/3"))
+        for value in ("0/3", "4/3", "1", "a/b", "1/0"):
+            with self.subTest(value=value), self.assertRaises(gate.GateError):
+                gate.parse_shard(value)
+        with patch.object(gate, "ROOT", self.root), self.assertRaisesRegex(gate.GateError, "Only the e2e lane"):
+            gate.run_backend(self.root / "output", profile="pr", lane="fast", shard="1/2")
+
+    def test_e2e_shard_runs_only_its_classes_with_the_stub_filter(self):
+        _, calls = self.sharded_run("2/2", ("Pole.E2E.Light.B", "Pole.E2E.Other.C"))
+        run = calls[-1][1]
+        self.assertEqual("(Requires!=DataPlane)&(FullyQualifiedName~Pole.E2E.Light.|FullyQualifiedName~Pole.E2E.Other.)",
+                         run[run.index("--filter") + 1])
+        manifest = json.loads((self.root / "output" / "backend-manifest.json").read_text())
+        self.assertEqual(("e2e", "2/2"), (manifest["lane"], manifest["shard"]))
+        evidence = manifest["e2e"]
+        self.assertEqual(["Pole.E2E.Light", "Pole.E2E.Other"], evidence["classes"])
+        self.assertEqual(["Pole.E2E.Light.B", "Pole.E2E.Other.C"], evidence["planned"])
+        self.assertEqual((4, ["Pole.E2E.Heavy.Lab"], "Requires!=DataPlane"),
+                         (evidence["listed"], evidence["excluded"], evidence["filter"]))
+
+    def test_fast_and_integration_lanes_run_and_check_only_their_own_projects(self):
+        projects, calls, execute = self.backend_fixture(names=("A", "Pole.Tests.Integration", "Pole.Tests.E2E"))
+        for lane, expected in (("fast", projects[:1]), ("integration", projects[1:2])):
+            with self.subTest(lane=lane), patch.object(gate, "ROOT", self.root), \
+                    patch.object(gate, "test_projects", return_value=projects), \
+                    patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom"):
+                calls.clear()
+                output = self.root / f"output-{lane}"
+                self.assertEqual(expected, list(gate.run_backend(output, profile="pr", lane=lane)))
+                self.assertEqual(expected, [command[2] for _, command, _ in calls])
+                manifest = json.loads((output / "backend-manifest.json").read_text())
+                self.assertEqual(("passed", lane, expected), (manifest["status"], manifest["lane"], manifest["projects"]))
+
+    def test_e2e_shard_must_execute_exactly_its_planned_scenarios(self):
+        with self.assertRaisesRegex(gate.GateError, "run shard 2/2 of .* exactly the unexcluded scenarios it planned"):
+            self.sharded_run("2/2", ("Pole.E2E.Light.B",))
+
+    def lane_receipts(self):
+        receipts = self.root / "lanes"
+        projects = ["tests/A.Tests.csproj", "tests/Pole.Tests.Integration.csproj", "tests/Pole.Tests.E2E.csproj"]
+        counts = {"total": 1, "passed": 1}
+        plans = {"1/2": (["Pole.E2E.Heavy"], ["Pole.E2E.Heavy.A"]),
+                 "2/2": (["Pole.E2E.Light", "Pole.E2E.Other"], ["Pole.E2E.Light.B", "Pole.E2E.Other.C"])}
+        data = {}
+        for lane, shard, project in (("fast", "1/1", projects[0]), ("integration", "1/1", projects[1]),
+                                     ("e2e", "1/2", projects[2]), ("e2e", "2/2", projects[2])):
+            receipt = {"version": 1, "head": "sha", "profile": "pr", "lane": lane, "shard": shard, "status": "passed",
+                       "projects": [project], "tests": {project: counts}}
+            if lane == "e2e":
+                classes, planned = plans[shard]
+                receipt["e2e"] = {"mode": "stub", "filter": "Requires!=DataPlane", "listed": 4, "suite": "suite",
+                                  "excluded": ["Pole.E2E.Heavy.Lab"], "shard": shard, "classes": classes, "planned": planned}
+            data[f"{lane}-{shard.replace('/', '-')}"] = receipt
+        return receipts, projects, data
+
+    def write_lanes(self, receipts, data):
+        shutil.rmtree(receipts, ignore_errors=True)
+        for name, receipt in data.items():
+            (receipts / name).mkdir(parents=True)
+            (receipts / name / gate.LANE_RECEIPT).write_text(json.dumps(receipt))
+
+    def test_lane_receipts_must_cover_every_ci_job_and_project_exactly_once(self):
+        receipts, projects, data = self.lane_receipts()
+        with patch.object(gate, "test_projects", return_value=projects):
+            self.write_lanes(receipts, data)
+            gate.check_backend_lanes(receipts, self.root, "pr", shards=2)
+            broken = {
+                "missing shard": ({k: v for k, v in data.items() if k != "e2e-2-2"}, "differ from the pr CI jobs"),
+                "other commit": ({**data, "fast-1-1": {**data["fast-1-1"], "head": "other"}}, "different commits"),
+                "failed lane": ({**data, "integration-1-1": {**data["integration-1-1"], "status": "failed"}}, "did not pass"),
+                "lane inventory": ({**data, "fast-1-1": {**data["fast-1-1"], "projects": []}}, "different project inventory"),
+                "skipped tests": ({**data, "integration-1-1": {**data["integration-1-1"],
+                                   "tests": {projects[1]: {"total": 2, "passed": 1}}}}, "no successful counters"),
+                "overlapping shards": ({**data, "e2e-2-2": {**data["e2e-2-2"], "e2e": {
+                    **data["e2e-2-2"]["e2e"], "classes": ["Pole.E2E.Heavy", "Pole.E2E.Other"]}}}, "overlap"),
+                "uncovered scenario": ({**data, "e2e-2-2": {**data["e2e-2-2"], "e2e": {
+                    **data["e2e-2-2"]["e2e"], "planned": ["Pole.E2E.Light.B"]}}}, "cover every unexcluded"),
+                "different listing": ({**data, "e2e-2-2": {**data["e2e-2-2"], "e2e": {
+                    **data["e2e-2-2"]["e2e"], "suite": "other"}}}, "different scenario listings"),
+                "lab mode": ({**data, "e2e-1-2": {**data["e2e-1-2"], "e2e": {
+                    **data["e2e-1-2"]["e2e"], "mode": "lab"}}}, "stub cluster mode"),
+            }
+            for case, (lanes, message) in broken.items():
+                with self.subTest(case=case):
+                    self.write_lanes(receipts, lanes)
+                    with self.assertRaisesRegex(gate.GateError, message):
+                        gate.check_backend_lanes(receipts, self.root, "pr", shards=2)
+
+    def test_lane_receipt_records_only_a_passed_run_of_its_lane(self):
+        _, calls = self.sharded_run("1/2", ("Pole.E2E.Heavy.A",))
+        output = self.root / "output"
+        destination = self.root / "receipt" / gate.LANE_RECEIPT
+        with patch.dict(os.environ, {"GITHUB_SHA": "sha"}):
+            gate.write_lane_receipt(output, destination, "pr", "e2e")
+            receipt = json.loads(destination.read_text())
+            self.assertEqual(("sha", "e2e", "1/2", "passed"), (receipt["head"], receipt["lane"], receipt["shard"], receipt["status"]))
+            self.assertEqual(["Pole.E2E.Heavy.A"], receipt["e2e"]["planned"])
+            self.assertNotIn("steps", receipt)
+            with self.assertRaisesRegex(gate.GateError, "passed run of this profile and lane"):
+                gate.write_lane_receipt(output, destination, "pr", "fast")
 
     def test_backend_lane_runs_every_project_sequentially_with_the_same_collector(self):
         projects, calls, execute = self.backend_fixture()

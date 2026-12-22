@@ -182,10 +182,13 @@ it does not prove live Kubernetes behavior or data-plane E2E scenarios.
 Both profiles discover projects from Pole.slnx and run restore/build once, followed by bounded
 concurrent project execution with coverage. Local defaults are Fast 4, Services 2, Kubernetes 1,
 E2E 1. CI defaults are 2, 1, 1, 1. Groups execute in that order, so heavy groups do not overlap.
+PR CI runs fast, central Integration and sharded E2E lanes as parallel jobs; `Backend report` checks
+that their receipts cover every selected project and unexcluded E2E scenario exactly once.
 A local ignored `.quality-gate.local.json` or explicit `--config path.json` overrides limits.
 For example `{"fast": 8, "services": 2, "buildMaxCpuCount": 8, "integrationMaxParallelThreads": 4}`.
 Build workers default to `"auto"` locally and 2 in CI; central Integration xUnit workers default
-to 4 locally and 2 in CI. Numeric limits must be positive integers. Build scheduling remains one
+to 4 locally and 2 in CI (4 in the dedicated PR Integration job). Numeric limits must be positive
+integers. Build scheduling remains one
 MSBuild dependency graph; concurrent project tests use existing outputs without rebuilding.
 
 After build, the standalone backend lane is

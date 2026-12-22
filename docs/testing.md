@@ -374,7 +374,8 @@ fakes remain per case. Never reset shared storage or switch a fixture's database
 scoped database-wide assertion may use a local database lease inside an otherwise tenant-owned test.
 
 The committed xUnit runner defaults work with ordinary `dotnet test`. Gate overrides use standard
-xUnit RunSettings: four workers locally, two in CI. Collections serialize their own cases and may
+xUnit RunSettings: four workers locally and in the dedicated PR CI job, two in the full CI job.
+Collections serialize their own cases and may
 overlap other collections up to that limit. Large GitOps scenarios use concrete classes with shared
 explicit helper bases rather than one partial class that serializes the whole family. The fixture
 contract test checks collection declarations and physical-isolation markers; tracked rename maps
@@ -625,10 +626,25 @@ stands in for a lab run. CI uses the same classification; manual
 workflow_dispatch and the nightly schedule (00:23 UTC on `master`) force full. Pushes do not cancel
 a nightly run. PR shell tests exercise local fixtures. Live PostgreSQL backup recovery and
 SeaweedFS acceptance run in the full profile after lab verification.
+
+CI splits the `pr` backend suites across parallel jobs. `quality_gate.py backend --lane` selects
+a disjoint slice: `fast` (fast and feature Integration projects), `integration` (the central
+`Pole.Tests.Integration` with four xUnit workers) or `e2e`; `all` is the local and full-profile
+default. `--shard INDEX/COUNT` splits the E2E lane by whole test classes: it lists the suite,
+assigns classes deterministically by the approximate durations in
+`scripts/e2e_shard_weights.json` (weights only balance shards; unknown classes use the default),
+combines the class filter with the stub filter and fails unless the shard executed exactly its
+planned scenarios. Each job validates its own reports and uploads only a lane receipt (inventory,
+counters and the E2E plan) plus Cobertura data. The `Backend report` job runs
+`check-backend-lanes`, which requires every CI job of the profile exactly once from one commit,
+each selected project exactly once and disjoint E2E shards that together cover every unexcluded
+scenario, then merges coverage. The full profile keeps one backend job because every lane needs
+the lab.
+
 Plain `dotnet test` still discovers all .NET projects in Pole.slnx.
 
 Each group runs with a separate project concurrency limit. Local defaults are Fast 4,
-Services 2, Kubernetes 1 and E2E 1. CI defaults are 2, 1, 1 and 1. To override local
+Services 2, Kubernetes 1 and E2E 1. CI defaults are 2, 1, 1 and 1 within each backend job. To override local
 limits, create ignored `.quality-gate.local.json`, for example
 `{"fast": 8, "services": 2}`, or pass `--config /path/to/limits.json`.
 Group order prevents Kubernetes and E2E from competing with other test groups.
@@ -637,8 +653,9 @@ Restore/build use a single `dotnet` invocation each and let MSBuild schedule the
 Locally, `buildMaxCpuCount` defaults to `"auto"` (the SDK's CPU-based limit); CI defaults to 2.
 Set a positive integer to cap build workers. The local gate records build duration and sampled
 host memory/headroom in its receipt. This is separate from test-project concurrency:
-`integrationMaxParallelThreads` bounds central Integration xUnit workers (local 4, CI 2), using the
-standard runner setting. Plain `dotnet test` uses the committed xUnit defaults and still runs all
+`integrationMaxParallelThreads` bounds central Integration xUnit workers (local 4, CI 2; the dedicated
+PR `integration` job passes `--integration-max-parallel-threads 4`), using the standard runner setting.
+Plain `dotnet test` uses the committed xUnit defaults and still runs all
 .NET suites. Existing four-key files remain valid; a combined override is
 `{"fast": 8, "services": 2, "buildMaxCpuCount": 8, "integrationMaxParallelThreads": 4}`.
 

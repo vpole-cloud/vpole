@@ -1,0 +1,20 @@
+{
+  "source": "Approximate per-class stub E2E seconds from a pr-profile run; weights only balance CI shards and never select tests.",
+  "defaultSeconds": 5,
+  "seconds": {
+    "Pole.Tests.E2E.RealtimeBrowserE2ETests": 313,
+    "Pole.Tests.E2E.GitOpsRepositoryFlowE2ETests": 295,
+    "Pole.Tests.E2E.RealtimeProviderBrowserE2ETests": 87,
+    "Pole.Tests.E2E.ReleaseBrowserE2ETests": 58,
+    "Pole.Tests.E2E.BrowserSmokeE2ETests": 37,
+    "Pole.Tests.E2E.TenantAccessRealtimeJourney": 29,
+    "Pole.Tests.E2E.RealtimeObservationBrowserE2ETests": 29,
+    "Pole.Tests.E2E.DatabaseBrowserE2ETests": 22,
+    "Pole.Tests.E2E.PublicServiceBindingsJourney": 18,
+    "Pole.Tests.E2E.HealthBrowserE2ETests": 18,
+    "Pole.Tests.E2E.TenantWorkspaceBrowserE2ETests": 17,
+    "Pole.Tests.E2E.PlaywrightBrowserContainerTests": 16,
+    "Pole.Tests.E2E.TenantInvitationBrowserTests": 15,
+    "Pole.Tests.E2E.MultiClusterWebServiceE2ETests": 10
+  }
+}

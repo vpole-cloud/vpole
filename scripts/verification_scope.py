@@ -229,7 +229,8 @@ def validate_ci_needs(needs):
     for name in ("behavioral", "template", "template_format", "automation"):
         if outputs.get(name) not in ("true", "false"):
             raise ValueError("Missing or invalid CI scope output: " + name)
-    required = {"backend": outputs["behavioral"] == "true", "frontend": outputs["behavioral"] == "true",
+    behavioral = outputs["behavioral"] == "true"
+    required = {"backend": behavioral, "backend-report": behavioral, "frontend": behavioral,
                 "feature-template": outputs["template"] == "true" or outputs["template_format"] == "true"}
     for job, selected in required.items():
         status = needs[job]["result"]
