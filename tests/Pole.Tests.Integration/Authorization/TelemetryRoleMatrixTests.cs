@@ -16,6 +16,12 @@ public sealed class TelemetryRoleMatrixTests(
 {
     private const string Route = "/api/v1/telemetry/destinations";
     private const string DestinationPlaceholder = "{destination}";
+    private const string GroupPlaceholder = "{group}";
+    private const string ServicePlaceholder = "{service}";
+    private const string BindingRoute =
+        $"/api/v1/telemetry/bindings?resourceType=pole%2Fweb-service&resourceId={ServicePlaceholder}";
+
+    private const string DefaultRoute = $"/api/v1/telemetry/group-defaults/{GroupPlaceholder}";
 
     private static readonly object Settings = new
     {
@@ -66,6 +72,30 @@ public sealed class TelemetryRoleMatrixTests(
             $"{Route}/{DestinationPlaceholder}?expectedRevision=999",
             TelemetryPermissions.DestinationsDelete,
             TenantRole.Member),
+        new GuardedAction(
+            "read binding",
+            "GET",
+            BindingRoute,
+            TelemetryPermissions.BindingsRead,
+            TenantRole.Viewer),
+        new GuardedAction(
+            "remove binding",
+            "DELETE",
+            $"{BindingRoute}&expectedRevision=999",
+            TelemetryPermissions.BindingsWrite,
+            TenantRole.Member),
+        new GuardedAction(
+            "read group default",
+            "GET",
+            DefaultRoute,
+            TelemetryPermissions.BindingsRead,
+            TenantRole.Viewer),
+        new GuardedAction(
+            "remove group default",
+            "DELETE",
+            $"{DefaultRoute}?expectedRevision=999",
+            TelemetryPermissions.BindingsWrite,
+            TenantRole.Member),
     };
 
     [Theory]
@@ -81,9 +111,12 @@ public sealed class TelemetryRoleMatrixTests(
             Data.TenantId,
             group.Id,
             "role-matrix");
+        var service = await Fixture.DbContext.InsertWebServiceAsync(Data.SeedWebService(group.Id));
         return action with
         {
-            Route = action.Route.Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal),
+            Route = action.Route.Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal)
+                .Replace(GroupPlaceholder, group.Id, StringComparison.Ordinal)
+                .Replace(ServicePlaceholder, service.Id, StringComparison.Ordinal),
         };
     }
 }

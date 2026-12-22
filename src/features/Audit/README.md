@@ -67,16 +67,18 @@ failed record returns no credential.
 
 Tenant structure, connections, Secrets and backups are recorded the same way:
 
-| Namespace                    | Actions                                                                                                                             | Values stored                                                                                                 |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pole/resource-group`        | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`                                                                                                   |
-| `pole/resource-deployment`   | `retried`                                                                                                                           | `operation`                                                                                                   |
-| `pole/domain-zone`           | `created`, `deleted`                                                                                                                | `domain`, `label`                                                                                             |
-| `pole/resource-connection`   | `created`, `deletion-requested`                                                                                                     | none                                                                                                          |
-| `pole/secret`                | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`                                                                                                     |
-| `pole/backup-destination`    | `created`, `deleted`                                                                                                                | `endpoint`, `bucket`, `prefix`                                                                                |
-| `pole/backup-policy`         | `created`, `updated`, `deletion-requested`, `backup-requested`, `restore-requested`, `archive-forgotten`                            | `schedule`, `suspended`, `retentionDays`, `destination`, `targetName`, `storageGiB`, `backupId`, `targetTime` |
-| `pole/telemetry-destination` | `created`, `updated`, `deleted`                                                                                                     | `endpoint`, `protocol`, `tls`                                                                                 |
+| Namespace                      | Actions                                                                                                                             | Values stored                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `pole/resource-group`          | `created`, `updated`, `deletion-requested`, `isolation-scope-created`, `isolation-scope-deletion-requested`, `runtime-cell-retried` | `operation`                                                                                                   |
+| `pole/resource-deployment`     | `retried`                                                                                                                           | `operation`                                                                                                   |
+| `pole/domain-zone`             | `created`, `deleted`                                                                                                                | `domain`, `label`                                                                                             |
+| `pole/resource-connection`     | `created`, `deletion-requested`                                                                                                     | none                                                                                                          |
+| `pole/secret`                  | `created`, `updated`, `rotated`, `deleted`, `bound`, `binding-updated`, `detached`                                                  | `version`                                                                                                     |
+| `pole/backup-destination`      | `created`, `deleted`                                                                                                                | `endpoint`, `bucket`, `prefix`                                                                                |
+| `pole/backup-policy`           | `created`, `updated`, `deletion-requested`, `backup-requested`, `restore-requested`, `archive-forgotten`                            | `schedule`, `suspended`, `retentionDays`, `destination`, `targetName`, `storageGiB`, `backupId`, `targetTime` |
+| `pole/telemetry-destination`   | `created`, `updated`, `deleted`                                                                                                     | `endpoint`, `protocol`, `tls`                                                                                 |
+| `pole/telemetry-binding`       | `set`, `removed`                                                                                                                    | `delivery`, `signals`                                                                                         |
+| `pole/telemetry-group-default` | `set`, `removed`                                                                                                                    | `delivery`, `signals`                                                                                         |
 
 Isolation scopes and runtime cells have no page of their own, so their records name the group
 first and the scope (`pole/isolation-scope`) or cell (`pole/runtime-cell`, named by its namespace)
@@ -119,6 +121,10 @@ source is deleted record nothing.
 
 A telemetry destination's headers and certificate are recorded by field name only, without the Secret or
 key they use. Repeating its current settings records nothing.
+
+A telemetry binding record names the resource first and a group default record names the group first. The new
+destination follows as a subject of its own group, so it is redacted for a reader who cannot see that group; the
+changed `destination` field has no value. Cleanup after a deleted resource or group records nothing.
 
 Tenant access is recorded with `Administrators` visibility:
 

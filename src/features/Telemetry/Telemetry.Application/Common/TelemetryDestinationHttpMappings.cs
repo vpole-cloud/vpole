@@ -24,6 +24,11 @@ public static class TelemetryDestinationHttpMappings
         "telemetry.destination-revision-conflict",
         "Telemetry destination changed");
 
+    public static HttpProblem MapDestinationInUse(TelemetryDestinationInUse _) => Problem(
+        409,
+        "telemetry.destination-in-use",
+        "A binding or a group default uses this telemetry destination");
+
     public static HttpProblem MapDestinationRegistrationConflict(TelemetryDestinationRegistrationConflict _) => Problem(
         409,
         "telemetry.destination-registration-conflict",

@@ -216,6 +216,7 @@
     </Folder>
     <Folder Name="/features/Telemetry/">
         <Project Path="src/features/Telemetry/Telemetry.Application/Telemetry.Application.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Domain/Telemetry.Domain.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Events/Telemetry.Events.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Migrations/Telemetry.Migrations.csproj"/>

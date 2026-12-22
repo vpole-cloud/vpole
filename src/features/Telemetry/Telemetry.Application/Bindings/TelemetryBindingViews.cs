@@ -1,0 +1,85 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.Telemetry.Application.Common;
+using Pole.Features.Telemetry.Application.Destinations;
+using Pole.Features.Telemetry.Domain;
+using Pole.Workloads;
+
+namespace Pole.Features.Telemetry.Application.Bindings;
+
+/// <summary>
+///     Bindings and defaults for the caller. A destination in a group whose destinations the caller cannot read is
+///     shown without its ID and name.
+/// </summary>
+public sealed class TelemetryBindingViews(
+    EffectiveTelemetryReads effective,
+    TelemetryDestinationReads destinations,
+    ITenantPermissionEvaluator permissions
+)
+{
+    /// <summary>Null when the resource is not registered any more.</summary>
+    public async Task<ResourceTelemetryDto?> LoadAsync(
+        string tenantId,
+        string resourceType,
+        string resourceId,
+        CancellationToken ct)
+    {
+        var telemetry = (await effective.LoadAsync(
+            tenantId,
+            [new RegisteredResourceIdentity(ResourceTypeId.Create(resourceType), resourceId)],
+            ct)).SingleOrDefault();
+        return telemetry is null
+            ? null
+            : new ResourceTelemetryDto(
+                resourceType,
+                resourceId,
+                telemetry.Binding is { } binding ? await BindingAsync(binding, ct) : null,
+                await EffectiveAsync(tenantId, telemetry.Effective, ct));
+    }
+
+    public async Task<TelemetryGroupDefaultDto> FromAsync(TelemetryGroupDefault groupDefault, CancellationToken ct) =>
+        new(
+            groupDefault.ResourceGroupId,
+            await ReferenceAsync(groupDefault.TenantId, groupDefault.Delivery.DestinationId, ct),
+            groupDefault.Delivery.Signals.ToDto(),
+            groupDefault.Revision,
+            groupDefault.Timestamps.CreatedAtUtc,
+            groupDefault.Timestamps.UpdatedAtUtc);
+
+    private async Task<TelemetryBindingDto> BindingAsync(TelemetryBinding binding, CancellationToken ct) => new(
+        binding.Delivery switch
+        {
+            DestinationDelivery delivery => new DestinationDeliveryDto(
+                await ReferenceAsync(binding.TenantId, delivery.DestinationId, ct),
+                delivery.Signals.ToDto()),
+            OptedOutDelivery => new OptedOutDeliveryDto(),
+        },
+        binding.Revision,
+        binding.Timestamps.CreatedAtUtc,
+        binding.Timestamps.UpdatedAtUtc);
+
+    private async Task<EffectiveTelemetryDto> EffectiveAsync(
+        string tenantId,
+        EffectiveTelemetry telemetry,
+        CancellationToken ct) => telemetry switch
+    {
+        EffectiveDelivery(var delivery, var fromGroupDefault) => new EffectiveDeliveredDto(
+            await ReferenceAsync(tenantId, delivery.DestinationId, ct),
+            delivery.Signals.ToDto(),
+            fromGroupDefault ? TelemetryDeliverySourceDto.ResourceGroup : TelemetryDeliverySourceDto.Resource),
+        EffectiveOptOut => new EffectiveOptedOutDto(),
+        EffectiveNotConfigured => new EffectiveNotConfiguredDto(),
+    };
+
+    private async Task<TelemetryDestinationReferenceDto> ReferenceAsync(
+        string tenantId,
+        string destinationId,
+        CancellationToken ct) =>
+        await destinations.LoadAsync(tenantId, destinationId, ct) is { } destination &&
+        permissions.Has(TelemetryPermissions.DestinationsRead, destination.ResourceGroupId)
+            ? new TelemetryDestinationReferenceDto(true, destination.Id, destination.Name)
+            : new TelemetryDestinationReferenceDto(false, null, null);
+}

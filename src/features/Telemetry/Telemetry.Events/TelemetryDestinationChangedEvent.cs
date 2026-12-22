@@ -8,7 +8,7 @@ using Pole.Features.Events.Abstractions;
 namespace Pole.Features.Telemetry.Events;
 
 /// <summary>
-///     A telemetry destination was created, changed or deleted. It says what to read again and carries no settings, so
+///     A telemetry destination was created, changed or deleted, or its credentials were rotated. It says what to read again and carries no settings, so
 ///     duplicate and reordered deliveries are harmless.
 /// </summary>
 [EntityName("pole.telemetry/v1/telemetry-destination-changed")]
@@ -25,5 +25,8 @@ public enum TelemetryDestinationChange
 {
     Created,
     SettingsChanged,
+
+    /// <summary>A Secret that the settings reference has new values; the revision is unchanged.</summary>
+    CredentialsRotated,
     Deleted,
 }

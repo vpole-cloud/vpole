@@ -83,6 +83,69 @@ public sealed class TelemetrySchemaTests(
         Assert.Contains("UX_TelemetryDestinations_Tenant_Name", error.Message);
     }
 
+    [Fact]
+    public async Task Bindings_and_defaults_are_strict_and_unique_per_resource_and_group()
+    {
+        await using var host = await setup.StartAsync();
+        var delivery = DestinationDelivery.Create(Id(), new TelemetrySignals(true, true, false));
+        var resource = new TelemetryBindingFactory.Resource(
+            TestPlatformDefaults.TenantId,
+            Id(),
+            TestTelemetryService.Bindable,
+            Id());
+        var bindings = mongo.Database.GetCollection<TelemetryBinding>("TelemetryBindings");
+        var binding = TelemetryBindingFactory.Create(resource, delivery, Options());
+        await bindings.InsertManyAsync(
+        [
+            binding, TelemetryBindingFactory.Create(resource with { ResourceId = Id() }, new OptedOutDelivery(), Options()),
+        ]);
+        var secondBinding = await Assert.ThrowsAsync<MongoWriteException>(() =>
+            bindings.InsertOneAsync(binding with { Id = Id() }));
+        Assert.Contains("UX_TelemetryBindings_Tenant_Resource", secondBinding.Message);
+        await AssertRejectedAsync(
+            "TelemetryBindings",
+            () => (binding with { Id = Id(), ResourceId = Id() }).ToBsonDocument());
+
+        var defaults = mongo.Database.GetCollection<TelemetryGroupDefault>("TelemetryGroupDefaults");
+        var groupDefault = TelemetryBindingFactory.CreateGroupDefault(
+            TestPlatformDefaults.TenantId,
+            resource.ResourceGroupId,
+            delivery,
+            Options());
+        await defaults.InsertOneAsync(groupDefault);
+        var secondDefault = await Assert.ThrowsAsync<MongoWriteException>(() =>
+            defaults.InsertOneAsync(groupDefault with { Id = Id() }));
+        Assert.Contains("UX_TelemetryGroupDefaults_Tenant_Group", secondDefault.Message);
+        await AssertRejectedAsync(
+            "TelemetryGroupDefaults",
+            () => (groupDefault with { Id = Id(), ResourceGroupId = Id() }).ToBsonDocument());
+    }
+
+    private async Task AssertRejectedAsync(string collection, Func<BsonDocument> valid)
+    {
+        Action<BsonDocument>[] changes =
+        [
+            document => document.Remove("TenantId"),
+            document => document.Remove("ResourceGroupId"),
+            document => document.Remove("Delivery"),
+            document => document["Unknown"] = 1,
+            document => document["Revision"] = 0L,
+            document => document["Delivery"]["Signals"].AsBsonDocument.Remove("Logs"),
+            document => document["Delivery"]["DestinationId"] = "text",
+            document => document["Delivery"]["Unknown"] = 1,
+        ];
+        foreach (var change in changes)
+        {
+            var invalid = valid();
+            change(invalid);
+            var error = await Assert.ThrowsAsync<MongoWriteException>(() =>
+                mongo.Database.GetCollection<BsonDocument>(collection).InsertOneAsync(invalid));
+            Assert.Equal(121, error.WriteError.Code);
+        }
+    }
+
+    private static TelemetryBindingFactory.CreateOptions Options() => new(Id(), DateTime.UtcNow);
+
     private static string Id() => ObjectId.GenerateNewId().ToString();
 
     private static TelemetryDestination Destination(

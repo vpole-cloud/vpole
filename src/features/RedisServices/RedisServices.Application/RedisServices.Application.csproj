@@ -18,6 +18,7 @@
         <ProjectReference Include="../../GitOps/GitOps.Contracts/GitOps.Contracts.csproj"/>
         <ProjectReference Include="../../../shared/Observation/Observation.csproj"/>
         <ProjectReference Include="../../ResourceConnections/ResourceConnections.Contracts/ResourceConnections.Contracts.csproj"/>
+        <ProjectReference Include="../../Telemetry/Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="..\..\..\shared\Models\Models.csproj"/>
         <ProjectReference Include="..\RedisServices.Domain\RedisServices.Domain.csproj"/>
         <ProjectReference Include="..\..\Secrets\Secrets.Contracts\Secrets.Contracts.csproj"/>

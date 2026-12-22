@@ -10,6 +10,7 @@
         <PackageReference Include="Microsoft.NET.Test.Sdk"/>
         <PackageReference Include="xunit"/>
         <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>
+        <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="../Telemetry.Domain/Telemetry.Domain.csproj"/>
         <ProjectReference Include="../Telemetry.Events/Telemetry.Events.csproj"/>
     </ItemGroup>

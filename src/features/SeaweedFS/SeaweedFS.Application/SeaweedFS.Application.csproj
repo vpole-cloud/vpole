@@ -17,6 +17,7 @@
         <ProjectReference Include="../../Postgres/Postgres.Contracts/Postgres.Contracts.csproj"/>
         <ProjectReference Include="../../../shared/Observation/Observation.csproj"/>
         <ProjectReference Include="../../ResourceConnections/ResourceConnections.Contracts/ResourceConnections.Contracts.csproj"/>
+        <ProjectReference Include="../../Telemetry/Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="..\..\..\shared\Models\Models.csproj"/>
         <ProjectReference Include="..\SeaweedFS.Domain\SeaweedFS.Domain.csproj"/>
         <ProjectReference Include="..\..\Secrets\Secrets.Contracts\Secrets.Contracts.csproj"/>

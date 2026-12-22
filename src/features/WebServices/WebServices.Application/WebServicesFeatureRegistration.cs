@@ -15,6 +15,7 @@ using Pole.Features.Search.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Primitives;
 using Pole.Features.SourceBuilds.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Connections;
 using Pole.Features.WebServices.Application.Deployments;
@@ -69,6 +70,7 @@ public static class WebServicesFeatureRegistration
         services.AddSingleton(
             new ResourceConnectionDeclarationKind("WebService", WebServiceResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(WebServiceResourceDeployment.ResourceType));
+        services.AddSingleton(new BindableTelemetryResource(WebServiceResourceDeployment.ResourceType));
         services.TryAddSingleton<WebServiceCountQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, WebServiceCountQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, WebServiceQuotaProfile>());

@@ -20,6 +20,7 @@
         <ProjectReference Include="../../../shared/Observation/Observation.csproj"/>
         <ProjectReference Include="../../../shared/Dns/Dns.csproj"/>
         <ProjectReference Include="../../ResourceConnections/ResourceConnections.Contracts/ResourceConnections.Contracts.csproj"/>
+        <ProjectReference Include="../../Telemetry/Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="../../Secrets/Secrets.Contracts/Secrets.Contracts.csproj"/>
         <ProjectReference Include="..\..\..\shared\Models\Models.csproj"/>
         <ProjectReference Include="..\WebServices.Domain\WebServices.Domain.csproj"/>
