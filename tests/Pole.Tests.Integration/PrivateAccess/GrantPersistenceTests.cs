@@ -52,6 +52,9 @@ public sealed class GrantPersistenceTests(
     private static readonly ResourceTypeId ResourceType = ResourceTypeId.Create("pole/redis");
     private readonly EndpointCapability endpointCapability = new();
     private ResourceDeploymentStatus accessPlacementStatus = ResourceDeploymentStatus.Applied;
+    private bool accessPlacementServes = true;
+    private ResourceDeploymentStatus runtimePlacementStatus = ResourceDeploymentStatus.Applied;
+    private bool runtimePlacementServes = true;
     private long deploymentRevision = 1;
     private int placementBatchReads;
     private int resourceBatchReads;
@@ -133,7 +136,8 @@ public sealed class GrantPersistenceTests(
                         deploymentRevision,
                         1,
                         accessPlacementStatus,
-                        ResourceDeploymentDesiredOperation.Apply)
+                        ResourceDeploymentDesiredOperation.Apply,
+                        accessPlacementServes)
                     : null);
         });
         services.AddSingleton<LoadExactResourceDeploymentRuntimePlacement>((request, _) => Task.FromResult(
@@ -149,7 +153,8 @@ public sealed class GrantPersistenceTests(
                     null!,
                     ResourceDeploymentStatus.Applied,
                     ResourceDeploymentDesiredOperation.Apply,
-                    "scope")
+                    "scope",
+                    true)
                 : null));
         services.AddSingleton<LoadResourceDeploymentRuntimePlacements>((request, _) =>
         {
@@ -167,9 +172,10 @@ public sealed class GrantPersistenceTests(
                             deploymentRevision,
                             1,
                             null!,
-                            ResourceDeploymentStatus.Applied,
+                            runtimePlacementStatus,
                             ResourceDeploymentDesiredOperation.Apply,
-                            "scope"),
+                            "scope",
+                            runtimePlacementServes),
                     ]
                     : []);
         });
@@ -202,9 +208,20 @@ public sealed class GrantPersistenceTests(
     }
 
     [Fact]
+    public async Task Verifying_placement_that_still_serves_its_applied_generation_can_receive_a_grant()
+    {
+        accessPlacementStatus = ResourceDeploymentStatus.Reconciling;
+
+        var outcome = await provider.GetRequiredService<PersistPrivateAccessGrant>()(Command());
+
+        Assert.IsType<PrivateAccessGrant>(outcome.Value);
+    }
+
+    [Fact]
     public async Task Prepared_placement_cannot_receive_a_private_access_grant()
     {
         accessPlacementStatus = ResourceDeploymentStatus.Prepared;
+        accessPlacementServes = false;
         var outcome = await provider.GetRequiredService<PersistPrivateAccessGrant>()(Command());
         Assert.IsType<PrivateAccessResourceUnavailable>(outcome.Value);
         Assert.Equal(
@@ -635,6 +652,23 @@ public sealed class GrantPersistenceTests(
         await grants.ReplaceOneAsync(item => item.Id == grant.Id, grant.Revoke(ActorId, DateTime.UtcNow));
         await grants.ReplaceOneAsync(item => item.Id == second.Id, second.Revoke(ActorId, DateTime.UtcNow));
         Assert.Empty(await load());
+    }
+
+    // Every applied deployment is verified periodically; the gateway and its sessions must survive that.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task GatewayDesiredState_FollowsWhetherTheDeploymentServesItsAppliedGeneration(
+        bool serves,
+        int expectedGateways)
+    {
+        await CreateGrantAsync();
+        runtimePlacementStatus = ResourceDeploymentStatus.Reconciling;
+        runtimePlacementServes = serves;
+
+        var desired = await provider.GetRequiredService<LoadPrivateAccessGatewayDesiredStates>()();
+
+        Assert.Equal(expectedGateways, desired.Count);
     }
 
     [Fact]

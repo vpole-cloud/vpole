@@ -103,8 +103,7 @@ internal sealed class MongoCreatePrivateAccessGrant(
                 session: transaction.Session,
                 cancellationToken: ct);
             if (placement is null || placement.ResourceGroupId != registered.ResourceGroupId ||
-                placement.Status != ResourceDeploymentStatus.Applied ||
-                placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply)
+                !placement.ServesAppliedGeneration)
                 return transaction.Abort(
                     new CreatePrivateAccessGrantPersistenceOutcome(new PrivateAccessResourceUnavailable()));
 

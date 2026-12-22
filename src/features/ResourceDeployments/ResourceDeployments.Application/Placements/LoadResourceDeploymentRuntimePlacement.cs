@@ -73,7 +73,8 @@ internal sealed class MongoLoadResourceDeploymentRuntimePlacement(
                 $"Unsupported resource deployment state '{deployment.State.GetType().FullName}'."),
         },
         deployment.DesiredOperation.ToContractOperation(),
-        deployment.IsolationScopeId);
+        deployment.IsolationScopeId,
+        deployment.ServesAppliedGeneration);
 
     private static ResourceDeploymentComputeConfiguration
         ToContract(ResolvedComputeConfiguration compute, string deploymentTargetId) => new(

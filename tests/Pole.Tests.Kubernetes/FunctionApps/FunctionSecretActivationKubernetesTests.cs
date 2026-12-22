@@ -366,7 +366,8 @@ public sealed class FunctionSecretActivationKubernetesTests(
             null),
         ResourceDeploymentStatus.Pending,
         ResourceDeploymentDesiredOperation.Apply,
-        subject.Placement.IsolationScopeId);
+        subject.Placement.IsolationScopeId,
+        false);
 
     private sealed class ScaleConflictHandler(
         Func<CancellationToken, Task> supersedeScale

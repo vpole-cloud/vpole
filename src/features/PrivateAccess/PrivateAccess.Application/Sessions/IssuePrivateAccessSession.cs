@@ -115,8 +115,7 @@ internal sealed class MongoIssuePrivateAccessSession(
                 session: transaction.Session,
                 cancellationToken: ct);
             if (placement is null || placement.ResourceGroupId != registered.ResourceGroupId ||
-                placement.Status != ResourceDeploymentStatus.Applied ||
-                placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply)
+                !placement.ServesAppliedGeneration)
                 return await DenyAsync(
                     new PrivateAccessDeploymentUnavailable(),
                     PrivateAccessAuditReason.DeploymentUnavailable);

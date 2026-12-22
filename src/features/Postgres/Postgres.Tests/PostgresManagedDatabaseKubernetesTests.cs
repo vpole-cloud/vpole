@@ -399,7 +399,8 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
             null),
         ResourceDeploymentStatus.Applied,
         ResourceDeploymentDesiredOperation.Apply,
-        Id());
+        Id(),
+        true);
 
     private static PostgresSettings Settings() => new()
     {

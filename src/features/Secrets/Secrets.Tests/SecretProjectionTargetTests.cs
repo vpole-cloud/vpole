@@ -258,7 +258,8 @@ public sealed class SecretProjectionTargetTests
                         null!,
                         ResourceDeploymentStatus.Pending,
                         ResourceDeploymentDesiredOperation.Apply,
-                        "scope")));
+                        "scope",
+                        false)));
             services = collection.BuildServiceProvider();
         }
 

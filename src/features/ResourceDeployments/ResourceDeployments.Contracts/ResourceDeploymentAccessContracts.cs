@@ -6,7 +6,11 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceDeployments.Contracts;
 
-/// <summary>Exact server-owned placement identity for private access admission.</summary>
+/// <summary>
+///     Exact server-owned placement identity for private access admission. <paramref name="ServesAppliedGeneration" />
+///     stays true while an already applied generation is only being verified; use it instead of matching
+///     <see cref="Status" />.
+/// </summary>
 public sealed record ResourceDeploymentAccessPlacement(
     string TenantId,
     string ResourceType,
@@ -20,7 +24,8 @@ public sealed record ResourceDeploymentAccessPlacement(
     long DeploymentRevision,
     long DesiredGeneration,
     ResourceDeploymentStatus Status,
-    ResourceDeploymentDesiredOperation DesiredOperation
+    ResourceDeploymentDesiredOperation DesiredOperation,
+    bool ServesAppliedGeneration
 );
 
 /// <summary>Reads and fences the deployment in the caller's Mongo transaction.</summary>
