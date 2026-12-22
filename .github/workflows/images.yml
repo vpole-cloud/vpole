@@ -1,7 +1,8 @@
 name: Images
 
 # Builds the vPole container images and publishes them to GHCR:
-#   ghcr.io/vpole-cloud/vpole-server and ghcr.io/vpole-cloud/vpole-console.
+#   ghcr.io/vpole-cloud/vpole-server, ghcr.io/vpole-cloud/vpole-console and
+#   ghcr.io/vpole-cloud/vpole-access-gateway.
 # master publishes sha-<commit> and edge, a v* tag publishes its semver tags and sha-<commit>, and
 # a pull request or another branch only builds. Every published image carries SBOM and provenance
 # attestations. No floating `latest` tag is published.
@@ -52,6 +53,9 @@ jobs:
           - image: vpole-console
             dockerfile: src/api/frontend/Dockerfile
             description: vPole web console
+          - image: vpole-access-gateway
+            dockerfile: src/tools/Pole.AccessGateway/Dockerfile
+            description: vPole Private Access gateway
     env:
       # Only master and v* tags publish; pull requests and manual runs on other branches only build.
       PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) }}
