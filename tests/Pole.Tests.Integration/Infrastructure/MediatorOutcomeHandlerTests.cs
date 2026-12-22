@@ -147,6 +147,101 @@ public sealed class MediatorOutcomeHandlerTests
         Assert.Equal(["outer:before", "inner:before", "handler", "inner:after", "outer:after"], trace);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandlerException_ReachesTheCallerUnchanged(bool afterReturningTask)
+    {
+        var expected = new TimeoutException("handler failed");
+        Func<Task<string>> handle = afterReturningTask
+            ? async () =>
+            {
+                await Task.Yield();
+                throw expected;
+            }
+            : () => throw expected;
+        await using var provider = CreateProbeProvider(handle);
+        var mediator = provider.GetRequiredService<IMediator>();
+
+        var actual = await Assert.ThrowsAsync<TimeoutException>(() => mediator.Send(new ProbeRequest()));
+
+        Assert.Same(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(typeof(InternalBehavior))]
+    [InlineData(typeof(ExplicitBehavior))]
+    public async Task PipelineBehavior_RunsWithoutAPublicHandleMethod(Type behaviorType)
+    {
+        var trace = new List<string>();
+        await using var provider = CreateProbeProvider(
+            () =>
+            {
+                trace.Add("handler");
+                return Task.FromResult("created");
+            },
+            services => services
+                .AddSingleton<ICollection<string>>(trace)
+                .AddSingleton(typeof(IPipelineBehavior<ProbeRequest, string>), behaviorType));
+        var mediator = provider.GetRequiredService<IMediator>();
+
+        var result = await mediator.Send(new ProbeRequest());
+
+        var outcome = result.Match(value => value, _ => throw new XunitException("Expected a request outcome."));
+        Assert.Equal("created", outcome);
+        Assert.Equal(["behavior", "handler"], trace);
+    }
+
+    [Fact]
+    public async Task MissingHandler_FailsWithTheRequestType()
+    {
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IMediator, Mediator.Mediator>()
+            .BuildServiceProvider();
+        var mediator = provider.GetRequiredService<IMediator>();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => mediator.Send(new ProbeRequest()));
+
+        Assert.Contains(typeof(ProbeRequest).FullName!, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EachScope_UsesItsOwnHandlerAndBehavior()
+    {
+        await using var provider = new ServiceCollection()
+            .AddScoped<IMediator, Mediator.Mediator>()
+            .AddScoped<ScopeCalls>()
+            .AddScoped<IMediatorOutcomeHandler<ScopedRequest, string>, ScopedHandler>()
+            .AddScoped<IPipelineBehavior<ScopedRequest, string>, ScopedBehavior>()
+            .BuildServiceProvider();
+        await using var first = provider.CreateAsyncScope();
+        await using var second = provider.CreateAsyncScope();
+
+        await first.ServiceProvider.GetRequiredService<IMediator>().Send(new ScopedRequest());
+        await second.ServiceProvider.GetRequiredService<IMediator>().Send(new ScopedRequest());
+
+        AssertOwnInstances(first.ServiceProvider);
+        AssertOwnInstances(second.ServiceProvider);
+
+        static void AssertOwnInstances(IServiceProvider scope) => Assert.Collection(
+            scope.GetRequiredService<ScopeCalls>().Instances,
+            behavior => Assert.Same(scope.GetRequiredService<IPipelineBehavior<ScopedRequest, string>>(), behavior),
+            handler => Assert.Same(
+                scope.GetRequiredService<IMediatorOutcomeHandler<ScopedRequest, string>>(),
+                handler));
+    }
+
+    private static ServiceProvider CreateProbeProvider(
+        Func<Task<string>> handle,
+        Action<IServiceCollection>? configure = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IMediator, Mediator.Mediator>();
+        services.AddSingleton<IMediatorOutcomeHandler<ProbeRequest, string>>(new ProbeHandler(handle));
+        configure?.Invoke(services);
+        return services.BuildServiceProvider();
+    }
+
     private static ServiceProvider CreateProvider(OutcomeHandler handler, bool shortCircuit = false)
     {
         var services = new ServiceCollection();
@@ -205,6 +300,75 @@ public sealed class MediatorOutcomeHandlerTests
             var result = await next();
             trace.Add($"{name}:after");
             return result;
+        }
+    }
+
+    public sealed record ProbeRequest : IMediatorRequest<string>;
+
+    public sealed class ProbeHandler(
+        Func<Task<string>> handle
+    ) : IMediatorOutcomeHandler<ProbeRequest, string>
+    {
+        public Task<string> HandleAsync(ProbeRequest request, CancellationToken cancellationToken = default) => handle();
+    }
+
+    internal sealed class InternalBehavior(
+        ICollection<string> trace
+    ) : IPipelineBehavior<ProbeRequest, string>
+    {
+        public Task<MediatorResult<string>> Handle(
+            ProbeRequest request,
+            RequestHandlerDelegate<string> next,
+            CancellationToken cancellationToken)
+        {
+            trace.Add("behavior");
+            return next();
+        }
+    }
+
+    public sealed class ExplicitBehavior(
+        ICollection<string> trace
+    ) : IPipelineBehavior<ProbeRequest, string>
+    {
+        Task<MediatorResult<string>> IPipelineBehavior<ProbeRequest, string>.Handle(
+            ProbeRequest request,
+            RequestHandlerDelegate<string> next,
+            CancellationToken cancellationToken)
+        {
+            trace.Add("behavior");
+            return next();
+        }
+    }
+
+    public sealed record ScopedRequest : IMediatorRequest<string>;
+
+    public sealed class ScopeCalls
+    {
+        public List<object> Instances { get; } = [];
+    }
+
+    public sealed class ScopedHandler(
+        ScopeCalls calls
+    ) : IMediatorOutcomeHandler<ScopedRequest, string>
+    {
+        public Task<string> HandleAsync(ScopedRequest request, CancellationToken cancellationToken = default)
+        {
+            calls.Instances.Add(this);
+            return Task.FromResult("created");
+        }
+    }
+
+    public sealed class ScopedBehavior(
+        ScopeCalls calls
+    ) : IPipelineBehavior<ScopedRequest, string>
+    {
+        public Task<MediatorResult<string>> Handle(
+            ScopedRequest request,
+            RequestHandlerDelegate<string> next,
+            CancellationToken cancellationToken)
+        {
+            calls.Instances.Add(this);
+            return next();
         }
     }
 }

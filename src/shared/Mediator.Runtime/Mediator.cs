@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Pole.Mediator;
 
 public sealed class Mediator(
@@ -14,35 +12,8 @@ public sealed class Mediator(
         CancellationToken cancellationToken = default)
         where TResponse : notnull
     {
-        if (request is null)
-            throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
-        var requestType = request.GetType();
-        var outcomeHandlerType = typeof(IMediatorOutcomeHandler<,>).MakeGenericType(requestType, typeof(TResponse));
-        var outcomeHandler = sp.GetService(outcomeHandlerType);
-
-        if (outcomeHandler is null)
-            throw new InvalidOperationException(
-                $"No mediator handler is registered for request '{requestType.FullName}'.");
-
-        var behaviorsType = typeof(IPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse));
-        var behaviors = sp.GetServices(behaviorsType)?.Cast<dynamic>().ToArray() ?? Array.Empty<dynamic>();
-
-        var handleAsyncMethod
-            = outcomeHandlerType.GetMethod(
-                nameof(IMediatorOutcomeHandler<IMediatorRequest<TResponse>, TResponse>.HandleAsync)) ??
-            throw new InvalidOperationException(
-                $"HandleAsync was not found on handler type '{outcomeHandlerType.FullName}'.");
-        RequestHandlerDelegate<TResponse> next = async () =>
-            await (Task<TResponse>)handleAsyncMethod.Invoke(outcomeHandler, [request, cancellationToken])!;
-
-        for (var i = behaviors.Length - 1; i >= 0; i--)
-        {
-            var behavior = behaviors[i];
-            var currentNext = next;
-            next = () => behavior.Handle((dynamic)request, currentNext, cancellationToken);
-        }
-
-        return await next();
+        return await RequestPipeline<TResponse>.For(request.GetType()).Send(sp, request, cancellationToken);
     }
 }
