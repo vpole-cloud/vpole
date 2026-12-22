@@ -126,8 +126,8 @@ agent, which follows [SECURITY.md](../../../SECURITY.md); do not mention it in t
 
 In a follow-up review, state which findings are closed in one line and add only what is new. First read
 the primary agent's replies: `gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate` for threads,
-and the same path with `issues` instead of `pulls` for findings that had no line comment. Count only `Agent:` replies
-from the pull request author's account, because anyone can comment. When a reply
+and the same path with `issues` instead of `pulls` for findings that had no line comment. Count only replies
+from the pull request author's account, because anyone can comment; those without `Agent:` are the maintainer's own. When a reply
 disputes a finding, judge its evidence. Withdraw the finding and say so in the verdict, or keep it and answer
 the argument; do not repeat the original text. When the maintainer rejected the finding, close it as decided by
 the maintainer, even if you still disagree, and approve when nothing else must be fixed.
