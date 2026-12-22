@@ -54,6 +54,8 @@ production role is weakened for a template.
 
 2. Classify the feature explicitly in `ModuleBoundaryArchitectureTests.FeatureRoles`. Choose its
    real platform, built-in or service-provider role; this example is plain platform metadata.
+   Write the feature README, then run `python3 scripts/project_map.py --write` to add the feature to the
+   [project map](../../docs/project-map.md).
 3. Add Application and Migrations project references at the appropriate composition root. Register
    `AddBookmarksFeature()`, include its Application assembly in Mediator/validator discovery and
    its Events assembly in the event catalog. Map `MapBookmarksEndpoints()` beneath the existing

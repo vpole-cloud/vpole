@@ -1,6 +1,6 @@
 # Service backups
 
-Backups protects tenant workloads. A service provider implements execution, catalog access and recovery for its resource type. The PostgreSQL provider uses CloudNativePG and the Barman Cloud plugin. Its destination is an existing S3-compatible bucket controlled by the tenant.
+Backups owns backup destinations, policies, manual backups and restores for tenant services. A service provider implements execution, catalog access and recovery for its resource type. The PostgreSQL provider uses CloudNativePG and the Barman Cloud plugin. Its destination is an existing S3-compatible bucket controlled by the tenant.
 
 ## Configure a destination and a policy
 

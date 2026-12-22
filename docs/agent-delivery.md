@@ -200,6 +200,9 @@ allowlist of root documents (`AGENTS.md`, `CLAUDE.md`, `README.md`, `CLA.md`, `C
 `CONTRIBUTING.md`, `PRIVACY.md`, `SECURITY.md`), not arbitrary `.md` fixtures/assets or other root
 Markdown. Generated README text is documentation. Review changed commands, agent authority and
 legal or policy intent manually; a link or frontmatter check does not validate their intent.
+The document check and the script tests also require the generated [project map](project-map.md) to match
+the sources. After changing a feature's role, README introduction, contract references or event consumers,
+run `python3 scripts/project_map.py --write` and commit the result.
 Kubernetes audits are required only for selected Kubernetes lanes; do not start a lab for docs or
 metadata-template Mongo tests.
 

@@ -2,13 +2,14 @@
 # Copyright (C) 2026 Victor Shnaider and vPole contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Validate changed documentation links, anchors and skill metadata without application tests."""
+"""Validate changed documentation links, anchors, skill metadata and the generated project map without application tests."""
 
 import argparse
 from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit
 
+import project_map
 from verification_scope import ROOT, committed_tree, documentation, git_bytes, working_tree
 
 
@@ -67,6 +68,10 @@ def main():
     parser.add_argument("--base", required=True)
     args = parser.parse_args()
     check(args.base)
+    try:
+        project_map.check()
+    except project_map.MapError as error:
+        raise SystemExit(f"Project map: {error}") from error
 
 
 if __name__ == "__main__":
