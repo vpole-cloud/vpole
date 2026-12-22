@@ -174,7 +174,10 @@ public sealed class WebServiceManifestTests
         Assert.Equal(2, deployment.Spec.Replicas);
         Assert.Equal("registry.example.com/platform/api-gateway:2026.04.1", container.Image);
         Assert.Equal("regcred", Assert.Single(deployment.Spec.Template.Spec.ImagePullSecrets).Name);
-        Assert.Equal(80, Assert.Single(container.Ports).ContainerPort);
+        var port = Assert.Single(container.Ports);
+        Assert.Equal(8080, port.ContainerPort);
+        Assert.Equal("TCP", port.Protocol);
+        Assert.Equal("p0-80", port.Name);
         Assert.Equal("api-gateway-config", Assert.Single(container.EnvFrom).ConfigMapRef.Name);
         Assert.Equal("/health/startup", container.StartupProbe.HttpGet.Path);
         Assert.Equal("/health/live", container.LivenessProbe.HttpGet.Path);
@@ -186,6 +189,25 @@ public sealed class WebServiceManifestTests
         Assert.Equal("1", container.Resources.Requests["nvidia.com/gpu"].ToString());
         Assert.Equal("linux", deployment.Spec.Template.Spec.NodeSelector["kubernetes.io/os"]);
         Assert.Equal("workload-runtime", deployment.Spec.Template.Spec.RuntimeClassName);
+    }
+
+    [Fact]
+    public void ToDeployment_DeclaresEachTargetPortAndProtocolOnce()
+    {
+        var manifest = CreateSubject(
+            portMappings:
+            [
+                new PortMapping(80, "8080", "TCP", "http"),
+                new PortMapping(81, "8080", "TCP", "alias"),
+                new PortMapping(53, "8080", "UDP", "dns"),
+                new PortMapping(9090, "9090", "TCP", "metrics"),
+            ]);
+
+        var ports = Assert.Single(manifest.ToDeployment().Spec.Template.Spec.Containers).Ports;
+
+        Assert.Equal(
+            [("p0-80", 8080, "TCP"), ("p2-53", 8080, "UDP"), ("p3-9090", 9090, "TCP")],
+            ports.Select(port => (port.Name, port.ContainerPort, port.Protocol)));
     }
 
     [Fact]
@@ -348,7 +370,8 @@ public sealed class WebServiceManifestTests
 
     private static WebServiceInKubernetes CreateSubject(
         string? imageSecretName = "regcred",
-        AutoscalingSpec? autoscaling = null)
+        AutoscalingSpec? autoscaling = null,
+        ImmutableList<PortMapping>? portMappings = null)
     {
         var spec = WebServiceTestData.CreateSpec().ToDomain() with
         {
@@ -360,7 +383,7 @@ public sealed class WebServiceManifestTests
                     ["ASPNETCORE_ENVIRONMENT"] = "Development",
                     ["LOG_LEVEL"] = "Debug",
                 }.ToImmutableDictionary(),
-                PortMappings =
+                PortMappings = portMappings ??
                     [new PortMapping(80, "8080", "TCP", "http"), new PortMapping(9090, "metrics", "TCP", "metrics")],
                 ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty,
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,

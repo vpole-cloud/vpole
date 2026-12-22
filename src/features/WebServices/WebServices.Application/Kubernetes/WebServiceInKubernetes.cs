@@ -9,6 +9,7 @@ using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.WebServices.Domain;
+using Pole.Workloads;
 
 namespace Pole.Features.WebServices.Application.Kubernetes;
 
@@ -199,7 +200,7 @@ public readonly record struct WebServiceInKubernetes(
                 {
                     Name = WebService.Name,
                     Image = WebService.Spec.Image.ResolvedImageReference,
-                    Ports = [new V1ContainerPort { ContainerPort = 80 }],
+                    Ports = BuildContainerPorts(),
                     EnvFrom =
                     [
                         new V1EnvFromSource
@@ -222,6 +223,28 @@ public readonly record struct WebServiceInKubernetes(
         return podSpec;
     }
 
+    /// <summary>
+    ///     Declares each numeric target port once per protocol. A named target port has no number to declare.
+    /// </summary>
+    private List<V1ContainerPort> BuildContainerPorts() => WebService.Spec
+        .Config
+        .PortMappings
+        .Select((mapping, index) => (
+            Name: PortName(index, mapping),
+            Port: NetworkPort.TryParse(mapping.TargetPort, out var port) ? port.Value : (int?)null,
+            mapping.Protocol))
+        .Where(item => item.Port is not null)
+        .DistinctBy(item => (item.Port, item.Protocol))
+        .Select(item => new V1ContainerPort
+        {
+            Name = item.Name,
+            ContainerPort = item.Port!.Value,
+            Protocol = item.Protocol,
+        })
+        .ToList();
+
+    private static string PortName(int index, PortMapping mapping) => $"p{index}-{mapping.ServicePort}";
+
     public V1Service ToService() => new()
     {
         ApiVersion = "v1",
@@ -242,7 +265,7 @@ public readonly record struct WebServiceInKubernetes(
                 .PortMappings
                 .Select((p, idx) => new V1ServicePort
                 {
-                    Name = $"p{idx}-{p.ServicePort}", // recommended: names for multi-port services
+                    Name = PortName(idx, p), // recommended: names for multi-port services
                     Port = p.ServicePort,
                     TargetPort = p.TargetPort,
                     Protocol = p.Protocol,

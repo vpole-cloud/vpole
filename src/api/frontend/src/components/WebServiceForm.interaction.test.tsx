@@ -4,7 +4,9 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { webService } from '../test/fixtures'
+import type { WebService } from '../types'
 import { WebServiceForm } from './WebServiceForm'
 
 it('selects an asynchronously loaded default target but preserves an explicit deselection', async () => {
@@ -210,4 +212,88 @@ it('blocks creation without eligible compute profiles and recovers once an eligi
   } finally {
     await act(async () => root.unmount())
   }
+})
+
+describe('container and probe ports', () => {
+  const setup = async (initialValue?: WebService) => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <WebServiceForm
+          mode={initialValue ? 'edit' : 'create'}
+          initialValue={initialValue}
+          resourceGroups={[]}
+          availableTargets={[]}
+          targetsStatus="success"
+          computeProfilesByTarget={{}}
+          submitStatus="idle"
+          onLoadTargets={vi.fn().mockResolvedValue([])}
+          onLoadComputeProfiles={vi.fn().mockResolvedValue([])}
+          onSubmit={vi.fn()}
+        />,
+      )
+    })
+    const field = (label: string) =>
+      [...container.querySelectorAll('label')]
+        .find((item) => item.querySelector('.field__label')?.textContent === label)!
+        .querySelector('input')!
+    const type = (label: string, value: string) =>
+      act(async () => {
+        const input = field(label)
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        )
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    return {
+      field,
+      type,
+      warning: () => container.querySelector('.ui-notice--warning'),
+      unmount: () => act(async () => root.unmount()),
+    }
+  }
+
+  it('moves the probe port with the container port until the probe port is edited', async () => {
+    const form = await setup()
+    try {
+      expect(form.field('Container port').value).toBe('8080')
+      expect(form.field('Probe port').value).toBe('8080')
+
+      await form.type('Container port', '80')
+      expect(form.field('Probe port').value).toBe('80')
+      expect(form.warning()).toBeNull()
+
+      await form.type('Probe port', '9000')
+      await form.type('Container port', '3000')
+      expect(form.field('Probe port').value).toBe('9000')
+      expect(form.warning()?.textContent).toContain('9000')
+      expect(form.warning()?.textContent).toContain('3000')
+
+      await form.type('Probe port', '3000')
+      expect(form.warning()).toBeNull()
+    } finally {
+      await form.unmount()
+    }
+  })
+
+  it('keeps the saved probe port of an existing service', async () => {
+    const service = webService()
+    const port = { path: '/', port: '9000' }
+    const form = await setup({
+      ...service,
+      spec: { ...service.spec, probes: { startup: port, liveness: port, readiness: port } },
+    })
+    try {
+      expect(form.field('Container port').value).toBe('80')
+      expect(form.field('Probe port').value).toBe('9000')
+
+      await form.type('Container port', '3000')
+      expect(form.field('Probe port').value).toBe('9000')
+    } finally {
+      await form.unmount()
+    }
+  })
 })

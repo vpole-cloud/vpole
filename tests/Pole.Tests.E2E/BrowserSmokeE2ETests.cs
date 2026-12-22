@@ -269,8 +269,8 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByLabel("Image name").FillAsync("library/nginx");
                 await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
                 await page.GetByLabel("Probe path").FillAsync("/");
-                await page.GetByLabel("Probe port").FillAsync("80");
-                await page.GetByLabel("Target port").FillAsync("80");
+                await page.GetByLabel("Container port").FillAsync("80");
+                await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("80");
                 Assert.True(
                     (await scopesResponseTask).Ok,
                     "The browser must load named isolation scopes through the tenant API.");
@@ -909,8 +909,8 @@ public sealed class BrowserSmokeE2ETests(
             await page.GetByLabel("Image name").FillAsync("library/nginx");
             await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
             await page.GetByLabel("Probe path").FillAsync("/");
-            await page.GetByLabel("Probe port").FillAsync("80");
-            await page.GetByLabel("Target port").FillAsync("80");
+            await page.GetByLabel("Container port").FillAsync("80");
+            await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("80");
             await page.WaitForFunctionAsync("!document.getElementById('new-web-service-isolation-scope').disabled");
             var create = page.GetByRole(
                 AriaRole.Button,

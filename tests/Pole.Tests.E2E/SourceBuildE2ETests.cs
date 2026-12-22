@@ -135,7 +135,7 @@ public sealed class SourceBuildE2ETests(
                         .InputValueAsync()));
             await page.GetByLabel("Probe path").FillAsync("/health");
             await page.GetByLabel("Probe port").FillAsync("8080");
-            await page.GetByLabel("Target port").FillAsync("8080");
+            await page.GetByLabel("Container port").FillAsync("8080");
             var createdResponse = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(
                         AriaRole.Button,

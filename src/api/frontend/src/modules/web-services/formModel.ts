@@ -34,7 +34,10 @@ export const fieldsFor = (service: WebService) => ({
   imageName: service.spec.image?.name ?? '',
   imageTag: service.spec.image?.tag ?? '',
   probePath: service.spec.probes?.readiness.path ?? '/health',
-  probePort: service.spec.probes?.readiness.port ?? '8080',
+  probePort:
+    service.spec.probes?.readiness.port ??
+    service.spec.config.portMappings[0]?.targetPort ??
+    '8080',
   servicePort: String(service.spec.config.portMappings[0]?.servicePort ?? 80),
   targetPort: service.spec.config.portMappings[0]?.targetPort ?? '8080',
   portName: service.spec.config.portMappings[0]?.name ?? 'http',

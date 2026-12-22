@@ -22,12 +22,18 @@ export function Button({
 export function Notice({
   children,
   tone = 'info',
+  id,
 }: {
   children: ReactNode
-  tone?: 'info' | 'error' | 'success'
+  tone?: 'info' | 'error' | 'success' | 'warning'
+  id?: string
 }) {
   return (
-    <div className={`ui-notice ui-notice--${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
+    <div
+      id={id}
+      className={`ui-notice ui-notice--${tone}`}
+      role={tone === 'error' ? 'alert' : 'status'}
+    >
       {children}
     </div>
   )
