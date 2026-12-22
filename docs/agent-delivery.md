@@ -175,7 +175,8 @@ Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI 
 PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
 A master push skips the behavioral jobs only when `scripts/verified_merge.py` proves that it is the
 squash commit of a pull request whose head had the identical tree, contained the previous `master`
-and passed them while the pull request targeted `master`. The selection job's summary links that run. Any doubt runs the normal selection.
+and passed them while the pull request targeted `master`. The selection job's summary links that run.
+Any doubt runs the normal selection.
 Unselected jobs are **not required**, not passed tests. The stable `Required verification` CI job rejects failed, cancelled, missing or
 skipped selected jobs. Configure branch protection to require that aggregate check.
 
