@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using Pole.Database;
@@ -45,6 +46,7 @@ public sealed class GitLifecycleExecutor(
     IMongoCollection<ManagedDeclaration> inventory,
     IMongoCollection<GitOperationReceipt> receipts,
     MongoRunTransaction transactions,
+    GitActorScopes actorScopes,
     ILogger<GitLifecycleExecutor> logger
 )
 {
@@ -197,7 +199,7 @@ public sealed class GitLifecycleExecutor(
                     var hasStarted = HasReceipt(context.Receipts, approved.Id, GitLifecycleStep.BeginRemoval);
                     if (hasStarted)
                         return tx.Commit(new GitLifecycleCleanupPending());
-                    if (providers.Find(operation.Resource.Kind) is not IDeclarativeResourceLifecycleProvider provider)
+                    if (providers.Find(operation.Resource.Kind) is not IDeclarativeResourceLifecycleProvider)
                         return tx.Abort(new GitLifecycleActionBlocked(new GitLifecycleUnsupported()));
                     var expectedDependencies = await AdvanceDependenciesAsync(
                         context,
@@ -217,12 +219,12 @@ public sealed class GitLifecycleExecutor(
                     current = await resources.ReadAsync(authority.TenantId, operation.Resource, tx.Session, token);
                     if (current is not GitLifecycleResourceSnapshot snapshot)
                         return tx.Abort(new GitPreviewStale());
-                    var removed = await provider.RemoveAsync(
+                    var removed = await RemoveAsActorAsync(
                         new RemoveLifecycleResourceRequest(
                             authority,
                             GitLifecycleResources.Reference(operation.Resource),
                             snapshot.Version),
-                        tx.Session,
+                        tx.AllowJoin(),
                         token);
                     if (removed is DeclarationPreconditionsChanged)
                         return tx.Abort(new GitPreviewStale());
@@ -252,6 +254,20 @@ public sealed class GitLifecycleExecutor(
         {
             return new GitPreviewStale();
         }
+    }
+
+    private async Task<RemoveLifecycleResourceOutcome> RemoveAsActorAsync(
+        RemoveLifecycleResourceRequest request,
+        JoinableMongoTransaction transaction,
+        CancellationToken ct)
+    {
+        await using var scope = actorScopes.Create(
+            new GitRemovalActor(request.Authority, request.Resource),
+            transaction);
+        var provider = (IDeclarativeResourceLifecycleProvider)scope.ServiceProvider
+            .GetRequiredService<DeclarativeProviderRegistry>()
+            .Find(request.Resource.Address.Kind)!;
+        return await provider.RemoveAsync(request, transaction.Session, ct);
     }
 
     private async Task<ExecuteLifecycleActionOutcome> AdoptAsync(

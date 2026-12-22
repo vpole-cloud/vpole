@@ -9,6 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\Actors\Actors.csproj"/>
         <ProjectReference Include="..\Multitenancy.Primitives\Multitenancy.Primitives.csproj"/>
     </ItemGroup>
 

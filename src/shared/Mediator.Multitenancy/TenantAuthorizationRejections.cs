@@ -13,6 +13,9 @@ public sealed record TenantPlatformAdminRequired : IMediatorRejection;
 /// <summary>The operation runs only for a signed-in user, and the scope acts for another actor.</summary>
 public sealed record UserActorRequired : IMediatorRejection;
 
+/// <summary>An automation actor sent a command for a resource or effect outside the authority it holds.</summary>
+public sealed record AutomationCommandNotCovered : IMediatorRejection;
+
 /// <summary>The caller's active-tenant role does not grant the permission the operation declares.</summary>
 public sealed record TenantPermissionRequired(
     string Permission

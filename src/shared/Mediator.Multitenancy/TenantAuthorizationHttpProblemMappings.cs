@@ -23,6 +23,10 @@ public static class TenantAuthorizationHttpProblemMappings
             "Signed-in user required",
             "authorization.user-required",
             "Only a signed-in user can run this operation.")),
+        HttpProblemMapping.For<AutomationCommandNotCovered>(_ => Problem(
+            "Command outside the automation's authority",
+            "authorization.automation-command-not-covered",
+            "The automation can change only the resource it was authorized for.")),
         HttpProblemMapping.For<TenantPlatformAdminRequired>(MapPlatformAdminRequired),
         HttpProblemMapping.For<TenantPermissionRequired>(MapTenantPermissionRequired),
         HttpProblemMapping.For<TenantResourceNotFound>(MapTenantResourceNotFound),

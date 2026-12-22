@@ -16,7 +16,8 @@ namespace Pole.Mediator;
 ///     tenant role: an existing resource (not found when outside the read scope), also one whose type the request
 ///     names, a creation's group, any readable group for a list, or every group for a creation outside existing
 ///     groups. Additional targets of a multi-resource operation are then checked in their own groups.
-///     An actor that is neither a signed-in user nor an anonymous request is refused.
+///     An automation actor may only send resource commands that its authority covers; it has no tenant context,
+///     permission or resource group. Any other kind of actor is refused.
 /// </summary>
 public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
     ITenantContextAccessor tenantContextAccessor,
@@ -37,6 +38,10 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         if (kinds.Count != 1)
             return new PipelineRejected(new OperationAccessUndeclared(request.GetType().Name));
 
+        if (actors.Current is AutomationActor automation)
+            return AuthorizeAutomation(automation, request) is { } refused
+                ? new PipelineRejected(refused)
+                : await next();
         if (actors.Current is not (UserActor or AnonymousActor))
             return new PipelineRejected(new UserActorRequired());
 
@@ -47,6 +52,16 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
             _ => null,
         };
         return rejection is null ? await next() : new PipelineRejected(rejection);
+    }
+
+    private static IMediatorRejection? AuthorizeAutomation(AutomationActor actor, TRequest request)
+    {
+        if (request is not ITenantResourceCommand command)
+            return new UserActorRequired();
+        return command.TenantId is { } tenantId && actor.Covers(
+            new ResourceCommandTarget(tenantId, command.ResourceKind, command.ResourceName, command.Effect))
+            ? null
+            : new AutomationCommandNotCovered();
     }
 
     private IMediatorRejection? AuthorizePlatform() =>

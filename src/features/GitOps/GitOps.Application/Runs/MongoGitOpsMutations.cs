@@ -20,14 +20,14 @@ internal sealed class MongoGitOpsMutations(
     GitDeclarationCompletion completion,
     GitOperationReceipts receipts,
     GitOwnershipStatuses statuses
-) : IGitOpsMutations
+) : IGitOpsMutations, IGitOperationCommands
 {
-    public async Task<GitOperationResult> ExecuteAsync(
+    public Task<GitOperationResult> ExecuteAsync(
         GitOperation operation,
         Func<IClientSessionHandle, CancellationToken, Task<GitOperationResult>> mutation,
-        CancellationToken ct)
-    {
-        async Task<GitOperationResult> AttemptAsync() => await transactions.InvokeOutcomeAsync<GitOperationResult>(
+        CancellationToken ct) => RunAsync(
+        operation,
+        attemptToken => transactions.InvokeOutcomeAsync<GitOperationResult>(
             async (tx, token) =>
             {
                 var rejected = await BeginAsync(operation, tx.Session, token);
@@ -47,12 +47,18 @@ internal sealed class MongoGitOpsMutations(
 
                 return completed.Applied ? tx.Commit(result) : tx.Abort(completed);
             },
-            ct);
+            attemptToken),
+        ct);
 
+    public async Task<GitOperationResult> RunAsync(
+        GitOperation operation,
+        Func<CancellationToken, Task<GitOperationResult>> command,
+        CancellationToken ct)
+    {
         GitOperationResult outcome;
         try
         {
-            outcome = await AttemptAsync();
+            outcome = await command(ct);
         }
         catch (MongoWriteException ex) when (MongoDuplicateKey.IsForIdIndex(ex, GitOpsCollections.Inventory) ||
                                              MongoDuplicateKey.IsForIndex(
@@ -60,7 +66,7 @@ internal sealed class MongoGitOpsMutations(
                                                  GitOpsIndexes.ResourceIdentity,
                                                  GitOpsCollections.Inventory))
         {
-            outcome = await AttemptAsync();
+            outcome = await command(ct);
         }
 
         // A blocked provider operation may have staged writes; abort all of them first. Retain only

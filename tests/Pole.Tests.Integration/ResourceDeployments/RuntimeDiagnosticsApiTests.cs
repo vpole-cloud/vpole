@@ -207,9 +207,7 @@ public sealed class RuntimeDiagnosticsApiTests(
             Assert.Equal(4, provider.Sessions.Count);
             responses[0].Dispose();
             await provider.Sessions.First().Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            using var next = await Client.SendAsync(
-                new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
-                HttpCompletionOption.ResponseHeadersRead);
+            using var next = await OpenWhenCapacityIsReleasedAsync(deployment);
             Assert.Equal(HttpStatusCode.OK, next.StatusCode);
             Assert.Equal(5, provider.Sessions.Count);
         }
@@ -217,6 +215,22 @@ public sealed class RuntimeDiagnosticsApiTests(
         {
             foreach (var response in responses)
                 response.Dispose();
+        }
+    }
+
+    /// <summary>The server releases the slot after it disposes the upstream, so the next read can still find it busy.</summary>
+    private async Task<HttpResponseMessage> OpenWhenCapacityIsReleasedAsync(ResourceDeployment deployment)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var response = await Client.SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
+                HttpCompletionOption.ResponseHeadersRead);
+            if (response.StatusCode != HttpStatusCode.Conflict || timeout.IsCancellationRequested)
+                return response;
+            response.Dispose();
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
         }
     }
 

@@ -52,6 +52,28 @@ atomically. Successful receipts prevent replayed side effects after a crash. Fin
 successful matching receipts for every accepted operation. Lease predicates and expiry use Mongo
 time; local scheduling uses `TimeProvider`.
 
+### Commands of a Git actor
+
+The worker opens one dependency-injection scope for each applied operation and for each removal, and establishes its
+actor there: `GitOperationActor` or `GitRemovalActor`. It resolves the provider from that scope, so a provider can
+change its resource by sending a Mediator command. No production provider sends one yet; all of them still write
+through `IGitOpsMutations.ExecuteAsync` or the session they receive.
+
+- The command implements `ITenantResourceCommand`. Authorization compares its tenant, kind, name and effect with the
+  operation or removal that the actor holds. An operation can only apply and a removal can only remove.
+- The handler calls `IActorTransaction`. For an operation, `EnterAsync` runs the checks of `BeginAsync`, and
+  `CompleteAsync` writes the audit records, checks the result and stores the receipt. For a removal, `EnterAsync`
+  verifies the approved removal and `CompleteAsync` writes only the audit records, because the lifecycle executor
+  stores the receipt.
+- `GitActorDeclined` carries the operation's result. It is an applied result when an earlier attempt already committed.
+- `ApplyAsync` sends the command inside `IGitOperationCommands.RunAsync`, which stores the diagnostic of a failure in a
+  new transaction.
+- A removal command joins the executor's transaction through `CommandTransactions`. It never commits, and the executor
+  cannot commit after the command aborted.
+
+A Git actor needs no tenant permission of its own: an Admin or Owner granted the authority when they managed the source.
+It has no tenant context, so code that asks for a role gets none.
+
 Source creators and Sync/Retry users remain audit metadata. The worker has server authority;
 removing an author's membership does not remove tenant-owned automation authority. WebService
 releases record source/run/commit provenance without fabricated user IDs or email addresses.

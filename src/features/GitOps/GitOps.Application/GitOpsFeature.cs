@@ -6,9 +6,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
+using Pole.Database;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
 using Pole.Features.GitOps.Application.Inventory;
@@ -105,7 +107,13 @@ public static class GitOpsFeature
         services.AddScoped<GitDeclarationCompletion>();
         services.AddScoped<GitOperationReceipts>();
         services.AddScoped<GitOwnershipStatuses>();
-        services.AddScoped<IGitOpsMutations, MongoGitOpsMutations>();
+        services.AddScoped<MongoGitOpsMutations>();
+        services.AddScoped<IGitOpsMutations>(sp => sp.GetRequiredService<MongoGitOpsMutations>());
+        services.AddScoped<IGitOperationCommands>(sp => sp.GetRequiredService<MongoGitOpsMutations>());
+        services.AddActorContext();
+        services.TryAddScoped<CommandTransactions>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IActorTransactionFactory, GitActorTransactions>());
+        services.AddScoped<GitActorScopes>();
 
         return services;
     }

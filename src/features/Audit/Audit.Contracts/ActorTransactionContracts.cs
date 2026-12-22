@@ -26,6 +26,15 @@ public interface IActorTransaction
         CancellationToken cancellationToken);
 }
 
+/// <summary>
+///     Creates the transaction part of one kind of actor. The feature that owns the actor registers a factory, which
+///     returns null for every other actor.
+/// </summary>
+public interface IActorTransactionFactory
+{
+    IActorTransaction? Create(Actor actor);
+}
+
 public sealed record ActorEntered;
 
 public union EnterActorOutcome(ActorEntered, ActorDeclined);
@@ -38,7 +47,18 @@ public union CompleteActorOutcome(ActorCompleted, ActorDeclined);
 public sealed record ActorMutation(
     string TenantId,
     IReadOnlyList<ActorAuditEntry> Entries
-);
+)
+{
+    /// <summary>The audit records of these entries, all made by <paramref name="actor" />.</summary>
+    public IReadOnlyList<AppendTenantAuditRecordRequest> RecordsOf(AuditActor actor) => Entries
+        .Select(entry => new AppendTenantAuditRecordRequest(
+            TenantId,
+            entry.ActionId,
+            actor,
+            entry.Subjects,
+            entry.Changes))
+        .ToArray();
+}
 
 /// <summary>A tenant audit record without its actor, which the scope supplies. The first subject is the primary one.</summary>
 public sealed record ActorAuditEntry(

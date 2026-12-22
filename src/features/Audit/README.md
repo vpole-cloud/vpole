@@ -192,6 +192,8 @@ A command that several entry points share does not name its actor. It calls `IAc
 transaction: `EnterAsync` before the writes and `CompleteAsync` after them, with its audit entries. For a
 signed-in user, `CompleteAsync` appends those entries with the user from the scope's `IActorContext`. Either
 call can return `ActorDeclined`; the command then aborts and returns it. Redis deletion uses this contract.
+The feature that owns another kind of actor registers an `IActorTransactionFactory` for it. GitOps does so for its
+operations and removals, whose records name the source and run.
 
 ## What is stored
 

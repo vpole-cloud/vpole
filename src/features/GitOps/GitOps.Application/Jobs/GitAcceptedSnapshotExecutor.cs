@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Mongo;
 using Pole.Features.GitOps.Application.Planning;
@@ -21,7 +22,8 @@ public sealed class GitAcceptedSnapshotExecutor(
     GitAcceptedReferences references,
     GitOperationPlanning planning,
     IGitOpsMutations mutations,
-    RepositoryProviderRegistry repositories
+    RepositoryProviderRegistry repositories,
+    GitActorScopes actorScopes
 )
 {
     public async Task<RepositoryExecutionReport> ExecuteAsync(
@@ -61,7 +63,6 @@ public sealed class GitAcceptedSnapshotExecutor(
             var inputOperation = new GitOperationInput(context, declaration, descriptor.Phase, descriptor.ResourceId);
             var result = await ApplyPlannedAsync(
                 inputOperation,
-                provider,
                 (claim.Run.Input as GitInputLifecycle)?.Plan,
                 ct);
             results.Add(result);
@@ -107,7 +108,6 @@ public sealed class GitAcceptedSnapshotExecutor(
 
     private async Task<GitOperationResult> ApplyPlannedAsync(
         GitOperationInput input,
-        IDeclarativeResourceProvider provider,
         GitLifecycleExecutionPlan? lifecycle,
         CancellationToken ct)
     {
@@ -135,12 +135,21 @@ public sealed class GitAcceptedSnapshotExecutor(
                     operation,
                     (_, _) => Task.FromResult(new GitOperationResult(input.ResourceId, blocker)),
                     ct)
-                : await provider.ApplyAsync(operation, ct);
+                : await ApplyAsActorAsync(operation, ct);
             if (result.Failure is not DeclarationPreconditionsChanged)
                 return result;
         }
 
         return new GitOperationResult(input.ResourceId, new DeclarationPreconditionsChanged());
+    }
+
+    private async Task<GitOperationResult> ApplyAsActorAsync(GitOperation operation, CancellationToken ct)
+    {
+        await using var scope = actorScopes.Create(new GitOperationActor(operation));
+        var provider = scope.ServiceProvider.GetRequiredService<DeclarativeProviderRegistry>()
+                .Find(operation.Declaration.Address.Kind) ??
+            throw new InvalidOperationException("A planned declaration provider is no longer registered.");
+        return await provider.ApplyAsync(operation, ct);
     }
 
     private async Task<LifecycleAccessOutcome> CheckApprovalHeadAsync(
