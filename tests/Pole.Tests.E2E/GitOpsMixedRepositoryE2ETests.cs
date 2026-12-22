@@ -272,21 +272,40 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             action => Assert.Equal("Remove", action.GetProperty("action").GetString()));
         Assert.False(deletion.GetRawText().Contains(value, StringComparison.Ordinal), "Preview leaked Secret content.");
         await ConfirmLifecycleAsync(source, deletion, ct);
+        static bool CleanedUp(JsonElement item) =>
+            item.GetProperty("status").GetString() == "ConfigurationApplied" &&
+            item.GetProperty("inventory").GetProperty("owned").GetInt64() == 0;
+
+        // Green runs clean up in about a minute; the own deadline keeps evidence inside the case budget.
         var cleaned = await WaitAsync(
             source,
-            item => item.GetProperty("status").GetString() is "Blocked" or "Failed" ||
-                (item.GetProperty("status").GetString() == "ConfigurationApplied" &&
-                    item.GetProperty("inventory").GetProperty("owned").GetInt64() == 0),
+            item => item.GetProperty("status").GetString() is "Blocked" or "Failed" || CleanedUp(item),
             ct,
-            "e2e.gitops.lifecycle.cleanup");
-        if (cleaned.GetProperty("status").GetString() is "Blocked" or "Failed")
+            "e2e.gitops.lifecycle.cleanup",
+            TimeSpan.FromMinutes(10));
+        if (!CleanedUp(cleaned))
         {
+            var run = LatestRunId(cleaned);
             var codes = cleaned.GetProperty("latestRun")
                 .GetProperty("diagnostics")
                 .EnumerateArray()
                 .Select(diagnostic => diagnostic.GetProperty("code").GetString());
-            var metadata = await fixture.WriteGitOpsLifecycleFailureMetadataAsync(source, LatestRunId(cleaned), ct);
-            Assert.Fail("Reviewed cleanup stopped: " + string.Join(", ", codes) + "; metadata=" + metadata);
+            // Record the evidence before reading operations, which can fail when the server is unhealthy.
+            var metadata = await fixture.WriteGitOpsLifecycleFailureMetadataAsync(source, run, ct);
+            var pending = (await OperationsAsync(source, run, ct)).GetProperty("items")
+                .EnumerateArray()
+                .Where(operation => operation.GetProperty("status").GetString() != "Succeeded")
+                .Select(operation => operation.GetProperty("kind").GetString() + "=" +
+                    operation.GetProperty("status").GetString() + "/" +
+                    operation.GetProperty("blocker").GetString());
+            var status = cleaned.GetProperty("status").GetString();
+            Assert.Fail(
+                (status is "Blocked" or "Failed"
+                    ? "Reviewed cleanup stopped in "
+                    : "Reviewed cleanup did not finish within 10 minutes; last status ") + status + " with " +
+                cleaned.GetProperty("inventory").GetProperty("owned").GetInt64() + " owned declarations; run=" +
+                run + "; diagnostics=" + string.Join(", ", codes) + "; operations=" + string.Join(", ", pending) +
+                "; metadata=" + metadata);
         }
 
         Assert.Equal(emptyCommit, cleaned.GetProperty("synchronization").GetProperty("fullyAppliedCommit").GetString());

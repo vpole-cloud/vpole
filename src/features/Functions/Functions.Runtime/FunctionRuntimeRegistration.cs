@@ -53,7 +53,8 @@ public static class FunctionRuntimeRegistration
         services.TryAddSingleton<IFunctionResourcePlacementResolver, FunctionResourcePlacementResolver>();
         services.TryAddScoped<FunctionResourceDeploymentAdapter>();
         services.AddScoped<ISecretConsumerRolloutObserver, FunctionSecretRolloutObserver>();
-        services.TryAddSingleton(FunctionResourceDeploymentAdapterRegistration.Descriptor);
+        // Every deployable feature contributes one descriptor; TryAdd would skip it after any other provider.
+        services.AddSingleton(FunctionResourceDeploymentAdapterRegistration.Descriptor);
         services.AddSingleton<ResourceIngressPolicyDefinition>(FunctionIngressPolicyDefinition.Gateway);
         services.TryAddSingleton<IFunctionEndpointSliceSource, KubernetesFunctionEndpointSliceSource>();
         services.TryAddSingleton<IFunctionEndpointRegistry, FunctionEndpointRegistry>();
