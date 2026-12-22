@@ -59,7 +59,7 @@ internal sealed class DeclarativeTelemetryBindingProvider(
     {
         var declaration = TelemetryBindingDeclaration.Read(spec);
         var service = new DeclarationDependency(declaration.Service, DeclarationPhase.Prepare);
-        // Bind precedes the service's Configure, so its first rollout already has the binding.
+        // The service's Configure does not wait: a rollout must not depend on a telemetry destination.
         return
         [
             new DeclarationStep(

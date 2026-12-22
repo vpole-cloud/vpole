@@ -206,6 +206,56 @@ public sealed class TelemetryDeclarationTests(
             record => Assert.Equal(source, Assert.IsType<AutomationAuditActorRecord>(record.Actor).SourceId));
     }
 
+    [Fact]
+    public async Task Removing_only_the_binding_keeps_the_destination_and_its_grant()
+    {
+        await ApplyServiceAsync();
+        var files = await ApplyTelemetryAsync();
+        var destination = await DestinationAsync();
+
+        var run = await ConfirmRemovalAsync(files.Where(file => file.Path != BindingFile).ToArray(), "unbind");
+
+        Assert.IsType<GitRunFinished>(run.State);
+        Assert.Equal(0, await Bindings.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        Assert.Equal((destination.Id, destination.Revision), await IdentityAsync());
+        Assert.Single((await TelemetrySecretAsync()).Bindings);
+
+        async Task<(string, long)> IdentityAsync()
+        {
+            var current = await DestinationAsync();
+            return (current.Id, current.Revision);
+        }
+    }
+
+    [Fact]
+    public async Task A_destination_is_adopted_together_with_the_grant_that_the_API_gave_it()
+    {
+        await ApplyServiceAsync();
+        var files = await ApplyTelemetryAsync();
+        var destination = await DestinationAsync();
+        var binding = await BindingAsync();
+        var managed = await Inventory.Find(item => item.SourceId == source).ToListAsync();
+        // No source manages the resources any more, and the grant has no manifest name, as after an API request.
+        await Inventory.DeleteManyAsync(item => item.SourceId == source);
+        var secret = await TelemetrySecretAsync();
+        await Secrets.ReplaceOneAsync(
+            item => item.Id == secret.Id,
+            secret with { Bindings = [Assert.Single(secret.Bindings) with { DeclarationName = null }] });
+
+        var run = await ConfirmLifecycleAsync(
+            files,
+            "adopt",
+            new GitPreviewAdoption(
+                [.. managed.Select(item => new GitResourceIdentity(item.Kind, item.Name, item.ResourceId))]));
+
+        Assert.IsType<GitRunFinished>(run.State);
+        Assert.Equal(managed.Count, await Inventory.CountDocumentsAsync(item => item.SourceId == source));
+        Assert.Equal(destination.Id, (await DestinationAsync()).Id);
+        Assert.Equal(destination.Revision, (await DestinationAsync()).Revision);
+        Assert.Equal(binding, await BindingAsync());
+        Assert.Equal("vendor-access", Assert.Single((await TelemetrySecretAsync()).Bindings).DeclarationName);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

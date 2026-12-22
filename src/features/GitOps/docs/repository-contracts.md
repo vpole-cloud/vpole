@@ -371,6 +371,10 @@ binding can name it. Configure checks the grant and the values, and only then ch
 destination. `telemetry-secret-access-unavailable` means that the grant is missing;
 `telemetry-secret-values-missing` means that a value must be supplied.
 
+To change a header to a new key, add the key to the Secret and supply its value first, and change the grant and the
+destination in a later commit. Otherwise the new grant replaces the old one while the destination still names the old
+key, and its credentials are denied until the value is supplied.
+
 `TelemetryBinding` declares the choice of one service: `service: { kind, name }` and either `destination` with
 `signals: { logs, metrics, traces }`, or `optOut: true`. It works for WebService, FunctionApp, PostgresCluster,
 RedisService and SeaweedFSService. The destination may be in another group, and both may belong to other sources.
@@ -378,6 +382,12 @@ RedisService and SeaweedFSService. The destination may be in another group, and 
 - A manifest that names another service replaces the binding, and so does a destination that is replaced.
 - A service that already has a binding made through the API blocks with `telemetry-binding-exists`. Remove that
   binding first; it has no manifest name, so it cannot be adopted.
+- The service's own configuration does not wait for the binding. The effective destination is read at run time, and
+  a change publishes an event.
+- A binding keeps its manifest name after its source is detached, so it still has to go before its service when that is
+  removed through Git. A user can remove it through the API.
+- Adopt a destination made through the API together with its grants, each as a `SecretBinding`. A grant that stays
+  outside the source blocks a later removal of the destination.
 - A destination cannot be removed while a binding outside the reviewed plan or a group default uses it.
 - The group default has no kind. It is set through the API.
 
