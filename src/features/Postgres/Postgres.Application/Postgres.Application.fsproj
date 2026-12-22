@@ -116,6 +116,7 @@
     <ItemGroup>
         <ProjectReference Include="../../Backups/Backups.Contracts/Backups.Contracts.csproj"/>
         <ProjectReference Include="../../ResourceConnections/ResourceConnections.Contracts/ResourceConnections.Contracts.csproj"/>
+        <ProjectReference Include="../../Telemetry/Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts\DeploymentTargets.Contracts.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts.HttpMapping\DeploymentTargets.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="..\..\StorageProfiles\StorageProfiles.Contracts\StorageProfiles.Contracts.csproj"/>

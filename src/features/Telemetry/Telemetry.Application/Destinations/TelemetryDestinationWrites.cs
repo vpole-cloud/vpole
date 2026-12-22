@@ -32,6 +32,9 @@ public sealed record TelemetryDestinationMissing;
 
 public sealed record TelemetryDestinationRevisionConflict;
 
+/// <summary>A binding or a group default sends telemetry to the destination.</summary>
+public sealed record TelemetryDestinationInUse;
+
 public sealed record TelemetryDestinationNameAlreadyExists;
 
 public sealed record TelemetryDestinationScopeUnavailable;
@@ -59,6 +62,7 @@ public union DeleteTelemetryDestinationWriteOutcome(
     TelemetryDestinationDeleted,
     TelemetryDestinationMissing,
     TelemetryDestinationRevisionConflict,
+    TelemetryDestinationInUse,
     TelemetryDestinationRegistrationConflict,
     ActorDeclined);
 
@@ -71,6 +75,7 @@ public sealed class TelemetryDestinationWrites(
     AdmitResourceScopeReference admitScope,
     IResourceRegistrar registrar,
     TelemetryDestinationSecretAccess secretAccess,
+    TelemetryDestinationReferences references,
     StoreOutboxWrites outbox,
     IActorTransaction actor,
     TimeProvider clock
@@ -155,7 +160,12 @@ public sealed class TelemetryDestinationWrites(
                 return transaction.Abort(denied);
 
             var unchanged = ReferenceEquals(changed, current);
-            if (!unchanged)
+            if (unchanged)
+            {
+                // A grant may just have been restored; a concurrent change of these settings must release it.
+                await references.FenceAsync(command.TenantId, command.Id, session, token);
+            }
+            else
             {
                 var replaced = await destinations.ReplaceOneAsync(
                     session,
@@ -194,6 +204,9 @@ public sealed class TelemetryDestinationWrites(
                 return transaction.Abort(new TelemetryDestinationMissing());
             if (current.Revision != command.ExpectedRevision)
                 return transaction.Abort(new TelemetryDestinationRevisionConflict());
+
+            if (await references.AnyAsync(command.TenantId, command.Id, session, token))
+                return transaction.Abort(new TelemetryDestinationInUse());
 
             // Unregistration also makes Secrets remove the destination's grants.
             if (await registrar.UnregisterAsync(

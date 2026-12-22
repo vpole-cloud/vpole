@@ -10,6 +10,7 @@
         <FrameworkReference Include="Microsoft.AspNetCore.App"/>
         <PackageReference Include="FluentValidation"/>
         <ProjectReference Include="../Telemetry.Domain/Telemetry.Domain.csproj"/>
+        <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="../Telemetry.Events/Telemetry.Events.csproj"/>
         <ProjectReference Include="../../../shared/Database/Database.csproj"/>
         <ProjectReference Include="../../../shared/Mediator/Mediator.csproj"/>
@@ -18,7 +19,9 @@
         <ProjectReference Include="../../Audit/Audit.Contracts/Audit.Contracts.csproj"/>
         <ProjectReference Include="../../Outbox/Outbox.Contracts/Outbox.Contracts.csproj"/>
         <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>
+        <ProjectReference Include="../../ResourceGroups/ResourceGroups.Events/ResourceGroups.Events.csproj"/>
         <ProjectReference Include="../../Secrets/Secrets.Contracts/Secrets.Contracts.csproj"/>
+        <ProjectReference Include="../../Secrets/Secrets.Events/Secrets.Events.csproj"/>
         <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests"/>
         <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests.Integration"/>
     </ItemGroup>

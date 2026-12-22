@@ -225,7 +225,7 @@ public sealed class HttpProblemMapperTests
     public void WebServiceOutcomeMapsProviderOwnedResourceGroupError()
     {
         CreateWebServiceError error = new(
-            new ResourceGroupOwnershipError(new ResourceGroupOwnershipDeleting("resource-group-1")));
+            new ResourceGroupOwnershipError(new ResourceGroupOwnershipDeleting("resource-group-1", "alpha")));
 
         var problem = WebServiceHttpMappings.MapError(error);
 

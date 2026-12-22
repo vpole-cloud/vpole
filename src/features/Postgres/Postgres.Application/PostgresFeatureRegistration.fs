@@ -24,6 +24,7 @@ open Pole.Features.ResourceConnections.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.Search.Contracts
 open Pole.Features.Realtime.Contracts
+open Pole.Features.Telemetry.Contracts
 open Pole.Features.Postgres.Application.Jobs
 open System.Linq.Expressions
 open System.Threading
@@ -47,6 +48,7 @@ type PostgresFeatureRegistration =
     static member AddPostgresFeature(services: IServiceCollection, configuration: IConfiguration) =
         PostgresFeatureRegistration.AddPostgresAuthorization(services) |> ignore
         services.AddSingleton(PostgresAudit.Actions) |> ignore
+        services.AddSingleton(BindableTelemetryResource(PostgresResourceDeployment.ResourceType)) |> ignore
         services.AddSingleton(RealtimeTopic.GroupScoped<PostgresCluster>("postgres", PostgresPermissions.Read))
         |> ignore
 

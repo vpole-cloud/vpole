@@ -19,6 +19,7 @@ using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.Telemetry.Contracts;
 
 namespace Pole.Features.SeaweedFS.Application;
 
@@ -40,6 +41,7 @@ public static class SeaweedFSFeatureRegistration
     public static IServiceCollection AddSeaweedFSFeature(this IServiceCollection services)
     {
         services.AddSeaweedFSAuthorization();
+        services.AddSingleton(new BindableTelemetryResource(SeaweedFSResourceDeployment.ResourceType));
         services.TryAddSingleton(sp =>
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SeaweedFSService>("SeaweedFS"));
         services.TryAddSingleton(sp =>

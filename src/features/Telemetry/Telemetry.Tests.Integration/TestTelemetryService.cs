@@ -1,0 +1,57 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Multitenancy.Primitives;
+using Pole.Workloads;
+
+namespace Pole.Features.Telemetry.Tests.Integration;
+
+/// <summary>A bindable resource type of no feature; only the resource registry knows its resources.</summary>
+internal sealed record TestTelemetryService(
+    string Id,
+    string TenantId
+) : ITenantOwned
+{
+    public const string Bindable = "pole/test-telemetry-service";
+    public const string Unbindable = "pole/test-telemetry-other";
+
+    public static ResourceNotFoundProblem NotFound { get; } = new(
+        "test-telemetry-service.not-found",
+        "Test service not found",
+        "resourceId");
+}
+
+internal sealed class TestTelemetryServiceLocator(
+    LoadRegisteredResource load
+) : IResourceGroupLocator<TestTelemetryService>
+{
+    public async Task<string?> LocateAsync(
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken) => await load(
+            new(scope.TenantId, ResourceTypeId.Create(TestTelemetryService.Bindable), resourceId),
+            cancellationToken) is { } resource && scope.Includes(resource.ResourceGroupId)
+        ? resource.ResourceGroupId
+        : null;
+}
+
+internal sealed record OtherTestTelemetryService(
+    string Id,
+    string TenantId
+) : ITenantOwned;
+
+internal sealed class OtherTestTelemetryServiceLocator(
+    LoadRegisteredResource load
+) : IResourceGroupLocator<OtherTestTelemetryService>
+{
+    public async Task<string?> LocateAsync(
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken) => await load(
+            new(scope.TenantId, ResourceTypeId.Create(TestTelemetryService.Unbindable), resourceId),
+            cancellationToken) is { } resource && scope.Includes(resource.ResourceGroupId)
+        ? resource.ResourceGroupId
+        : null;
+}

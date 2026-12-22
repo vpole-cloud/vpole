@@ -127,7 +127,10 @@ public sealed class TelemetryDestinationApiTests(
         var repeated = await UpdateAsync(client, destination.Id, 1, settings);
 
         Assert.Equal(1, repeated.Revision);
-        Assert.Equal(before, await setup.Destinations.Find(_ => true).SingleAsync());
+        // The restored grant advances the fence, so a concurrent change of the settings cannot leave it behind.
+        Assert.Equal(
+            before with { ReferenceFence = before.ReferenceFence + 1 },
+            await setup.Destinations.Find(_ => true).SingleAsync());
         Assert.True(await CanReadAsync(host, placement, destination.Id, placement.SecretId, "token"));
         Assert.Single(await setup.EventsAsync());
         Assert.Single(await setup.AuditAsync());
@@ -358,20 +361,6 @@ public sealed class TelemetryDestinationApiTests(
                         session) is IsolationScopeReferenced)
                     return true;
             return false;
-        }
-    }
-
-    /// <summary>The test server rethrows an unhandled exception; a real host answers 500.</summary>
-    private static async Task AssertInjectedFailureAsync(Func<Task<HttpResponseMessage>> send)
-    {
-        try
-        {
-            using var response = await send();
-            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        }
-        catch (InvalidOperationException error)
-        {
-            Assert.Equal("Injected transactional outbox failure.", error.Message);
         }
     }
 

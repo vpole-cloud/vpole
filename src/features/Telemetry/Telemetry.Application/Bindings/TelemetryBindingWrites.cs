@@ -1,0 +1,192 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Database;
+using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.Telemetry.Application.Auditing;
+using Pole.Features.Telemetry.Application.Destinations;
+using Pole.Features.Telemetry.Application.Mongo;
+using Pole.Features.Telemetry.Domain;
+using Pole.Workloads;
+
+namespace Pole.Features.Telemetry.Application.Bindings;
+
+/// <summary><see cref="ExpectedRevision" /> is 0 for a resource that has no binding yet.</summary>
+public sealed record SetTelemetryBindingCommand(
+    string TenantId,
+    string ResourceType,
+    string ResourceId,
+    long ExpectedRevision,
+    TelemetryDelivery Delivery
+);
+
+public sealed record RemoveTelemetryBindingCommand(
+    string TenantId,
+    string ResourceType,
+    string ResourceId,
+    long ExpectedRevision
+);
+
+public sealed record TelemetryBindingRemoved;
+
+public sealed record TelemetryBindingMissing;
+
+public sealed record TelemetryBindingRevisionConflict;
+
+/// <summary>The resource's type is not registered as <c>BindableTelemetryResource</c>.</summary>
+public sealed record TelemetryResourceUnsupported;
+
+/// <summary>The resource was deleted after the caller was authorized.</summary>
+public sealed record TelemetryResourceUnavailable;
+
+public union SetTelemetryBindingWriteOutcome(
+    TelemetryBinding,
+    TelemetryResourceUnsupported,
+    TelemetryResourceUnavailable,
+    TelemetryBindingRevisionConflict,
+    TelemetryDestinationMissing,
+    ActorDeclined);
+
+public union RemoveTelemetryBindingWriteOutcome(
+    TelemetryBindingRemoved,
+    TelemetryBindingMissing,
+    TelemetryBindingRevisionConflict,
+    ActorDeclined);
+
+/// <summary>
+///     Changes of one resource's binding. The binding, its event and its audit record commit together, after the
+///     resource's registration and the destination were fenced against their deletion.
+/// </summary>
+public sealed class TelemetryBindingWrites(
+    IMongoCollection<TelemetryBinding> bindings,
+    BindableTelemetryResources bindable,
+    MongoRunTransaction transactions,
+    FenceRegisteredResource fenceResource,
+    TelemetryDestinationReferences references,
+    StoreOutboxWrites outbox,
+    IActorTransaction actor,
+    TimeProvider clock
+)
+{
+    public async Task<SetTelemetryBindingWriteOutcome> SetAsync(
+        SetTelemetryBindingCommand command,
+        CancellationToken ct)
+    {
+        if (!bindable.Contains(command.ResourceType))
+            return new TelemetryResourceUnsupported();
+
+        return await transactions.InvokeOutcomeAsync<SetTelemetryBindingWriteOutcome>(
+            async (transaction, token) =>
+            {
+                var session = transaction.Session;
+                if (await actor.EnterAsync(session, token) is ActorDeclined notEntered)
+                    return transaction.Abort(notEntered);
+
+                // The fence also puts concurrent changes of one resource's binding in order.
+                if (await FenceAsync(command.TenantId, command.ResourceType, command.ResourceId, session, token) is not
+                    { } resource)
+                    return transaction.Abort(new TelemetryResourceUnavailable());
+
+                var current = await LoadAsync(
+                    command.TenantId,
+                    command.ResourceType,
+                    command.ResourceId,
+                    session,
+                    token);
+                if ((current?.Revision ?? 0) != command.ExpectedRevision)
+                    return transaction.Abort(new TelemetryBindingRevisionConflict());
+
+                TelemetryDestination? destination = null;
+                if (command.Delivery is DestinationDelivery delivery)
+                {
+                    destination = await references.FenceAsync(command.TenantId, delivery.DestinationId, session, token);
+                    if (destination is null)
+                        return transaction.Abort(new TelemetryDestinationMissing());
+                }
+
+                var now = clock.GetUtcNow().UtcDateTime;
+                var changed = current?.ChangeDelivery(command.Delivery, now) ?? TelemetryBindingFactory.Create(
+                    new TelemetryBindingFactory.Resource(
+                        command.TenantId,
+                        resource.ResourceGroupId,
+                        command.ResourceType,
+                        command.ResourceId),
+                    command.Delivery,
+                    new TelemetryBindingFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
+                var unchanged = ReferenceEquals(changed, current);
+                if (!unchanged)
+                {
+                    if (current is null)
+                        await bindings.InsertOneAsync(session, changed, cancellationToken: token);
+                    else if ((await bindings.ReplaceOneAsync(
+                                 session,
+                                 TelemetryBindingFilters.AtRevision(current),
+                                 changed,
+                                 cancellationToken: token)).MatchedCount != 1)
+                        return transaction.Abort(new TelemetryBindingRevisionConflict());
+                    await outbox(session, [EffectiveTelemetryNotifications.Changed(changed)], token);
+                }
+
+                var mutation = unchanged
+                    ? new ActorMutation(command.TenantId, [])
+                    : TelemetryBindingAudit.Set(resource, current, changed, destination);
+                return await actor.CompleteAsync(mutation, session, token) is ActorDeclined notCompleted
+                    ? transaction.Abort(notCompleted)
+                    : transaction.Commit(changed);
+            },
+            ct);
+    }
+
+    public Task<RemoveTelemetryBindingWriteOutcome> RemoveAsync(
+        RemoveTelemetryBindingCommand command,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<RemoveTelemetryBindingWriteOutcome>(
+        async (transaction, token) =>
+        {
+            var session = transaction.Session;
+            if (await actor.EnterAsync(session, token) is ActorDeclined notEntered)
+                return transaction.Abort(notEntered);
+
+            // Without a registration the resource is gone, and its cleanup removes the binding.
+            if (await FenceAsync(command.TenantId, command.ResourceType, command.ResourceId, session, token) is not
+                { } resource ||
+                await LoadAsync(command.TenantId, command.ResourceType, command.ResourceId, session, token) is not
+                    { } current)
+                return transaction.Abort(new TelemetryBindingMissing());
+            if (current.Revision != command.ExpectedRevision ||
+                (await bindings.DeleteOneAsync(
+                    session,
+                    TelemetryBindingFilters.AtRevision(current),
+                    cancellationToken: token)).DeletedCount != 1)
+                return transaction.Abort(new TelemetryBindingRevisionConflict());
+
+            await outbox(session, [EffectiveTelemetryNotifications.Changed(current)], token);
+            return await actor.CompleteAsync(TelemetryBindingAudit.Removed(resource), session, token) is
+                ActorDeclined notCompleted
+                ? transaction.Abort(notCompleted)
+                : transaction.Commit(new TelemetryBindingRemoved());
+        },
+        ct);
+
+    private Task<RegisteredResource?> FenceAsync(
+        string tenantId,
+        string resourceType,
+        string resourceId,
+        IClientSessionHandle session,
+        CancellationToken ct) => fenceResource(
+        new FenceRegisteredResourceRequest(tenantId, ResourceTypeId.Create(resourceType), resourceId),
+        session,
+        ct);
+
+    private async Task<TelemetryBinding?> LoadAsync(
+        string tenantId,
+        string resourceType,
+        string resourceId,
+        IClientSessionHandle session,
+        CancellationToken ct) => await bindings
+        .Find(session, TelemetryBindingFilters.ForResource(tenantId, resourceType, resourceId))
+        .FirstOrDefaultAsync(ct);
+}

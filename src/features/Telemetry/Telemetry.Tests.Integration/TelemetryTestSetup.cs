@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
@@ -16,12 +17,16 @@ using Pole.Features.Audit.Domain;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.ResourceConnections.Application;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
 using Pole.Features.Telemetry.Events;
 using Pole.Features.Telemetry.Migrations;
 using Pole.Testing;
+using Pole.Workloads;
+using MongoDB.Bson;
 using Xunit;
 
 namespace Pole.Features.Telemetry.Tests.Integration;
@@ -51,7 +56,8 @@ internal sealed class TelemetryTestSetup(
 
     internal async Task<FeatureTestHost> StartAsync(
         Func<TelemetryDestinationChange, bool>? failOutbox = null,
-        bool gitOwnsBindings = false)
+        bool gitOwnsBindings = false,
+        bool failEffectiveChanges = false)
     {
         var host = await FeatureTestHost.StartAsync(
             new ConfigurationBuilder().Build(),
@@ -62,19 +68,37 @@ internal sealed class TelemetryTestSetup(
             configureServices: services =>
             {
                 services.AddTestDeploymentTargets();
+                services.AddResourceGroupLocator<TestTelemetryService, TestTelemetryServiceLocator>(
+                    TestTelemetryService.NotFound,
+                    new NamedResourceType(
+                        TestTelemetryService.Bindable,
+                        TelemetryPermissions.BindingsRead,
+                        TelemetryPermissions.BindingsWrite));
+                services.AddResourceGroupLocator<OtherTestTelemetryService, OtherTestTelemetryServiceLocator>(
+                    TestTelemetryService.NotFound,
+                    new NamedResourceType(
+                        TestTelemetryService.Unbindable,
+                        TelemetryPermissions.BindingsRead,
+                        TelemetryPermissions.BindingsWrite));
+                services.AddSingleton(
+                    new BindableTelemetryResource(ResourceTypeId.Create(TestTelemetryService.Bindable)));
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);
                 if (gitOwnsBindings)
                     GitOwnedSecretBindings.ReplaceIn(services);
-                if (failOutbox is null)
+                if (failOutbox is null && !failEffectiveChanges)
                     return;
                 services.RemoveAll<StoreOutboxWrites>();
                 services.AddSingleton<StoreOutboxWrites>(_ => async (session, writes, ct) =>
                 {
                     await mongo.StoreOutboxWrites(session, writes, ct);
-                    if (writes.Any(write => write.Event is TelemetryDestinationChangedEvent changed &&
-                            failOutbox(changed.Change)))
+                    if (writes.Any(write => write.Event switch
+                        {
+                            TelemetryDestinationChangedEvent changed => failOutbox?.Invoke(changed.Change) == true,
+                            EffectiveTelemetryDestinationChangedEvent => failEffectiveChanges,
+                            _ => false,
+                        }))
                         throw new InvalidOperationException("Injected transactional outbox failure.");
                 });
             });
@@ -88,6 +112,20 @@ internal sealed class TelemetryTestSetup(
         client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, TestPlatformDefaults.UserId);
         client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, tenant);
         return client;
+    }
+
+    /// <summary>The test server rethrows an unhandled exception; a real host answers 500.</summary>
+    internal static async Task AssertInjectedFailureAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        try
+        {
+            using var response = await send();
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        }
+        catch (InvalidOperationException error)
+        {
+            Assert.Equal("Injected transactional outbox failure.", error.Message);
+        }
     }
 
     internal static async Task<TelemetryPlacement> PlacementAsync(HttpClient client)
@@ -140,6 +178,31 @@ internal sealed class TelemetryTestSetup(
         isolationScopeId = placement.ScopeId,
         settings,
     };
+
+    /// <summary>Registers a resource in the group, as a feature does when it creates one.</summary>
+    internal static async Task<string> RegisterServiceAsync(
+        FeatureTestHost host,
+        string groupId,
+        string type = TestTelemetryService.Bindable)
+    {
+        var id = ObjectId.GenerateNewId().ToString();
+        await using var scope = host.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<MongoRunTransaction>()
+            .InvokeOutcomeAsync<bool>(async (transaction, ct) =>
+            {
+                var outcome = await scope.ServiceProvider.GetRequiredService<IResourceRegistrar>()
+                    .RegisterAsync(
+                        new(
+                            TestPlatformDefaults.TenantId,
+                            groupId,
+                            new(ResourceTypeId.Create(type), id, "service-" + id)),
+                        transaction.Session,
+                        ct);
+                Assert.IsType<RegisteredResource>(outcome.Value);
+                return transaction.Commit(true);
+            });
+        return id;
+    }
 
     /// <summary>Which of the requested keys the destination may read: all of them, or none.</summary>
     internal static async Task<bool> CanReadAsync(

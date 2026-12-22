@@ -17,6 +17,7 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Search.Contracts;
+using Pole.Features.Telemetry.Contracts;
 
 namespace Pole.Features.RedisServices.Application;
 
@@ -45,6 +46,7 @@ public static class RedisServicesFeatureRegistration
         services.AddSingleton(
             new ResourceConnectionDeclarationKind("RedisService", RedisResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(RedisResourceDeployment.ResourceType));
+        services.AddSingleton(new BindableTelemetryResource(RedisResourceDeployment.ResourceType));
         services.TryAddSingleton<RedisServiceCountQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, RedisServiceCountQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, RedisQuotaProfile>());

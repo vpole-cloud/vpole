@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AssemblyName>Pole.Features.Telemetry.Contracts</AssemblyName>
+        <RootNamespace>Pole.Features.Telemetry.Contracts</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../../../shared/Workloads/Workloads.csproj"/>
+    </ItemGroup>
+</Project>

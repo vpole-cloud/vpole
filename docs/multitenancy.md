@@ -285,7 +285,8 @@ Root documents that always belong to exactly one resource group implement `IReso
 (`ITenantOwned` plus `ResourceGroupId`) from `Multitenancy.Primitives`: WebService, Redis,
 FunctionApp, PostgresCluster, Secret, SecretProjection, BackupDestination, BackupPolicy,
 BackupOperation, PrivateAccessGrant, ResourceDeployment, ResourceRegistration, IsolationScope,
-RuntimeCell, SourceBuildConfiguration, SourceBuildJob and TelemetryDestination. A BackupArchive stores its group in its
+RuntimeCell, SourceBuildConfiguration, SourceBuildJob, TelemetryDestination, TelemetryBinding and
+TelemetryGroupDefault. A BackupArchive stores its group in its
 placement (`Placement.ResourceGroupId`), a ResourceConnection stores the groups of its source and its
 destination (see [documents of two groups](#documents-of-two-groups)), and an audit record stores the
 group of each subject when the change was accepted; a subject of two groups also stores its other group
@@ -434,7 +435,8 @@ server error (fail closed); the architecture tests require a named locator for e
 startup rejects a named type whose permissions are not `ResourceGroup`-scoped. Secret bind and detach
 (consumer write), the managed-binding permission on a provider-managed Secret, backup-destination
 creation (write on its credential Secret), telemetry-destination creation and update (write on every
-referenced Secret) and SeaweedFS creation on existing metadata PostgreSQL (write on
+referenced Secret), a telemetry binding or group default that names a destination (use on the destination,
+which may be in another group) and SeaweedFS creation on existing metadata PostgreSQL (write on
 the cluster, which may be in another group of the tenant) use these declarations. So does a WebService update
 or rollback that starts to use a connection: it needs read access to that connection, in both of its
 groups. References the service already stores are not checked again, so a caller who cannot read the
@@ -475,17 +477,17 @@ A refused request must not describe a resource the caller cannot read:
 
 #### How each read is scoped
 
-| Read                                                                                                                                                                | Scope                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, telemetry destinations, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope                      |
-| Resource connections                                                                                                                                                | Both stored groups                                                                 |
-| Search results                                                                                                                                                      | The group of each result, by its type's own read permission; any member may search |
-| A resource's Activity timeline                                                                                                                                      | The group stored with the record; a subject in a hidden group is redacted          |
-| Realtime topics of group-owned resources                                                                                                                            | The group carried by each hint                                                     |
-| Private Access sessions and own grants                                                                                                                              | The grant's subject, as any member, whatever their role in the resource's group    |
-| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members                                | The whole tenant; a Tenant permission, so a group role never opens them            |
-| Compute, storage and deployment-target catalogs offered to a tenant                                                                                                 | Any member                                                                         |
-| Platform administration                                                                                                                                             | Platform administrators only, without access to tenant data                        |
+| Read                                                                                                                                                                                             | Scope                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| WebServices, Functions, PostgreSQL, Redis, SeaweedFS, Secrets, backups, telemetry destinations, bindings and group defaults, source builds, resource groups, resource deployments and operations | The resource's group; lists and totals through the read scope                      |
+| Resource connections                                                                                                                                                                             | Both stored groups                                                                 |
+| Search results                                                                                                                                                                                   | The group of each result, by its type's own read permission; any member may search |
+| A resource's Activity timeline                                                                                                                                                                   | The group stored with the record; a subject in a hidden group is redacted          |
+| Realtime topics of group-owned resources                                                                                                                                                         | The group carried by each hint                                                     |
+| Private Access sessions and own grants                                                                                                                                                           | The grant's subject, as any member, whatever their role in the resource's group    |
+| Domain zones and bindings, GitOps, Git providers and repositories, quotas, Private Access grant management, tenant Activity, members                                                             | The whole tenant; a Tenant permission, so a group role never opens them            |
+| Compute, storage and deployment-target catalogs offered to a tenant                                                                                                                              | Any member                                                                         |
+| Platform administration                                                                                                                                                                          | Platform administrators only, without access to tenant data                        |
 
 #### Tenant-scoped operations and group-only members
 

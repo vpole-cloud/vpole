@@ -8,7 +8,8 @@ public sealed record ResourceGroupOwnershipNotFound(
 );
 
 public sealed record ResourceGroupOwnershipDeleting(
-    string ResourceGroupId
+    string ResourceGroupId,
+    string Name
 );
 
 public union ResourceGroupOwnershipError(ResourceGroupOwnershipNotFound, ResourceGroupOwnershipDeleting);
@@ -23,6 +24,7 @@ public delegate Task<GetResourceGroupOwnershipOutcome> GetResourceGroupOwnership
 public sealed record ResourceGroupOwnership(
     string ResourceGroupId,
     string TenantId,
+    string Name,
     string DefaultIsolationScopeId,
     ResourceGroupOwnershipLifecycle Lifecycle
 );

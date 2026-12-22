@@ -25,7 +25,7 @@ public sealed record TelemetryDestination(
     TelemetryDestinationSettings Settings,
     long Revision,
     long ReferenceFence,
-    TelemetryDestinationTimestamps Timestamps
+    TelemetryTimestamps Timestamps
 ) : IResourceGroupOwned
 {
     /// <summary>The same instance when the settings are equal, so a repeated request changes nothing.</summary>
@@ -33,22 +33,14 @@ public sealed record TelemetryDestination(
     {
         if (Settings == settings)
             return this;
-        if (changedAtUtc.Kind != DateTimeKind.Utc || changedAtUtc < Timestamps.CreatedAtUtc)
-            throw new ArgumentException("Change time must be UTC and follow creation.", nameof(changedAtUtc));
-
         return this with
         {
             Settings = settings,
             Revision = checked(Revision + 1),
-            Timestamps = Timestamps with { UpdatedAtUtc = changedAtUtc },
+            Timestamps = Timestamps.ChangedAt(changedAtUtc),
         };
     }
 }
-
-public sealed record TelemetryDestinationTimestamps(
-    DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
-);
 
 public static class TelemetryDestinationFactory
 {
@@ -74,8 +66,6 @@ public static class TelemetryDestinationFactory
     {
         if (!IsValidName(name))
             throw new ArgumentException("Use a lowercase resource name of at most 63 characters.", nameof(name));
-        if (options.CreatedAtUtc.Kind != DateTimeKind.Utc)
-            throw new ArgumentException("Creation time must be UTC.", nameof(options));
 
         return new TelemetryDestination(
             ObjectId.Parse(options.Id).ToString(),
@@ -86,7 +76,7 @@ public static class TelemetryDestinationFactory
             settings,
             1,
             0,
-            new TelemetryDestinationTimestamps(options.CreatedAtUtc, options.CreatedAtUtc));
+            TelemetryTimestamps.CreatedAt(options.CreatedAtUtc));
     }
 
     /// <summary>A DNS label that starts with a letter, as manifests name resources.</summary>

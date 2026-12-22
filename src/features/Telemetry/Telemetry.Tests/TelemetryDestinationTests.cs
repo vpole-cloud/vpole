@@ -40,7 +40,7 @@ public sealed class TelemetryDestinationTests
         var destination = Create(External());
         var changed = destination.ChangeSettings(External("https://other.example"), CreatedAt.AddMinutes(1));
         Assert.Equal(2, changed.Revision);
-        Assert.Equal(new TelemetryDestinationTimestamps(CreatedAt, CreatedAt.AddMinutes(1)), changed.Timestamps);
+        Assert.Equal(new TelemetryTimestamps(CreatedAt, CreatedAt.AddMinutes(1)), changed.Timestamps);
         Assert.Equal(destination with { Settings = changed.Settings, Revision = 2, Timestamps = changed.Timestamps }, changed);
     }
 

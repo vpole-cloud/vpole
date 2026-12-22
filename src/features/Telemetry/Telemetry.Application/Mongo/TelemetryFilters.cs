@@ -33,4 +33,66 @@ internal static class TelemetryDestinationFilters
         string isolationScopeId) => Filter.ForTenant(tenantId) &
         Filter.Eq(destination => destination.ResourceGroupId, resourceGroupId) &
         Filter.Eq(destination => destination.IsolationScopeId, isolationScopeId);
+
+    /// <summary>The destinations of a Secret's group whose settings reference the Secret.</summary>
+    internal static FilterDefinition<TelemetryDestination> UsingSecret(
+        string tenantId,
+        string resourceGroupId,
+        string secretId) => Filter.ForTenant(tenantId) &
+        Filter.Eq(destination => destination.ResourceGroupId, resourceGroupId) & Filter.Or(
+            Filter.ElemMatch(
+                destination => ((ExternalTelemetrySettings)destination.Settings).Headers,
+                header => header.Value.SecretId == secretId),
+            Filter.Eq(
+                destination => ((CustomCaTls)((ExternalTelemetrySettings)destination.Settings).Tls).Certificate.SecretId,
+                secretId));
+}
+
+internal static class TelemetryBindingFilters
+{
+    private static FilterDefinitionBuilder<TelemetryBinding> Filter => Builders<TelemetryBinding>.Filter;
+
+    internal static FilterDefinition<TelemetryBinding> ForResource(
+        string tenantId,
+        string resourceType,
+        string resourceId) => Filter.ForTenant(tenantId) &
+        Filter.Eq(binding => binding.ResourceType, resourceType) &
+        Filter.Eq(binding => binding.ResourceId, resourceId);
+
+    internal static FilterDefinition<TelemetryBinding> ForResources(
+        string tenantId,
+        IEnumerable<IGrouping<string, string>> idsByType) => Filter.ForTenant(tenantId) & Filter.Or(
+        idsByType.Select(ids => Filter.Eq(binding => binding.ResourceType, ids.Key) &
+            Filter.In(binding => binding.ResourceId, ids)));
+
+    internal static FilterDefinition<TelemetryBinding> AtRevision(TelemetryBinding binding) =>
+        ForResource(binding.TenantId, binding.ResourceType, binding.ResourceId) &
+        Filter.Eq(stored => stored.Revision, binding.Revision);
+
+    internal static FilterDefinition<TelemetryBinding> ToDestination(string tenantId, string destinationId) =>
+        Filter.ForTenant(tenantId) & Filter.Eq(
+            binding => ((DestinationDelivery)binding.Delivery).DestinationId,
+            destinationId);
+}
+
+internal static class TelemetryGroupDefaultFilters
+{
+    private static FilterDefinitionBuilder<TelemetryGroupDefault> Filter => Builders<TelemetryGroupDefault>.Filter;
+
+    internal static FilterDefinition<TelemetryGroupDefault> ForGroup(string tenantId, string resourceGroupId) =>
+        Filter.ForTenant(tenantId) & Filter.Eq(groupDefault => groupDefault.ResourceGroupId, resourceGroupId);
+
+    internal static FilterDefinition<TelemetryGroupDefault> ForGroups(
+        string tenantId,
+        IEnumerable<string> resourceGroupIds) =>
+        Filter.ForTenant(tenantId) & Filter.In(groupDefault => groupDefault.ResourceGroupId, resourceGroupIds);
+
+    internal static FilterDefinition<TelemetryGroupDefault> AtRevision(TelemetryGroupDefault groupDefault) =>
+        ForGroup(groupDefault.TenantId, groupDefault.ResourceGroupId) &
+        Filter.Eq(stored => stored.Revision, groupDefault.Revision);
+
+    internal static FilterDefinition<TelemetryGroupDefault> ToDestination(string tenantId, string destinationId) =>
+        Filter.ForTenant(tenantId) & Filter.Eq(
+            groupDefault => groupDefault.Delivery.DestinationId,
+            destinationId);
 }

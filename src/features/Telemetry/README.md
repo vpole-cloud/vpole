@@ -2,9 +2,11 @@
 
 Telemetry owns the places that tenants send OpenTelemetry data to. A telemetry destination belongs to one
 resource group and isolation scope. Its settings are a closed set of kinds; `External` is an OTLP endpoint
-outside vPole. vPole does not send anything yet: binding workloads to a destination, the group default and the
-GitOps kinds follow in [#198](https://github.com/vpole-cloud/vpole/issues/198), and the collectors that export
-the data in [#197](https://github.com/vpole-cloud/vpole/issues/197).
+outside vPole. A resource is bound to a destination, opts out, or follows the default of its group.
+
+vPole does not send anything yet. The GitOps kinds follow in
+[#198](https://github.com/vpole-cloud/vpole/issues/198), and the collectors that export the data in
+[#197](https://github.com/vpole-cloud/vpole/issues/197).
 
 ## Settings of an external destination
 
@@ -29,17 +31,66 @@ Both operations need `pole/secrets.write` on every referenced Secret, also when 
 otherwise a caller could send credentials they cannot manage to an endpoint of their choice. Repeating the current
 settings keeps the revision and records nothing, but restores a grant that was detached by hand.
 
+Rotated values, a detached grant and a restored grant do not change the destination, so
+`ReportChangedTelemetryCredentials` publishes `CredentialsChanged` for every destination of the Secret's group that
+references it. Secret events do not name the consumer of a grant, so a change of another consumer's grant is
+reported too.
+
+## Effective destination
+
+| Resource's own binding | Group default | Effective result                  |
+| ---------------------- | ------------- | --------------------------------- |
+| Destination            | any           | Delivered, source `Resource`      |
+| Opted out              | any           | Opted out                         |
+| none                   | Destination   | Delivered, source `ResourceGroup` |
+| none                   | none          | Not configured                    |
+
+The result is computed on every read and never stored, so a later change of the default applies at once to every
+resource without its own binding. A delivery selects at least one of logs, metrics and traces.
+
+A resource type can be bound when its feature registers `BindableTelemetryResource`: WebServices, Functions,
+PostgreSQL, Redis and SeaweedFS do. The destination may be in another group of the tenant. That needs
+`pole/telemetry.destinations.use` in the destination's group, in addition to `pole/telemetry.bindings.write` in
+the resource's group. Opting out and removing a binding name no destination, so they need only the latter. The
+permission is checked when the choice is made; losing it later does not stop delivery.
+
+A reader of the resource who cannot read the destination gets `"visible": false` with a null ID and name. A
+destination that a binding or a default uses cannot be deleted (409 `telemetry.destination-in-use`); the problem
+does not name the users, because they may be in hidden groups.
+
+## Contracts
+
+`Telemetry.Contracts` serves the collectors of #197. Its callers are workers, so it takes a tenant ID and does no
+user authorization:
+
+- `LoadEffectiveTelemetryDestinations`: the effective result for each registered resource of the request whose type
+  can be bound.
+- `LoadTelemetryDestination`: endpoint, protocol, TLS mode and header names, without Secret values.
+- `ReadTelemetryDestinationCredentials`: header values and the certificate. `ToString` does not print them. `Denied`
+  means the grant is gone and old values must not be used; `Unavailable` means retry.
+
+`pole.telemetry/v1/effective-destination-changed` says that results may have changed, for one resource or for a
+whole group. It carries no result, because events may arrive late or twice: a consumer reads the current state. A
+group event also covers resources whose own binding hides the change. `telemetry-destination-changed` covers
+changes of the destination itself, so a consumer that caches settings or credentials needs both events.
+
 ## API
 
 Routes are under `/api/v1/telemetry` and need a tenant selected with `X-Pole-Tenant-ID`.
 
-| Method | Route                                  | Permission                           | Behavior                                                              |
-| ------ | -------------------------------------- | ------------------------------------ | --------------------------------------------------------------------- |
-| POST   | `/destinations`                        | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings` |
-| GET    | `/destinations?pageNumber=&pageSize=`  | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                 |
-| GET    | `/destinations/{id}`                   | `pole/telemetry.destinations.read`   | One destination                                                       |
-| PUT    | `/destinations/{id}`                   | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                              |
-| DELETE | `/destinations/{id}?expectedRevision=` | `pole/telemetry.destinations.delete` | Delete at the expected revision                                       |
+| Method | Route                                                   | Permission                           | Behavior                                                              |
+| ------ | ------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------- |
+| POST   | `/destinations`                                         | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings` |
+| GET    | `/destinations?pageNumber=&pageSize=`                   | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                 |
+| GET    | `/destinations/{id}`                                    | `pole/telemetry.destinations.read`   | One destination                                                       |
+| PUT    | `/destinations/{id}`                                    | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                              |
+| DELETE | `/destinations/{id}?expectedRevision=`                  | `pole/telemetry.destinations.delete` | Delete at the expected revision                                       |
+| GET    | `/bindings?resourceType=&resourceId=`                   | `pole/telemetry.bindings.read`       | The resource's binding, or null, and the effective result             |
+| PUT    | `/bindings`                                             | `pole/telemetry.bindings.write`      | Set `delivery` at `expectedRevision`, which is 0 without a binding    |
+| DELETE | `/bindings?resourceType=&resourceId=&expectedRevision=` | `pole/telemetry.bindings.write`      | Follow the group again                                                |
+| GET    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.read`       | The group's default, or 404                                           |
+| PUT    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.write`      | Set the default at `expectedRevision`, which is 0 without one         |
+| DELETE | `/group-defaults/{resourceGroupId}?expectedRevision=`   | `pole/telemetry.bindings.write`      | Remove the default                                                    |
 
 Viewers read; Members also write and delete. The permissions are `ResourceGroup`-scoped, and a destination outside
 the caller's read scope is 404 `telemetry.destination-not-found`. The name is unique in the tenant and, like the
@@ -49,14 +100,19 @@ group and scope, cannot change.
 
 `TelemetryDestinationWrites` commits the document, resource registration, Secret grants, outbox event and audit
 record together. `pole.telemetry/v1/telemetry-destination-changed` carries the destination ID, group, revision and
-one of `Created`, `SettingsChanged` or `Deleted`, without settings; a consumer reads the current state. After a
+one of `Created`, `SettingsChanged`, `CredentialsChanged` or `Deleted`, without settings; a consumer reads the current state. After a
 deletion, Secrets removes the grants when it receives `resource-unregistered`. An isolation scope with a
-destination cannot be deleted. `ReferenceFence` is reserved for writers that start to use a destination, so they
-cannot pass its deletion.
+destination cannot be deleted.
+
+`TelemetryBindingWrites` and `TelemetryGroupDefaultWrites` commit the choice, its event and its audit record
+together. They fence the resource registration or the group, and advance `ReferenceFence` of the destination, so
+they cannot pass a concurrent deletion. `resource-unregistered` removes a resource's binding and
+`resource-group-deleted` a group's default. While a group is being deleted its default can still be read and
+removed, but not set.
 
 ## Tests
 
 - `Telemetry.Tests`: settings rules, transitions, stored shape and the event contract.
 - `Telemetry.Tests.Integration`: the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
-- `TelemetryDestinationsReadScopeContractTests` and `TelemetryRoleMatrixTests` in `tests/Pole.Tests.Integration`:
-  group scope, write access to Secrets and roles.
+- `TelemetryDestinationsReadScopeContractTests`, `TelemetryBindingGroupAccessTests` and `TelemetryRoleMatrixTests`
+  in `tests/Pole.Tests.Integration`: group scope, write access to Secrets, destinations of other groups and roles.

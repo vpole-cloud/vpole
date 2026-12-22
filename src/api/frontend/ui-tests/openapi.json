@@ -8551,6 +8551,248 @@
         }
       }
     },
+    "/api/v1/telemetry/bindings": {
+      "get": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.GetBinding",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceTelemetryDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.SetBinding",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTelemetryBindingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceTelemetryDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.RemoveBinding",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ExpectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry/group-defaults/{ResourceGroupId}": {
+      "get": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.GetGroupDefault",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceGroupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryGroupDefaultDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.SetGroupDefault",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceGroupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTelemetryGroupDefaultBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryGroupDefaultDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.RemoveGroupDefault",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceGroupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ExpectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/redis-services": {
       "post": {
         "tags": ["RedisServices"],
@@ -13061,6 +13303,18 @@
           }
         }
       },
+      "DestinationDeliveryInput": {
+        "required": ["destinationId", "signals"],
+        "type": "object",
+        "properties": {
+          "destinationId": {
+            "type": "string"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          }
+        }
+      },
       "DiagnosticWorkloadContainer": {
         "required": ["name", "kind", "previousAvailable"],
         "type": "object",
@@ -13245,6 +13499,66 @@
                 "$ref": "#/components/schemas/GitResourceStatus"
               }
             ]
+          }
+        }
+      },
+      "EffectiveTelemetryDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EffectiveTelemetryDtoEffectiveDeliveredDto"
+          },
+          {
+            "$ref": "#/components/schemas/EffectiveTelemetryDtoEffectiveOptedOutDto"
+          },
+          {
+            "$ref": "#/components/schemas/EffectiveTelemetryDtoEffectiveNotConfiguredDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Delivered": "#/components/schemas/EffectiveTelemetryDtoEffectiveDeliveredDto",
+            "OptedOut": "#/components/schemas/EffectiveTelemetryDtoEffectiveOptedOutDto",
+            "NotConfigured": "#/components/schemas/EffectiveTelemetryDtoEffectiveNotConfiguredDto"
+          }
+        }
+      },
+      "EffectiveTelemetryDtoEffectiveDeliveredDto": {
+        "required": ["destination", "signals", "source"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Delivered"],
+            "type": "string"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/TelemetryDestinationReferenceDto"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TelemetryDeliverySourceDto"
+          }
+        }
+      },
+      "EffectiveTelemetryDtoEffectiveNotConfiguredDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["NotConfigured"],
+            "type": "string"
+          }
+        }
+      },
+      "EffectiveTelemetryDtoEffectiveOptedOutDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["OptedOut"],
+            "type": "string"
           }
         }
       },
@@ -17909,6 +18223,31 @@
           }
         }
       },
+      "ResourceTelemetryDto": {
+        "required": ["resourceType", "resourceId", "binding", "effective"],
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "binding": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryBindingDto"
+              }
+            ]
+          },
+          "effective": {
+            "$ref": "#/components/schemas/EffectiveTelemetryDto"
+          }
+        }
+      },
       "RestoreBackupBody": {
         "required": ["idempotencyKey", "name", "backupId", "targetTime", "confirmed", "storageGiB"],
         "type": "object",
@@ -18685,6 +19024,40 @@
           }
         }
       },
+      "SetTelemetryBindingBody": {
+        "required": ["resourceType", "resourceId", "expectedRevision", "delivery"],
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/TelemetryDeliveryInput"
+          }
+        }
+      },
+      "SetTelemetryGroupDefaultBody": {
+        "required": ["expectedRevision", "delivery"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/DestinationDeliveryInput"
+          }
+        }
+      },
       "SourceBuildConfigurationDto": {
         "required": [
           "id",
@@ -19348,6 +19721,119 @@
         },
         "additionalProperties": false
       },
+      "TelemetryBindingDto": {
+        "required": ["delivery", "revision", "createdAtUtc", "updatedAtUtc"],
+        "type": "object",
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/TelemetryDeliveryDto"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TelemetryDeliveryDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryDeliveryDtoDestinationDeliveryDto"
+          },
+          {
+            "$ref": "#/components/schemas/TelemetryDeliveryDtoOptedOutDeliveryDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Destination": "#/components/schemas/TelemetryDeliveryDtoDestinationDeliveryDto",
+            "OptedOut": "#/components/schemas/TelemetryDeliveryDtoOptedOutDeliveryDto"
+          }
+        }
+      },
+      "TelemetryDeliveryDtoDestinationDeliveryDto": {
+        "required": ["destination", "signals"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Destination"],
+            "type": "string"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/TelemetryDestinationReferenceDto"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          }
+        }
+      },
+      "TelemetryDeliveryDtoOptedOutDeliveryDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["OptedOut"],
+            "type": "string"
+          }
+        }
+      },
+      "TelemetryDeliveryInput": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryDeliveryInputDestinationDeliveryInput"
+          },
+          {
+            "$ref": "#/components/schemas/TelemetryDeliveryInputOptedOutDeliveryInput"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Destination": "#/components/schemas/TelemetryDeliveryInputDestinationDeliveryInput",
+            "OptedOut": "#/components/schemas/TelemetryDeliveryInputOptedOutDeliveryInput"
+          }
+        }
+      },
+      "TelemetryDeliveryInputDestinationDeliveryInput": {
+        "required": ["destinationId", "signals"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Destination"],
+            "type": "string"
+          },
+          "destinationId": {
+            "type": "string"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          }
+        }
+      },
+      "TelemetryDeliveryInputOptedOutDeliveryInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["OptedOut"],
+            "type": "string"
+          }
+        }
+      },
+      "TelemetryDeliverySourceDto": {
+        "enum": ["Resource", "ResourceGroup"]
+      },
       "TelemetryDestinationDto": {
         "required": [
           "id",
@@ -19391,6 +19877,21 @@
           }
         }
       },
+      "TelemetryDestinationReferenceDto": {
+        "required": ["visible", "id", "name"],
+        "type": "object",
+        "properties": {
+          "visible": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": ["null", "string"]
+          },
+          "name": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "TelemetryDestinationSettingsDto": {
         "required": ["kind"],
         "type": "object",
@@ -19431,6 +19932,41 @@
           }
         }
       },
+      "TelemetryGroupDefaultDto": {
+        "required": [
+          "resourceGroupId",
+          "destination",
+          "signals",
+          "revision",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/TelemetryDestinationReferenceDto"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "TelemetryHeaderDto": {
         "required": ["name", "value"],
         "type": "object",
@@ -19452,6 +19988,21 @@
           },
           "key": {
             "type": "string"
+          }
+        }
+      },
+      "TelemetrySignalsDto": {
+        "required": ["logs", "metrics", "traces"],
+        "type": "object",
+        "properties": {
+          "logs": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "type": "boolean"
+          },
+          "traces": {
+            "type": "boolean"
           }
         }
       },

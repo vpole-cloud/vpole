@@ -6,6 +6,8 @@ namespace Pole.Features.Telemetry.Application.Mongo;
 internal static class TelemetryCollections
 {
     internal const string Destinations = "TelemetryDestinations";
+    internal const string Bindings = "TelemetryBindings";
+    internal const string GroupDefaults = "TelemetryGroupDefaults";
 }
 
 internal static class TelemetryIndexes
