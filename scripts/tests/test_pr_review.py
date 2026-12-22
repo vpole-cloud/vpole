@@ -170,6 +170,10 @@ class PullRequestReviewTests(unittest.TestCase):
                       f"  {workflow}\n  {gate}\n", output)
         self.assertNotIn("docs/scripts/notes.md", output)
         self.assertTrue(github.readied())
+        # The filter must also return the old path, so moving a gate file elsewhere is still reported.
+        [listing] = [call["argv"][1:] for call in github.calls if "/files?" in " ".join(call["argv"])]
+        self.assertEqual(["api", "--paginate", "repos/vpole-cloud/vpole/pulls/7/files?per_page=100",
+                          "--jq", ".[] | .filename, (.previous_filename // empty)"], listing)
         unaffected = FakeGitHub(login="maintainer", bot_reviews=[("APPROVED", HEAD)])
         self.assertNotIn("WARNING", self.mark_ready(unaffected)[1])
 
