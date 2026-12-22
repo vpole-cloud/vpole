@@ -1096,6 +1096,24 @@ public sealed class DeclarativePipelineCoreGlobalTests(
     }
 
     [Fact]
+    public async Task Switch_of_only_the_profile_creates_one_release()
+    {
+        await ApplyConfiguredAsync();
+        var before = await Service();
+        var large = TestData.SeedComputeProfile(Id(), isDefault: false, technicalName: "large");
+        await Profiles.InsertOneAsync(large);
+
+        var switched = await Apply(Snapshot(computeProfile: "large"));
+        var repeated = await Apply(Snapshot(computeProfile: "large"));
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, switched.Status);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, repeated.Status);
+        Assert.Equal(large.Id, (await PlacementAsync()).ResolvedPlacement.Compute.ComputeProfileId);
+        Assert.Equal(before.ActiveRevision + 1, (await Service()).ActiveRevision);
+        Assert.Equal(2, await Releases());
+    }
+
+    [Fact]
     public async Task Creation_finishes_after_the_selected_profile_is_disabled()
     {
         var prepared = await Apply();
