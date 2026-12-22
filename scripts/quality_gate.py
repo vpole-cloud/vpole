@@ -136,6 +136,15 @@ def frontend_changed(selection):
     return any(item["path"].startswith(FRONTEND) for item in selection["files"])
 
 
+def template_inputs(selection):
+    """Draft evidence generates the feature template only for real template inputs; PR CI always does."""
+    return any(item.get("kind") == "template" for item in selection["files"])
+
+
+def draft_template_format(selection):
+    return any(item.get("kind") == "template-format" for item in selection["files"])
+
+
 def parse_shard(value):
     match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
     if not match or int(match[1]) > int(match[2]):
@@ -486,6 +495,13 @@ def save_receipt(receipt):
     temporary.replace(RECEIPT)
 
 
+def draft_matches(receipt, selection):
+    """Draft evidence covers a diff only for the same touched projects, frontend and template inputs."""
+    return (receipt.get("projects") == draft_projects(selection)
+            and frontend_changed(selection) == ("frontend" in receipt.get("tests", {}))
+            and (not template_inputs(selection) or receipt.get("validated", {}).get("template", False)))
+
+
 def require_current_receipt():
     if not RECEIPT.exists():
         raise GateError("No current test evidence; run scripts/quality_gate.py run with the required profile")
@@ -499,10 +515,10 @@ def require_current_receipt():
     if receipt.get("mode", "all") in ("reduced", "draft"):
         required = scope.plan(receipt["base"], ROOT)
         validated = receipt.get("validated", {})
-        if (required["behavioral"] and not validated.get("behavioral")) or (required["template"] and not validated.get("template")):
+        template = template_inputs(required) if receipt.get("mode") == "draft" else required["template"]
+        if (required["behavioral"] and not validated.get("behavioral")) or (template and not validated.get("template")):
             raise GateError("Reduced evidence does not cover the complete PR diff")
-        if receipt.get("mode") == "draft" and (receipt.get("projects") != draft_projects(required)
-                                                or frontend_changed(required) != ("frontend" in receipt.get("tests", {}))):
+        if receipt.get("mode") == "draft" and not draft_matches(receipt, required):
             raise GateError("Draft evidence no longer matches the projects and frontend touched by the diff")
     elif receipt.get("projects") != selected_projects(receipt.get("profile", "full")):
         raise GateError("Test project inventory changed; rerun the full local gate")
@@ -839,7 +855,8 @@ def reusable_receipt(previous, selection, profile="pr"):
     validated = previous.get("validated", {})
     if selection["behavioral"] and not validated.get("behavioral"):
         return None
-    if selection["template"] and not validated.get("template"):
+    template = template_inputs(selection) if previous.get("mode") == "draft" else selection["template"]
+    if template and not validated.get("template"):
         return None
     return delta
 
@@ -881,10 +898,13 @@ def run_selected(base, profile="pr", config=None):
             receipt["tests"]["automation"] = json.loads(report.read_text())
         if draft:
             run_draft(selection, receipt, directory, config)
-        if (selection["template"] or selection["template_format"]):
+        drafted = receipt["mode"] == "draft"
+        complete_template = template_inputs(selection) if drafted else selection["template"]
+        format_template = selection["template_format"] or (drafted and draft_template_format(selection))
+        if complete_template or format_template:
             output = ROOT / ".artifacts/feature-template" / directory.name
             command = [sys.executable, "scripts/check_feature_template.py", "--results-directory", str(output)]
-            if reuse is not None or not selection["template"]:
+            if reuse is not None or not complete_template:
                 command.append("--format-only")
             execute("feature-template", command, directory, receipt["steps"])
             mode = "format-only" if "--format-only" in command else "complete"

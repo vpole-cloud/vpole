@@ -318,9 +318,29 @@ class EvidenceTests(unittest.TestCase):
 
     @staticmethod
     def selection(*files, behavioral=True):
-        return {"behavioral": behavioral, "template": False, "template_format": False, "automation": False,
+        # Mirrors scope.plan: any behavioral change also selects the generated template and automation.
+        kinds = {kind for _, kind in files}
+        template = behavioral or "template" in kinds
+        return {"behavioral": behavioral, "template": template, "automation": behavioral,
+                "template_format": not template and "template-format" in kinds,
                 "base_sha": "base", "diff_base_sha": "base", "fingerprint": "unchanged",
                 "files": [{"path": path, "kind": kind} for path, kind in files]}
+
+    def draft_run(self, selection, receipt_path):
+        def execute(name, command, directory, steps, environment=None):
+            if name == "automation":
+                Path(command[-1]).write_text(json.dumps({"total": 1, "failed": 0}))
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "ARTIFACTS", self.root / "quality"), \
+                patch.object(gate, "RECEIPT", receipt_path), patch.object(gate.scope, "plan", return_value=selection), \
+                patch.object(gate, "git", return_value="head"), patch.object(gate, "source_fingerprint", return_value="unchanged"), \
+                patch.object(gate, "test_projects", return_value=self.DRAFT_INVENTORY), \
+                patch.object(gate, "run_structural_checks"), patch.object(gate, "run_full") as full, \
+                patch.object(gate, "execute", side_effect=execute) as executed, patch.object(gate, "run_backend") as backend, \
+                patch.object(gate, "load_template_report", return_value=complete_report()), \
+                patch.object(gate, "read_vitest", return_value={"total": 1, "passed": 1}), patch("builtins.print"):
+            gate.run_selected("origin/master", "draft")
+        full.assert_not_called()
+        return executed, backend
 
     DRAFT_INVENTORY = ["tests/Pole.Tests.Architecture/Pole.Tests.Architecture.csproj",
                        "src/features/Redis/Redis.Tests/Redis.Tests.csproj",
@@ -360,15 +380,11 @@ class EvidenceTests(unittest.TestCase):
         selection = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
                                    ("src/api/frontend/src/api.ts", "behavioral"))
         receipt_path = self.root / "receipt.json"
-        with patch.object(gate, "ROOT", self.root), patch.object(gate, "ARTIFACTS", self.root / "quality"), \
-                patch.object(gate, "RECEIPT", receipt_path), patch.object(gate.scope, "plan", return_value=selection), \
+        execute, backend = self.draft_run(selection, receipt_path)
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "RECEIPT", receipt_path), \
                 patch.object(gate, "git", return_value="head"), patch.object(gate, "source_fingerprint", return_value="unchanged"), \
                 patch.object(gate, "test_projects", return_value=self.DRAFT_INVENTORY), \
-                patch.object(gate, "run_structural_checks"), patch.object(gate, "run_full") as full, \
-                patch.object(gate, "execute") as execute, patch.object(gate, "run_backend") as backend, \
-                patch.object(gate, "read_vitest", return_value={"total": 1, "passed": 1}), patch("builtins.print"):
-            gate.run_selected("origin/master", "draft")
-            full.assert_not_called()
+                patch.object(gate.scope, "plan", return_value=selection):
             names = [call.args[0] for call in execute.call_args_list]
             self.assertTrue({"build", "openapi-snapshot", "frontend-tests", "frontend-lint", "frontend-build"} <= set(names))
             self.assertNotIn("frontend-ui-tests", names)
@@ -387,6 +403,20 @@ class EvidenceTests(unittest.TestCase):
             with patch.object(gate.scope, "plan", return_value=widened), \
                     self.assertRaisesRegex(gate.GateError, "no longer matches"):
                 gate.require_current_receipt()
+
+    def test_draft_generates_the_feature_template_only_for_template_inputs(self):
+        receipt_path = self.root / "receipt.json"
+        selection = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
+                                   ("templates/feature/Domain/Entity.cs", "template"))
+        execute, _ = self.draft_run(selection, receipt_path)
+        template = [call.args[1] for call in execute.call_args_list if call.args[0] == "feature-template"]
+        self.assertEqual(1, len(template))
+        self.assertNotIn("--format-only", template[0])
+        receipt = json.loads(receipt_path.read_text())
+        self.assertTrue(receipt["validated"]["template"])
+        with patch.object(gate, "test_projects", return_value=self.DRAFT_INVENTORY):
+            self.assertTrue(gate.draft_matches(receipt, selection))
+            self.assertFalse(gate.draft_matches({**receipt, "validated": {"behavioral": True}}, selection))
 
     def test_reuse_never_upgrades_weaker_profile_evidence(self):
         selection = {"behavioral": True, "template": False, "base_sha": "base"}
