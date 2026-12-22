@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { requiredLabels } from '../../test/requiredLabels'
 import { act } from 'react'
 import { deferred, strictFetch } from '../../test/http'
 import { createRoot, type Root } from 'react-dom/client'
@@ -541,6 +542,7 @@ it('blocks missing ingress and viewer mutations and clears drafts on tenant swit
 it('preserves a reservation draft when credentials refresh and sends the new credential', async () => {
   await render()
   await click('Reserve zone')
+  expect(requiredLabels(container)).toEqual(['Deployment target', 'Technical name', 'Zone label'])
   await fill('Deployment target', 'target')
   await fill('Zone label', 'draft')
   await fill('Technical name', 'draft-zone')

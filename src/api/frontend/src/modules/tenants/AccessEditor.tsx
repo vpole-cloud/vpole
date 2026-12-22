@@ -57,7 +57,7 @@ export function AccessEditor({
       {rows.map((row, index) => (
         // A row's group is unique in the editor, so it keys the row through removals.
         <div className="access-editor__group" key={row.resourceGroupId || `row-${index}`}>
-          <Field label={`Group ${index + 1}`}>
+          <Field label={`Group ${index + 1}`} required>
             <select
               value={row.resourceGroupId}
               onChange={(event) =>

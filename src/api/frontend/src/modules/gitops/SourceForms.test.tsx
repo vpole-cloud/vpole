@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { requiredLabels } from '../../test/requiredLabels'
 import { AppContext } from '../../shell/AppContext'
 import { createTestApp } from '../../test/TestApp'
 import { strictFetch, jsonResponse, deferred } from '../../test/http'
@@ -112,6 +113,12 @@ it('creates through existing provider pickers without analyzer or SourceReposito
     return pickerReads(url.pathname) ?? requests.unhandled(input, init)
   })
   await render(<NewSource active actions={actions} />)
+  expect(requiredLabels(app.container)).toEqual([
+    'GitHub connection',
+    'Manifest repository',
+    'Branch',
+    'Polling interval (seconds)',
+  ])
   await change('GitHub connection', 'connection')
   await change('Manifest repository', 'repo')
   expect(field('Polling interval (seconds)').value).toBe('300')

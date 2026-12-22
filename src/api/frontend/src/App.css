@@ -439,9 +439,21 @@
   gap: 16px;
 }
 
+/* Fields in a row start at the same line, so a hint below one control does not move the others. */
 .field {
   display: grid;
   gap: 8px;
+  align-content: start;
+}
+
+.field__heading {
+  display: flex;
+  gap: 4px;
+}
+
+.field__required {
+  color: var(--color-danger);
+  font-weight: 600;
 }
 
 .field__label {
@@ -863,7 +875,7 @@
   display: grid;
   grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.3fr) minmax(180px, 0.8fr) auto;
   gap: 12px;
-  align-items: end;
+  align-items: start;
 }
 
 .repository-controls__action {
@@ -1453,10 +1465,6 @@
 .web-service-domains {
   display: grid;
   gap: 16px;
-}
-#domain-zones-workspace .field,
-.web-service-domains .field {
-  align-content: start;
 }
 .ui-page-header p {
   color: var(--color-text-soft);
@@ -2150,7 +2158,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 1rem;
-  align-items: end;
+  align-items: start;
 }
 .secret-value-row .field > .button {
   justify-self: start;
@@ -2231,11 +2239,28 @@
   margin: 0;
 }
 .activity-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
+  display: grid;
+  /* From and To hold a date and a time, so they need more room. */
+  grid-template-columns: repeat(2, minmax(0, 1.5fr)) repeat(3, minmax(0, 1fr)) auto;
+  align-items: start;
   gap: 12px;
   margin-bottom: 16px;
+}
+.activity-filters .field {
+  min-width: 0;
+}
+.activity-filters .field__control,
+.activity-filters .button {
+  height: 42px;
+}
+.activity-filters .field__control {
+  min-width: 0;
+  padding: 0 10px;
+}
+@media (max-width: 1200px) {
+  .activity-filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  }
 }
 .health-target .panel__title {
   min-width: 0;

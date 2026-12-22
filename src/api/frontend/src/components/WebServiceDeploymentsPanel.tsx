@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { Field, FieldAction, RequiredFieldsNote } from '../ui/components'
 import { retryOperationForStatus } from './webServiceDeploymentStatus'
 import { useEffect, useMemo, useState } from 'react'
 import type {
@@ -109,6 +110,7 @@ export function WebServiceDeploymentsPanel({
         in this release.
       </p>
 
+      {canWrite && <RequiredFieldsNote />}
       <div className="list">
         {webService.deployments.map((deployment) => {
           const profiles = computeProfilesByTarget[deployment.deploymentTargetId] ?? []
@@ -142,8 +144,7 @@ export function WebServiceDeploymentsPanel({
               </div>
 
               <div className="form-grid">
-                <label className="field">
-                  <span className="field__label">Fixed replicas</span>
+                <Field label="Fixed replicas" required>
                   <input
                     className="field__control"
                     disabled={!canWrite}
@@ -162,9 +163,8 @@ export function WebServiceDeploymentsPanel({
                         )
                     }}
                   />
-                </label>
-                <label className="field">
-                  <span className="field__label">Compute profile</span>
+                </Field>
+                <Field label="Compute profile">
                   <select
                     className="field__control"
                     disabled={!canWrite}
@@ -185,7 +185,7 @@ export function WebServiceDeploymentsPanel({
                       </option>
                     ))}
                   </select>
-                </label>
+                </Field>
               </div>
 
               <p className="field__hint">
@@ -232,51 +232,59 @@ export function WebServiceDeploymentsPanel({
       </div>
 
       {canWrite && unusedTargets.length > 0 && (
-        <div className="form-grid">
-          <select
-            className="field__control"
-            value={addTargetId}
-            onChange={(event) => {
-              setAddTargetId(event.target.value)
-              setAddComputeProfileId('')
-              if (event.target.value) void onLoadComputeProfiles(event.target.value)
-            }}
-          >
-            <option value="">Add an eligible target</option>
-            {unusedTargets.map((target) => (
-              <option key={target.id} value={target.id}>
-                {target.displayName}
-              </option>
-            ))}
-          </select>
-          <input
-            className="field__control"
-            type="number"
-            min="1"
-            max="1000"
-            value={addReplicas}
-            onChange={(event) => setAddReplicas(event.target.value)}
-          />
-          <select
-            className="field__control"
-            value={addComputeProfileId}
-            onChange={(event) => setAddComputeProfileId(event.target.value)}
-          >
-            <option value="">Target default compute</option>
-            {addProfiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.displayName}
-              </option>
-            ))}
-          </select>
-          <button
-            className="button button--primary"
-            type="button"
-            disabled={!addTargetId}
-            onClick={() => void addTarget()}
-          >
-            Add target
-          </button>
+        <div className="form-grid form-grid--four">
+          <Field label="Deployment target" required>
+            <select
+              className="field__control"
+              value={addTargetId}
+              onChange={(event) => {
+                setAddTargetId(event.target.value)
+                setAddComputeProfileId('')
+                if (event.target.value) void onLoadComputeProfiles(event.target.value)
+              }}
+            >
+              <option value="">Add an eligible target</option>
+              {unusedTargets.map((target) => (
+                <option key={target.id} value={target.id}>
+                  {target.displayName}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Fixed replicas" required>
+            <input
+              className="field__control"
+              type="number"
+              min="1"
+              max="1000"
+              value={addReplicas}
+              onChange={(event) => setAddReplicas(event.target.value)}
+            />
+          </Field>
+          <Field label="Compute profile">
+            <select
+              className="field__control"
+              value={addComputeProfileId}
+              onChange={(event) => setAddComputeProfileId(event.target.value)}
+            >
+              <option value="">Target default compute</option>
+              {addProfiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.displayName}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <FieldAction>
+            <button
+              className="button button--primary"
+              type="button"
+              disabled={!addTargetId}
+              onClick={() => void addTarget()}
+            >
+              Add target
+            </button>
+          </FieldAction>
         </div>
       )}
     </section>

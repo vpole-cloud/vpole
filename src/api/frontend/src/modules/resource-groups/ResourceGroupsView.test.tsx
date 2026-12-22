@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
@@ -375,6 +376,7 @@ it('shows group activity, including its isolation scopes, from the group timelin
 it('creates a group in its own guarded draft tab and keeps validation failures editable', async () => {
   await act(async () => render())
   await click('New group')
+  expect(requiredLabels(container)).toEqual(['Name'])
   await fill(field('prod-apps'), 'New environment')
   await click('Close New group')
   expect(container.querySelector('dialog')).toBeTruthy()

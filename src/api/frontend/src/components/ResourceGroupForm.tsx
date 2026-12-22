@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
-import { Button, EmptyState, Field } from '../ui/components'
+import { Button, EmptyState, Field, RequiredFieldsNote } from '../ui/components'
 import type { ResourceGroup, ResourceGroupInput, LoadStatus } from '../types'
 import {
   resourceGroupInput,
@@ -79,8 +79,10 @@ export function ResourceGroupForm({
           }
         }}
       >
+        <RequiredFieldsNote />
         <Field
           label="Name"
+          required={mode === 'create'}
           hint={mode === 'edit' ? 'Resource group names are fixed after creation.' : undefined}
         >
           <input

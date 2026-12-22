@@ -10,7 +10,7 @@ import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import type { PostgresSection } from './workspaceState'
@@ -185,6 +185,7 @@ export function NewPostgresView({
             .catch(() => {})
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
             <Field label="Name">
@@ -218,6 +219,7 @@ export function NewPostgresView({
             </Field>
             <Field
               label="Isolation scope"
+              required
               hint="Resources in the same scope share a runtime boundary."
             >
               <select
@@ -300,7 +302,7 @@ export function NewPostgresView({
                 ))}
               </select>
             </Field>
-            <Field label="Instances">
+            <Field label="Instances" required>
               <input
                 className="field__control"
                 type="number"
@@ -313,7 +315,7 @@ export function NewPostgresView({
                 <span className="field-error">{fieldError('Instances')}</span>
               )}
             </Field>
-            <Field label="Storage per instance (GiB)">
+            <Field label="Storage per instance (GiB)" required>
               <input
                 className="field__control"
                 type="number"

@@ -191,7 +191,7 @@ export function RepositoryPicker({
           onPage={(page) => setBranchPage({ owner: branchOwner, page })}
         />
       )}
-      <Field label="Manifest directory">
+      <Field label="Manifest directory" hint="Leave empty to use the repository root.">
         <input
           className="field__control"
           maxLength={1024}

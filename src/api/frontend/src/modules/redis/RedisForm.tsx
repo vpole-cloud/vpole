@@ -8,7 +8,7 @@ import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { parseRedisTags, redisType, type RedisSection } from './workspaceState'
@@ -138,6 +138,7 @@ export function NewRedisView({
             .catch(() => {})
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
             <Field label="Name" hint="Up to 30 lowercase letters, digits or hyphens.">
@@ -168,7 +169,11 @@ export function NewRedisView({
                 <span className="field-error">{error('ResourceGroupId')}</span>
               )}
             </Field>
-            <Field label="Isolation scope">
+            <Field
+              label="Isolation scope"
+              required
+              hint="Resources in the same scope share a runtime boundary."
+            >
               <select
                 className="field__control"
                 value={isolation}

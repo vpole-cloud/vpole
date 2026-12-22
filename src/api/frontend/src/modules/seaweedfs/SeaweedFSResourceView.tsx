@@ -16,7 +16,7 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
+import { Button, ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { PlacementSummary } from '../../ui/PlacementSummary'
 import { ResourceHealth } from '../../ui/ResourceHealth'
@@ -390,6 +390,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
               )
             }}
           >
+            <RequiredFieldsNote />
             <Field label="Bucket name">
               <input
                 className="field__control"

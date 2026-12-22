@@ -6,7 +6,7 @@ import { ApiError, validationMessage } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, EmptyState, Field, Notice } from '../../ui/components'
+import { Button, EmptyState, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { recoverTenantOwner } from './api'
 import type { TenantOwnerRecovery } from './types'
 
@@ -92,6 +92,7 @@ function OwnerRecovery() {
           submit()
         }}
       >
+        <RequiredFieldsNote />
         <Field label="Tenant ID">
           <input
             required

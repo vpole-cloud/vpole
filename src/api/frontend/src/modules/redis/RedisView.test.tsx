@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
@@ -319,6 +320,15 @@ it('includes its registered catalog in the generic overview', async () => {
 it('creates the backend Redis shape with one eligible target, profiles and normalized tags', async () => {
   await render()
   await click('New Redis')
+  expect(requiredLabels(container)).toEqual([
+    'Name',
+    'Resource group',
+    'Isolation scope',
+    'Deployment target',
+    'Storage (GiB)',
+    'Storage profile',
+    'Compute profile',
+  ])
   await fill('Name', 'new-cache')
   await fill('Tags', ' cache, cache, app ')
   await act(async () =>

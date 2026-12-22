@@ -9,7 +9,7 @@ import {
 } from '../modules/web-services/formModel'
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
-import { Button, Notice } from '../ui/components'
+import { Button, Notice, Field, RequiredFieldsNote } from '../ui/components'
 import type {
   AvailableComputeProfile,
   AvailableDeploymentTarget,
@@ -310,6 +310,7 @@ export function WebServiceForm({
       </div>
 
       <form className="resource-group-form" onSubmit={(event) => void handleSubmit(event)}>
+        <RequiredFieldsNote />
         {mode === 'edit' && dirty && initialValue?.activeRevision !== loadedRevision && (
           <div className="form-message" role="status">
             The service changed while this draft was open. Your draft is kept. Discard changes to
@@ -320,8 +321,11 @@ export function WebServiceForm({
           className="web-service-form__fields"
           disabled={submitStatus === 'loading' || submitDisabled}
         >
-          <label className="field">
-            <span className="field__label">Name</span>
+          <Field
+            label="Name"
+            required={mode === 'create'}
+            hint={mode === 'edit' ? 'Web service names are fixed after creation.' : undefined}
+          >
             <input
               className="field__control"
               disabled={mode === 'edit'}
@@ -336,13 +340,9 @@ export function WebServiceForm({
                 {fieldError('name')}
               </span>
             )}
-            {mode === 'edit' && (
-              <span className="field__hint">Web service names are fixed after creation.</span>
-            )}
-          </label>
+          </Field>
 
-          <label className="field">
-            <span className="field__label">Resource group</span>
+          <Field label="Resource group" required={mode === 'create'}>
             <select
               className="field__control"
               disabled={mode === 'edit'}
@@ -364,7 +364,7 @@ export function WebServiceForm({
             {fieldError('resourceGroupId') && (
               <span className="field-error">{fieldError('resourceGroupId')}</span>
             )}
-          </label>
+          </Field>
 
           {mode === 'create' && (
             <div className="field">
@@ -417,8 +417,7 @@ export function WebServiceForm({
               )}
             >
               <div className="form-grid">
-                <label className="field">
-                  <span className="field__label">Image registry</span>
+                <Field label="Image registry" required>
                   <input
                     className="field__control"
                     value={imageServer}
@@ -429,9 +428,8 @@ export function WebServiceForm({
                       fieldError('spec.image') ? `${fieldId}-image-error` : undefined
                     }
                   />
-                </label>
-                <label className="field">
-                  <span className="field__label">Image name</span>
+                </Field>
+                <Field label="Image name" required>
                   <input
                     className="field__control"
                     value={imageName}
@@ -442,9 +440,8 @@ export function WebServiceForm({
                       fieldError('spec.image') ? `${fieldId}-image-error` : undefined
                     }
                   />
-                </label>
-                <label className="field">
-                  <span className="field__label">Tag</span>
+                </Field>
+                <Field label="Tag" required>
                   <input
                     className="field__control"
                     value={imageTag}
@@ -455,7 +452,7 @@ export function WebServiceForm({
                       fieldError('spec.image') ? `${fieldId}-image-error` : undefined
                     }
                   />
-                </label>
+                </Field>
               </div>
             </fieldset>
           )}
@@ -466,8 +463,10 @@ export function WebServiceForm({
             </p>
           )}
 
-          <label className="field">
-            <span className="field__label">Exposure</span>
+          <Field
+            label="Exposure"
+            hint="Private services have no public ingress; resource-to-resource access requires declared connections. Public services receive generated hostnames."
+          >
             <select
               className="field__control"
               value={exposure}
@@ -479,14 +478,10 @@ export function WebServiceForm({
               <option value="Private">Private</option>
               <option value="Public">Public</option>
             </select>
-            <span className="field__hint">
-              Private services have no public ingress; resource-to-resource access requires declared
-              connections. Public services receive generated hostnames.
-            </span>
             {fieldError('exposure') && (
               <span className="field-error">{fieldError('exposure')}</span>
             )}
-          </label>
+          </Field>
 
           {mode === 'create' && (
             <section className="form-message" aria-label="Deployment placement">
@@ -558,8 +553,7 @@ export function WebServiceForm({
                       </label>
                       {selected && (
                         <>
-                          <label className="field">
-                            <span className="field__label">Fixed replicas</span>
+                          <Field label="Fixed replicas" required>
                             <input
                               className="field__control"
                               type="number"
@@ -572,9 +566,8 @@ export function WebServiceForm({
                                 })
                               }
                             />
-                          </label>
-                          <label className="field">
-                            <span className="field__label">Compute profile</span>
+                          </Field>
+                          <Field label="Compute profile" hint="CPU and memory for each replica.">
                             <select
                               className="field__control"
                               value={selected.computeProfileId ?? ''}
@@ -592,7 +585,7 @@ export function WebServiceForm({
                                 </option>
                               ))}
                             </select>
-                          </label>
+                          </Field>
                         </>
                       )}
                     </div>
@@ -608,8 +601,7 @@ export function WebServiceForm({
           )}
 
           <div className="form-grid form-grid--three">
-            <label className="field">
-              <span className="field__label">Service port</span>
+            <Field label="Service port" required hint="The port that clients connect to.">
               <input
                 className="field__control"
                 type="number"
@@ -618,42 +610,46 @@ export function WebServiceForm({
                 value={servicePort}
                 onChange={(event) => setServicePort(event.target.value)}
               />
-            </label>
-            <label className="field">
-              <span className="field__label">Container port</span>
+            </Field>
+            <Field label="Container port" required hint="The port that the application listens on.">
               <input
                 className="field__control"
                 value={targetPort}
                 onChange={(event) => setTargetPort(event.target.value)}
               />
-            </label>
-            <label className="field">
-              <span className="field__label">Port name</span>
+            </Field>
+            <Field label="Port name" hint="Optional, for example http.">
               <input
                 className="field__control"
                 value={portName}
                 onChange={(event) => setPortName(event.target.value)}
               />
-            </label>
+            </Field>
           </div>
           <div className="form-grid form-grid--three">
-            <label className="field">
-              <span className="field__label">Probe path</span>
+            <Field
+              label="Probe path"
+              required
+              hint="The HTTP path that answers when the application is healthy."
+            >
               <input
                 className="field__control"
                 value={probePath}
                 onChange={(event) => setProbePath(event.target.value)}
               />
-            </label>
-            <label className="field">
-              <span className="field__label">Probe port</span>
+            </Field>
+            <Field
+              label="Probe port"
+              required
+              hint="The port for health checks, usually the container port."
+            >
               <input
                 className="field__control"
                 value={probePort}
                 aria-describedby={probePortDiffers ? `${fieldId}-probe-port-warning` : undefined}
                 onChange={(event) => setEditedProbePort(event.target.value)}
               />
-            </label>
+            </Field>
           </div>
           {probePortDiffers && (
             <Notice tone="warning" id={`${fieldId}-probe-port-warning`}>
@@ -662,16 +658,14 @@ export function WebServiceForm({
             </Notice>
           )}
 
-          <label className="field">
-            <span className="field__label">Environment variables</span>
+          <Field label="Environment variables" hint="One `KEY=value` per line.">
             <textarea
               className="field__control field__control--textarea"
               value={environmentText}
               onChange={(event) => setEnvironmentText(event.target.value)}
               placeholder={'ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'}
             />
-            <span className="field__hint">One `KEY=value` per line.</span>
-          </label>
+          </Field>
 
           {fieldError('spec.config') && <p className="field-error">{fieldError('spec.config')}</p>}
           {fieldError('spec.probes') && <p className="field-error">{fieldError('spec.probes')}</p>}

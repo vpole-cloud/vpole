@@ -50,7 +50,7 @@ const render = async () => {
 }
 const control = (label: string) =>
   [...app.container.querySelectorAll('label')]
-    .find((item) => item.querySelector('span')?.textContent === label)!
+    .find((item) => item.querySelector('.field__label')?.textContent === label)!
     .querySelector<HTMLInputElement | HTMLSelectElement>('input,select')!
 const set = async (label: string, value: string) => {
   const item = control(label)

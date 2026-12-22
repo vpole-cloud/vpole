@@ -77,6 +77,30 @@ test('filters are sent to the server and paging follows its cursor', async ({ pa
   expect(api.requestsTo('GET', history).at(-1)!.query.get('actorId')).toBe('user-ada')
 })
 
+test('the filters share one line on a wide screen, with or without a hint', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  noResourceGroups(api)
+  tenantHistory(api)
+  await page.goto(view)
+  const filters = page.getByRole('form', { name: 'Activity filters' })
+  await expect(filters.getByText('User, credential, source or component ID.')).toBeVisible()
+
+  const boxes = await filters.locator('input, select, button').evaluateAll((controls) =>
+    controls.map((control) => {
+      const { left, right, top, height } = control.getBoundingClientRect()
+      return { left, right, middle: top + height / 2 }
+    }),
+  )
+
+  expect(boxes).toHaveLength(6)
+  const middles = boxes.map((box) => box.middle)
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2)
+  boxes.slice(1).forEach((box, index) => expect(box.left).toBeGreaterThan(boxes[index].right))
+})
+
 test('a viewer has no tenant activity view', async ({ page, api }) => {
   memberOf(api, { ...alpha, role: 'Viewer' })
   emptyOverview(api)

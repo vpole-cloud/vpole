@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef } from 'react'
-import type { ComponentProps, HTMLAttributes, ReactNode } from 'react'
+import type { ComponentProps, HTMLAttributes, ReactElement, ReactNode } from 'react'
 
 export function Button({
   variant = 'default',
@@ -75,25 +75,48 @@ export function StatusBadge({
   )
 }
 
+/** Explains the mark that `Field` adds; one per form with a required field. */
+export function RequiredFieldsNote() {
+  // Assistive technology announces each required control itself.
+  return (
+    <p className="field__hint" aria-hidden="true">
+      Fields marked <span className="field__required">*</span> are required.
+    </p>
+  )
+}
+
+type ControlProps = Pick<
+  ComponentProps<'input'>,
+  'aria-label' | 'aria-labelledby' | 'aria-describedby' | 'aria-required' | 'required'
+>
+const isControl = (child: ReactNode): child is ReactElement<ControlProps> =>
+  isValidElement(child) &&
+  typeof child.type === 'string' &&
+  ['input', 'select', 'textarea'].includes(child.type)
+
+/**
+ * Names a control and links its hint. The label carries a mark when the control is `required`, or when
+ * `required` is set here: that announces the control as required but leaves validation to the form,
+ * which suits a form with its own messages. Mark a control that the user can leave empty and the form
+ * or the API then rejects.
+ */
 export function Field({
   label,
   hint,
+  required = false,
   children,
 }: {
   label: string
   hint?: string
+  required?: boolean
   children: ReactNode
 }) {
   const labelId = useId()
   const hintId = `${labelId}-hint`
+  const marked =
+    required || Children.toArray(children).some((child) => isControl(child) && child.props.required)
   const control = Children.map(children, (child) =>
-    isValidElement<{
-      'aria-label'?: string
-      'aria-labelledby'?: string
-      'aria-describedby'?: string
-    }>(child) &&
-    typeof child.type === 'string' &&
-    ['input', 'select', 'textarea'].includes(child.type)
+    isControl(child)
       ? cloneElement(child, {
           ...(!child.props['aria-label'] && !child.props['aria-labelledby']
             ? { 'aria-labelledby': labelId }
@@ -105,13 +128,21 @@ export function Field({
                   .join(' '),
               }
             : {}),
+          ...(required && !child.props.required ? { 'aria-required': true } : {}),
         })
       : child,
   )
   return (
     <label className="field">
-      <span className="field__label" id={labelId}>
-        {label}
+      <span className="field__heading">
+        <span className="field__label" id={labelId}>
+          {label}
+        </span>
+        {marked && (
+          <span className="field__required" aria-hidden="true">
+            *
+          </span>
+        )}
       </span>
       {control}
       {hint && (
@@ -120,6 +151,18 @@ export function Field({
         </span>
       )}
     </label>
+  )
+}
+
+/** Places a button beside fields, on the line of their controls. */
+export function FieldAction({ children }: { children: ReactNode }) {
+  return (
+    <div className="field">
+      <span className="field__heading" aria-hidden="true">
+        <span className="field__label">&nbsp;</span>
+      </span>
+      {children}
+    </div>
   )
 }
 

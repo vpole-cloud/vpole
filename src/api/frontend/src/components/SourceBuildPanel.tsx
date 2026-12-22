@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
-import { ConfirmationDialog } from '../ui/components'
+import { ConfirmationDialog, Field } from '../ui/components'
 import { ResourceLink } from '../ui/ResourceLink'
 import { GitSourcePicker } from '../modules/web-services/GitSourcePicker'
 import { useAppServices } from '../shell/AppContext'
@@ -184,24 +184,26 @@ export function SourceBuildPanel({
                 permission={sourceBuildPermissions.write}
                 resourceGroupId={webService.resourceGroupId}
               />
-              <label className="field">
-                <span className="field__label">Build configuration technical name</span>
+              <Field
+                label="Build configuration technical name"
+                required
+                hint="Lowercase letters, digits and hyphens, starting with a letter."
+              >
                 <input
                   className="field__control"
                   value={technicalName}
                   onChange={(event) => setTechnicalName(event.target.value)}
                   disabled={busy}
                 />
-              </label>
-              <label className="field">
-                <span className="field__label">Dockerfile</span>
+              </Field>
+              <Field label="Dockerfile" required>
                 <textarea
                   className="field__control field__control--textarea"
                   value={dockerfile}
                   onChange={(event) => setDockerfile(event.target.value)}
                   disabled={busy}
                 />
-              </label>
+              </Field>
             </>
           ) : (
             <p>No source is configured. Your tenant access cannot configure source builds.</p>

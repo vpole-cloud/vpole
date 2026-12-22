@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { createSource, safeGitOpsError } from './api'
 import { useGitOpsMutation } from './useGitOpsQuery'
@@ -92,6 +92,7 @@ export function NewSource({
           void submit()
         }}
       >
+        <RequiredFieldsNote />
         <RepositoryPicker
           value={location}
           onChange={setLocation}
@@ -110,7 +111,10 @@ export function NewSource({
             onChange={(event) => setInterval(Number(event.target.value))}
           />
         </Field>
-        <Field label="Prune policy">
+        <Field
+          label="Prune policy"
+          hint="What happens to a resource when its declaration is removed from Git."
+        >
           <select
             className="field__control"
             disabled={mutation.busy || submitted !== null}

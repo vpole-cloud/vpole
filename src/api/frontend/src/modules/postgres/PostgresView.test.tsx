@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { act, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
@@ -317,6 +318,17 @@ async function open() {
 it('registers typed resource routing, pages the catalog and discovers PostgreSQL choices', async () => {
   await render()
   await click('New PostgreSQL')
+  expect(requiredLabels(container)).toEqual([
+    'Name',
+    'Resource group',
+    'Isolation scope',
+    'Deployment target',
+    'Instances',
+    'Storage per instance (GiB)',
+    'Storage profile',
+    'Compute profile',
+    'Database password',
+  ])
   expect(field('Isolation scope').value).toBe('scope')
   expect(field('Deployment target').value).toBe('target')
   for (const call of fetchMock.mock.calls.filter(([url]) =>

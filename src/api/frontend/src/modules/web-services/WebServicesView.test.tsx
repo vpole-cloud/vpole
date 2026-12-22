@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createTestApp } from '../../test/TestApp'
 import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
@@ -261,6 +262,17 @@ async function fill(input: HTMLInputElement | HTMLTextAreaElement, value: string
 }
 async function fillCreateForm() {
   await click('New service')
+  expect(requiredLabels(container)).toEqual([
+    'Name',
+    'Resource group',
+    'Image registry',
+    'Image name',
+    'Tag',
+    'Service port',
+    'Container port',
+    'Probe path',
+    'Probe port',
+  ])
   for (const [placeholder, value] of [
     ['pole-api', 'sample'],
     ['docker.io', 'docker.io'],

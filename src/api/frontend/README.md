@@ -304,9 +304,12 @@ Shared components in `src/ui/components.tsx` cover buttons, fields, tables, stat
 empty/error states and accessible confirmation dialogs. Semantic tokens in `src/index.css` provide
 light/dark themes, with responsive layout in `src/App.css`.
 
-Use `Field` for a native control with a hint: it names the control from the label alone and links
-the hint as a description while preserving existing validation descriptions. Hand-written fields
-need the same separation; including hints in a wrapping label changes its accessible name.
+Use `Field` for every native control: it names the control from the label alone and links the hint as a
+description while preserving existing validation descriptions. It also marks a required control. Set
+`required` on the control for native validation, or on `Field` when the form shows its own message.
+Mark a control that the user can leave empty and the form or the API then rejects; leave a list that
+always has a value unmarked. Put one `RequiredFieldsNote` in a form that has a mark, and wrap a button
+that stands beside fields in `FieldAction`, which keeps it on the line of their controls.
 
 ## Verification
 

@@ -5,6 +5,7 @@
 import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
@@ -300,6 +301,7 @@ it('actually clears a new-profile draft only after confirming discard', async ()
   await render()
   await fill('Display name', 'Unsaved disk')
   await act(async () => button('New profile').click())
+  expect(requiredLabels(container)).toEqual(['Technical name', 'Display name', 'Storage class'])
   await act(async () => button('Cancel').click())
   expect(field('Display name').value).toBe('Unsaved disk')
   await act(async () => button('New profile').click())

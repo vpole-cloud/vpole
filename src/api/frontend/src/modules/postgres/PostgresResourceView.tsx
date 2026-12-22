@@ -36,6 +36,7 @@ import {
   Field,
   Notice,
   StatusBadge,
+  RequiredFieldsNote,
 } from '../../ui/components'
 import { PlacementSummary } from '../../ui/PlacementSummary'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
@@ -618,6 +619,7 @@ function PostgresConfiguration({
             })
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={mutation.busy || awaitingRefresh}>
           <div className="form-grid">
             <Field
@@ -636,7 +638,7 @@ function PostgresConfiguration({
                 ))}
               </select>
             </Field>
-            <Field label="Instances">
+            <Field label="Instances" required>
               <input
                 className="field__control"
                 type="number"
@@ -649,7 +651,7 @@ function PostgresConfiguration({
                 <span className="field-error">{fieldError('Instances')}</span>
               )}
             </Field>
-            <Field label="Storage per instance (GiB)">
+            <Field label="Storage per instance (GiB)" required>
               <input
                 className="field__control"
                 type="number"

@@ -8,7 +8,7 @@ import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { PostgresCluster } from '../../types'
-import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
+import { Button, ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 
 // Mounted only in the active credential section. Revealing needs `pole/postgres.credentials.read`
 // and rotating `pole/postgres.credentials.rotate`. Values never leave memory.
@@ -149,6 +149,7 @@ export function PostgresCredentials({
             if (password && !rotate.busy && !reveal.busy) setConfirming(true)
           }}
         >
+          <RequiredFieldsNote />
           <h3>Rotate password</h3>
           <p className="field__hint">
             CloudNativePG applies the new managed Secret. Applications using the previous password

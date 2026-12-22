@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import type { SourceRepository } from '../../types'
-import { Button, EmptyState, Notice } from '../../ui/components'
+import { Button, EmptyState, Notice, Field, RequiredFieldsNote } from '../../ui/components'
 import { useGitSourceSelection } from './useGitSourceSelection'
 import { sourceSelectionCurrent } from '../platform/gitRealtime'
 import { gitProviderPermissions } from '../platform/permissions'
@@ -73,8 +73,8 @@ export function GitSourcePicker({
       )}
       {manager.status === 'loading' && <p role="status">Loading GitHub accounts and sources…</p>}
       {manager.status === 'error' && <Button onClick={manager.refresh}>Retry sources</Button>}
-      <label className="field">
-        <span className="field__label">Linked source</span>
+      <RequiredFieldsNote />
+      <Field label="Linked source" required>
         <select
           className="field__control"
           value={source?.id ?? ''}
@@ -90,7 +90,7 @@ export function GitSourcePicker({
             </option>
           ))}
         </select>
-      </label>
+      </Field>
       {source && (
         <div className="git-source-summary">
           <strong>{source.repositoryFullName}</strong>
@@ -120,8 +120,7 @@ export function GitSourcePicker({
           ) : (
             <>
               <div className="form-grid form-grid--three">
-                <label className="field">
-                  <span className="field__label">GitHub account</span>
+                <Field label="GitHub account" required>
                   <select
                     className="field__control"
                     value={manager.selection.connectionId ?? ''}
@@ -134,9 +133,8 @@ export function GitSourcePicker({
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className="field">
-                  <span className="field__label">Repository</span>
+                </Field>
+                <Field label="Repository" required>
                   <select
                     className="field__control"
                     value={manager.selection.repositoryId ?? ''}
@@ -151,9 +149,8 @@ export function GitSourcePicker({
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className="field">
-                  <span className="field__label">Branch</span>
+                </Field>
+                <Field label="Branch" required>
                   <select
                     className="field__control"
                     value={manager.selection.branch}
@@ -167,7 +164,7 @@ export function GitSourcePicker({
                       </option>
                     ))}
                   </select>
-                </label>
+                </Field>
               </div>
               {manager.repositoryStatus === 'loading' && <p role="status">Loading repositories…</p>}
               {manager.branchStatus === 'loading' && <p role="status">Loading branches…</p>}
@@ -180,14 +177,17 @@ export function GitSourcePicker({
               {manager.branchStatus === 'success' && manager.branches.length === 0 && (
                 <Notice>No branches are available for this repository.</Notice>
               )}
-              <label className="field">
-                <span className="field__label">Repository technical name</span>
+              <Field
+                label="Repository technical name"
+                required
+                hint="Lowercase letters, digits and hyphens, starting with a letter."
+              >
                 <input
                   className="field__control"
                   value={technicalName}
                   onChange={(event) => setTechnicalName(event.target.value)}
                 />
-              </label>
+              </Field>
               <div className="row-actions">
                 {manager.moreRepositories && (
                   <Button
@@ -244,8 +244,7 @@ export function GitSourcePicker({
                       .NET/Node project, then analyze again.
                     </Notice>
                   ) : (
-                    <label className="field">
-                      <span className="field__label">Build plan</span>
+                    <Field label="Build plan">
                       <select
                         className="field__control"
                         value={manager.selection.candidateKey ?? ''}
@@ -258,7 +257,7 @@ export function GitSourcePicker({
                           </option>
                         ))}
                       </select>
-                    </label>
+                    </Field>
                   )}
                   {plan && (
                     <>

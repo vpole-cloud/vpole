@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { ApiError } from '../../api/transport'
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { AdoptionPicker } from './AdoptionPicker'
 import { InventorySelection } from './InventorySelection'
 import {
@@ -204,6 +204,7 @@ export function LifecycleForm({
                 server reserves new IDs and includes required same-source dependents; it performs no
                 data migration.
               </Notice>
+              {draft.replacements.length > 0 && <RequiredFieldsNote />}
               {draft.replacements.map((item, index) => (
                 <div key={item.original.resourceId}>
                   <p>

@@ -20,7 +20,7 @@ import {
   createStorageProfileCommand,
   updateStorageProfileCommand,
 } from '../modules/platform/storageModel'
-import { ConfirmationDialog, Field, Notice } from '../ui/components'
+import { ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../ui/components'
 import { useUnsavedChanges } from '../shell/useUnsavedChanges'
 
 interface StorageSettingsPageProps {
@@ -701,6 +701,7 @@ function StorageProfileForm({
         onChange={() => onDirtyChange(true)}
         onSubmit={(event) => void handleSubmit(event)}
       >
+        <RequiredFieldsNote />
         <fieldset
           disabled={submitStatus === 'loading'}
           style={{ border: 0, padding: 0, minWidth: 0 }}
@@ -712,12 +713,12 @@ function StorageProfileForm({
               onChange={(event) => setTechnicalName(event.target.value)}
               readOnly={Boolean(baseline)}
               maxLength={63}
-              required
+              required={!baseline}
               pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
               placeholder="default-ssd"
             />
           </Field>
-          <Field label="Display name">
+          <Field label="Display name" required>
             <input
               className="field__control"
               value={displayName}
@@ -809,6 +810,7 @@ function StorageProfileForm({
 
           <Field
             label="Storage class"
+            required={fixedClass === undefined && otherMappings.length === 0}
             hint={
               otherMappings.length > 0
                 ? `Other targets: ${otherMappings
@@ -884,7 +886,7 @@ function StorageProfileForm({
           </div>
 
           {tenantAccessMode === 'SelectedTenants' && (
-            <Field label="Tenant ids" hint="Separate tenant ids with commas.">
+            <Field label="Tenant ids" required hint="Separate tenant ids with commas.">
               <input
                 className="field__control"
                 value={tenantIdsText}
@@ -895,7 +897,7 @@ function StorageProfileForm({
           )}
 
           <div className="form-grid form-grid--three">
-            <Field label="Minimum GB">
+            <Field label="Minimum GB" hint="Leave empty for no minimum.">
               <input
                 className="field__control"
                 min="1"
@@ -904,7 +906,7 @@ function StorageProfileForm({
                 type="number"
               />
             </Field>
-            <Field label="Maximum GB">
+            <Field label="Maximum GB" hint="Leave empty for no maximum.">
               <input
                 className="field__control"
                 min="1"
