@@ -60,7 +60,7 @@ public sealed class DeleteWebServiceHandler(
 {
     public Task<DeleteWebServiceOutcome> HandleAsync(
         DeleteWebServiceRequest request,
-        CancellationToken cancellationToken = default) => DeploymentRevisionRetry.RunAsync(
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
         ct => AttemptAsync(request, ct),
         outcome => outcome.Value is DeleteWebServiceError
         {

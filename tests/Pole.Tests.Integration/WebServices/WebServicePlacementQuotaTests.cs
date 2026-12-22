@@ -203,6 +203,7 @@ public sealed class WebServicePlacementQuotaTests(
         var remaining = created.Deployments.Single(deployment => deployment.FixedReplicas == 2);
         var removed = created.Deployments.Single(deployment => deployment.FixedReplicas == 3);
         var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
+        var reads = 0;
         LoadResourceDeploymentSet interleavedLoad = async (request, token) =>
         {
             var stale = await load(
@@ -211,9 +212,13 @@ public sealed class WebServicePlacementQuotaTests(
                     ResourceType: request.ResourceType,
                     ResourceId: request.ResourceId),
                 cancellationToken: token);
-            (await Mediator.Send(
-                    new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
-                .AssertSuccess();
+            // The handler retries, so every attempt has to see a change after its read.
+            if (++reads == 1)
+                (await Mediator.Send(
+                        new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
+                    .AssertSuccess();
+            else
+                await AdvanceRevisionsAsync(created.WebServiceId, token);
             return stale;
         };
         var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(Services, interleavedLoad);
@@ -227,12 +232,13 @@ public sealed class WebServicePlacementQuotaTests(
                 Data.User));
 
         Assert.IsType<UpdateWebServiceDeploymentError>(result.Value);
+        Assert.Equal(3, reads);
         await AssertUsageAsync(500, 512, 2, 1);
         var actual = await DbContext.ResourceDeployments.Find(item => item.Id == remaining.DeploymentId).SingleAsync();
         Assert.Equal(2, actual.FixedReplicas);
         if (replicas > remaining.FixedReplicas)
             Assert.Equal(
-                1,
+                reads,
                 await Fixture.Database
                     .GetCollection<QuotaReservation>("QuotaReservations")
                     .CountDocumentsAsync(item => item.TenantId == Data.TenantId &&
@@ -243,6 +249,83 @@ public sealed class WebServicePlacementQuotaTests(
                 .GetCollection<QuotaReservation>("QuotaReservations")
                 .CountDocumentsAsync(item => item.TenantId == Data.TenantId &&
                     item.State.Kind == QuotaReservationStateKinds.Active));
+    }
+
+    [Fact]
+    public async Task Update_AfterConcurrentRemoval_ChargesOnlyTheRemainingPlacement()
+    {
+        var created = await CreateMultiTargetAsync();
+        var remaining = created.Deployments.Single(deployment => deployment.FixedReplicas == 2);
+        var removed = created.Deployments.Single(deployment => deployment.FixedReplicas == 3);
+        var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
+        var reads = 0;
+        LoadResourceDeploymentSet removeAfterFirstRead = async (request, token) =>
+        {
+            var snapshot = await load(request, token);
+            if (++reads == 1)
+                (await Mediator.Send(
+                        new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User)))
+                    .AssertSuccess();
+            return snapshot;
+        };
+        var handler
+            = ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(Services, removeAfterFirstRead);
+
+        var result = await handler.HandleAsync(
+            new UpdateWebServiceDeploymentRequest(
+                created.WebServiceId,
+                remaining.DeploymentId,
+                new UpdateWebServiceDeploymentBody(4),
+                Data.TenantId,
+                Data.User));
+
+        Assert.Equal(4, Assert.IsType<PlacementSummaryDto>(result.Value).FixedReplicas);
+        Assert.Equal(2, reads);
+        await AssertUsageAsync(1000, 1024, 4, 1);
+        var retained = await DbContext.ResourceDeployments.Find(item => item.Id == removed.DeploymentId).SingleAsync();
+        Assert.Equal(ResourceDeploymentOperation.Delete, retained.DesiredOperation);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(int.MaxValue, 3)]
+    public async Task Removal_RetriesARevisionAdvancedAfterItsRead(int advances, int expectedReads)
+    {
+        var created = await CreateMultiTargetAsync();
+        var removed = created.Deployments.Single(deployment => deployment.FixedReplicas == 3);
+        var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
+        var reads = 0;
+        LoadResourceDeploymentSet advanceAfterRead = async (request, token) =>
+        {
+            var snapshot = await load(request, token);
+            if (++reads <= advances)
+                await AdvanceRevisionsAsync(created.WebServiceId, token);
+            return snapshot;
+        };
+        var handler = ActivatorUtilities.CreateInstance<DeleteWebServiceDeploymentHandler>(Services, advanceAfterRead);
+
+        var result = await handler.HandleAsync(
+            new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User));
+
+        Assert.Equal(expectedReads, reads);
+        var stored = await DbContext.ResourceDeployments.Find(item => item.Id == removed.DeploymentId).SingleAsync();
+        var releases = await Fixture.Database
+            .WebServiceReleases()
+            .CountDocumentsAsync(item => item.WebServiceId == created.WebServiceId);
+        if (advances == 1)
+        {
+            Assert.IsType<PlacementSummaryDto>(result.Value);
+            Assert.Equal(ResourceDeploymentOperation.Delete, stored.DesiredOperation);
+            Assert.Equal(2, releases);
+            await AssertUsageAsync(500, 512, 2, 1);
+            return;
+        }
+
+        var error = Assert.IsType<DeleteWebServiceDeploymentError>(result.Value);
+        Assert.IsType<ResourceDeploymentChanged>(Assert.IsType<ResourceDeploymentMutationError>(error.Value).Value);
+        Assert.Equal(ResourceDeploymentOperation.Apply, stored.DesiredOperation);
+        Assert.Equal(1, releases);
+        await AssertUsageAsync(1250, 1280, 5, 1);
     }
 
     [Theory]
@@ -459,6 +542,12 @@ public sealed class WebServicePlacementQuotaTests(
                 },
             })).AssertSuccess();
     }
+
+    private Task AdvanceRevisionsAsync(string serviceId, CancellationToken ct) =>
+        DbContext.ResourceDeployments.UpdateManyAsync(
+            item => item.TenantId == Data.TenantId && item.ResourceId == serviceId,
+            Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1),
+            cancellationToken: ct);
 
     private async Task AssertUsageAsync(
         long cpu,

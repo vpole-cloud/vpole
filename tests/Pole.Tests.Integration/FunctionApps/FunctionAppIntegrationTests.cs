@@ -14,6 +14,7 @@ using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Application.Runtime.Gateway;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Gateway;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
@@ -752,6 +753,77 @@ public sealed class FunctionAppIntegrationTests(
         Assert.DoesNotContain(EnvironmentValue, stored, StringComparison.Ordinal);
         Assert.DoesNotContain("AUDIT_SETTING", stored, StringComparison.Ordinal);
         Assert.DoesNotContain("*/10", stored, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("update", 1, 2)]
+    [InlineData("update", int.MaxValue, 3)]
+    [InlineData("delete", 1, 2)]
+    [InlineData("delete", int.MaxValue, 3)]
+    public async Task Mutation_retries_a_deployment_revision_advanced_after_its_read(
+        string operation,
+        int advances,
+        int expectedReads)
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var created = await CreateAsync(group.Id);
+        (await MarkReadyAndPromoteAsync(
+            Services.GetRequiredService<MarkFunctionRevisionReady>(),
+            Services.GetRequiredService<PromoteFunctionRevision>(),
+            Data.TenantId,
+            created.FunctionAppId,
+            created.RevisionId)).RequireLifecycleSuccess();
+        var load = Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>();
+        var reads = 0;
+        LoadExactResourceDeploymentRuntimePlacement advanceAfterRead = async (request, ct) =>
+        {
+            var placement = await load(request, ct);
+            if (++reads <= advances)
+                await DbContext.ResourceDeployments.UpdateOneAsync(
+                    item => item.TenantId == Data.TenantId && item.ResourceId == created.FunctionAppId,
+                    Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1),
+                    cancellationToken: ct);
+            return placement;
+        };
+
+        var result = operation == "delete"
+            ? (await ActivatorUtilities.CreateInstance<DeleteFunctionAppHandler>(Services, advanceAfterRead)
+                .HandleAsync(new DeleteFunctionAppRequest(created.FunctionAppId, Data.TenantId, Data.User))).Value
+            : (await ActivatorUtilities.CreateInstance<UpdateFunctionAppHandler>(Services, advanceAfterRead)
+                .HandleAsync(
+                    new UpdateFunctionAppRequest(
+                        created.FunctionAppId,
+                        new UpdateFunctionAppRequestBody(RevisionRequest("*/5 * * * *", "v2"), []),
+                        Data.TenantId,
+                        Data.User))).Value;
+
+        Assert.Equal(expectedReads, reads);
+        var accepted = advances == 1;
+        if (accepted)
+            Assert.True(result is UpdateFunctionAppResponse or DeleteFunctionAppResponse);
+        else
+            Assert.IsType<ResourceDeploymentChanged>(
+                Assert.IsType<ResourceDeploymentMutationError>(
+                    result switch
+                    {
+                        UpdateFunctionAppError error => error.Value,
+                        DeleteFunctionAppError error => error.Value,
+                        _ => result,
+                    }).Value);
+        var app = await DbContext.FunctionApps.Find(item => item.Id == created.FunctionAppId).SingleAsync();
+        Assert.Equal(accepted && operation == "delete", app.DesiredState == FunctionAppDesiredState.Deleting);
+        Assert.Equal(
+            accepted && operation == "update" ? 2 : 1,
+            await DbContext.FunctionRevisions.CountDocumentsAsync(item => item.FunctionAppId == created.FunctionAppId));
+        Assert.Equal(
+            accepted && operation == "update" ? 2L : 1L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-created"));
+        Assert.Equal(
+            accepted && operation == "delete" ? 1L : 0L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-app-delete-requested"));
+        Assert.Equal(
+            accepted ? 2 : 1,
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.FunctionAppId)).Count);
     }
 
     private static async Task<FunctionRevisionLifecycleOutcome> MarkReadyAndPromoteAsync(

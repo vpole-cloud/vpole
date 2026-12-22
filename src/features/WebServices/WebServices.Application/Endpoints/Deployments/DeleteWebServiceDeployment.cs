@@ -69,9 +69,19 @@ public sealed class DeleteWebServiceDeploymentHandler(
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<DeleteWebServiceDeploymentRequest, DeleteWebServiceDeploymentOutcome>
 {
-    public async Task<DeleteWebServiceDeploymentOutcome> HandleAsync(
+    public Task<DeleteWebServiceDeploymentOutcome> HandleAsync(
         DeleteWebServiceDeploymentRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
+        ct => AttemptAsync(request, ct),
+        outcome => outcome.Value is DeleteWebServiceDeploymentError
+        {
+            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+        },
+        cancellationToken);
+
+    private async Task<DeleteWebServiceDeploymentOutcome> AttemptAsync(
+        DeleteWebServiceDeploymentRequest request,
+        CancellationToken cancellationToken)
     {
         var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
         if (webService is null)

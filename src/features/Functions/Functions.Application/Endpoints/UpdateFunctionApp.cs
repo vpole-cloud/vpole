@@ -112,9 +112,19 @@ public sealed class UpdateFunctionAppHandler(
     AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<UpdateFunctionAppRequest, UpdateFunctionAppOutcome>
 {
-    public async Task<UpdateFunctionAppOutcome> HandleAsync(
+    public Task<UpdateFunctionAppOutcome> HandleAsync(
         UpdateFunctionAppRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
+        ct => AttemptAsync(request, ct),
+        outcome => outcome.Value is UpdateFunctionAppError
+        {
+            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+        },
+        cancellationToken);
+
+    private async Task<UpdateFunctionAppOutcome> AttemptAsync(
+        UpdateFunctionAppRequest request,
+        CancellationToken cancellationToken)
     {
         var app = await loadFunctionAppById(request.TenantId, request.Id, cancellationToken);
         if (app is null)

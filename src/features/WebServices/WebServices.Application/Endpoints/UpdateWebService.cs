@@ -94,9 +94,19 @@ public sealed class UpdateWebServiceHandler(
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<UpdateWebServiceRequest, UpdateWebServiceOutcome>
 {
-    public async Task<UpdateWebServiceOutcome> HandleAsync(
+    public Task<UpdateWebServiceOutcome> HandleAsync(
         UpdateWebServiceRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
+        ct => AttemptAsync(request, ct),
+        outcome => outcome.Value is UpdateWebServiceError
+        {
+            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+        },
+        cancellationToken);
+
+    private async Task<UpdateWebServiceOutcome> AttemptAsync(
+        UpdateWebServiceRequest request,
+        CancellationToken cancellationToken)
     {
         var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
         if (webService is null)

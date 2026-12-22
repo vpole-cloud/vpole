@@ -74,7 +74,7 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
 {
     public Task<DeleteWebServiceDeploymentHostnameOutcome> HandleAsync(
         DeleteWebServiceDeploymentHostnameRequest request,
-        CancellationToken cancellationToken = default) => DeploymentRevisionRetry.RunAsync(
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
         ct => AttemptAsync(request, ct),
         outcome => outcome.Value is WebServiceDeploymentHostnameError
         {

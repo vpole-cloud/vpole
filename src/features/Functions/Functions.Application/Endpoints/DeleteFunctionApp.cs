@@ -89,9 +89,19 @@ public sealed class DeleteFunctionAppHandler(
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<DeleteFunctionAppRequest, DeleteFunctionAppOutcome>
 {
-    public async Task<DeleteFunctionAppOutcome> HandleAsync(
+    public Task<DeleteFunctionAppOutcome> HandleAsync(
         DeleteFunctionAppRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
+        ct => AttemptAsync(request, ct),
+        outcome => outcome.Value is DeleteFunctionAppError
+        {
+            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+        },
+        cancellationToken);
+
+    private async Task<DeleteFunctionAppOutcome> AttemptAsync(
+        DeleteFunctionAppRequest request,
+        CancellationToken cancellationToken)
     {
         var app = await loadFunctionAppById(request.TenantId, request.Id, cancellationToken);
         if (app is null)

@@ -1,16 +1,20 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.Domains.Application.Endpoints;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -18,8 +22,8 @@ using Xunit;
 namespace Pole.Tests.Integration.WebServices;
 
 /// <summary>
-///     The reconciler advances a deployment's revision on its own. A request that carries no expected revision must
-///     not fail because that happened between the handler's read and its transaction.
+///     The reconciler advances a deployment's revision on its own. A request must not fail because that happened
+///     between the handler's read and its transaction.
 /// </summary>
 [Collection(IntegrationTestCollection.Tenant1)]
 public sealed class WebServiceDeploymentRevisionRaceTests(
@@ -27,6 +31,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
 ) : MediatorIntegrationTestBase(fixture)
 {
     private const int MaxAttempts = 3;
+    private const string Updated = "pole.web-services/v1/web-service-updated";
     private int _reads;
 
     [Fact]
@@ -109,6 +114,145 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         Assert.Empty(await LoadCustomBindingsAsync(service.Id));
         Assert.Equal(service.ActiveRevision, (await LoadServiceAsync(service.Id)).ActiveRevision);
     }
+
+    [Theory]
+    [InlineData("update", typeof(UpdateWebServiceResponse))]
+    [InlineData("update-expected-revision", typeof(UpdateWebServiceResponse))]
+    [InlineData("image-tag", typeof(UpdateWebServiceImageTagResponse))]
+    [InlineData("scale", typeof(PlacementSummaryDto))]
+    public async Task Update_accepts_a_revision_advanced_after_its_read(string operation, Type accepted)
+    {
+        var (service, deployment) = await CreatePublicServiceAsync();
+        var before = await ReadWritesAsync(service.Id);
+
+        var result = await UpdateAsync(operation, service, deployment.DeploymentId, AdvanceAfterSetRead(times: 1));
+
+        Assert.IsType(accepted, result);
+        Assert.Equal(2, _reads);
+        Assert.Equal(
+            new Writes(before.Revision + 1, before.Events + 1, before.AuditRecords + 1, before.Releases + 1),
+            await ReadWritesAsync(service.Id));
+    }
+
+    [Theory]
+    [InlineData("update")]
+    [InlineData("update-expected-revision")]
+    [InlineData("image-tag")]
+    [InlineData("scale")]
+    public async Task Update_reports_the_conflict_without_writes_after_its_last_attempt(string operation)
+    {
+        var (service, deployment) = await CreatePublicServiceAsync();
+        var before = await ReadWritesAsync(service.Id);
+
+        var result = await UpdateAsync(
+            operation,
+            service,
+            deployment.DeploymentId,
+            AdvanceAfterSetRead(times: int.MaxValue));
+
+        AssertDeploymentChanged(ErrorOf(result));
+        Assert.Equal(MaxAttempts, _reads);
+        Assert.Equal(before, await ReadWritesAsync(service.Id));
+    }
+
+    [Fact]
+    public async Task Update_with_an_expected_revision_still_rejects_a_change_of_the_service()
+    {
+        var (service, deployment) = await CreatePublicServiceAsync();
+        var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
+        LoadResourceDeploymentSet scaleAfterRead = async (request, ct) =>
+        {
+            var snapshot = await load(request, ct);
+            if (++_reads == 1)
+                (await Mediator.Send(ScaleRequest(service.Id, deployment.DeploymentId), ct)).AssertSuccess();
+            return snapshot;
+        };
+
+        var result = await UpdateAsync("update-expected-revision", service, deployment.DeploymentId, scaleAfterRead);
+
+        Assert.IsType<WebServiceUpdateConflict>(ErrorOf(result));
+        var stored = await LoadServiceAsync(service.Id);
+        Assert.Equal(service.ActiveRevision + 1, stored.ActiveRevision);
+        Assert.DoesNotContain("MODE", stored.Spec.Config.EnvironmentVariables.Keys);
+    }
+
+    private async Task<object?> UpdateAsync(
+        string operation,
+        WebService service,
+        string deploymentId,
+        LoadResourceDeploymentSet load)
+    {
+        switch (operation)
+        {
+            case "image-tag":
+                var issued = WebServiceDeploymentTokenFactory.Issue(
+                    service.TenantId,
+                    service.Id,
+                    "race-test",
+                    Data.UserId,
+                    Data.UserEmail,
+                    WebServiceDeploymentTokenFactory.DefaultOptions);
+                await Fixture.Database.WebServiceDeploymentTokens().InsertOneAsync(issued.Token);
+                return (await ActivatorUtilities
+                    .CreateInstance<UpdateWebServiceImageTagHandler>(Services, new TenantContextAccessor(), load)
+                    .HandleAsync(
+                        new UpdateWebServiceImageTagRequest(
+                            service.Id,
+                            new UpdateWebServiceImageTagRequestBody("1.28", "test"),
+                            Authorization: $"Bearer {issued.RawToken}"))).Value;
+            case "scale":
+                return (await ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(Services, load)
+                    .HandleAsync(ScaleRequest(service.Id, deploymentId))).Value;
+            default:
+                var spec = service.Spec.ToDto();
+                spec = spec with
+                {
+                    Config = spec.Config with
+                    {
+                        EnvironmentVariables = spec.Config.EnvironmentVariables.SetItem("MODE", "changed"),
+                    },
+                };
+                return (await ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, load)
+                    .HandleAsync(
+                        new UpdateWebServiceRequest(
+                            service.Id,
+                            new UpdateWebServiceRequestBody(
+                                spec,
+                                service.Tags.ToImmutableHashSet(),
+                                service.Exposure.Mode,
+                                operation == "update-expected-revision" ? service.ActiveRevision : null),
+                            Data.TenantId,
+                            Data.User))).Value;
+        }
+    }
+
+    private UpdateWebServiceDeploymentRequest ScaleRequest(string serviceId, string deploymentId) => new(
+        serviceId,
+        deploymentId,
+        new UpdateWebServiceDeploymentBody(3),
+        Data.TenantId,
+        Data.User);
+
+    private static object? ErrorOf(object? result) => result switch
+    {
+        UpdateWebServiceError error => error.Value,
+        UpdateWebServiceImageTagError error => error.Value,
+        UpdateWebServiceDeploymentError error => error.Value,
+        _ => result,
+    };
+
+    private async Task<Writes> ReadWritesAsync(string serviceId) => new(
+        (await LoadServiceAsync(serviceId)).ActiveRevision,
+        await DbContext.CountOutboxMessagesAsync(Data.TenantId, Updated),
+        (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, serviceId)).Count,
+        await Fixture.Database.WebServiceReleases().CountDocumentsAsync(item => item.WebServiceId == serviceId));
+
+    private sealed record Writes(
+        long Revision,
+        long Events,
+        int AuditRecords,
+        long Releases
+    );
 
     private static void AssertDeploymentChanged(object? error) =>
         Assert.IsType<ResourceDeploymentChanged>(Assert.IsType<ResourceDeploymentMutationError>(error).Value);
