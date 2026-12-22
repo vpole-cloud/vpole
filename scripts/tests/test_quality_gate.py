@@ -37,9 +37,9 @@ class HostSlotTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.log = self.root / "log"
 
-    def enter(self, script, environment=None, failure=None):
+    def enter(self, script, environment=None, failure=None, interpreter="/bin/sh"):
         command = self.root / "slot"
-        command.write_text(f"#!/bin/sh\n{script}\n")
+        command.write_text(f"#!{interpreter}\n{script}\n")
         command.chmod(0o755)
         variables = {"PATH": f"{self.root}:{os.environ['PATH']}", "SLOT_LOG": str(self.log), "CI": "", gate.HOST_SLOT_VARIABLE: ""}
         with patch.dict(os.environ, {**variables, **(environment or {})}), \
@@ -63,7 +63,11 @@ class HostSlotTests(unittest.TestCase):
         self.assertTrue(self.log.read_text().endswith("released\n"))
 
     def test_a_broken_queue_does_not_block_the_gate(self):
-        self.assertIn("without it", self.enter("exit 3")[1])
+        for interpreter in ("/bin/sh", str(self.root / "missing-interpreter")):
+            with self.subTest(interpreter=interpreter):
+                self.assertIn("without it", self.enter("exit 3", interpreter=interpreter)[1])
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    self.enter("exit 3", interpreter=interpreter, failure=OSError("disk full"))
 
     def test_ci_and_opt_out_never_queue(self):
         for variables in ({"CI": "true"}, {gate.HOST_SLOT_VARIABLE: "off"}):

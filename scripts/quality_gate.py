@@ -496,11 +496,22 @@ def host_slot(kind, name):
     if not command:
         yield
         return
-    # The holder exits when this pipe closes, so a killed gate cannot keep the slot.
-    with subprocess.Popen([command, "hold", kind, "--label", f"quality gate: {name}"], cwd=ROOT, text=True,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as holder:
+    unavailable = f"Host slot queue is unavailable; running {name} without it."
+    print(f"Requesting a host slot for {name}; {HOST_SLOT_VARIABLE}=off disables the queue.", flush=True)
+    try:
+        # The holder exits when this pipe closes, so a killed gate cannot keep the slot.
+        holder = subprocess.Popen([command, "hold", kind, "--label", f"quality gate: {name}"], cwd=ROOT, text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    except OSError:
+        holder = None
+    if holder is None:
+        # Outside the handler above, so an OSError from the work itself still fails the gate.
+        print(unavailable, flush=True)
+        yield
+        return
+    with holder:
         if holder.stdout.readline().strip() != "acquired":
-            print(f"Host slot queue is unavailable; running {name} without it.", flush=True)
+            print(unavailable, flush=True)
         yield
 
 
