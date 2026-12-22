@@ -306,6 +306,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       { resourceGroupId: applications.id, role: 'Member' },
       { resourceGroupId: data.id, role: 'Viewer' },
     ]),
+    { ...member('m-vera', 'vera@example.com', 'Viewer'), userId: 'user-vera' },
     ...more(count(40), (number) =>
       member(`m-${number}`, `person-${number}@example.com`, roles[Number(number) % roles.length]),
     ),

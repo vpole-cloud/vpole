@@ -17,11 +17,12 @@ import {
   serviceRelease,
   storageProfile,
 } from '../ui-tests/support/resources'
+import { member } from '../ui-tests/support/members'
 import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from '../ui-tests/support/runtime'
 import { s3Endpoint, seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
 import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
 import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
-import { alpha, gitOpsPage, page } from '../ui-tests/support/world'
+import { alpha, beta, gitOpsPage, page } from '../ui-tests/support/world'
 import { deployedResources, deploymentState, type SandboxResources } from './resources'
 import type { SandboxState } from './state'
 
@@ -86,6 +87,17 @@ const byId = <T extends { id: string }>(
     return item ? { body: body(item, request) } : notFound
   })
 }
+
+/** Beta has no resources, but the sandbox's owner is a Viewer there, so somebody else owns it. */
+const betaMembers = [
+  { ...member('m-beta-owner', 'katherine@example.com', 'Owner'), tenantId: beta.id },
+  {
+    ...member('m-beta-ada', 'ada@example.com', 'Viewer'),
+    tenantId: beta.id,
+    userId: 'user-ada',
+    isDefault: false,
+  },
+]
 
 /**
  * Everything a member of a tenant reads. Lists show `listed`; one resource is found in `known`, so
@@ -534,9 +546,10 @@ export const tenantReads = (
   )
 
   // Members
-  const tenant = `${v1}/tenants/${alpha.id}`
-  api.json('GET', `${tenant}/members`, listed.members)
-  api.json('GET', `${tenant}/invitations`, listed.invitations)
+  // Their requests name the tenant in the path and send no tenant header.
+  api.json('GET', `${v1}/tenants/${alpha.id}/members`, listed.members)
+  api.json('GET', `${v1}/tenants/${alpha.id}/invitations`, listed.invitations)
+  api.json('GET', `${v1}/tenants/${beta.id}/members`, betaMembers)
   api.json('GET', `${v1}/private-access/grants/manage`, [])
 
   // Choices in create forms

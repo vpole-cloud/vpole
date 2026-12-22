@@ -122,6 +122,17 @@ test('the second tenant is empty and does not know the resources of the first', 
   expect((await get(defaults, '/postgres/pg-orders', 'tenant-b')).answer.status).toBe(404)
 })
 
+test('member lists follow the tenant in the path, because their requests send no tenant header', async () => {
+  const roles = async (tenant: string) => {
+    const { answer, problems } = await get(defaults, `/tenants/${tenant}/members`)
+    expect(problems).toEqual([])
+    const members = JSON.parse(answer.body) as { userId: string; role: string }[]
+    return Object.fromEntries(members.map(({ userId, role }) => [userId, role]))
+  }
+  expect(await roles('tenant-a')).toMatchObject({ 'user-ada': 'Owner', 'user-vera': 'Viewer' })
+  expect(await roles('tenant-b')).toMatchObject({ 'user-ada': 'Viewer' })
+})
+
 test('only the platform administrator reads the platform, and has no tenant', async () => {
   expect((await get(defaults, platform[0])).answer.status).toBe(403)
   const tenants = await get({ ...defaults, user: 'administrator' }, '/tenants')

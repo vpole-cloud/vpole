@@ -87,26 +87,49 @@ const examples: Record<string, string> = {
   'pole/backup-policy': resources.backups.policies[0].id,
 }
 
-for (const user of ['owner', 'administrator'] as const)
-  test(`every registered view opens for the ${user} it is meant for`, async ({ page }) => {
-    test.setTimeout(90_000)
-    await page.goto('/')
-    if (user === 'administrator') await select(page, 'User', user)
-    const { views } = await catalog(page)
-    // Views without a tenant belong to the platform administrator, who has no tenant.
-    const own = views.filter(
-      (view) => (view.access === 'authenticated') === (user === 'administrator'),
-    )
-    expect(own.length).toBeGreaterThan(0)
-    for (const view of own) {
-      const link = page
-        .getByRole('navigation', { name: 'Primary' })
-        .getByRole('button', { name: view.label, exact: true })
-      await link.click()
-      await expect(link).toHaveAttribute('aria-current', 'page')
-      await expectLoaded(page, view.label)
+/**
+ * Opens each view from the navigation, so the tenant and the loaded console stay as they are.
+ * `hidden` names the views the user has no permission for.
+ */
+const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: string[] = []) => {
+  const views = (await catalog(page)).views.filter(
+    (view) => (view.access === 'authenticated') === (access === 'platform'),
+  )
+  expect(views.map((view) => view.id)).toEqual(expect.arrayContaining(hidden))
+  expect(views.length).toBeGreaterThan(hidden.length)
+  for (const view of views) {
+    const link = page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('button', { name: view.label, exact: true })
+    if (hidden.includes(view.id)) {
+      await expect(link).toHaveCount(0)
+      continue
     }
-  })
+    await link.click()
+    await expect(link).toHaveAttribute('aria-current', 'page')
+    await expectLoaded(page, view.label)
+  }
+}
+
+test('every registered tenant view opens for the owner, also in the empty second tenant', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.goto('/')
+  await openViews(page, 'tenant')
+  const tenant = page.getByRole('combobox', { name: 'Tenant', exact: true })
+  await tenant.selectOption('tenant-b')
+  await expect(tenant).toHaveValue('tenant-b')
+  // The owner of Alpha is a Viewer in Beta, and the tenant's activity needs a higher role.
+  await openViews(page, 'tenant', ['activity'])
+})
+
+test('every registered platform view opens for the administrator', async ({ page }) => {
+  await page.goto('/')
+  await select(page, 'User', 'administrator')
+  // The administrator has no tenant, so only views without one are theirs.
+  await openViews(page, 'platform')
+})
 
 test('one resource of every registered type opens with all its sections', async ({ page }) => {
   test.setTimeout(120_000)

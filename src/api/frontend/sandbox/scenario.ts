@@ -16,6 +16,9 @@ const memberships = {
   administrator: [],
 } satisfies Record<SandboxState['user'], (typeof alpha)[]>
 
+/** The members of Alpha the sandbox can sign in as. */
+const signedIn = ['user-ada', 'user-vera']
+
 const problem = (status: number, title: string, detail: string) => ({
   status,
   headers: { 'Content-Type': 'application/problem+json' },
@@ -58,7 +61,8 @@ export const scenario = (
     state,
     isAlpha && state.content !== 'empty'
       ? typical
-      : { ...none, members: isAlpha ? typical.members.slice(0, 1) : [] },
+      : // A tenant without resources still has the members of the sandbox.
+        { ...none, members: typical.members.filter(({ userId }) => signedIn.includes(userId)) },
     isAlpha ? typical : none,
   )
   answerWrites(api, typical)
