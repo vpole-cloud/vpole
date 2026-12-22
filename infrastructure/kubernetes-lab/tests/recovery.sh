@@ -14,7 +14,13 @@ PROFILE=full
 
 run_container() {
     case "$1" in
-        ps) printf '%s' "${IDS}" ;;
+        ps) [[ "$*" == *'{{.Names}}' ]] && printf '%s\n' "${NAMES[@]}" || printf '%s' "${IDS}" ;;
+        network)
+            case "$2" in
+                inspect) printf '%s' "${SUBNET}" ;;
+                disconnect | connect) printf 'container %s\n' "$*" >>"${CALLS}" ;;
+                *) printf 'Unexpected network call: %s\n' "$*" >&2; return 90 ;;
+            esac ;;
         inspect)
             case "$4" in
                 '{{.State.Running}}') [[ "$2" == node-b ]] && printf '%s' "${SECOND_RUNNING}" || printf '%s' "${RUNNING}" ;;
@@ -34,13 +40,22 @@ run_k3d() {
         [[ "${REGISTRY_EXISTS}" == true ]] && printf '%s\n' "${LAB_REGISTRY_NAME}" || true
     elif [[ "$1 $2" == 'cluster start' ]]; then
         printf 'k3d %s\n' "$*" >>"${CALLS}"
+        STARTS=$((STARTS + 1))
+        [[ "${STARTS}" -gt "${FAILED_STARTS}" ]]
+    elif [[ "$1 $2" == 'cluster stop' ]]; then
+        printf 'k3d %s\n' "$*" >>"${CALLS}"
     else
         printf 'Unexpected k3d call: %s\n' "$*" >&2
         return 90
     fi
 }
+kubectl_nodes() { printf '%s\n' "${NODE_RECORDS}"; }
+KUBECTL_BIN=kubectl_nodes
 reset_case() {
     : >"${CALLS}"
+    CONTAINER_RUNTIME=docker STARTS=0 FAILED_STARTS=0 SUBNET=10.89.1.0/24
+    NAMES=(k3d-pole-lab-default-serverlb k3d-pole-lab-default-server-0 k3d-pole-lab-workload-a-server-0)
+    NODE_RECORDS='k3d-pole-lab-default-server-0 10.89.1.200'
     IDS=$'node-a\nnode-b'
     RUNNING=false SECOND_RUNNING=false
     OWNER=kubernetes-lab INSTANCE="${LAB_INSTANCE_ID}"
@@ -71,6 +86,39 @@ RUNNING=true
 assert_equal "$(cluster_runtime_status pole-lab-default)" partial
 resume_owned_cluster pole-lab-default
 assert_equal "$(cat "${CALLS}")" 'k3d cluster start pole-lab-default --wait --timeout 180s'
+PINNED="$(for node in 'server-0 200' 'serverlb 201'; do
+    read -r name address <<<"${node}"
+    printf 'container network disconnect pole-lab k3d-pole-lab-default-%s\n' "${name}"
+    printf 'container network connect --ip 10.89.1.%s --alias k3d-pole-lab-default-%s pole-lab k3d-pole-lab-default-%s\n' \
+        "${address}" "${name}" "${name}"
+done)"
+START='k3d cluster start pole-lab-default --wait --timeout 180s'
+RESTART=$'k3d cluster stop pole-lab-default\n'"${START}"
+# Podman: fixed addresses that the Node objects already have need one start.
+reset_case
+CONTAINER_RUNTIME=podman
+resume_owned_cluster pole-lab-default
+assert_equal "$(cat "${CALLS}")" "${PINNED}"$'\n'"${START}"
+# A partly running cluster stops first, because only a stopped container can get its address.
+reset_case
+CONTAINER_RUNTIME=podman RUNNING=true
+resume_owned_cluster pole-lab-default
+assert_equal "$(cat "${CALLS}")" $'k3d cluster stop pole-lab-default\n'"${PINNED}"$'\n'"${START}"
+# A changed address, also when k3d fails because of it, needs a second start.
+for failed_starts in 0 1; do
+    reset_case
+    CONTAINER_RUNTIME=podman FAILED_STARTS="${failed_starts}" NODE_RECORDS='k3d-pole-lab-default-server-0 10.89.1.20'
+    resume_owned_cluster pole-lab-default
+    assert_equal "$(cat "${CALLS}")" "${PINNED}"$'\n'"${START}"$'\n'"${RESTART}"
+done
+# Any other failed start is reported.
+reset_case
+CONTAINER_RUNTIME=podman FAILED_STARTS=1
+if ( resume_owned_cluster pole-lab-default ); then printf 'Expected the failed start\n' >&2; exit 1; fi
+assert_equal "$(cat "${CALLS}")" "${PINNED}"$'\n'"${START}"
+reset_case
+CONTAINER_RUNTIME=podman SUBNET=10.89.0.0/16
+assert_rejected resume_owned_cluster pole-lab-default
 reset_case
 IDS=''
 assert_equal "$(cluster_runtime_status pole-lab-default)" missing

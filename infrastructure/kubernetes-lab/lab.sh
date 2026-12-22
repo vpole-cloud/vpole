@@ -1024,13 +1024,70 @@ cluster_runtime_status() {
     fi
 }
 
+# Print "<container> <address>" for every cluster node of this lab. The addresses are at the end of the lab
+# network, away from the ones that Podman hands out in order to the registry and k3d's helper containers.
+lab_node_addresses() {
+    local subnet
+    subnet="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{(index .Subnets 0).Subnet}}')"
+    [[ "${subnet}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.0/24$ ]] \
+        || die "Container network '${LAB_NETWORK_NAME}' uses '${subnet}' instead of an IPv4 /24 subnet."
+    run_container ps --all --filter "label=${LAB_INSTANCE_LABEL}=${LAB_INSTANCE_ID}" --format '{{.Names}}' \
+        | LC_ALL=C sort | awk -v prefix="${BASH_REMATCH[1]}" '{ print $1, prefix "." 199 + NR }'
+}
+
+# Podman gives a container a new address on every start. K3s exits when its address differs from the one in
+# its Node object, so without fixed addresses a restarting node chases its own address.
+pin_node_addresses() {
+    local cluster_name="$1" addresses container_name address
+    addresses="$(lab_node_addresses)" || return 1
+    while read -r container_name address; do
+        [[ "${container_name}" == "k3d-${cluster_name}-"* ]] || continue
+        # An interrupted run can leave the container disconnected already; connect reports real problems.
+        run_container network disconnect "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null 2>&1 || true
+        run_container network connect --ip "${address}" --alias "${container_name}" \
+            "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null || return 1
+    done <<<"${addresses}"
+}
+
+node_records_match_addresses() {
+    local cluster_name="$1" addresses records container_name address
+    addresses="$(lab_node_addresses)" || return 1
+    records="$("${KUBECTL_BIN}" --kubeconfig "$(kubeconfig_path_for "${cluster_name}")" --request-timeout=10s get nodes \
+        --output 'jsonpath={range .items[*]}{.metadata.name} {.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}')" \
+        || return 1
+    while read -r container_name address; do
+        [[ "${container_name}" == "k3d-${cluster_name}-"* && "${container_name}" != *-serverlb ]] || continue
+        grep --quiet --line-regexp --fixed-strings "${container_name} ${address}" <<<"${records}" || return 1
+    done <<<"${addresses}"
+}
+
+start_stopped_cluster() {
+    run_k3d cluster start "$1" --wait --timeout 180s
+}
+
 resume_owned_cluster() {
     local cluster_name="$1"
     validate_cluster_container_ownership "${cluster_name}"
-    if [[ "$(cluster_runtime_status "${cluster_name}")" != running ]]; then
-        info "Starting existing owned cluster '${cluster_name}'"
-        run_k3d cluster start "${cluster_name}" --wait --timeout 180s
+    local runtime_status
+    runtime_status="$(cluster_runtime_status "${cluster_name}")"
+    [[ "${runtime_status}" != running ]] || return 0
+    info "Starting existing owned cluster '${cluster_name}'"
+    if [[ "${CONTAINER_RUNTIME}" != podman ]]; then
+        start_stopped_cluster "${cluster_name}"
+        return
     fi
+    # An address can only be set while its container is stopped.
+    [[ "${runtime_status}" != partial ]] || run_k3d cluster stop "${cluster_name}"
+    pin_node_addresses "${cluster_name}" || die "The nodes of cluster '${cluster_name}' could not get fixed addresses."
+    local start_status=0
+    start_stopped_cluster "${cluster_name}" || start_status=$?
+    if node_records_match_addresses "${cluster_name}"; then
+        return "${start_status}"
+    fi
+    # The server copies changed addresses into the Node objects when it starts, so this happens only once.
+    info "Restarting cluster '${cluster_name}' to record its fixed node addresses"
+    run_k3d cluster stop "${cluster_name}"
+    start_stopped_cluster "${cluster_name}"
 }
 
 registry_runtime_status() {
