@@ -19,6 +19,10 @@ public static class TenantAuthorizationHttpProblemMappings
             "Tenant context mismatch",
             "tenant.authorization.context-mismatch",
             "The operation tenant must match the active tenant.")),
+        HttpProblemMapping.For<UserActorRequired>(_ => Problem(
+            "Signed-in user required",
+            "authorization.user-required",
+            "Only a signed-in user can run this operation.")),
         HttpProblemMapping.For<TenantPlatformAdminRequired>(MapPlatformAdminRequired),
         HttpProblemMapping.For<TenantPermissionRequired>(MapTenantPermissionRequired),
         HttpProblemMapping.For<TenantResourceNotFound>(MapTenantResourceNotFound),

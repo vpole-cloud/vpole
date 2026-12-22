@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
@@ -18,6 +19,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Mediator;
 using Pole.Validation;
+using static Pole.ASP.Helpers.ActorHttpProblemMappings;
 using static Pole.Features.Quotas.Contracts.HttpMapping.QuotaContractHttpMappings;
 using static Pole.Features.RedisServices.Application.Common.RedisHttpMappings;
 using static Pole.Features.ResourceDeployments.Contracts.HttpMapping.ResourceDeploymentContractHttpMappings;
@@ -43,6 +45,7 @@ public static class DeleteRedisService
                     LoadCurrentResourceDeploymentComputeError error => MapComputeError(error),
                     ResourceDeploymentMutationError error => MapMutationError(error),
                     QuotaExecutionError error => MapExecutionError(error),
+                    ActorDeclined declined => MapActorDeclined(declined),
                 }))
             .WithName("DeleteRedisService")
             .WithAuditActions(RedisAudit.DeletionRequested)
@@ -65,7 +68,8 @@ public union DeleteRedisServiceOutcome(
     RedisGitOwnedConfiguration,
     RedisSecretBindingRemovalRequired,
     ResourceDeploymentMutationError,
-    QuotaExecutionError);
+    QuotaExecutionError,
+    ActorDeclined);
 
 public sealed class DeleteRedisServiceHandler(
     LoadRedisById loadRedisById,
@@ -75,7 +79,7 @@ public sealed class DeleteRedisServiceHandler(
     LoadResourceDeployment loadDeployment,
     LoadCurrentResourceDeploymentCompute loadDeploymentCompute,
     TimeProvider timeProvider,
-    AppendTenantAuditRecord appendAuditRecord
+    IActorTransaction actor
 ) : IMediatorOutcomeHandler<DeleteRedisServiceRequest, DeleteRedisServiceOutcome>
 {
     public async Task<DeleteRedisServiceOutcome> HandleAsync(
@@ -119,6 +123,10 @@ public sealed class DeleteRedisServiceHandler(
                 QuotaError: quotaError => quotaError,
                 MutationCallback: async (transaction, transactionCancellationToken) =>
                 {
+                    if (await actor.EnterAsync(transaction.Session, transactionCancellationToken) is
+                        ActorDeclined notEntered)
+                        return transaction.Abort(notEntered);
+
                     var deleting = redis.BeginDeletion(timeProvider.GetUtcNow().UtcDateTime);
                     var persistenceResult = await beginRedisDeletion(
                         new RedisDeletion(redis, deleting),
@@ -144,10 +152,13 @@ public sealed class DeleteRedisServiceHandler(
                         return transaction.Abort(deploymentError);
                     var deployment = (PlacementSummaryDto)deploymentResult.Value;
 
-                    await appendAuditRecord(
-                        RedisAudit.Record(redis, RedisAudit.DeletionRequested, RedisAudit.User(request.User)),
-                        transaction.Session,
-                        transactionCancellationToken);
+                    if (await actor.CompleteAsync(
+                            new ActorMutation(
+                                redis.TenantId,
+                                [RedisAudit.Entry(redis, RedisAudit.DeletionRequested)]),
+                            transaction.Session,
+                            transactionCancellationToken) is ActorDeclined notCompleted)
+                        return transaction.Abort(notCompleted);
 
                     return transaction.Commit(
                         new DeleteRedisServiceOutcome(new DeleteRedisServiceResponse(request.Id, deployment)));
@@ -178,8 +189,7 @@ public sealed class FinalizeRedisServiceDeletionConsumer(
 [RequiresTenantPermission(RedisServicesPermissions.Delete)]
 public sealed record DeleteRedisServiceRequest(
     [FromRoute] string Id,
-    [FromTenantHeader] string TenantId,
-    CurrentUser User
+    [FromTenantHeader] string TenantId
 ) : IMediatorRequest<DeleteRedisServiceOutcome>, ITenantResourceByIdOperation<Redis>;
 
 public sealed record DeleteRedisServiceResponse(

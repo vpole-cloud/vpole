@@ -10,6 +10,9 @@ namespace Pole.Mediator;
 /// </summary>
 public sealed record TenantPlatformAdminRequired : IMediatorRejection;
 
+/// <summary>The operation runs only for a signed-in user, and the scope has none or acts for another actor.</summary>
+public sealed record UserActorRequired : IMediatorRejection;
+
 /// <summary>The caller's active-tenant role does not grant the permission the operation declares.</summary>
 public sealed record TenantPermissionRequired(
     string Permission

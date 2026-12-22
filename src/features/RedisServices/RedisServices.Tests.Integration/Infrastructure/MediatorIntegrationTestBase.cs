@@ -4,6 +4,7 @@
 using Pole.Features.Audit.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Pole.Actors;
 using Pole.Database;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.RedisServices.Application;
@@ -70,6 +71,7 @@ public abstract class MediatorIntegrationTestBase(
         services.AddTestDeploymentTargets();
         services.AddUnavailableSourceBuildTargets();
         ReplaceTenantAuthorizationWithFake(services);
+        ConfigureServices(services);
         _serviceProvider = services.BuildServiceProvider(validateScopes: true);
         await _serviceProvider.InitializePolePlatformAsync();
 
@@ -79,6 +81,13 @@ public abstract class MediatorIntegrationTestBase(
             .InsertOneAsync(RedisTestData.SeedComputeProfile());
         await new TenantTestData(Fixture.Database).CreateAsync("Test tenant", RedisTestData.TenantId);
         _scope = _serviceProvider.CreateScope();
+        // The handlers run as the signed-in user that the HTTP middleware would establish.
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(RedisTestData.User.UserId, RedisTestData.User.Email, IsPlatformAdministrator: false));
+    }
+
+    protected virtual void ConfigureServices(IServiceCollection services)
+    {
     }
 
     public virtual Task DisposeAsync()

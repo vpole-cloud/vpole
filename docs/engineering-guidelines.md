@@ -166,7 +166,7 @@ Keep each Minimal API endpoint with its application boundary in one file: the ro
 - Keep only narrowly shared DTOs, helpers, or mapping extensions outside the endpoint file.
 - Do not separate a route mapping into an aggregator file merely to group several handlers; use one endpoint file per route instead.
 - Declare the success response on the mapping (`.Produces<T>()`, `.Produces<T>(StatusCodes.Status201Created)`, `.Produces(StatusCodes.Status204NoContent)`) so the OpenAPI document describes it; `scripts/openapi_snapshot.py` rejects an endpoint that does not, and refresh its snapshot with `--write` after changing a route, request or response.
-- Declare the audit behavior of every mutating endpoint with `.WithAuditActions(...)` or `.WithoutAudit(reason)`. A recorded mutation appends its tenant audit record through `AppendTenantAuditRecord`, or a platform operation its record through `AppendPlatformAuditRecord`, in the same transaction, with the actor passed explicitly (bind the signed-in user with `CurrentUser`). See the [audit log](../src/features/Audit/README.md).
+- Declare the audit behavior of every mutating endpoint with `.WithAuditActions(...)` or `.WithoutAudit(reason)`. A recorded mutation appends its tenant audit record through `AppendTenantAuditRecord`, or a platform operation its record through `AppendPlatformAuditRecord`, in the same transaction, with the actor passed explicitly (bind the signed-in user with `CurrentUser`). A command meant for several entry points does not bind the user: it calls `IActorTransaction.EnterAsync` before its writes and `CompleteAsync` after them, and the scope's actor adds its own records. See the [audit log](../src/features/Audit/README.md).
 
 ## Prefer existing solutions
 
@@ -324,6 +324,7 @@ Feature handlers should describe feature intent while shared infrastructure owns
 - Keep feature-owned calculation in typed definitions or profiles.
 - Put repeated reserve/commit/release/compensation or similar sequences behind one shared executor or pipeline behavior.
 - Keep the resource mutation and outbox writes together in the transaction callback supplied by the feature.
+- Use `CommandTransactions` for a command that another scope may include in its own transaction. The owner passes `AllowJoin()` to a new scope inside its callback, once per attempt. A joined command never commits, and after it aborts the owner cannot commit either. Do not run quota admission in a joined transaction: it opens its own.
 - Give stable cross-cutting identities small typed helpers instead of constructing strings throughout handlers.
 
 ## Automated delivery checks

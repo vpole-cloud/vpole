@@ -145,6 +145,17 @@ Staging and Production do not map the dashboard. Job scheduling and execution ru
 | Realtime                                                    | Bearer-authenticated session creation, dedicated cookie for hub access and session deletion. Disabled session bootstrap returns 404. |
 | Private Access streams and gateways                         | Session tickets, gateway client certificates and authenticated peer relays according to the transport route                          |
 
+### Actor
+
+Every dependency-injection scope has at most one actor, read through `IActorContext` from `src/shared/Actors`.
+`UserActorMiddleware` runs after authentication and makes the signed-in user the actor of the request; a request
+without authentication or without a user ID claim has none. The Mediator authorizes that actor and never reads
+`HttpContext`. A scope never changes its actor: work for another one needs its own scope. The actor only says who
+acts. Membership and roles still come from the resolved tenant context, which exists only for a user.
+
+The Mediator refuses an actor that is not a user, and a tenant operation without an actor, with
+`UserActorRequired` (403 `authorization.user-required`).
+
 ### Tenant context resolution
 
 The middleware runs after authentication/authorization and before request binding. It has no
@@ -240,7 +251,7 @@ Tenant-owned domain documents include `TenantId`:
 - `OutboxMessage`
 
 Tenant-scoped requests implement `ITenantOperation` and declare their permission.
-`TenantAuthorizationBehavior` requires explicit tenant selection and the permission.
+`TenantAuthorizationBehavior` requires a user actor, explicit tenant selection and the permission.
 Handlers take tenant id from the request and must combine resource identity filters
 with tenant filters.
 `Builders<T>.Filter.ForTenant(request.TenantId)` rejects a missing tenant id

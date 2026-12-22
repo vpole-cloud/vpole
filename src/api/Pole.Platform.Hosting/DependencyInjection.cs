@@ -36,6 +36,7 @@ public static class DependencyInjection
             services.AddScoped(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
             services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
             services.AddScoped(typeof(IPipelineBehavior<,>), typeof(TenantAuthorizationBehavior<,>));
+            services.AddActorContext();
             services.AddTenantPermissionCatalog();
             services.AddTenantMemberAuthorizationBehavior();
 
@@ -121,6 +122,7 @@ public static class DependencyInjection
                 sp.GetRequiredService<IMongoClient>().GetDatabase("pole-database"));
             services.TryAddSingleton(TimeProvider.System);
             services.TryAddSingleton<MongoRunTransaction>();
+            services.TryAddScoped<CommandTransactions>();
             services.AddSingleton<MigrationRunner>();
             return services;
         }

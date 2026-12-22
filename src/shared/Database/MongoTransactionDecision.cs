@@ -25,9 +25,21 @@ public union MongoTransactionDecision<TOutcome>(MongoTransactionCommit<TOutcome>
 public sealed class MongoTransactionContext<TOutcome>
     where TOutcome : notnull
 {
-    internal MongoTransactionContext(IClientSessionHandle session) => Session = session;
+    private readonly JoinableMongoTransaction joinable;
+
+    internal MongoTransactionContext(IClientSessionHandle session, JoinableMongoTransaction joinable)
+    {
+        Session = session;
+        this.joinable = joinable;
+    }
 
     public IClientSessionHandle Session { get; }
+
+    /// <summary>
+    ///     Lets commands sent from another scope write in this transaction through <see cref="CommandTransactions" />.
+    ///     Valid only during this attempt.
+    /// </summary>
+    public JoinableMongoTransaction AllowJoin() => joinable;
 
     public MongoTransactionDecision<TOutcome> Commit(TOutcome outcome) => new MongoTransactionCommit<TOutcome>(outcome);
 

@@ -3,6 +3,8 @@
 
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
@@ -163,6 +165,47 @@ public sealed class TenantAuthorizationBehaviorTests
         Assert.IsType<TenantPlatformAdminRequired>(AssertRejected(result));
     }
 
+    [Fact]
+    public async Task AScopeWithoutAnActorCannotUseItsResolvedTenant()
+    {
+        var result = await CreateBehaviorFor<ReadRequest>(null, Context(TenantRole.Owner))
+            .Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None);
+
+        Assert.IsType<UserActorRequired>(AssertRejected(result));
+    }
+
+    [Fact]
+    public async Task AnActorOtherThanAUserIsRefusedForEveryClassification()
+    {
+        var worker = new WorkerActor();
+
+        Assert.IsType<UserActorRequired>(
+            AssertRejected(
+                await CreateBehaviorFor<ReadRequest>(worker, Context(TenantRole.Owner))
+                    .Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None)));
+        Assert.IsType<UserActorRequired>(
+            AssertRejected(
+                await CreateBehaviorFor<PlatformRequest>(worker, null)
+                    .Handle(new PlatformRequest("tenant-1"), MustNotRun, CancellationToken.None)));
+        Assert.IsType<UserActorRequired>(
+            AssertRejected(
+                await CreateBehaviorFor<SelfServiceRequest>(worker, null)
+                    .Handle(new SelfServiceRequest(), MustNotRun, CancellationToken.None)));
+        Assert.IsType<UserActorRequired>(
+            AssertRejected(
+                await CreateBehaviorFor<PublicRequest>(worker, null)
+                    .Handle(new PublicRequest(), MustNotRun, CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task APublicOperationNeedsNoActor()
+    {
+        var result = await CreateBehaviorFor<PublicRequest>(null, null)
+            .Handle(new PublicRequest(), Handled, CancellationToken.None);
+
+        Assert.Equal("handled", result.Match(value => value, _ => "rejected"));
+    }
+
     private static readonly Claim AdminClaim = new(Claims.Roles, Roles.Admin);
 
     private static TenantContext Context(TenantRole role) => new("tenant-1", "Tenant 1", role, ResourceGroupRoles.None);
@@ -205,6 +248,31 @@ public sealed class TenantAuthorizationBehaviorTests
         return TenantAuthorizationPipeline.Create<TRequest>(Catalog, tenantContextAccessor, httpContextAccessor);
     }
 
+    private static TenantAuthorizationBehavior<TRequest, string> CreateBehaviorFor<TRequest>(
+        Actor? actor,
+        TenantContext? tenantContext)
+        where TRequest : IMediatorRequest<string>
+    {
+        var tenants = new TenantContextAccessor { Current = tenantContext };
+        var actors = new ActorContext();
+        if (actor is not null)
+            actors.Establish(actor);
+        var permissions = new TenantPermissionEvaluator(
+            tenants,
+            Catalog,
+            new MembershipResourceGroupAccessResolver());
+        return new TenantAuthorizationBehavior<TRequest, string>(
+            tenants,
+            permissions,
+            Catalog,
+            new ResourceGroupAuthorizer(
+                permissions,
+                Catalog,
+                new ResourceGroupLocators([]),
+                new ServiceCollection().BuildServiceProvider()),
+            actors);
+    }
+
     private static IMediatorRejection AssertRejected(MediatorResult<string> result) => result switch
     {
         string value => throw new XunitException($"Expected a pipeline rejection, but received '{value}'."),
@@ -243,6 +311,12 @@ public sealed class TenantAuthorizationBehaviorTests
     private sealed record AmbiguousRequest(
         string? TenantId
     ) : IMediatorRequest<string>, ITenantOperation, IPlatformOperation;
+
+    private sealed record WorkerActor : Actor;
+
+    private sealed record SelfServiceRequest : IMediatorRequest<string>, ISelfServiceOperation;
+
+    private sealed record PublicRequest : IMediatorRequest<string>, IPublicOperation;
 
     private sealed record UnclassifiedRequest : IMediatorRequest<string>;
 }

@@ -522,7 +522,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
         var created = createResult.AssertSuccess();
 
-        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId, RedisTestData.User));
+        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
 
         var response = deleteResult.AssertSuccess();
         Assert.Equal(created.RedisId, response.Id);
@@ -540,7 +540,7 @@ public sealed class RedisIntegrationTests(
     public async Task Delete_ReturnsNotFound_WhenRedisDoesNotExist()
     {
         var result = await Mediator.Send(
-            new DeleteRedisServiceRequest("507f1f77bcf86cd799439012", RedisTestData.TenantId, RedisTestData.User));
+            new DeleteRedisServiceRequest("507f1f77bcf86cd799439012", RedisTestData.TenantId));
 
         Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
     }
@@ -550,7 +550,7 @@ public sealed class RedisIntegrationTests(
     {
         var foreignRedis = await DbContext.InsertRedisAsync(SeedRedis(OtherTenantId, "foreign-delete"));
 
-        var result = await Mediator.Send(new DeleteRedisServiceRequest(foreignRedis.Id, RedisTestData.TenantId, RedisTestData.User));
+        var result = await Mediator.Send(new DeleteRedisServiceRequest(foreignRedis.Id, RedisTestData.TenantId));
 
         Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
         var stored = await DbContext.RedisServices.Find(redis => redis.Id == foreignRedis.Id).SingleAsync();
@@ -568,7 +568,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(
             RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "finalize-redis"));
         var created = createResult.AssertSuccess();
-        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId, RedisTestData.User));
+        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
         _ = deleteResult.AssertSuccess();
 
         var deployment = await DbContext.ResourceDeployments

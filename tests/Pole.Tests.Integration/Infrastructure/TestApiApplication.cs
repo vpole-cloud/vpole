@@ -67,7 +67,6 @@ using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Features.Tenants.Application;
 using Pole.Features.Tenants.Application.Common;
-using Pole.Features.Tenants.Application.Middleware;
 using Pole.Features.Users.Application;
 using Pole.Features.Users.Application.Common;
 using Pole.Features.Users.Application.Identity;
@@ -359,9 +358,7 @@ public sealed class TestApiApplication : IAsyncDisposable
         app.UseTrustedProxies();
         app.UseTraceContext();
         app.UseCors("frontend-dev");
-        app.UseAuthentication();
-        app.UseAuthorization();
-        app.UseMiddleware<TenantContextMiddleware>();
+        app.UsePoleTenantPipeline();
         app.MapGitHubCallbackEndpoints();
         var api = app.MapGroup("/api/v1").RequireTenantContext().RequireAuthorization();
         api.MapAuditEndpoints()

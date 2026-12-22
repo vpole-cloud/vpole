@@ -2,26 +2,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Security.Claims;
-using Microsoft.AspNetCore.Http;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Mediator;
 
 /// <summary>
-///     Enforces each operation's access classification. Tenant operations run only in the caller's resolved
-///     active tenant and only with their declared permission; platform administration grants no tenant access.
+///     Enforces each operation's access classification for the scope's actor. Tenant operations run only in the
+///     caller's resolved active tenant and only with their declared permission; platform administration grants no
+///     tenant access.
 ///     A resource-group permission is checked in the group of the operation's declared target instead of the
 ///     tenant role: an existing resource (not found when outside the read scope), also one whose type the request
 ///     names, a creation's group, any readable group for a list, or every group for a creation outside existing
 ///     groups. Additional targets of a multi-resource operation are then checked in their own groups.
+///     An actor other than a signed-in user is refused.
 /// </summary>
 public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
     ITenantContextAccessor tenantContextAccessor,
     ITenantPermissionEvaluator permissions,
     TenantPermissionCatalog catalog,
     ResourceGroupAuthorizer resourceGroups,
-    IHttpContextAccessor httpContextAccessor
+    IActorContext actors
 ) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IMediatorRequest<TResponse>
     where TResponse : notnull
@@ -35,6 +37,9 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         if (kinds.Count != 1)
             return new PipelineRejected(new OperationAccessUndeclared(request.GetType().Name));
 
+        if (actors.Current is not (null or UserActor))
+            return new PipelineRejected(new UserActorRequired());
+
         var rejection = kinds[0] switch
         {
             OperationAccessKind.Platform => AuthorizePlatform(),
@@ -44,14 +49,8 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         return rejection is null ? await next() : new PipelineRejected(rejection);
     }
 
-    private IMediatorRejection? AuthorizePlatform()
-    {
-        var user = httpContextAccessor.HttpContext?.User;
-        return user?.Identity?.IsAuthenticated == true &&
-            user.Claims.Any(claim => claim.Type == Claims.Roles && claim.Value == Roles.Admin)
-                ? null
-                : new TenantPlatformAdminRequired();
-    }
+    private IMediatorRejection? AuthorizePlatform() =>
+        actors.Current is UserActor { IsPlatformAdministrator: true } ? null : new TenantPlatformAdminRequired();
 
     private async Task<IMediatorRejection?> AuthorizeTenantAsync(
         ITenantOperation operation,
@@ -73,6 +72,10 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
 
         if (!string.Equals(operation.TenantId, tenantContext.TenantId, StringComparison.Ordinal))
             return new TenantContextMismatch();
+
+        // The membership belongs to a user; a scope that has one without the user was composed incorrectly.
+        if (actors.Current is not UserActor)
+            return new UserActorRequired();
 
         var permission = TenantPermissionDeclarations.Of(operation.GetType());
         if (permission is null)

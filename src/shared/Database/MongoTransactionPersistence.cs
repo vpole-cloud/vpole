@@ -32,12 +32,16 @@ internal static class MongoTransactionPersistence
         var decision = await session.WithTransactionAsync(
             async (transactionSession, transactionCancellationToken) =>
             {
+                var joinable = new JoinableMongoTransaction(transactionSession);
                 try
                 {
-                    var context = new MongoTransactionContext<TOutcome>(transactionSession);
+                    var context = new MongoTransactionContext<TOutcome>(transactionSession, joinable);
                     var transactionDecision = await operation(context, transactionCancellationToken);
                     if (transactionDecision is MongoTransactionAbort<TOutcome>)
                         await AbortAsync(transactionSession);
+                    else if (joinable.MustAbort)
+                        throw new InvalidOperationException(
+                            "A joined command aborted, so its transaction cannot commit.");
 
                     return transactionDecision;
                 }
@@ -55,6 +59,10 @@ internal static class MongoTransactionPersistence
                         }
 
                     throw;
+                }
+                finally
+                {
+                    joinable.Close();
                 }
             },
             transactionOptions,

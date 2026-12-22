@@ -367,7 +367,7 @@ public sealed class ModuleBoundaryArchitectureTests
         return source.Role switch
         {
             ProjectRole.Migrations => targetIdentity is "Migrations",
-            ProjectRole.Contracts => targetIdentity is "ResultType" or "Workloads",
+            ProjectRole.Contracts => targetIdentity is "Actors" or "ResultType" or "Workloads",
             ProjectRole.ContractHttpMapping => targetIdentity is "ASP",
             ProjectRole.Compiler => false,
             ProjectRole.Events => targetIdentity is "Events" or "Workloads",
