@@ -12,4 +12,10 @@ const keycloak = new Keycloak({
   clientId: config.keycloakClientId,
 })
 
+// keycloak-js rejects a second init. StrictMode mounts the provider twice in development, and that
+// rejection would look like a failed sign-in, so both mounts share the first start.
+const init = keycloak.init.bind(keycloak)
+let started: ReturnType<typeof init> | undefined
+keycloak.init = (options) => (started ??= init(options))
+
 export default keycloak

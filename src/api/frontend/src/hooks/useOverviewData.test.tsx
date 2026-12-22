@@ -11,7 +11,6 @@ import { useOverviewData } from '../modules/platform/useOverviewData'
 vi.mock('../api', () => ({
   fetchResourceGroups: vi.fn(),
   fetchWebServices: vi.fn(),
-  fetchProtectedGreeting: vi.fn(),
 }))
 const root = createTestApp().root
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -59,35 +58,4 @@ it('clears overview on tenant/logout and ignores an old successful response even
   await act(async () => root.render(<Probe tenantId="new" enabled={false} />))
   expect(state.data).toEqual({ resourceGroups: [], webServices: [] })
   expect(state.status).toBe('idle')
-})
-
-it('aborts identity check and excludes its old tenant message after the active scope changes', async () => {
-  let resolve!: (value: string) => void
-  vi.mocked(api.fetchResourceGroups).mockResolvedValue({
-    items: [],
-    totalCount: 0,
-    pageNumber: 1,
-    pageSize: 10,
-  })
-  vi.mocked(api.fetchWebServices).mockResolvedValue({
-    items: [],
-    totalCount: 0,
-    pageNumber: 1,
-    pageSize: 10,
-  })
-  vi.mocked(api.fetchProtectedGreeting).mockReturnValue(
-    new Promise((complete) => {
-      resolve = complete
-    }),
-  )
-  await act(async () => root.render(<Probe tenantId="old" />))
-  await act(async () => {
-    void state.runIdentityCheck()
-  })
-  const signal = vi.mocked(api.fetchProtectedGreeting).mock.calls[0][2]!
-  await act(async () => root.render(<Probe tenantId="new" />))
-  expect(signal.aborted).toBe(true)
-  await act(async () => resolve('old-identity-canary'))
-  expect(state.identityMessage).toBe('')
-  expect(state.identityStatus).toBe('idle')
 })

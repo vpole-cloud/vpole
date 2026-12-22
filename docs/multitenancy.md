@@ -138,7 +138,6 @@ Staging and Production do not map the dashboard. Job scheduling and execution ru
 | Surface                                                     | Access                                                                                                                               |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Platform administration, including user and tenant creation | Authenticated platform admin                                                                                                         |
-| `/test-keycloak`                                            | Authenticated console user                                                                                                           |
 | `/health`, `/alive`, OpenAPI and Scalar                     | Development only                                                                                                                     |
 | `/.well-known/pole-cli`                                     | Public CLI authentication discovery                                                                                                  |
 | GitHub setup and OAuth callbacks, webhook                   | Setup state and provider verification for callbacks, which link nothing by themselves; signed payload for webhooks                   |

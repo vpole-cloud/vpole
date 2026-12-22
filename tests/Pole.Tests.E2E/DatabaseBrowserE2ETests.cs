@@ -334,14 +334,7 @@ public sealed partial class DatabaseBrowserE2ETests(
 
     private async Task LoginAsync(IPage page)
     {
-        await page.GotoAsync(
-            fixture.FrontendBaseAddress.ToString(),
-            new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in", Exact = true }).ClickAsync();
-        await page.GetByLabel("Username or email").FillAsync(fixture.Alpha.Email);
-        await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Password", Exact = true })
-            .FillAsync(fixture.Alpha.Password);
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign In", Exact = true }).ClickAsync();
+        await fixture.SignInAsync(page, fixture.Alpha);
         await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
     }
 

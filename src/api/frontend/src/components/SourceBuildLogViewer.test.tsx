@@ -112,11 +112,8 @@ async function render(tenantId = 'active', token = 'token') {
         initialViewId="logs"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

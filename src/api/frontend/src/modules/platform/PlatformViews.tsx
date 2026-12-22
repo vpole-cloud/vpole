@@ -25,17 +25,11 @@ function useTenantApiOptions() {
 }
 
 export function OverviewView() {
-  const { auth, tenant, resourceTypes, navigation } = useAppServices()
+  const { tenant, resourceTypes, navigation } = useAppServices()
   const overview = useOverviewData(useTenantApiOptions())
   return (
     <>
-      <OverviewPage
-        authState={auth}
-        onValidateIdentity={() => {
-          void overview.runIdentityCheck()
-        }}
-        overview={overview}
-      />
+      <OverviewPage overview={overview} />
       {tenant.active && <ResourceOperations />}
       {tenant.active && (
         <section className="panel" aria-label="Resource catalogs">
@@ -101,7 +95,7 @@ export function StorageView() {
   const storage = useStorageSettingsManager({
     apiBaseUrl: api.baseUrl,
     token: api.token,
-    enabled: auth.authenticated && auth.isPlatformAdmin,
+    enabled: auth.isPlatformAdmin,
   })
   return (
     <StorageSettingsPage

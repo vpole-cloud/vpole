@@ -24,6 +24,14 @@ vi.mock('../App', () => ({
 }))
 import { AuthenticatedApp } from './AuthenticatedApp'
 
+const renderAt = async (path: string) => {
+  window.history.replaceState(null, '', path)
+  // The start mode belongs to the document, so each path needs a fresh module.
+  vi.resetModules()
+  const { AuthenticatedApp: Fresh } = await import('./AuthenticatedApp')
+  await act(async () => root.render(<Fresh />))
+}
+
 let root: Root
 let container: HTMLDivElement
 beforeEach(() => {
@@ -53,4 +61,34 @@ it('keeps identity initialization and workspace drafts stable across navigation 
   expect(client.init).toHaveBeenCalledTimes(1)
   expect(container.querySelector('input')).toBe(draft)
   expect(container.querySelector('input')?.value).toBe('unsaved configuration')
+})
+
+it.each([
+  ['/', 'login-required'],
+  ['/?view=gitops', 'login-required'],
+  ['/invitations', 'check-sso'],
+])('starts %s with %s', async (path, onLoad) => {
+  await renderAt(path)
+  expect(client.init.mock.calls[0][0]).toMatchObject({ onLoad })
+})
+
+it('shows the signed-out page without starting the identity client', async () => {
+  await renderAt('/signed-out')
+  expect(client.init).not.toHaveBeenCalled()
+  expect(container.textContent).toContain('You are signed out')
+  expect(container.querySelector('a')?.getAttribute('href')).toBe('/')
+})
+
+it('replaces the console with an error when the identity client cannot start', async () => {
+  client.init.mockRejectedValue(new Error('unreachable'))
+  await renderAt('/?view=gitops')
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('Sign-in is unavailable')
+  expect(container.querySelector('input')).toBeNull()
+})
+
+it('keeps the invitation page when the identity client cannot start', async () => {
+  client.init.mockRejectedValue(new Error('unreachable'))
+  await renderAt('/invitations')
+  expect(container.querySelector('[role="alert"]')).toBeNull()
+  expect(container.querySelector('input')).not.toBeNull()
 })

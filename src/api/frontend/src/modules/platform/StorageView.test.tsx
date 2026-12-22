@@ -141,11 +141,8 @@ async function render(admin = true, token = 'bearer') {
         initialViewId="storage"
         api={{ baseUrl: '/api', token }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: admin,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

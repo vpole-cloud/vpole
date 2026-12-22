@@ -293,6 +293,12 @@ appear when their backend projections exist. No separate index or cross-tenant s
 This does not complete #96's web UI release. GitOps
 ownership and source management belong to #88; runtime diagnostics and readiness belong to #8/#95.
 
+`src/auth` owns the session. Every page needs one: Keycloak starts with `login-required`, so a link
+opened without a session leads to sign-in and back to the same URL. Two paths differ: `/invitations`
+is readable before sign-in, and `/signed-out` does not start Keycloak, so a session that still exists
+does not sign the user in again. The shell renders only with a session. A failed start and a session
+that ends while the console is open show a page with a button; neither redirects by itself.
+
 The `src/shell` directory owns AppShell, AppContext, module contracts and navigation guards.
 Shared components in `src/ui/components.tsx` cover buttons, fields, tables, status, notices,
 empty/error states and accessible confirmation dialogs. Semantic tokens in `src/index.css` provide

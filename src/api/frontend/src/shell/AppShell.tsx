@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SessionQueries } from '../data/SessionQueries'
-import { useQuerySession } from '../data/querySession'
+import { sessionIdentity, useQuerySession } from '../data/querySession'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TopBandPlaceholder } from '../components/TopBandPlaceholder'
 import type { useTenants } from '../hooks/useTenants'
@@ -33,7 +33,7 @@ function initialTheme(): Theme {
 }
 
 export function AppShell(props: AppShellProps) {
-  const identity = `${props.api.baseUrl}:${props.auth.authenticated}:${props.auth.userId}`
+  const identity = sessionIdentity(props.api.baseUrl, props.auth.userId)
   return (
     <SessionQueries identity={identity}>
       <AppShellContent {...props} />
@@ -63,11 +63,10 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     tone: 'info' | 'error'
     scopeKey: string
   } | null>(null)
-  const activeTenant = auth.authenticated
-    ? requestedTenantId !== null
+  const activeTenant =
+    requestedTenantId !== null
       ? (tenants.items.find((tenant) => tenant.id === requestedTenantId) ?? null)
       : tenants.activeTenant
-    : null
   useEffect(() => {
     if (activeTenant && requestedTenantId && tenants.activeTenantId !== activeTenant.id)
       tenants.selectTenant(activeTenant.id)
@@ -75,7 +74,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
   const access = useTenantAccess(
     api.baseUrl,
     api.token,
-    auth.authenticated,
+    true,
     auth.userId,
     activeTenant?.id ?? '',
     activeTenant?.role ?? null,
@@ -86,7 +85,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     can: access.can,
     accessUnknown: access.unknown,
   }
-  const scopeKey = `${auth.authenticated ? auth.userId : 'guest'}:${activeTenant?.id ?? 'no-tenant'}`
+  const scopeKey = `${auth.userId}:${activeTenant?.id ?? 'no-tenant'}`
   useLayoutEffect(() => {
     return () => {
       void session.client.cancelQueries({
@@ -291,19 +290,14 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
   }, [theme])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (
-        auth.authenticated &&
-        activeTenant &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === 'k'
-      ) {
+      if (activeTenant && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setSearchOpen((current) => !current)
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [auth.authenticated, activeTenant])
+  }, [activeTenant])
 
   const services: AppServices = {
     auth,
@@ -322,15 +316,11 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     notifications: { publish },
     resourceTypes: registry.resourceTypes,
   }
-  const zeroTenantAccess =
-    auth.authenticated && tenants.status === 'success' && tenants.items.length === 0
+  const zeroTenantAccess = tenants.status === 'success' && tenants.items.length === 0
   // Hides unusable views from navigation; a deep link still opens the view, which explains access.
   const viewAvailable = (view: AppView) => view.available?.({ auth, tenant: tenantContext }) ?? true
   const permitted =
-    activeView &&
-    (!zeroTenantAccess || activeView.access === 'authenticated') &&
-    (activeView.access === 'public' ||
-      (auth.authenticated && (activeView.access === 'authenticated' || activeTenant !== null)))
+    activeView && (activeView.access === 'authenticated' || (!zeroTenantAccess && activeTenant))
   const View = activeView?.component
   const commands = permitted
     ? registry.commands.filter(
@@ -375,15 +365,13 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
                     type="button"
                     className={`side-nav__item${view.id === viewId ? ' is-active' : ''}`}
                     aria-current={view.id === viewId ? 'page' : undefined}
-                    disabled={view.access !== 'public' && !auth.authenticated}
                     onClick={() => goTo(view.id)}
                   >
                     {view.label}
                   </button>
                 ))}
             </nav>
-            {auth.authenticated &&
-              activeTenant &&
+            {activeTenant &&
               registry.navigationPanels.map(({ id, component: Panel }) => (
                 <Panel key={`${scopeKey}:${id}`} />
               ))}
@@ -392,7 +380,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
         <div className="app-shell__workspace">
           <header className="app-shell__top-band">
             <TopBandPlaceholder
-              tenants={auth.authenticated ? tenants.items : []}
+              tenants={tenants.items}
               activeTenantId={activeTenant?.id ?? ''}
               status={tenants.status}
               error={tenants.error}
@@ -407,7 +395,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
               }}
             />
             <div className="ui-header-actions">
-              {auth.authenticated && activeTenant && (
+              {activeTenant && (
                 <Button
                   onClick={() => setSearchOpen(true)}
                   aria-label="Search and commands"
@@ -422,12 +410,8 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
               >
                 {theme === 'light' ? 'Dark theme' : 'Light theme'}
               </Button>
-              <Button
-                disabled={!auth.initialized}
-                onClick={() => runGuarded(auth.authenticated ? auth.logout : auth.login)}
-              >
-                {auth.authenticated ? 'Log out' : 'Log in'}
-              </Button>
+              {auth.userName && <span className="ui-header-actions__user">{auth.userName}</span>}
+              <Button onClick={() => runGuarded(auth.logout)}>Log out</Button>
             </div>
           </header>
           <main id="app-content" className="app-shell__content" tabIndex={-1}>
@@ -451,9 +435,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
                 </div>
               </div>
             )}
-            {!auth.initialized ? (
-              <EmptyState title="Starting workspace…" />
-            ) : !activeView ? (
+            {!activeView ? (
               <EmptyState
                 title={
                   viewId === 'unavailable-resource'
@@ -473,22 +455,17 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
             ) : !permitted ? (
               <EmptyState
                 title={
-                  auth.authenticated
-                    ? tenants.status === 'success' && tenants.items.length === 0
-                      ? 'No tenant access'
+                  zeroTenantAccess
+                    ? 'No tenant access'
+                    : tenants.status === 'loading'
+                      ? 'Loading tenants…'
                       : requestedTenantId !== null && tenants.status === 'success'
                         ? 'This tenant is unavailable to your account. Select an available tenant.'
                         : 'Select an available tenant.'
-                    : 'Sign in to continue.'
                 }
               >
-                {auth.authenticated &&
-                  tenants.status === 'success' &&
-                  tenants.items.length === 0 && (
-                    <p>Ask a tenant owner or administrator for an invitation.</p>
-                  )}
+                {zeroTenantAccess && <p>Ask a tenant owner or administrator for an invitation.</p>}
                 {tenants.status === 'error' && tenants.error}
-                {!auth.authenticated && <Button onClick={auth.login}>Log in</Button>}
               </EmptyState>
             ) : (
               View && (
@@ -520,7 +497,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
             <p>Your changes in {dirtyLabels.join(', ')} will be lost.</p>
           </ConfirmationDialog>
         )}
-        {searchOpen && auth.authenticated && activeTenant && (
+        {searchOpen && activeTenant && (
           <SearchPalette key={scopeKey} registry={registry} onClose={() => setSearchOpen(false)} />
         )}
       </div>

@@ -185,7 +185,7 @@ afterEach(async () => {
 function render(
   tenantId = 'alpha',
   role: 'Owner' | 'Viewer' = 'Owner',
-  authenticated = true,
+  userId = 'user',
   token = 'test-token',
 ) {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
@@ -195,11 +195,8 @@ function render(
       initialViewId="web-services"
       api={{ baseUrl: 'http://localhost', token }}
       auth={{
-        initialized: true,
-        authenticated,
-        userId: 'user',
+        userId,
         isPlatformAdmin: false,
-        login: () => {},
         logout: () => {},
       }}
       tenants={{
@@ -958,7 +955,7 @@ it('drops a pending navigation confirmation when an external session change remo
   await click('Resource groups')
   expect(container.querySelector('dialog')).not.toBeNull()
   await act(async () => {
-    render('alpha', 'Owner', false)
+    render('alpha', 'Owner', 'other-user')
   })
   await act(async () => {
     render()
@@ -1435,7 +1432,7 @@ it('preserves a dirty configuration and selected tab across token rotation, then
   await click('Configuration')
   await fill(textInput('latest'), 'token-refresh-draft')
   const url = window.location.href
-  await act(async () => render('alpha', 'Owner', true, 'refreshed-token'))
+  await act(async () => render('alpha', 'Owner', 'user', 'refreshed-token'))
   expect(textInput('latest').value).toBe('token-refresh-draft')
   expect(workspaceTab('sample').getAttribute('aria-selected')).toBe('true')
   expect(window.location.href).toBe(url)

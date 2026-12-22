@@ -120,16 +120,6 @@ public sealed class BrowserSmokeE2ETests(
 
                 try
                 {
-                    await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in" }).ClickAsync();
-                }
-                catch (TimeoutException)
-                {
-                    await CaptureAuthDiagnosticAsync(page, name, "login-button", navigation);
-                    throw;
-                }
-
-                try
-                {
                     await page.GetByLabel("Username or email").FillAsync(fixture.Alpha.Email);
                 }
                 catch (TimeoutException)

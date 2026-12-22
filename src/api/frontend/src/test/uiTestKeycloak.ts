@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type Keycloak from 'keycloak-js'
+import type { KeycloakInitOptions, KeycloakLoginOptions, KeycloakLogoutOptions } from 'keycloak-js'
 
 /**
  * Replaces `auth/keycloak.ts` in the ui-test build only (see `vite.config.ts`). The production build
  * check rejects any bundle that contains this marker.
  */
 export const uiTestAuthMarker = 'pole-ui-test-auth'
+
+export const uiTestIdentityProviderUrl = 'http://keycloak.ui-test.invalid'
 
 export interface UiTestIdentity {
   subject: string
@@ -17,7 +20,8 @@ export interface UiTestIdentity {
 
 export interface UiTestState {
   identity?: UiTestIdentity
-  authCalls?: string[]
+  /** Makes the client fail to start, as when the identity provider does not answer. */
+  identityUnavailable?: boolean
   /** Connects the fake realtime hub in `uiTestRealtime.ts`. */
   realtime?: boolean
 }
@@ -34,12 +38,14 @@ const base64Url = (value: unknown) =>
 const unsignedToken = (claims: Record<string, unknown>) =>
   `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url(claims)}.${uiTestAuthMarker}`
 
-const record = (call: string) => {
-  const state = (window.__POLE_UI_TEST__ ??= {})
-  ;(state.authCalls ??= []).push(call)
+/** Where the client sends the browser; a UI test serves these pages (see the `identityProvider` fixture). */
+const openIdentityProvider = (page: 'login' | 'logout', redirectUri = window.location.href) => {
+  const url = new URL(`${uiTestIdentityProviderUrl}/${page}`)
+  url.searchParams.set('redirect_uri', redirectUri)
+  window.location.assign(url)
 }
 
-/** Answers like keycloak-js after `check-sso`: signed in when the test supplied an identity. */
+/** Answers like keycloak-js: signed in when the test supplied an identity, else redirected if required. */
 class UiTestKeycloak {
   authenticated = false
   subject?: string
@@ -51,7 +57,9 @@ class UiTestKeycloak {
   onAuthSuccess?: () => void
   onAuthLogout?: () => void
 
-  init(): Promise<boolean> {
+  init(options?: KeycloakInitOptions): Promise<boolean> {
+    if (window.__POLE_UI_TEST__?.identityUnavailable)
+      return Promise.reject(new Error('Timeout when waiting for 3rd party check iframe message.'))
     const identity = window.__POLE_UI_TEST__?.identity
     if (identity) {
       const claims = {
@@ -66,7 +74,7 @@ class UiTestKeycloak {
       this.token = unsignedToken(claims)
       this.idToken = unsignedToken({ sub: identity.subject })
       this.refreshToken = unsignedToken({ sub: identity.subject, typ: 'Refresh' })
-    }
+    } else if (options?.onLoad === 'login-required') openIdentityProvider('login')
     this.onReady?.(this.authenticated)
     if (this.authenticated) this.onAuthSuccess?.()
     return Promise.resolve(this.authenticated)
@@ -76,16 +84,13 @@ class UiTestKeycloak {
     return Promise.resolve(false)
   }
 
-  login(): Promise<void> {
-    record('login')
+  login(options?: KeycloakLoginOptions): Promise<void> {
+    openIdentityProvider('login', options?.redirectUri)
     return Promise.resolve()
   }
 
-  logout(): Promise<void> {
-    record('logout')
-    this.authenticated = false
-    this.subject = this.token = this.idToken = this.refreshToken = this.tokenParsed = undefined
-    this.onAuthLogout?.()
+  logout(options?: KeycloakLogoutOptions): Promise<void> {
+    openIdentityProvider('logout', options?.redirectUri)
     return Promise.resolve()
   }
 }

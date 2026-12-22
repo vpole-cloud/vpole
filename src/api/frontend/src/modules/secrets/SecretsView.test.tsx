@@ -249,11 +249,8 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
         initialViewId="secrets"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

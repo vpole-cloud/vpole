@@ -169,7 +169,5 @@ if (!generatingOpenApiDocument)
 
 app.MapPoleCliDiscovery(configuration);
 
-app.MapGet("/test-keycloak", () => "Hello World!").RequireAuthorization();
-
 app.MapApiEndpoints();
 app.Run();

@@ -9,26 +9,41 @@ import App from '../App'
 import { safeIdentityRedirect } from '../modules/tenants/invitationHandoff'
 // Takes the GitHub confirmation out of the address before Keycloak reads it.
 import '../modules/platform/gitHubConfirmation'
+import { SignedOutPage, SignInFailedPage } from './SignInPages'
+import { signedOutPath } from './signInNavigation'
 
+const invitation = window.location.pathname === '/invitations'
 // Identity initialization is one document-lifetime configuration. Workspace navigation
 // and credential renewal must never change it and restart the provider.
 const identityInitOptions = {
   pkceMethod: 'S256' as const,
-  onLoad: 'check-sso' as const,
-  ...(window.location.pathname === '/invitations' ? { redirectUri: safeIdentityRedirect() } : {}),
+  // An invitation is readable before sign-in. Every other page needs a session.
+  ...(invitation
+    ? { onLoad: 'check-sso' as const, redirectUri: safeIdentityRedirect() }
+    : { onLoad: 'login-required' as const }),
 }
 
 export function AuthenticatedApp() {
+  return window.location.pathname === signedOutPath ? <SignedOutPage /> : <IdentitySession />
+}
+
+function IdentitySession() {
   const [version, setVersion] = useState(0)
+  const [startFailed, setStartFailed] = useState(false)
   const onTokens = useCallback(() => setVersion((current) => current + 1), [])
+  const onEvent = useCallback((event: string) => {
+    // The invitation page keeps its content and disables sign-in instead.
+    if (event === 'onInitError' && !invitation) setStartFailed(true)
+  }, [])
   return (
     <ReactKeycloakProvider
       authClient={keycloak}
       onTokens={onTokens}
+      onEvent={onEvent}
       initOptions={identityInitOptions}
     >
       <CredentialVersionContext.Provider value={version}>
-        <App />
+        {startFailed ? <SignInFailedPage /> : <App />}
       </CredentialVersionContext.Provider>
     </ReactKeycloakProvider>
   )

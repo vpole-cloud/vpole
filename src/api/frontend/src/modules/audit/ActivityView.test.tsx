@@ -93,11 +93,8 @@ async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
         initialViewId="activity"
         api={{ baseUrl: 'http://localhost', token: 'token' }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

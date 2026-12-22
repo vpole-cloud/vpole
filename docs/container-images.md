@@ -73,8 +73,9 @@ everything else to the console. The API then needs no CORS configuration. The co
 answers `/.well-known/` paths with 404, so a missing route fails visibly. `/healthz` answers the
 console's probes.
 
-The Keycloak client `pole.control-plane.ui` must list the console origin in its redirect URIs and
-web origins.
+The Keycloak client `pole.control-plane.ui` must list the console origin in its web origins and every
+path of that origin, such as `https://console.example.com/*`, in its redirect URIs. Sign-in returns to
+the requested page, and signing out returns to `/signed-out`.
 
 In development the console keeps using the build-time `VITE_*` variables that Aspire supplies:
 `public/config.js` is empty there. See `src/api/frontend/src/config/consoleConfig.ts`.

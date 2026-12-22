@@ -130,11 +130,8 @@ async function render() {
             initialViewId="secrets"
             api={{ baseUrl: '/api', token: 'test-credential' }}
             auth={{
-              initialized: true,
-              authenticated: true,
               userId: 'user',
               isPlatformAdmin: false,
-              login: () => {},
               logout: () => {},
             }}
             tenants={{

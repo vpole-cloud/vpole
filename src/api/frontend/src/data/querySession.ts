@@ -40,3 +40,10 @@ export const scopedQueryKey = (
   scope: readonly unknown[],
   key: readonly unknown[],
 ) => ['pole', session.identity, session.id, ...scope, ...key] as const
+
+/**
+ * Names the session that owns cached data. The application and the shell must build the same name,
+ * because the shell reuses the application's session only when the names match.
+ */
+export const sessionIdentity = (baseUrl: string, userId?: string) =>
+  `${baseUrl}:${userId !== undefined}:${userId ?? ''}`

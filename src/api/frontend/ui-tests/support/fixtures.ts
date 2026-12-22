@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test as base, expect, type Page } from '@playwright/test'
-import type { UiTestIdentity } from '../../src/test/uiTestKeycloak'
+import { uiTestIdentityProviderUrl, type UiTestIdentity } from '../../src/test/uiTestKeycloak'
 import type { RealtimeChange, RealtimeSubscription } from '../../src/realtime/types'
 // Declares the window global through which tests drive the fake hub.
 import type {} from '../../src/test/uiTestRealtime'
@@ -29,6 +29,16 @@ export interface FakeRealtime {
   revokeAccess(tenantId?: string): Promise<void>
 }
 
+/** The identity provider's pages, as the browser sees them outside the console. */
+export interface FakeIdentityProvider {
+  /** Signs in on the provider's page, which returns the browser to the page the console asked for. */
+  signIn(identity: UiTestIdentity): Promise<void>
+  /** The pages the console opened, with the URL each one returns to. */
+  readonly visits: readonly { page: string; redirectUri: string }[]
+  /** Makes the provider stop answering before the console starts, or answer again. */
+  setAvailable(available: boolean): Promise<void>
+}
+
 // Init scripts merge into one state object, so signing in and enabling realtime compose in any order.
 const mergeTestState = async (page: Page, state: object) => {
   await page.addInitScript((value) => {
@@ -37,7 +47,12 @@ const mergeTestState = async (page: Page, state: object) => {
 }
 
 export const test = base.extend<
-  { api: FakePoleApi; signIn: (identity: UiTestIdentity) => Promise<void>; realtime: FakeRealtime },
+  {
+    api: FakePoleApi
+    signIn: (identity: UiTestIdentity) => Promise<void>
+    identityProvider: FakeIdentityProvider
+    realtime: FakeRealtime
+  },
   { contract: OpenApiContract }
 >({
   // One parsed document and compiled schema cache per worker.
@@ -67,6 +82,31 @@ export const test = base.extend<
   },
   signIn: async ({ page }, use) => {
     await use((identity) => mergeTestState(page, { identity }))
+  },
+  identityProvider: async ({ page }, use) => {
+    const visits: { page: string; redirectUri: string }[] = []
+    await page.route(`${uiTestIdentityProviderUrl}/**`, async (route) => {
+      const url = new URL(route.request().url())
+      const redirectUri = url.searchParams.get('redirect_uri')!
+      visits.push({ page: url.pathname.slice(1), redirectUri })
+      const href = redirectUri.replaceAll('&', '&amp;')
+      await route.fulfill({
+        contentType: 'text/html',
+        // Signing out needs no answer from the user, so that page returns by itself.
+        body: url.pathname.endsWith('/logout')
+          ? `<meta http-equiv="refresh" content="0;url=${href}">`
+          : `<h1>Identity provider</h1><a href="${href}">Continue</a>`,
+      })
+    })
+    await use({
+      visits,
+      signIn: async (identity) => {
+        await expect(page.getByRole('heading', { name: 'Identity provider' })).toBeVisible()
+        await mergeTestState(page, { identity })
+        await page.getByRole('link', { name: 'Continue' }).click()
+      },
+      setAvailable: (available) => mergeTestState(page, { identityUnavailable: !available }),
+    })
   },
   realtime: async ({ page, api }, use) => {
     // Events reach the console only once it has connected.
@@ -110,7 +150,3 @@ export const test = base.extend<
 })
 
 export { expect } from '@playwright/test'
-
-/** The calls the console made to its identity provider, such as `login` and `logout`. */
-export const authCalls = (page: Page) =>
-  page.evaluate(() => window.__POLE_UI_TEST__?.authCalls ?? [])

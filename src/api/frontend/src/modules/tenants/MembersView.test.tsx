@@ -27,11 +27,8 @@ beforeEach(() => {
   ;({ root, container } = createTestApp())
   current = {
     auth: {
-      initialized: true,
-      authenticated: true,
       userId: 'user',
       isPlatformAdmin: false,
-      login: vi.fn(),
       logout: vi.fn(),
     },
     api: { baseUrl: 'api', token: 'bearer', tenantId: 'alpha' },

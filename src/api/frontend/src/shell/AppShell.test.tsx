@@ -18,12 +18,9 @@ import { readIntegrationNavigation } from '../modules/platform/integrationsState
 let container: HTMLDivElement
 let root: Root
 const auth: AppServices['auth'] = {
-  initialized: true,
-  authenticated: true,
   userId: 'user-a',
   userName: 'Developer',
   isPlatformAdmin: false,
-  login: vi.fn(),
   logout: vi.fn(),
 }
 const tenant = (id: string): Tenant => ({ id, name: id, role: 'Owner', isDefault: true })
@@ -56,7 +53,7 @@ afterEach(async () => {
 })
 
 describe('app module composition', () => {
-  it('blocks public Overview with zero memberships and preserves platform/account access', async () => {
+  it('blocks Overview with zero memberships and preserves platform/account access', async () => {
     const registry = createAppRegistry([
       {
         id: 'home',
@@ -65,7 +62,7 @@ describe('app module composition', () => {
             id: 'overview',
             label: 'Overview',
             component: () => <p>Tenant summary resources</p>,
-            access: 'public',
+            access: 'tenant',
           },
         ],
       },
@@ -279,12 +276,12 @@ describe('app module composition', () => {
       {
         id: 'home',
         views: [
-          { id: 'broken', label: 'Broken', component: Broken, access: 'public' },
+          { id: 'broken', label: 'Broken', component: Broken, access: 'tenant' },
           {
             id: 'overview',
             label: 'Overview',
             component: () => <p>Available view</p>,
-            access: 'public',
+            access: 'tenant',
           },
         ],
       },
@@ -346,7 +343,7 @@ describe('app module composition', () => {
       {
         id: 'home',
         views: [
-          { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'public' },
+          { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'tenant' },
         ],
       },
     ])
@@ -389,7 +386,7 @@ describe('app module composition', () => {
       {
         id: 'home',
         views: [
-          { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'public' },
+          { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'tenant' },
         ],
       },
       extra,
@@ -499,7 +496,7 @@ describe('app module composition', () => {
   it.each(['module', 'view', 'resource type', 'command'])(
     'rejects duplicate %s identifiers with a useful diagnostic',
     (category) => {
-      const view = { id: 'view', label: 'View', component: () => null, access: 'public' as const }
+      const view = { id: 'view', label: 'View', component: () => null, access: 'tenant' as const }
       const first: AppModule = { id: 'first', views: [view] }
       const second: AppModule = { id: 'second', views: [{ ...view, id: 'second-view' }] }
       if (category === 'module') second.id = first.id
@@ -580,64 +577,41 @@ describe('app module composition', () => {
     expect(container.textContent).not.toContain('Loaded alpha')
   })
 
-  it('gates tenant views after logout', async () => {
-    const view = vi.fn(() => <p>Private resource</p>)
-    const registry = createAppRegistry([
-      {
-        id: 'private',
-        views: [{ id: 'private', label: 'Private', component: view, access: 'tenant' }],
-      },
-    ])
-    await act(async () => {
-      root.render(
-        <AppShell
-          registry={registry}
-          auth={{ ...auth, authenticated: false }}
-          api={{ baseUrl: '/api' }}
-          tenants={tenants('alpha')}
-          initialViewId="private"
-        />,
-      )
-    })
-    expect(view).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('Sign in to continue.')
-  })
-
-  it('clears tenant context and existing notifications when the account logs out', async () => {
-    function PublicProbe() {
+  it('clears existing notifications when the account changes', async () => {
+    function NoticeProbe() {
       const { tenant: activeTenant, notifications } = useAppServices()
       const publish = notifications.publish
       const id = activeTenant.active?.id
       useEffect(() => {
         if (id) publish(`Notice for ${id}`)
       }, [id, publish])
-      return <p>Context: {id ?? 'guest'}</p>
+      return <p>Context: {id}</p>
     }
     const registry = createAppRegistry([
       {
-        id: 'public',
-        views: [{ id: 'public', label: 'Public', component: PublicProbe, access: 'public' }],
+        id: 'notice',
+        views: [{ id: 'notice', label: 'Notice', component: NoticeProbe, access: 'tenant' }],
       },
     ])
-    const render = (authenticated: boolean) =>
+    const render = (userId: string) =>
       root.render(
         <AppShell
           registry={registry}
-          auth={{ ...auth, authenticated }}
+          auth={{ ...auth, userId }}
           api={{ baseUrl: '/api' }}
-          tenants={tenants('alpha')}
-          initialViewId="public"
+          tenants={tenants(userId === 'user-a' ? 'alpha' : 'beta')}
+          initialViewId="notice"
         />,
       )
     await act(async () => {
-      render(true)
+      render('user-a')
     })
     expect(container.textContent).toContain('Notice for alpha')
     await act(async () => {
-      render(false)
+      render('user-b')
     })
     expect(container.textContent).not.toContain('Notice for alpha')
-    expect(container.textContent).toContain('Context: guest')
+    expect(container.textContent).toContain('Notice for beta')
   })
 })
 
@@ -708,7 +682,7 @@ it('opens global commands by Ctrl+K and closes with Escape while restoring heade
     {
       id: 'home',
       views: [
-        { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'public' },
+        { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'tenant' },
       ],
     },
   ])

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import './App.css'
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
 import { CredentialVersionContext } from './auth/credentialVersion'
 import { SessionQueries } from './data/SessionQueries'
+import { sessionIdentity } from './data/querySession'
 import { useKeycloak } from '@react-keycloak/web'
 import { InvitationPage } from './modules/tenants/InvitationPage'
 import { AppShell } from './shell/AppShell'
@@ -15,6 +16,8 @@ import { RealtimeProvider } from './realtime/RealtimeProvider'
 import { consoleConfig } from './config/consoleConfig'
 import { realtimeEnabled } from './realtime/enabled'
 import { useRealtime } from './realtime/context'
+import { RedirectingPage, SessionEndedPage, StartingPage } from './auth/SignInPages'
+import { signedOutPath } from './auth/signInNavigation'
 
 type RoleClaims = {
   roles?: string[]
@@ -35,21 +38,34 @@ const initialViewId = readIntegrationNavigation(
 
 function App() {
   useContext(CredentialVersionContext)
-  const { keycloak } = useKeycloak()
-  const identity = `${consoleConfig().apiBaseUrl}:${Boolean(keycloak.authenticated)}:${keycloak.subject ?? ''}`
+  const { keycloak, initialized } = useKeycloak()
+  const authenticated = Boolean(keycloak.authenticated)
+  // Kept here because a session change replaces everything below SessionQueries.
+  const [hadSession, setHadSession] = useState(authenticated)
+  if (authenticated && !hadSession) setHadSession(true)
+  const identity = sessionIdentity(
+    consoleConfig().apiBaseUrl,
+    authenticated ? (keycloak.subject ?? '') : undefined,
+  )
   return (
     <SessionQueries identity={identity}>
       <RealtimeProvider
         baseUrl={consoleConfig().apiBaseUrl}
-        token={keycloak.authenticated ? keycloak.token : undefined}
+        token={authenticated ? keycloak.token : undefined}
         userId={keycloak.subject}
         platformAdminClaim={hasPlatformAdminClaim(keycloak.tokenParsed as RoleClaims | undefined)}
-        enabled={Boolean(keycloak.authenticated) && realtimeEnabled()}
+        enabled={authenticated && realtimeEnabled()}
       >
         {window.location.pathname === '/invitations' ? (
           <InvitationPage />
-        ) : (
+        ) : authenticated ? (
           <AuthenticatedWorkspace />
+        ) : hadSession ? (
+          <SessionEndedPage />
+        ) : initialized ? (
+          <RedirectingPage />
+        ) : (
+          <StartingPage />
         )}
       </RealtimeProvider>
     </SessionQueries>
@@ -58,16 +74,10 @@ function App() {
 
 function AuthenticatedWorkspace() {
   const realtime = useRealtime()
-  const { keycloak, initialized } = useKeycloak()
-  const authenticated = Boolean(keycloak.authenticated)
+  const { keycloak } = useKeycloak()
   const apiBaseUrl = consoleConfig().apiBaseUrl
-  const token = authenticated ? keycloak.token : undefined
-  const tenants = useTenants(
-    apiBaseUrl,
-    token,
-    initialized && authenticated,
-    keycloak.subject ?? '',
-  )
+  const token = keycloak.token
+  const tenants = useTenants(apiBaseUrl, token, true, keycloak.subject ?? '')
   const claims = keycloak.tokenParsed as RoleClaims | undefined
   return (
     <AppShell
@@ -76,19 +86,14 @@ function AuthenticatedWorkspace() {
       tenants={tenants}
       api={{ baseUrl: apiBaseUrl, token }}
       auth={{
-        initialized,
-        authenticated,
         userId: keycloak.subject ?? '',
         userName: keycloak.tokenParsed?.preferred_username,
         isPlatformAdmin:
           hasPlatformAdminClaim(claims) && (realtime?.platformAllowed(apiBaseUrl) ?? true),
-        login: () => {
-          void keycloak.login()
-        },
         logout: () => {
           void (async () => {
             await realtime?.logout()
-            await keycloak.logout()
+            await keycloak.logout({ redirectUri: `${window.location.origin}${signedOutPath}` })
           })()
         },
       }}
