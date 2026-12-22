@@ -23,6 +23,61 @@ gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 
 
+def setUpModule():
+    # These tests never start heavy work, so they must not wait in the developer's machine-wide queue.
+    queue = patch.dict(os.environ, {gate.HOST_SLOT_VARIABLE: "off"})
+    queue.start()
+    unittest.addModuleCleanup(queue.stop)
+
+
+class HostSlotTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.log = self.root / "log"
+
+    def enter(self, script, environment=None, failure=None, interpreter="/bin/sh"):
+        command = self.root / "slot"
+        command.write_text(f"#!{interpreter}\n{script}\n")
+        command.chmod(0o755)
+        variables = {"PATH": f"{self.root}:{os.environ['PATH']}", "SLOT_LOG": str(self.log), "CI": "", gate.HOST_SLOT_VARIABLE: ""}
+        with patch.dict(os.environ, {**variables, **(environment or {})}), \
+                patch.object(gate.sys, "stdout", new_callable=io.StringIO) as output:
+            with gate.host_slot("e2e", "e2e tests"):
+                during = self.log.read_text() if self.log.exists() else None
+                if failure:
+                    raise failure
+        return during, output.getvalue()
+
+    HOLDER = 'echo "$@" >> "$SLOT_LOG"; echo acquired; cat > /dev/null; echo released >> "$SLOT_LOG"'
+
+    def test_holds_the_slot_until_the_work_ends(self):
+        during, _ = self.enter(self.HOLDER)
+        self.assertEqual("hold e2e --label quality gate: e2e tests\n", during)
+        self.assertTrue(self.log.read_text().endswith("released\n"))
+
+    def test_releases_the_slot_when_the_work_fails(self):
+        with self.assertRaisesRegex(gate.GateError, "tests failed"):
+            self.enter(self.HOLDER, failure=gate.GateError("tests failed"))
+        self.assertTrue(self.log.read_text().endswith("released\n"))
+
+    def test_a_broken_queue_does_not_block_the_gate(self):
+        for interpreter in ("/bin/sh", str(self.root / "missing-interpreter")):
+            with self.subTest(interpreter=interpreter):
+                self.assertIn("without it", self.enter("exit 3", interpreter=interpreter)[1])
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    self.enter("exit 3", interpreter=interpreter, failure=OSError("disk full"))
+
+    def test_ci_and_opt_out_never_queue(self):
+        for variables in ({"CI": "true"}, {gate.HOST_SLOT_VARIABLE: "off"}):
+            with self.subTest(variables=variables):
+                self.assertEqual((None, ""), self.enter(self.HOLDER, variables))
+
+    def test_every_test_group_has_a_slot_class(self):
+        self.assertEqual(set(gate.GROUPS), set(gate.HOST_SLOTS))
+
+
 class EvidenceTests(unittest.TestCase):
     def test_format_failure_reports_evidence_without_dumping_every_source_argument(self):
         command = ["formatter", "a-very-long-source-list.cs"]

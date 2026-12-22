@@ -13,6 +13,13 @@ import verification_scope as scope
 import quality_gate as gate
 
 
+def setUpModule():
+    # These tests run the gate on small fixtures, so they must not wait in the machine-wide queue.
+    queue = patch.dict(os.environ, {gate.HOST_SLOT_VARIABLE: "off"})
+    queue.start()
+    unittest.addModuleCleanup(queue.stop)
+
+
 class ScopeTests(unittest.TestCase):
     def item(self, text, mode="100644"):
         return mode, text.encode()
