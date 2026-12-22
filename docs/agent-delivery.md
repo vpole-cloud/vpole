@@ -257,11 +257,27 @@ python3 scripts/quality_gate.py open-pr --title '<title>' --body-file <descripti
 ```
 
 PR CI starts on the draft. For non-trivial code changes, a fresh independent read-only review then
-inspects the PR diff as required by `AGENTS.md`; documentation/mechanical exemptions use the primary
-agent's self-review. Fix findings in new commits under the usual evidence rules and push them. As soon
-as the review confirms that no findings remain, mark the PR ready with `gh pr ready`, without waiting
-for CI. Keep watching CI and fix its failures; merge requires the green `Required verification` check
-and the user's approval.
+inspects the PR diff as required by `AGENTS.md` and publishes one GitHub review as the `vpole-bot`
+machine account, bound to the head commit it inspected:
+
+```bash
+python3 scripts/pr_review.py check
+python3 scripts/pr_review.py submit --pr <n> --head <sha> --verdict approve|request-changes|comment \
+  --body-file <summary> [--comments-file <line-comments.json>]
+```
+
+The script reads the bot token from `~/.config/pole/review-bot-token` (mode 600, outside the
+repository) and passes it only to the environment of each `gh` process. It verifies the account,
+refuses a review of a superseded head or text containing the token, and fails closed with `BLOCKED`
+when the token is missing, expired or rejected. Line comments that GitHub cannot place on the diff move
+into the review body. Only the reviewer agent runs it; the primary agent never uses the token. The
+token expires on 2027-03-22: renewing it is a maintainer action.
+
+Fix findings in new commits under the usual evidence rules and push them, then continue the same
+reviewer for its follow-up review of the new head. An approval means that no findings remain: the
+script then marks the draft ready, without waiting for CI. Documentation/mechanical exemptions use the
+primary agent's self-review, after which it marks the PR ready with `gh pr ready`. Keep watching CI and
+fix its failures; merge requires the green `Required verification` check and the user's approval.
 
 The wrapper also requires a clean task branch whose pushed commit matches local HEAD, and it always
 opens a draft. The receipt binds current structural checks, selected suites, source fingerprint,

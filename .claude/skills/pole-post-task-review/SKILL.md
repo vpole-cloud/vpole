@@ -10,7 +10,7 @@ Use this skill after implementation and targeted verification, before final resp
 ## Review Mode
 
 - **Self-review:** The implementing agent inspects and corrects its own completed change before handoff.
-- **Independent draft-PR review:** A fresh built-in agent reviews a non-trivial code change after its draft pull request opens, before it is marked ready. It is read-only, makes no fixes, and must not delegate to another agent. Launch it with the Agent tool as a `general-purpose` subagent (no `isolation`, so it inspects the shared checkout), tell it to use this skill in independent mode, and pass the bounded context below in the prompt. Do not add a persistent reviewer under `.claude/agents/`.
+- **Independent draft-PR review:** A fresh built-in agent reviews a non-trivial code change after its draft pull request opens, before it is marked ready. It does not change the checkout, makes no fixes, and must not delegate to another agent; its only write is the pull request review it publishes as the review bot (see [Publish the PR review](#publish-the-pr-review)). Launch it with the Agent tool as a `general-purpose` subagent (no `isolation`, so it inspects the shared checkout), tell it to use this skill in independent mode, and pass the bounded context below in the prompt. Do not add a persistent reviewer under `.claude/agents/`.
 - **Review-only request:** When the user asks only for review, report findings without changing files.
 
 For independent review, use the supplied request or issue, approved plan when present, base branch or commit, diff target, test results, skipped checks, and known risks. Verify claims against the shared checkout and actual diff; treat the supplied summary as context rather than proof. If essential context is missing, resolve it read-only from the repository when possible and state any remaining uncertainty.
@@ -69,12 +69,40 @@ When this skill is used by the same agent that implemented the task:
 - Report only unresolved findings, verification gaps, and material follow-up risks in the final handoff.
 - Do not hide meaningful review findings just because they were found late.
 
+## Publish the PR review
+
+An independent draft-PR reviewer publishes its result as one GitHub review from the `vpole-bot`
+account, through `scripts/pr_review.py` only. Run it after the review is complete:
+
+1. `python3 scripts/pr_review.py check` verifies the bot token and account. If it reports
+   `BLOCKED`, stop and return the blocker to the primary agent with your findings; never publish
+   with another account, `gh auth`, or a token passed any other way.
+2. Write the review summary to a file under your scratchpad: verdict, findings by priority with
+   file/line, failure scenario and proposed correction, then the verification note and compact review record.
+   Optional line comments go to a JSON file: `[{"path": "...", "line": 12, "body": "..."}]`, with
+   `line` taken from the PR head version of the file.
+3. Submit against the exact head you reviewed (`gh pr view <n> --json headRefOid`):
+
+    ```bash
+    python3 scripts/pr_review.py submit --pr <n> --head <sha> --verdict <verdict> \
+      --body-file <summary> [--comments-file <comments.json>]
+    ```
+
+    Use `request-changes` when any finding must be fixed, `comment` when only optional notes remain,
+    and `approve` only when no findings remain. An approval also marks the draft ready; the script
+    refuses if the head moved. Do not wait for CI.
+
+The script reads the token from `~/.config/pole/review-bot-token` and passes it to one `gh` process
+at a time; never read, print or copy the token yourself. Only the reviewer runs this script. The
+primary agent never uses the bot token or approves its own pull request. Return the same findings
+and the posted review link to the primary agent.
+
 ## Independent Or Review-only
 
-Do not edit files, commit, push, publish, or spawn more agents. Provide findings first, then questions or assumptions, then a brief verification summary. A clean review must say so explicitly and retain any residual risk or unavailable test lane.
+Do not edit files, commit, push, or spawn more agents. Publish only the PR review above, and only in independent draft-PR review mode. Provide findings first, then questions or assumptions, then a brief verification summary. A clean review must say so explicitly and retain any residual risk or unavailable test lane.
 
 ## Delivery Gate
 
-Follow `docs/agent-delivery.md` for selection from the complete PR diff. Run `python3 scripts/quality_gate.py plan` and `run --profile draft`: docs/proven formatting use structural checks; templates use generated-code checks; behavioral or unproven changes run every fast project, the touched features' own tests and changed frontend checks, while PR CI runs the complete `pr` profile. Use `--profile full` for broad/infrastructure work or explicitly fresh all-lane evidence, and `--profile pr` only to reproduce CI. Selected tests require zero failures/skips; unavailable unselected infrastructure does not block reduced verification. Reuse behavioral results only through the gate's committed same-base safe-delta proof, recording both SHAs; never relabel stale results manually. Use `verify` and the publication wrapper, which opens a draft; mark it ready once the independent review confirms that no findings remain.
+Follow `docs/agent-delivery.md` for selection from the complete PR diff. Run `python3 scripts/quality_gate.py plan` and `run --profile draft`: docs/proven formatting use structural checks; templates use generated-code checks; behavioral or unproven changes run every fast project, the touched features' own tests and changed frontend checks, while PR CI runs the complete `pr` profile. Use `--profile full` for broad/infrastructure work or explicitly fresh all-lane evidence, and `--profile pr` only to reproduce CI. Selected tests require zero failures/skips; unavailable unselected infrastructure does not block reduced verification. Reuse behavioral results only through the gate's committed same-base safe-delta proof, recording both SHAs; never relabel stale results manually. Use `verify` and the publication wrapper, which opens a draft; the independent reviewer's bot approval marks it ready once no findings remain.
 
 If tests fail, the first sentence of every summary must identify the failing tests and explain the known cause (or say it is still unknown). Report unavailable selected infrastructure as a blocker, never as a passed test.
