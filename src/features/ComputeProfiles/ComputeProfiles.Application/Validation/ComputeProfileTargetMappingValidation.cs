@@ -326,5 +326,6 @@ public sealed class KubernetesComputeProfileTargetMappingValidator(
             [Field(mappingIndex, field)] = [message],
         });
 
-    private static string Field(int index, string name) => $"TargetMappings[{index}].{name}";
+    private static string Field(int index, string name) =>
+        $"{ComputeProfileTargetMappingsInvalid.Field}[{index}].{name}";
 }

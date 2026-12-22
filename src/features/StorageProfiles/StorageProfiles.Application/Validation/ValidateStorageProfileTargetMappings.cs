@@ -56,7 +56,8 @@ internal sealed class KubernetesStorageProfileTargetMappingValidator(
         var errors = outcomes.Where(outcome => !outcome.IsKnown)
             .OrderBy(outcome => outcome.Index)
             .ToDictionary(
-                outcome => $"Body.TargetMappings[{outcome.Index}].StorageClassName",
+                outcome => $"{StorageProfileTargetMappingsInvalid.Field}[{outcome.Index}]." +
+                    nameof(StorageProfileTargetMappingRequestBody.StorageClassName),
                 outcome => new[]
                 {
                     $"Storage class '{outcome.StorageClassName}' was not found in " +
