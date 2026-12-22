@@ -10,7 +10,8 @@ review text. Any problem with the token or account fails closed: nothing is publ
 account is used. The fine-grained bot token cannot mark a draft ready, so the primary agent runs
 `mark-ready` with its own account; it never reads the bot token and requires the bot's approval of the
 current head. It then resolves the bot's review threads from earlier reviews, whose fixes that approval
-confirmed, because `master` requires resolved conversations.
+confirmed, because `master` requires resolved conversations. It also names changed verification files, so
+the maintainer sees a pull request that edits its own gate before merging it.
 """
 
 import argparse
@@ -26,6 +27,9 @@ BOT = "vpole-bot"
 VERDICTS = {"approve": "APPROVE", "request-changes": "REQUEST_CHANGES", "comment": "COMMENT"}
 # Inherited credentials or targets must not redirect a bot call to another account, host or repository.
 GH_OVERRIDES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST", "GH_REPO")
+
+# A pull request that edits these files changes the checks that judge it.
+VERIFICATION_PATHS = ("scripts/", ".github/workflows/")
 
 
 class ReviewError(Exception):
@@ -135,6 +139,7 @@ def mark_ready(number):
     if not reviews or (reviews[-1]["state"], reviews[-1]["commit_id"]) != ("APPROVED", head):
         latest = {key: reviews[-1][key] for key in ("state", "commit_id")} if reviews else "none"
         raise ReviewError(f"The latest {BOT} review ({latest}) does not approve head {head}; request a follow-up review")
+    report_verification_changes(repository, number)
     resolved = resolve_confirmed_threads(repository, number, {review["id"] for review in reviews[:-1]})
     print(f"Resolved {resolved} {BOT} review thread(s) whose fixes the approval of {head} confirmed.")
     if not current.get("draft"):
@@ -142,6 +147,16 @@ def mark_ready(number):
         return
     own_gh("pr", "ready", str(number), "--repo", repository)
     print(f"Marked pull request #{number} ready: {BOT} approved head {head}.")
+
+
+def report_verification_changes(repository, number):
+    """Warn about changed verification files, including the old path of a renamed one."""
+    names = own_gh("api", "--paginate", f"repos/{repository}/pulls/{number}/files?per_page=100",
+                   "--jq", ".[] | .filename, (.previous_filename // empty)").splitlines()
+    changed = sorted({name for name in names if name.startswith(VERIFICATION_PATHS)})
+    if changed:
+        print(f"WARNING: pull request #{number} changes its own verification; tell the maintainer before merge:")
+        print("\n".join(f"  {name}" for name in changed))
 
 
 THREADS = """query($owner: String!, $name: String!, $number: Int!) {

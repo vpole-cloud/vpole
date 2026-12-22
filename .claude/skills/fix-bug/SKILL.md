@@ -14,7 +14,8 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 2. Reproduce the failure at the cheapest boundary that still proves the bug.
 3. State the root cause with file and symbol references, the proposed regression-test seam, the minimal fix, affected contracts, and focused validation.
 4. If a deterministic regression test is not feasible, explain the limiting boundary and propose the strongest available evidence instead.
-5. Wait for explicit approval before editing repository files.
+5. For an issue, publish this diagnosis as its [plan page](../../../docs/feature-workflow.md#plan-page); add a data-flow diagram only when the failure crosses features.
+6. Wait for explicit approval before editing repository files. Then keep the [task notes](../../../docs/feature-workflow.md#task-notes) current so another session can resume.
 
 ## Fix And Verify
 
@@ -28,6 +29,8 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 - Use the `pole-post-task-review` skill on the complete diff and correct clear in-scope defects.
 
 Report the reproduction, root cause, change, regression evidence, other checks, skipped checks, and remaining risk.
+
+Describe the pull request with the [PR handoff template](../pole-deliver-issues/references/templates.md#pr-handoff).
 
 Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user, such as a merge.
 

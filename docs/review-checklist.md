@@ -92,11 +92,16 @@ does not replace this pass.
 - [ ] **R7 — Regressions and documentation.** Does each regression fail for the intended reason?
       Check specific failure assertions, real Mongo schema/index prerequisites, current serialization,
       alternate mutation paths and production registration. Feature docs and examples must describe
-      the actual behavior. See [dependency evidence](engineering-guidelines.md#verify-uncertain-dependency-behavior),
+      the actual behavior. Compare the [plan page](feature-workflow.md#plan-page) and the PR's data-flow
+      diagram with the code: components, tenant checks, transaction boundaries and asynchronous
+      steps must match, and the PR must state each difference from the plan. See [dependency evidence](engineering-guidelines.md#verify-uncertain-dependency-behavior),
       [testing](testing.md) and [documentation ownership](README.md#where-documentation-belongs).
 - [ ] **R8 — Scope and delivery.** Are findings fixed in separate commits and user-facing review
       based on committed code? Verify exact current test evidence, unresolved risks, approved scope
-      and authorization for the next Git action. Historical success is not current evidence. See
+      and authorization for the next Git action. Historical success is not current evidence. Report
+      every change that weakens verification: a removed or skipped test, a looser assertion, a
+      suppressed diagnostic, a longer timeout, or narrower selection in `scripts/` or
+      `.github/workflows/`. It is a finding unless the PR states it with a sufficient reason. See
       [delivery and review fixes](agent-delivery.md#review-record-and-review-fixes) and the
       [publication gate](agent-delivery.md#local-and-ci-gate-profiles).
 

@@ -21,9 +21,13 @@ If a required suite currently fails or cannot run, the first sentence names it a
 known cause or missing prerequisite; say diagnosis is pending when the cause is unknown.
 
 - **Problem and outcome:** concrete before/after behavior and the issue addressed.
-- **Flow:** trigger → validation/admission → persistence/events → external effects or visible result,
-  using only the stages this change actually has.
-- **Review map:** important files and the decisions/invariants to inspect in each.
+- **Components and flow:** the [plan page](../../../../docs/feature-workflow.md#plan-page) as implemented, with its
+  Mermaid diagram updated: trigger → validation/admission → persistence/events → external effects or visible
+  result. Use only the stages this change has. Omit the diagram when no data flow changes.
+- **Changed versus the plan:** each difference and its reason, or "none". Link the plan comment.
+- **Read first:** three to five files in reading order, with the decision or invariant to inspect in each.
+- **Verification changes:** removed or skipped tests, suppressed diagnostics, longer timeouts and edits to
+  `scripts/` or `.github/workflows/`, each with its reason. Omit when there are none.
 - **Evidence:** tested source/base, selected gate receipt, counts and failures/skips, review findings
   and resolutions, CI run/head when available. Label focused checks separately from publication evidence.
 - **Limits and state:** known risks, deliberately separate work, current PR state and any missing authorization.
