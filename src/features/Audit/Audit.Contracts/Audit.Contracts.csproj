@@ -7,6 +7,7 @@
         <RootNamespace>Pole.Features.Audit.Contracts</RootNamespace>
     </PropertyGroup>
     <ItemGroup>
+        <ProjectReference Include="../../../shared/Actors/Actors.csproj"/>
         <PackageReference Include="MongoDB.Driver"/>
     </ItemGroup>
 </Project>

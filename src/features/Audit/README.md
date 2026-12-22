@@ -188,6 +188,11 @@ Actors are a closed hierarchy:
   known, the user who requested it.
 - `AuditSystemActor`: a platform component acting without a request.
 
+A command that several entry points share does not name its actor. It calls `IActorTransaction` in its
+transaction: `EnterAsync` before the writes and `CompleteAsync` after them, with its audit entries. For a
+signed-in user, `CompleteAsync` appends those entries with the user from the scope's `IActorContext`. Either
+call can return `ActorDeclined`; the command then aborts and returns it. Redis deletion uses this contract.
+
 ## What is stored
 
 A record holds the tenant, action, time, trace and correlation IDs, subjects, actor, visibility,

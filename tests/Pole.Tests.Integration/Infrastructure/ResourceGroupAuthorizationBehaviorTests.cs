@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
@@ -45,7 +46,23 @@ internal static class TenantAuthorizationPipeline
             provider.GetRequiredService<ITenantPermissionEvaluator>(),
             catalog,
             provider.GetRequiredService<ResourceGroupAuthorizer>(),
-            httpContextAccessor);
+            ActorOf(httpContextAccessor.HttpContext?.User));
+    }
+
+    /// <summary>The actor the production middleware derives from the caller, who always has a user ID here.</summary>
+    private static ActorContext ActorOf(ClaimsPrincipal? caller)
+    {
+        var actors = new ActorContext();
+        if (caller?.Identity?.IsAuthenticated != true)
+        {
+            actors.Establish(new AnonymousActor());
+            return actors;
+        }
+
+        var identified = new ClaimsPrincipal(
+            new ClaimsIdentity([.. caller.Claims, new Claim(Claims.UserId, "test-user")], "test"));
+        actors.Establish(identified.ToActor());
+        return actors;
     }
 
     public sealed record Thing(

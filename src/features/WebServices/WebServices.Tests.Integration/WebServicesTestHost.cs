@@ -15,6 +15,7 @@ using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Mediator;
 using Pole.Testing;
+using Pole.Actors;
 
 namespace Pole.Features.WebServices.Tests.Integration;
 
@@ -30,6 +31,12 @@ internal static class WebServicesTestHost
             {
                 Current = new TenantContext(TestPlatformDefaults.TenantId, "Test tenant", TenantRole.Member, ResourceGroupRoles.None),
             });
+        services.AddScoped<IActorContext>(_ =>
+        {
+            var actors = new ActorContext();
+            actors.Establish(new UserActor(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail, false));
+            return actors;
+        });
         services.AddScoped<IMediator, Mediator.Mediator>();
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(TenantAuthorizationBehavior<,>));

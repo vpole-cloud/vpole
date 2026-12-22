@@ -12,6 +12,7 @@
         <FrameworkReference Include="Microsoft.AspNetCore.App"/>
     </ItemGroup>
     <ItemGroup>
+        <ProjectReference Include="..\..\Actors\Actors.csproj"/>
         <ProjectReference Include="..\..\Mediator\Mediator.csproj"/>
         <ProjectReference Include="..\..\Multitenancy\Multitenancy.csproj"/>
     </ItemGroup>

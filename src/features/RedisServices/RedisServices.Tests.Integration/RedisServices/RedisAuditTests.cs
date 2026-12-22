@@ -37,9 +37,9 @@ public sealed class RedisAuditTests(
         _ = (await Mediator.Send(
                 Update(created.RedisId, new StorageDto(5, RedisTestData.DefaultStorageProfileId), large.Id)))
             .AssertSuccess();
-        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId, RedisTestData.User)))
+        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
             .AssertSuccess();
-        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId, RedisTestData.User)))
+        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
             .AssertSuccess();
 
         var records = await DbContext.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")

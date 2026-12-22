@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
@@ -109,8 +110,10 @@ public sealed class RedisDriftTests(
                     resource.TenantId,
                     Data.User));
         Assert.IsType<RedisGitOwnedConfiguration>(update.Value);
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         var delete = await ActivatorUtilities.CreateInstance<DeleteRedisServiceHandler>(Services)
-            .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId, Data.User));
+            .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId));
         Assert.IsType<RedisGitOwnedConfiguration>(delete.Value);
         Assert.Equal(events, await BusinessEvents());
 

@@ -61,6 +61,8 @@ public static class AuditFeatureRegistration
         services.TryAddSingleton<AppendTenantAuditRecords>(serviceProvider => serviceProvider
             .GetRequiredService<MongoAppendTenantAuditRecord>()
             .InvokeManyAsync);
+        services.AddActorContext();
+        services.TryAddScoped<IActorTransaction, UserActorTransaction>();
         services.TryAddSingleton<LoadAuditRecordPage>();
         services.TryAddSingleton<PlatformAuditActionCatalog>();
         services.TryAddSingleton(serviceProvider => serviceProvider

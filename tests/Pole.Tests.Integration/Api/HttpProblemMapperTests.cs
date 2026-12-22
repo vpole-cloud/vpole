@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -38,6 +39,20 @@ namespace Pole.Tests.Integration.Api;
 
 public sealed class HttpProblemMapperTests
 {
+    [Fact]
+    public void ActorRejectionsMapToForbiddenAndConflict()
+    {
+        var userRequired = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All).Map(new UserActorRequired());
+        var declined = ActorHttpProblemMappings.MapActorDeclined(new TestActorDeclined());
+
+        Assert.Equal((int)HttpStatusCode.Forbidden, userRequired.StatusCode);
+        Assert.Equal("authorization.user-required", userRequired.Code);
+        Assert.Equal((int)HttpStatusCode.Conflict, declined.StatusCode);
+        Assert.Equal("actor.declined", declined.Code);
+    }
+
+    private sealed record TestActorDeclined : ActorDeclined;
+
     [Theory]
     [InlineData(ResourceGroupRevisionConflictReason.ExpectedRevisionConflict, "resource-groups.revision-conflict")]
     [InlineData(ResourceGroupRevisionConflictReason.GitOwnedConfiguration, "resource-groups.git-owned")]

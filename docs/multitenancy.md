@@ -145,6 +145,27 @@ Staging and Production do not map the dashboard. Job scheduling and execution ru
 | Realtime                                                    | Bearer-authenticated session creation, dedicated cookie for hub access and session deletion. Disabled session bootstrap returns 404. |
 | Private Access streams and gateways                         | Session tickets, gateway client certificates and authenticated peer relays according to the transport route                          |
 
+### Actor
+
+Every dependency-injection scope that sends commands has one actor, read through `IActorContext` from
+`src/shared/Actors`. `UserActorMiddleware` runs after authentication and establishes it for each request: a
+`UserActor` for the signed-in user, or an `AnonymousActor` without authentication or without a user ID claim. If no
+entry point established an actor, reading it throws, because the scope was composed incorrectly. A scope never
+changes its actor: work for another one needs its own scope. The actor only says who acts. Membership and roles still
+come from the resolved tenant context, which exists only for a user.
+
+`TenantAuthorizationBehavior` authorizes the actor and does not read `HttpContext`. The later
+`TenantMemberAuthorizationBehavior`, which decides member operations, still reads the user of the HTTP request.
+
+Any other actor is refused for every operation with `UserActorRequired` (403 `authorization.user-required`). For an
+`AnonymousActor`:
+
+- a tenant operation is refused with `TenantContextRequired`, or with `UserActorRequired` if its tenant context is
+  resolved and matches;
+- a platform operation is refused with `TenantPlatformAdminRequired`;
+- member operations continue to `TenantMemberAuthorizationBehavior`, which requires an authenticated HTTP user;
+- self-service, public and credential operations continue.
+
 ### Tenant context resolution
 
 The middleware runs after authentication/authorization and before request binding. It has no
@@ -240,7 +261,7 @@ Tenant-owned domain documents include `TenantId`:
 - `OutboxMessage`
 
 Tenant-scoped requests implement `ITenantOperation` and declare their permission.
-`TenantAuthorizationBehavior` requires explicit tenant selection and the permission.
+`TenantAuthorizationBehavior` requires a user actor, explicit tenant selection and the permission.
 Handlers take tenant id from the request and must combine resource identity filters
 with tenant filters.
 `Builders<T>.Filter.ForTenant(request.TenantId)` rejects a missing tenant id

@@ -12,6 +12,7 @@
         <InternalsVisibleTo Include="Pole.Features.Audit.Tests.Integration"/>
     </ItemGroup>
     <ItemGroup>
+        <ProjectReference Include="../../../shared/Actors/Actors.csproj"/>
         <ProjectReference Include="../../../shared/helpers/ASP/ASP.csproj"/>
         <ProjectReference Include="../../../shared/Database/Database.csproj"/>
         <ProjectReference Include="../../../shared/Mediator/Mediator.csproj"/>

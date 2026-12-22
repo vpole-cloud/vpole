@@ -206,6 +206,7 @@ public static class PolePlatform
     {
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseMiddleware<UserActorMiddleware>();
         app.UseMiddleware<TenantContextMiddleware>();
         return app;
     }

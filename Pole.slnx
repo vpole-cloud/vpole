@@ -10,6 +10,7 @@
         <Project Path="src/examples/Blog/Blog.csproj"/>
     </Folder>
     <Folder Name="/shared/">
+        <Project Path="src/shared/Actors/Actors.csproj"/>
         <Project Path="src/shared/Architecture/Architecture.csproj"/>
         <Project Path="src/shared/Observation.Primitives/Observation.Primitives.csproj"/>
         <Project Path="src/shared/Observation/Observation.csproj"/>
