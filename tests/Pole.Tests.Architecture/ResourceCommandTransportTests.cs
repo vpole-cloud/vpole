@@ -25,16 +25,18 @@ public sealed class ResourceCommandTransportTests
     [Fact]
     public void Resource_commands_do_not_use_HTTP_binding()
     {
-        var violations = ArchitectureSources.ProductionCSharp()
+        var sources = ArchitectureSources.ProductionCSharp().ToArray();
+        var markers = Markers(sources.Select(source => source.Root));
+        var violations = sources
             .SelectMany(source =>
-                Violations(source.Root)
+                Violations(source.Root, markers)
                     .Select(node => ArchitectureSources.Describe(
                         source,
                         node,
                         "A tenant resource command must not use ASP.NET binding or request types. Map the HTTP request to it in the endpoint.")))
             .Concat(
                 ArchitectureSources.ProductionFSharp()
-                    .Where(source => source.Text.Contains(Marker, StringComparison.Ordinal))
+                    .Where(source => markers.Any(marker => source.Text.Contains(marker, StringComparison.Ordinal)))
                     .SelectMany(source => source.Lines
                         .Where(line => BindingAttributes.Any(name =>
                             line.Text.Contains($"[<{name}", StringComparison.Ordinal)))
@@ -54,17 +56,40 @@ public sealed class ResourceCommandTransportTests
     [InlineData("record Apply(string TenantId, CurrentUser? User) : ITenantResourceCommand;", 1)]
     [InlineData("class Apply : ITenantResourceCommand { [FromRoute] public string Id { get; init; } }", 1)]
     [InlineData("class Apply : ITenantResourceCommand { public HttpContext Context { get; init; } }", 1)]
+    [InlineData(
+        "interface IRedis : ITenantResourceCommand; interface ICache : IRedis; record Apply(CurrentUser User) : ICache;",
+        1)]
+    [InlineData("record Apply(CurrentUser User) : Base; abstract record Base : ITenantResourceCommand;", 1)]
+    [InlineData("abstract record Base(CurrentUser User) : ITenantResourceCommand; record Apply : Base;", 1)]
+    [InlineData("interface IOther : ITenantOperation; record Read(CurrentUser User) : IOther;", 0)]
     [InlineData("record Read([FromTenantHeader] string TenantId, CurrentUser User) : ITenantOperation;", 0)]
     public void Rule_finds_binding_only_on_resource_commands(string source, int expected)
     {
         var root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot();
-        Assert.Equal(expected, Violations(root).Count());
+        Assert.Equal(expected, Violations(root, Markers([root])).Count());
     }
 
-    private static IEnumerable<SyntaxNode> Violations(SyntaxNode root) => root.DescendantNodes()
+    /// <summary>The marker with every interface and abstract type that inherits it, directly or not.</summary>
+    private static HashSet<string> Markers(IEnumerable<SyntaxNode> roots)
+    {
+        var inheritable = roots.SelectMany(root => root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            .Where(type => type is InterfaceDeclarationSyntax || type.Modifiers.Any(SyntaxKind.AbstractKeyword))
+            .ToArray();
+        HashSet<string> markers = [Marker];
+        while (inheritable.Count(type => Inherits(type, markers) && markers.Add(type.Identifier.ValueText)) > 0)
+        {
+        }
+
+        return markers;
+    }
+
+    private static bool Inherits(TypeDeclarationSyntax type, HashSet<string> markers) =>
+        type.BaseList?.Types.Any(item => markers.Contains(Name(item.Type))) == true;
+
+    private static IEnumerable<SyntaxNode> Violations(SyntaxNode root, HashSet<string> markers) => root
+        .DescendantNodes()
         .OfType<TypeDeclarationSyntax>()
-        .Where(type => type is not InterfaceDeclarationSyntax &&
-            type.BaseList?.Types.Any(item => Name(item.Type) == Marker) == true)
+        .Where(type => type is not InterfaceDeclarationSyntax && Inherits(type, markers))
         .SelectMany(type => (type.ParameterList?.Parameters ?? [])
             .Cast<SyntaxNode>()
             .Concat(type.Members.OfType<PropertyDeclarationSyntax>()))

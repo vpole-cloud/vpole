@@ -156,8 +156,8 @@ can stop execution with its own rejection type without changing a request handle
 
 Request validation stops the pipeline with `RequestValidationRejected`, which retains structured
 field errors without depending on a generic failure hierarchy. Base tenant authorization emits `TenantPlatformAdminRequired` for platform administration,
-`UserActorRequired` when an actor that is neither a user nor anonymous sends anything but a covered resource command,
-or when a tenant operation has a matching tenant context but an anonymous actor,
+`UserActorRequired` when an automation actor sends anything but a resource command, when any other actor is neither a
+user nor anonymous, or when a tenant operation has a matching tenant context but an anonymous actor,
 `AutomationCommandNotCovered` when an automation actor's resource command is outside its authority,
 `TenantPermissionRequired` when the caller's role lacks the operation's declared permission,
 `OperationAccessUndeclared` for an operation without exactly one access classification or a tenant

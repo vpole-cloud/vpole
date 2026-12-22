@@ -158,6 +158,59 @@ public sealed class GitActorCommandTests(
         Assert.DoesNotContain(await AuditAsync(), item => item.ActionId == GadgetAudit.Removed);
     }
 
+    [Fact]
+    public async Task AnApplyWhoseLeaseExpiredIsRefusedBeforeItsMutation()
+    {
+        behavior.BeforeApply = () => Pipeline.MakeRecoveryDueAsync(source);
+
+        var result = await ApplyAsync();
+
+        Assert.Equal(RepositoryPipelineStatus.StaleExecution, result.Status);
+        Assert.Equal((1, 0), (behavior.HandlerCalls, behavior.EnteredCalls));
+        Assert.Empty(await GadgetsAsync());
+        Assert.Empty(await ReceiptsAsync());
+        Assert.Empty(await AuditAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARemovalWithoutItsApprovalIsRefusedBeforeItsMutation(bool confirmationWithdrawn)
+    {
+        await ApplyAsync();
+        await ConfirmRemovalAsync();
+        // The executor has verified the plan by now, so only the command's own check can refuse the change.
+        behavior.BeforeRemoval = session => ChangePlanAsync(
+            session,
+            plan => confirmationWithdrawn
+                ? plan with { Authorization = new GitPreviewAwaitingConfirmation() }
+                : plan with
+                {
+                    Operations = [.. plan.Operations.Select(item => item with { Action = GitLifecycleAction.Retain })],
+                });
+
+        Assert.Equal(RepositoryPipelineStatus.StaleExecution, (await Pipeline.RecoverAsync(Identity)).Status);
+
+        Assert.Equal((2, 1), (behavior.HandlerCalls, behavior.EnteredCalls));
+        Assert.False(Assert.Single(await GadgetsAsync()).Deleting);
+        Assert.DoesNotContain(await ReceiptsAsync(), item => item.Lifecycle?.Step == GitLifecycleStep.BeginRemoval);
+        Assert.DoesNotContain(await AuditAsync(), item => item.ActionId == GadgetAudit.Removed);
+    }
+
+    private async Task ChangePlanAsync(
+        IClientSessionHandle session,
+        Func<GitLifecycleExecutionPlan, GitLifecycleExecutionPlan> change)
+    {
+        var run = await Pipeline.LatestAsync(source);
+        var plan = Assert.IsType<GitInputLifecycle>(run.Input).Plan;
+        var result = await Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns")
+            .UpdateOneAsync(
+                session,
+                item => item.Id == run.Id,
+                Builders<GitReconciliationRun>.Update.Set(item => item.Input, new GitInputLifecycle(change(plan))));
+        Assert.Equal(1, result.ModifiedCount);
+    }
+
     private Task<RepositoryPipelineResult> ApplyAsync() => Pipeline.SubmitAsync(
         Identity,
         [
@@ -238,7 +291,10 @@ public sealed class GadgetBehavior
     public bool FailAfterWrite { get; set; }
     public bool FailAfterRemoval { get; set; }
     public bool BlockAfterRemoval { get; set; }
+    public Func<Task>? BeforeApply { get; set; }
+    public Func<IClientSessionHandle, Task>? BeforeRemoval { get; set; }
     public int HandlerCalls { get; set; }
+    public int EnteredCalls { get; set; }
 }
 
 public sealed record TestGadget(
@@ -294,6 +350,7 @@ public sealed class SetGadgetHandler(
                 if (await actor.EnterAsync(tx.Session, ct) is ActorDeclined notEntered)
                     return tx.Abort(notEntered);
 
+                behavior.EnteredCalls++;
                 var current = await gadgets.Find(tx.Session, item => item.Id == request.GadgetId)
                     .FirstOrDefaultAsync(ct);
                 var next = new TestGadget(
@@ -339,6 +396,7 @@ public sealed class RemoveGadgetHandler(
                 if (await actor.EnterAsync(tx.Session, ct) is ActorDeclined notEntered)
                     return tx.Abort(notEntered);
 
+                behavior.EnteredCalls++;
                 var current = await gadgets.Find(tx.Session, item => item.Id == request.GadgetId).SingleAsync(ct);
                 await gadgets.UpdateOneAsync(
                     tx.Session,
@@ -385,6 +443,8 @@ public sealed class GadgetProvider(
                 behavior.CommandName ?? operation.Declaration.Address.Name,
                 operation.ResourceId,
                 DeclarationJson.Read<GadgetSpec>(operation.Declaration.Spec).Value);
+            if (behavior.BeforeApply is { } beforeApply)
+                await beforeApply();
             for (var sent = 1; sent < behavior.Sends; sent++)
                 _ = await mediator.Send(command, token);
             var outcome = await mediator.Send(command, token);
@@ -404,6 +464,8 @@ public sealed class GadgetProvider(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
+        if (behavior.BeforeRemoval is { } beforeRemoval)
+            await beforeRemoval(session);
         var outcome = await mediator.Send(
             new RemoveGadget(
                 request.Authority.TenantId,
