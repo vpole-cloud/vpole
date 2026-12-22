@@ -4,17 +4,18 @@ vPole publishes its components as container images on GitHub Container Registry.
 building blocks for running vPole in a cluster. vPole has no production installer yet (see
 [installation](installation.md)), so you write the Deployments, Services and Ingress yourself.
 
-| Image                               | Built from                       | Contains                         |
-| ----------------------------------- | -------------------------------- | -------------------------------- |
-| `ghcr.io/vpole-cloud/vpole-server`  | `src/api/Pole.Server/Dockerfile` | API server and functions gateway |
-| `ghcr.io/vpole-cloud/vpole-console` | `src/api/frontend/Dockerfile`    | Web console served by nginx      |
+| Image                                      | Built from                                | Contains                                                  |
+| ------------------------------------------ | ----------------------------------------- | --------------------------------------------------------- |
+| `ghcr.io/vpole-cloud/vpole-server`         | `src/api/Pole.Server/Dockerfile`          | API server and functions gateway                          |
+| `ghcr.io/vpole-cloud/vpole-console`        | `src/api/frontend/Dockerfile`             | Web console served by nginx                               |
+| `ghcr.io/vpole-cloud/vpole-access-gateway` | `src/tools/Pole.AccessGateway/Dockerfile` | Private Access gateway, which vPole deploys into a target |
 
-The Private Access gateway image is built separately; see
-[Private Access operations](private-access.md).
+You do not deploy the Access Gateway yourself: set its image in `PrivateAccess__GatewayImage` and vPole
+runs it (see [Private Access operations](private-access.md)). Use the same commit tag as the server.
 
 ## Tags
 
-The [Images workflow](../.github/workflows/images.yml) builds both images for `linux/amd64`.
+The [Images workflow](../.github/workflows/images.yml) builds the images for `linux/amd64`.
 
 | Event            | Tags                                 |
 | ---------------- | ------------------------------------ |

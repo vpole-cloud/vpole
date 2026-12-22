@@ -82,7 +82,7 @@ the gateway listener to the target cluster:
 | ----------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `PrivateAccess__Enabled`                                          | `true`                                               | Enables session transport and gateway reconciliation.                                  |
 | `PrivateAccess__GatewayPort`                                      | `9444`                                               | Dedicated mTLS gateway listener port.                                                  |
-| `PrivateAccess__GatewayImage`                                     | `registry.example/pole-access-gateway:VERSION`       | Explicit versioned image; `:latest` is rejected.                                       |
+| `PrivateAccess__GatewayImage`                                     | `ghcr.io/vpole-cloud/vpole-access-gateway:sha-…`     | Explicit versioned image; `:latest` is rejected.                                       |
 | `PrivateAccess__BrokerUri`                                        | `https://pole.example/`                              | Public HTTPS server origin. The gateway listener uses this host and `GatewayPort`.     |
 | `PrivateAccess__BrokerAddresses__0`                               | `203.0.113.10`                                       | Exact reachable IP for gateway egress policy; add indexed values for all addresses.    |
 | `PrivateAccess__MaximumSessions`                                  | `64`                                                 | Concurrent user TCP session limit.                                                     |
@@ -100,8 +100,10 @@ the gateway listener to the target cluster:
 | `Kestrel__Endpoints__PrivateAccessGateway__Certificate__Password` | secret reference                                     | Certificate password from the deployment secret mechanism.                             |
 | `Cli__Issuer`                                                     | `https://identity.example/realms/pole.control-plane` | Public OIDC issuer returned by `/.well-known/pole-cli`.                                |
 
-Build the gateway image from the repository root so the build sees the pinned SDK and central
-package versions:
+The [Images workflow](../.github/workflows/images.yml) publishes the gateway as
+`ghcr.io/vpole-cloud/vpole-access-gateway` with the same tags as the server (see
+[container images](container-images.md)). To build it yourself, build from the repository root so
+the build sees the pinned SDK and central package versions:
 
 ```sh
 docker build -f src/tools/Pole.AccessGateway/Dockerfile \
