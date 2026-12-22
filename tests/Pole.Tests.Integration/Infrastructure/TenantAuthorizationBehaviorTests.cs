@@ -166,9 +166,9 @@ public sealed class TenantAuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task AScopeWithoutAnActorCannotUseItsResolvedTenant()
+    public async Task AnAnonymousActorCannotUseAResolvedTenant()
     {
-        var result = await CreateBehaviorFor<ReadRequest>(null, Context(TenantRole.Owner))
+        var result = await CreateBehaviorFor<ReadRequest>(new AnonymousActor(), Context(TenantRole.Owner))
             .Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None);
 
         Assert.IsType<UserActorRequired>(AssertRejected(result));
@@ -198,12 +198,22 @@ public sealed class TenantAuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task APublicOperationNeedsNoActor()
+    public async Task AnAnonymousActorCanRunAPublicOperation()
     {
-        var result = await CreateBehaviorFor<PublicRequest>(null, null)
+        var result = await CreateBehaviorFor<PublicRequest>(new AnonymousActor(), null)
             .Handle(new PublicRequest(), Handled, CancellationToken.None);
 
         Assert.Equal("handled", result.Match(value => value, _ => "rejected"));
+    }
+
+    [Fact]
+    public async Task AScopeWithoutAnEstablishedActorFailsInsteadOfBeingAuthorized()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateBehaviorFor<PublicRequest>(null, null)
+            .Handle(new PublicRequest(), MustNotRun, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateBehaviorFor<ReadRequest>(null, Context(TenantRole.Owner))
+                .Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None));
     }
 
     private static readonly Claim AdminClaim = new(Claims.Roles, Roles.Admin);

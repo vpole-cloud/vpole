@@ -10,8 +10,8 @@ using Pole.Actors;
 namespace Pole.ASP.Helpers;
 
 /// <summary>
-///     Makes the signed-in user the actor of the request scope. It runs after authentication. An anonymous request,
-///     also one that carries only a deployment token, has no actor.
+///     Establishes the actor of every request scope: the signed-in user, or <see cref="AnonymousActor" /> without one.
+///     It runs after authentication.
 /// </summary>
 public sealed class UserActorMiddleware(
     RequestDelegate next
@@ -19,8 +19,7 @@ public sealed class UserActorMiddleware(
 {
     public Task InvokeAsync(HttpContext httpContext, ActorContext actors)
     {
-        if (httpContext.User.ToUserActor() is { } user)
-            actors.Establish(user);
+        actors.Establish(httpContext.User.ToActor());
         return next(httpContext);
     }
 }
@@ -29,12 +28,12 @@ public static class UserActorExtensions
 {
     extension(ClaimsPrincipal principal)
     {
-        /// <summary>The authenticated user, or null without authentication or without a user ID claim.</summary>
-        public UserActor? ToUserActor()
+        /// <summary>The authenticated user, or an anonymous actor without authentication or a user ID claim.</summary>
+        public Actor ToActor()
         {
             var userId = principal.FindFirst(Claims.UserId)?.Value;
             if (principal.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(userId))
-                return null;
+                return new AnonymousActor();
 
             var email = principal.FindFirst(Claims.Email)?.Value;
             return new UserActor(

@@ -3,16 +3,22 @@
 
 namespace Pole.Actors;
 
-/// <summary>The actor of the current scope, or null when nobody is signed in and no worker set one.</summary>
+/// <summary>
+///     The actor of the current scope. Every entry point that sends commands establishes one, also for an anonymous
+///     request, so reading a missing actor throws: the scope was composed incorrectly.
+/// </summary>
 public interface IActorContext
 {
-    Actor? Current { get; }
+    Actor Current { get; }
 }
 
 /// <summary>Holds the actor of one scope. Only the entry point that creates the scope establishes it.</summary>
 public sealed class ActorContext : IActorContext
 {
-    public Actor? Current { get; private set; }
+    private Actor? established;
+
+    public Actor Current => established ??
+        throw new InvalidOperationException("No entry point established the actor of this scope.");
 
     /// <summary>
     ///     Sets the actor once. A scope never changes its identity: work for another actor needs its own scope.
@@ -20,8 +26,8 @@ public sealed class ActorContext : IActorContext
     public void Establish(Actor actor)
     {
         ArgumentNullException.ThrowIfNull(actor);
-        if (Current is not null && Current != actor)
+        if (established is not null && established != actor)
             throw new InvalidOperationException("This scope already acts for another actor.");
-        Current = actor;
+        established = actor;
     }
 }

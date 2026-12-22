@@ -34,7 +34,7 @@ public sealed class UserActorTransactionTests
     [Fact]
     public async Task A_scope_without_a_user_records_nothing()
     {
-        foreach (var actors in new[] { new ActorContext(), Worker() })
+        foreach (var actors in new[] { new ActorContext(), For(new AnonymousActor()), For(new WorkerActor()) })
         {
             var recorded = new List<AppendTenantAuditRecordRequest>();
             var transaction = Create(actors, recorded);
@@ -55,10 +55,10 @@ public sealed class UserActorTransactionTests
                 return Task.CompletedTask;
             });
 
-    private static ActorContext Worker()
+    private static ActorContext For(Actor actor)
     {
         var actors = new ActorContext();
-        actors.Establish(new WorkerActor());
+        actors.Establish(actor);
         return actors;
     }
 

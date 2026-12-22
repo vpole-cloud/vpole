@@ -25,13 +25,17 @@ public sealed class UserActorMiddlewareTests
     }
 
     [Fact]
-    public async Task AnAnonymousOrUnidentifiedCallerHasNoActor()
+    public async Task ACallerWithoutAnIdentifiedUserIsAnonymous()
     {
-        Assert.Null((await InvokeAsync(new ClaimsIdentity())).Current);
-        Assert.Null((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, "user-1")]))).Current);
-        Assert.Null((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.Roles, Roles.Admin)], "test"))).Current);
-        Assert.Null((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, " ")], "test"))).Current);
+        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity())).Current);
+        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, "user-1")]))).Current);
+        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.Roles, Roles.Admin)], "test"))).Current);
+        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, " ")], "test"))).Current);
     }
+
+    [Fact]
+    public void ReadingAnActorThatNobodyEstablishedFails() =>
+        Assert.Throws<InvalidOperationException>(() => new ActorContext().Current);
 
     [Fact]
     public void AScopeNeverChangesItsActor()

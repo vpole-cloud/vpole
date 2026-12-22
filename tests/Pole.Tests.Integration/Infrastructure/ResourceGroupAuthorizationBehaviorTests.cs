@@ -54,10 +54,14 @@ internal static class TenantAuthorizationPipeline
     {
         var actors = new ActorContext();
         if (caller?.Identity?.IsAuthenticated != true)
+        {
+            actors.Establish(new AnonymousActor());
             return actors;
+        }
+
         var identified = new ClaimsPrincipal(
             new ClaimsIdentity([.. caller.Claims, new Claim(Claims.UserId, "test-user")], "test"));
-        actors.Establish(identified.ToUserActor()!);
+        actors.Establish(identified.ToActor());
         return actors;
     }
 

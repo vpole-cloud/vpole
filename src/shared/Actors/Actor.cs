@@ -17,6 +17,12 @@ public sealed record UserActor(
 ) : Actor;
 
 /// <summary>
+///     An HTTP request without an identified user: nobody is signed in, or the token has no user ID. A deployment token
+///     also arrives this way, because its command checks the token itself.
+/// </summary>
+public sealed record AnonymousActor : Actor;
+
+/// <summary>
 ///     The actor refused to take part in a command's transaction, for example because its authority ended. The command
 ///     aborts and returns this value; the entry point that created the actor knows the concrete reason.
 /// </summary>

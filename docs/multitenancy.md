@@ -147,17 +147,18 @@ Staging and Production do not map the dashboard. Job scheduling and execution ru
 
 ### Actor
 
-Every dependency-injection scope has at most one actor, read through `IActorContext` from `src/shared/Actors`.
-`UserActorMiddleware` runs after authentication and makes the signed-in user the actor of the request; a request
-without authentication or without a user ID claim has none. A scope never changes its actor: work for another one
-needs its own scope. The actor only says who acts. Membership and roles still come from the resolved tenant context,
-which exists only for a user.
+Every dependency-injection scope that sends commands has one actor, read through `IActorContext` from
+`src/shared/Actors`. `UserActorMiddleware` runs after authentication and establishes it for each request: a
+`UserActor` for the signed-in user, or an `AnonymousActor` without authentication or without a user ID claim. If no
+entry point established an actor, reading it throws, because the scope was composed incorrectly. A scope never
+changes its actor: work for another one needs its own scope. The actor only says who acts. Membership and roles still
+come from the resolved tenant context, which exists only for a user.
 
 `TenantAuthorizationBehavior` authorizes the actor and does not read `HttpContext`. The later
 `TenantMemberAuthorizationBehavior`, which decides member operations, still reads the user of the HTTP request.
 
-An actor that is not a user is refused for every operation with `UserActorRequired`
-(403 `authorization.user-required`). Without an actor:
+Any other actor is refused for every operation with `UserActorRequired` (403 `authorization.user-required`). For an
+`AnonymousActor`:
 
 - a tenant operation is refused with `TenantContextRequired`, or with `UserActorRequired` if its tenant context is
   resolved and matches;
