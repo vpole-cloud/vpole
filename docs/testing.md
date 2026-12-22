@@ -232,9 +232,10 @@ container ownership use worktree/run identities; see [E2E isolation and cleanup]
 - **Shared lab lifecycle:** existing lifecycle locks and worktree-scoped cleanup still apply. Test
   isolation does not authorize resetting shared services or cleaning another worktree's resources.
 
-**Optional host queue.** When a `slot` command is on `PATH`, the local gate holds a machine-wide slot
-for each build, test group and frontend block, so parallel sessions queue instead of exhausting
-memory. `slot` is a personal tool outside this repository. The gate calls
+**Optional host queue.** When a `slot` command is on `PATH`, `quality_gate.py` holds a machine-wide slot
+for the solution build with its OpenAPI snapshot, the generated-template check, each backend test group
+and the frontend tests, so parallel sessions queue instead of exhausting memory. Other steps, such as
+structural checks and the small `ChangeProof` helper build, do not queue. `slot` is a personal tool outside this repository. The gate calls
 `slot hold <build|unit|integration|e2e> --label <text>`, waits for `acquired` on its standard output
 and closes its standard input to release the slot. Waiting is not counted in step durations. The gate
 runs unchanged without the command, in CI, or with `POLE_HOST_SLOTS=off`. Direct `dotnet test` runs do
