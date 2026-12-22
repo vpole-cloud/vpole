@@ -100,7 +100,8 @@ export function WebServiceForm({
     initialValue && fieldsFor(initialValue).probePort,
   )
   const probePort = editedProbePort ?? targetPort
-  const probePortDiffers = probePort.trim() !== targetPort.trim()
+  const probePortDiffers =
+    probePort.trim() !== '' && targetPort.trim() !== '' && probePort.trim() !== targetPort.trim()
   const [portName, setPortName] = useState(
     initialValue?.spec.config.portMappings[0]?.name ?? 'http',
   )

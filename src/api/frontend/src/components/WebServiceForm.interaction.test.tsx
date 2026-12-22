@@ -272,6 +272,9 @@ describe('container and probe ports', () => {
       expect(form.warning()?.textContent).toContain('9000')
       expect(form.warning()?.textContent).toContain('3000')
 
+      await form.type('Probe port', '')
+      expect(form.warning()).toBeNull()
+
       await form.type('Probe port', '3000')
       expect(form.warning()).toBeNull()
     } finally {

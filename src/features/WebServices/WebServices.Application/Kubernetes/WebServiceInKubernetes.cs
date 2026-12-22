@@ -530,6 +530,6 @@ public readonly record struct WebServiceInKubernetes(
     {
         var portMapping = webService.Spec.Config.PortMappings.ElementAtOrDefault(index) ??
             throw new InvalidOperationException("PortMappings is empty; cannot create Service resources.");
-        return $"p{index}-{portMapping.ServicePort}";
+        return PortName(index, portMapping);
     }
 }
