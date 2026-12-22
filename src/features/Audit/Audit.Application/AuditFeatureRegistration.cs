@@ -62,7 +62,7 @@ public static class AuditFeatureRegistration
             .GetRequiredService<MongoAppendTenantAuditRecord>()
             .InvokeManyAsync);
         services.AddActorContext();
-        services.AddScoped<IActorTransactionFactory, UserActorTransactions>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IActorTransactionFactory, UserActorTransactions>());
         services.TryAddScoped<IActorTransaction, ScopeActorTransaction>();
         services.TryAddSingleton<LoadAuditRecordPage>();
         services.TryAddSingleton<PlatformAuditActionCatalog>();
