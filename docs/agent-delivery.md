@@ -101,7 +101,9 @@ Every review comment needs a reaction, but not always a reply:
 | From a person                         | Always reply                                                                   |
 
 The reviewer withdraws a disputed finding or keeps it with an answer. If it keeps the finding and the primary
-agent still disagrees, the maintainer decides; neither side repeats the argument. Reply to a line comment with
+agent still disagrees, the maintainer decides; neither side repeats the argument. If the maintainer rejects
+the finding, the primary agent records that decision in the thread and continues the same reviewer, which closes
+the finding as decided by the maintainer and approves the current head when nothing else must be fixed. Reply to a line comment with
 `gh api "repos/{owner}/{repo}/pulls/<n>/comments/<comment-id>/replies" -F body=@<file>`. Start each reply with
 `Agent:`, because it is posted from the maintainer's account.
 
