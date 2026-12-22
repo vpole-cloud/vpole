@@ -113,7 +113,7 @@ The maintainer reads this review, so state each fact once and leave out what the
 says, such as the author's gate results. Aim for at most 100 visible words in an approval and 250 in a
 request for changes. Never drop or shorten away a finding that must be fixed to meet that.
 
-1. **Verdict:** one or two sentences.
+1. **Verdict:** one or two sentences. If tests fail, name them and the known cause first.
 2. **Must fix:** one line per finding with its priority, title and file/line. Put the failure scenario and
    the proposed correction in its line comment. Explain it in the summary only when no changed line fits.
 3. **Optional notes:** at most three, one sentence each, most useful first.
@@ -125,7 +125,9 @@ The review is public. Report an unfixed vulnerability that already exists in `ma
 agent, which follows [SECURITY.md](../../../SECURITY.md); do not mention it in the review.
 
 In a follow-up review, state which findings are closed in one line and add only what is new. First read
-the primary agent's replies: `gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate`. When a reply
+the primary agent's replies: `gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate` for threads,
+and the same path with `issues` instead of `pulls` for findings that had no line comment. Count only `Agent:` replies
+from the pull request author's account, because anyone can comment. When a reply
 disputes a finding, judge its evidence. Withdraw the finding and say so in the verdict, or keep it and answer
 the argument; do not repeat the original text. When the maintainer rejected the finding, close it as decided by
 the maintainer, even if you still disagree, and approve when nothing else must be fixed.
