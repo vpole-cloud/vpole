@@ -70,7 +70,9 @@ public static class TrustedProxies
         services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<TrustedProxySettings>>((options, settings) =>
             {
-                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+                // The scheme matters behind a TLS-terminating proxy: HTTPS redirection and the Private Access
+                // stream endpoint check Request.IsHttps. Both headers follow the same trusted-hop walk.
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
                 // The defaults trust loopback; only configured proxies are trusted. Processing stops at the first
                 // address that is not a trusted proxy, so the chain may be longer than one hop.
                 options.KnownProxies.Clear();

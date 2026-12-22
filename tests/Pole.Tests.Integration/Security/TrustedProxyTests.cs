@@ -61,6 +61,22 @@ public sealed class TrustedProxyTests
         Assert.Equal("127.0.0.1", await ClientAddressAsync(app, "127.0.0.1", Client));
     }
 
+    [Fact]
+    public async Task A_trusted_proxy_names_the_scheme_the_client_used()
+    {
+        await using var app = await StartAsync(Ingress);
+
+        Assert.Equal("https", await SchemeAsync(app, Ingress, "https"));
+    }
+
+    [Fact]
+    public async Task A_sender_that_is_not_a_trusted_proxy_cannot_choose_the_scheme()
+    {
+        await using var app = await StartAsync(Ingress);
+
+        Assert.Equal("http", await SchemeAsync(app, "198.51.100.4", "https"));
+    }
+
     [Theory]
     [InlineData("not-an-address")]
     [InlineData("10.42.0.0/99")]
@@ -89,6 +105,7 @@ public sealed class TrustedProxyTests
             });
             app.UseTrustedProxies();
             app.MapGet("/address", (HttpContext context) => context.Connection.RemoteIpAddress!.ToString());
+            app.MapGet("/scheme", (HttpContext context) => context.Request.Scheme);
             await app.StartAsync();
         }
         catch
@@ -100,12 +117,24 @@ public sealed class TrustedProxyTests
         return app;
     }
 
-    private static async Task<string> ClientAddressAsync(WebApplication app, string peer, string forwardedFor)
+    private static Task<string> ClientAddressAsync(WebApplication app, string peer, string forwardedFor) =>
+        GetAsync(app, "/address", peer, ("X-Forwarded-For", forwardedFor));
+
+    // The test server's own scheme is http; the proxy forwards the client's.
+    private static Task<string> SchemeAsync(WebApplication app, string peer, string forwardedProto) =>
+        GetAsync(app, "/scheme", peer, ("X-Forwarded-For", Client), ("X-Forwarded-Proto", forwardedProto));
+
+    private static async Task<string> GetAsync(
+        WebApplication app,
+        string path,
+        string peer,
+        params (string Name, string Value)[] headers)
     {
         using var client = app.GetTestClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/address");
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Add("X-Test-Peer", peer);
-        request.Headers.Add("X-Forwarded-For", forwardedFor);
+        foreach (var (name, value) in headers)
+            request.Headers.Add(name, value);
         using var response = await client.SendAsync(request);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync();

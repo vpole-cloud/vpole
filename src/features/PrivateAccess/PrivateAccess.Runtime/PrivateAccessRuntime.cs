@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
@@ -45,6 +46,23 @@ public static class PrivateAccessRuntime
         services.AddHostedService<PrivateAccessGatewayReconciliationService>();
         services.AddHostedService<PrivateAccessSessionCleanupService>();
         return services;
+    }
+
+    /// <summary>
+    ///     Private Access adds HTTPS listeners, so HTTPS redirection can no longer infer the public HTTPS port from the
+    ///     server addresses and fails every request. A host that redirects must name that port.
+    /// </summary>
+    public static void RequireHttpsRedirectionPort(IConfiguration configuration)
+    {
+        if (!configuration.GetValue<bool>($"{PrivateAccessBrokerOptions.Section}:Enabled"))
+            return;
+        // The keys HttpsRedirectionMiddleware reads; ASPNETCORE_HTTPS_PORT arrives as HTTPS_PORT.
+        var port = configuration["HTTPS_PORT"] ?? configuration["ANCM_HTTPS_PORT"];
+        if (int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value is > 0 and < 65536)
+            return;
+        throw new InvalidOperationException(
+            "Private Access adds HTTPS listeners, so HTTPS redirection cannot infer the public HTTPS port. " +
+            "Set https_port (ASPNETCORE_HTTPS_PORT) to the port clients use, for example 443 behind a reverse proxy.");
     }
 
     public static WebApplicationBuilder ConfigurePrivateAccessListener(this WebApplicationBuilder builder)
