@@ -97,7 +97,27 @@ public static class TrustedProxies
     public static WebApplication UseTrustedProxies(this WebApplication app)
     {
         if (app.Services.GetRequiredService<IOptions<TrustedProxySettings>>().Value.TrustedProxies.Length > 0)
+        {
             app.UseForwardedHeaders();
+            app.Use((context, next) =>
+            {
+                context.Request.Scheme = HttpScheme(context.Request.Scheme);
+                return next(context);
+            });
+        }
+
         return app;
     }
+
+    /// <summary>
+    ///     Proxies such as Traefik forward a WebSocket upgrade as <c>wss</c> or <c>ws</c>. It is an HTTP request: map it
+    ///     to the HTTP scheme, so a WebSocket through a TLS-terminating proxy counts as HTTPS. Kestrel never sets these
+    ///     schemes itself, so only a trusted proxy can have named them.
+    /// </summary>
+    private static string HttpScheme(string scheme) => scheme switch
+    {
+        _ when string.Equals(scheme, "wss", StringComparison.OrdinalIgnoreCase) => Uri.UriSchemeHttps,
+        _ when string.Equals(scheme, "ws", StringComparison.OrdinalIgnoreCase) => Uri.UriSchemeHttp,
+        _ => scheme,
+    };
 }

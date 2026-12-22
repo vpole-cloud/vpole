@@ -103,7 +103,9 @@ the gateway listener to the target cluster:
 
 Behind a reverse proxy that terminates TLS, list it in `Network:TrustedProxies` (see
 [installation](installation.md#proxies-in-front-of-vpole)): `pole forward` streams are accepted only
-over HTTPS, and vPole learns the client's scheme from the proxy's `X-Forwarded-Proto`.
+over HTTPS, and vPole learns the client's scheme from the proxy's `X-Forwarded-Proto`. When the
+console and the API share a host, route `/private-access/streams` to the server, not to the console:
+the CLI opens one WebSocket there per forwarded TCP connection.
 
 The [Images workflow](../.github/workflows/images.yml) publishes the gateway as
 `ghcr.io/vpole-cloud/vpole-access-gateway` with the same tags as the server (see
