@@ -78,27 +78,32 @@ rejects new sessions, allows existing ones a 20-second drain window, then closes
 Private Access is disabled by default. When enabled, configure these server settings and expose
 the gateway listener to the target cluster:
 
-| Setting                                                           | Example                                              | Purpose                                                                                |
-| ----------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `PrivateAccess__Enabled`                                          | `true`                                               | Enables session transport and gateway reconciliation.                                  |
-| `PrivateAccess__GatewayPort`                                      | `9444`                                               | Dedicated mTLS gateway listener port.                                                  |
-| `PrivateAccess__GatewayImage`                                     | `ghcr.io/vpole-cloud/vpole-access-gateway:sha-…`     | Explicit versioned image; `:latest` is rejected.                                       |
-| `PrivateAccess__BrokerUri`                                        | `https://pole.example/`                              | Public HTTPS server origin. The gateway listener uses this host and `GatewayPort`.     |
-| `PrivateAccess__BrokerAddresses__0`                               | `203.0.113.10`                                       | Exact reachable IP for gateway egress policy; add indexed values for all addresses.    |
-| `PrivateAccess__MaximumSessions`                                  | `64`                                                 | Concurrent user TCP session limit.                                                     |
-| `PrivateAccess__MaximumGatewayControls`                           | `1024`                                               | Concurrent direct or forwarded gateway control connections per Server replica.         |
-| `PrivateAccess__InstanceId`                                       | `pole-server-0`                                      | Unique identity for this Server process; do not reuse concurrently.                    |
-| `PrivateAccess__InternalPort`                                     | `9445`                                               | Dedicated HTTPS listener for Server-to-Server forwarding.                              |
-| `PrivateAccess__InternalOrigin`                                   | `https://pole-server-0.pole-server-internal:9445`    | Stable private origin advertised by this replica.                                      |
-| `PrivateAccess__InternalPeerOrigins__0`                           | `https://pole-server-0.pole-server-internal:9445`    | Exact allowed peer origin; include every replica, including this one, on all replicas. |
-| `PrivateAccess__InternalCertificatePath`                          | `/run/secrets/pole-server-peer.pfx`                  | Shared Server peer certificate with client and server TLS use.                         |
-| `PrivateAccess__InternalCertificatePassword`                      | secret reference                                     | Password for the peer PKCS#12 file.                                                    |
-| `PrivateAccess__InternalCertificateSha256Pin`                     | 64 lowercase hex characters                          | Exact SHA-256 pin for inbound peer clients and outbound peer servers.                  |
-| `Kestrel__Endpoints__PrivateAccessGateway__Url`                   | `https://0.0.0.0:9444`                               | mTLS listener URL; port must equal `GatewayPort`.                                      |
-| `Kestrel__Endpoints__PrivateAccessInternal__Url`                  | `https://0.0.0.0:9445`                               | Private peer listener URL; port must equal `InternalPort`.                             |
-| `Kestrel__Endpoints__PrivateAccessGateway__Certificate__Path`     | `/run/secrets/pole-gateway-listener.pfx`             | Server TLS certificate.                                                                |
-| `Kestrel__Endpoints__PrivateAccessGateway__Certificate__Password` | secret reference                                     | Certificate password from the deployment secret mechanism.                             |
-| `Cli__Issuer`                                                     | `https://identity.example/realms/pole.control-plane` | Public OIDC issuer returned by `/.well-known/pole-cli`.                                |
+| Setting                                                           | Example                                              | Purpose                                                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `PrivateAccess__Enabled`                                          | `true`                                               | Enables session transport and gateway reconciliation.                                         |
+| `PrivateAccess__GatewayPort`                                      | `9444`                                               | Dedicated mTLS gateway listener port.                                                         |
+| `PrivateAccess__GatewayImage`                                     | `ghcr.io/vpole-cloud/vpole-access-gateway:sha-…`     | Explicit versioned image; `:latest` is rejected.                                              |
+| `PrivateAccess__BrokerUri`                                        | `https://pole.example/`                              | Public HTTPS server origin. The gateway listener uses this host and `GatewayPort`.            |
+| `PrivateAccess__BrokerAddresses__0`                               | `203.0.113.10`                                       | Exact reachable IP for gateway egress policy; add indexed values for all addresses.           |
+| `PrivateAccess__MaximumSessions`                                  | `64`                                                 | Concurrent user TCP session limit.                                                            |
+| `PrivateAccess__MaximumGatewayControls`                           | `1024`                                               | Concurrent direct or forwarded gateway control connections per Server replica.                |
+| `PrivateAccess__InstanceId`                                       | `pole-server-0`                                      | Unique identity for this Server process; do not reuse concurrently.                           |
+| `PrivateAccess__InternalPort`                                     | `9445`                                               | Dedicated HTTPS listener for Server-to-Server forwarding.                                     |
+| `PrivateAccess__InternalOrigin`                                   | `https://pole-server-0.pole-server-internal:9445`    | Stable private origin advertised by this replica.                                             |
+| `PrivateAccess__InternalPeerOrigins__0`                           | `https://pole-server-0.pole-server-internal:9445`    | Exact allowed peer origin; include every replica, including this one, on all replicas.        |
+| `PrivateAccess__InternalCertificatePath`                          | `/run/secrets/pole-server-peer.pfx`                  | Shared Server peer certificate with client and server TLS use.                                |
+| `PrivateAccess__InternalCertificatePassword`                      | secret reference                                     | Password for the peer PKCS#12 file.                                                           |
+| `PrivateAccess__InternalCertificateSha256Pin`                     | 64 lowercase hex characters                          | Exact SHA-256 pin for inbound peer clients and outbound peer servers.                         |
+| `Kestrel__Endpoints__PrivateAccessGateway__Url`                   | `https://0.0.0.0:9444`                               | mTLS listener URL; port must equal `GatewayPort`.                                             |
+| `Kestrel__Endpoints__PrivateAccessInternal__Url`                  | `https://0.0.0.0:9445`                               | Private peer listener URL; port must equal `InternalPort`.                                    |
+| `Kestrel__Endpoints__PrivateAccessGateway__Certificate__Path`     | `/run/secrets/pole-gateway-listener.pfx`             | Server TLS certificate.                                                                       |
+| `Kestrel__Endpoints__PrivateAccessGateway__Certificate__Password` | secret reference                                     | Certificate password from the deployment secret mechanism.                                    |
+| `https_port`                                                      | `443`                                                | Public HTTPS port for HTTPS redirection; required, because the listeners add HTTPS addresses. |
+| `Cli__Issuer`                                                     | `https://identity.example/realms/pole.control-plane` | Public OIDC issuer returned by `/.well-known/pole-cli`.                                       |
+
+Behind a reverse proxy that terminates TLS, list it in `Network:TrustedProxies` (see
+[installation](installation.md#proxies-in-front-of-vpole)): `pole forward` streams are accepted only
+over HTTPS, and vPole learns the client's scheme from the proxy's `X-Forwarded-Proto`.
 
 The [Images workflow](../.github/workflows/images.yml) publishes the gateway as
 `ghcr.io/vpole-cloud/vpole-access-gateway` with the same tags as the server (see

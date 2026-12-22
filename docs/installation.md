@@ -94,11 +94,14 @@ or CIDR networks, for example in `appsettings.json` or with the environment vari
 { "Network": { "TrustedProxies": ["10.42.0.0/16"] } }
 ```
 
-vPole then reads the client from `X-Forwarded-For`, walking back only through listed proxies, so a
-client cannot choose its recorded address. Without entries, the connection's address is used and
+vPole then reads the client from `X-Forwarded-For` and the scheme the client used from
+`X-Forwarded-Proto`, walking back only through listed proxies. A client cannot choose its recorded
+address or scheme as long as each listed proxy sets these headers rather than passing on the ones it
+received. A proxy that terminates TLS must set `X-Forwarded-Proto: https`; vPole needs it for HTTPS
+redirection and Private Access sessions. Without entries, the connection's address is used and
 forwarded headers are ignored. An invalid entry stops vPole at startup, including a network with
 host bits set: write `10.42.0.0/16`, not `10.42.0.7/16`. List only addresses that
-belong to your proxies: any listed address can name any client.
+belong to your proxies: any listed address can name any client address and scheme.
 
 ## 4. Create the encryption key
 

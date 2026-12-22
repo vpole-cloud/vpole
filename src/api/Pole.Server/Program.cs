@@ -63,6 +63,9 @@ Assembly[] serviceEventAssemblies =
 Assembly[] assemblies = [.. PolePlatform.ApplicationAssemblies, .. serviceAssemblies];
 
 builder.ConfigurePrivateAccessListener();
+// UseHttpsRedirection runs outside Development; fail here rather than on every request.
+if (!builder.Environment.IsDevelopment())
+    PrivateAccessRuntime.RequireHttpsRedirectionPort(configuration);
 builder.AddServiceDefaults();
 builder.AddMongoDBClient("pole-database");
 builder.AddFunctionOrleansHosting();
