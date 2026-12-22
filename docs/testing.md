@@ -173,8 +173,8 @@ hub (`src/test/uiTestRealtime.ts`) that the test drives as the server would, sen
 interrupting the connection or revoking access, and inspecting the console's subscriptions.
 `ui-tests/realtime.spec.ts` is the example. `api.holdReads()` keeps a refresh running while a test acts;
 `ui-tests/background-refresh.spec.ts` uses it to prove that a refresh does not swallow a click.
-`npm run build` rejects a production bundle that contains the ui-test sign-in or realtime hub, or any
-part of the sandbox.
+`npm run build` fails when the production console imports anything from `sandbox/`, `ui-tests/` or
+`src/test/`, and rejects a bundle that contains the ui-test sign-in or realtime hub.
 
 The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exchange against
 `ui-tests/openapi.json`, the server's OpenAPI document: a request to an operation the server lacks, a

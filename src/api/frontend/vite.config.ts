@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 import { sandbox } from './sandbox/vitePlugin.ts'
+import { rejectTestModules } from './scripts/assertProductionBundle.mjs'
 
 const source = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const uiTestRealtime = source('./src/test/uiTestRealtime.ts')
@@ -35,7 +36,7 @@ const replaceModules = (modules: ReadonlyMap<string, string>): Plugin => ({
 
 const modePlugins = (mode: string, command: 'build' | 'serve') => {
   if (mode === 'ui-test') return [replaceModules(uiTestModules)]
-  if (mode !== 'sandbox') return []
+  if (mode !== 'sandbox') return [rejectTestModules(import.meta.dirname)]
   if (command === 'build')
     throw new Error('The sandbox only runs in the dev server: npm run dev:sandbox')
   return [replaceModules(sandboxModules), sandbox()]

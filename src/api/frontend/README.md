@@ -36,8 +36,8 @@ The **Sandbox** panel in the corner selects what the console meets:
 - `ui-tests/sandbox.spec.ts` opens every registered view, every section of one resource per
   registered type and every create form, so a new view or type needs its sandbox answers in the same
   change.
-- `src/` must not import `sandbox/`: ESLint rejects it, and `npm run build` fails when the production
-  bundle contains sandbox code.
+- `src/` must not import `sandbox/`: ESLint rejects it, and `npm run build` fails when any sandbox
+  module enters the production build.
 
 ## Module ownership
 

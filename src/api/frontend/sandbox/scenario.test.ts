@@ -3,9 +3,7 @@
 
 // @vitest-environment node
 
-import { readFileSync } from 'node:fs'
 import { expect, it, test } from 'vitest'
-import { sandboxMarkers } from '../scripts/assertProductionBundle.mjs'
 import { recordRequest } from '../ui-tests/support/fakePoleApi'
 import { OpenApiContract } from '../ui-tests/support/openApiContract'
 import { sandboxResources } from './resources'
@@ -149,12 +147,4 @@ test('the state survives its cookie, and unknown values fall back to the default
   expect(parseState(formatState(state))).toEqual(state)
   expect(stateFromCookies('')).toEqual(defaults)
   expect(parseState('user=root&content=empty')).toEqual({ ...defaults, content: 'empty' })
-})
-
-test('the production bundle check looks for strings the sandbox modules carry', () => {
-  const modules = ['state.ts', 'Panel.tsx', 'resources.ts'].map((name) =>
-    readFileSync(new URL(name, import.meta.url), 'utf8'),
-  )
-  expect(sandboxMarkers).toHaveLength(modules.length)
-  sandboxMarkers.forEach((marker, index) => expect(modules[index]).toContain(marker))
 })
