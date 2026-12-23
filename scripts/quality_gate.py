@@ -757,7 +757,7 @@ def run_shell_tests(profile, directory, steps):
         # Only these scripts exercise fixtures without starting or connecting to a cluster.
         lab_tests = ROOT / "infrastructure/kubernetes-lab/tests"
         scripts = [lab_tests / name for name in (
-            "harbor-dns.sh", "lifecycle-lock.sh", "recovery.sh", "seaweedfs-overlay.sh", "verification-port-forward.sh",
+            "harbor-dns.sh", "lifecycle-lock.sh", "recovery.sh", "seaweedfs-overlay.sh", "stop.sh", "verification-port-forward.sh",
         )]
     else:
         scripts = sorted((ROOT / "infrastructure").glob("**/tests/*.sh"))

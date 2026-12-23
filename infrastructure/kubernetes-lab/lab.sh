@@ -63,7 +63,11 @@ Usage:
   ./infrastructure/kubernetes-lab/lab.sh audit-tests
   ./infrastructure/kubernetes-lab/lab.sh clean-tests
   ./infrastructure/kubernetes-lab/lab.sh reset [full|minimal|multi|topology] [--overlay NAME]...
+  ./infrastructure/kubernetes-lab/lab.sh stop [--force]
   ./infrastructure/kubernetes-lab/lab.sh down
+
+'stop' frees the lab's memory and keeps its data; 'up' starts it again. It refuses while test
+namespaces from any worktree exist, unless --force is given. 'down' deletes the lab.
 
 The lab writes only beneath .tmp/kubernetes-lab, never updates the default
 kubeconfig, and never switches the user's current context.
@@ -952,6 +956,11 @@ ensure_registry() {
         validate_registry_container_ownership
         if [[ "$(container_running "${LAB_REGISTRY_CONTAINER_ID}")" != true ]]; then
             info "Starting the existing owned registry"
+            if [[ "${CONTAINER_RUNTIME}" == podman ]]; then
+                local address
+                address="$(lab_network_prefix).199" && pin_address "${LAB_REGISTRY_CONTAINER}" "${address}" \
+                    || die "The registry could not get a fixed address."
+            fi
             run_container start "${LAB_REGISTRY_CONTAINER_ID}" >/dev/null
         fi
         return
@@ -1020,13 +1029,83 @@ cluster_runtime_status() {
     fi
 }
 
+# Podman gives a container the next address of the network on every start and wraps around at the end. K3s exits
+# when its address differs from the one in its Node object, so without a fixed address a restarting node chases
+# its own address. The registry gets .199 and the cluster nodes get .200 and up, so neither can take the other's.
+# Only k3d's helper containers keep changing addresses; k3d removes them before it starts nodes.
+lab_network_prefix() {
+    local subnet
+    subnet="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{(index .Subnets 0).Subnet}}')"
+    [[ "${subnet}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.0/24$ ]] \
+        || die "Container network '${LAB_NETWORK_NAME}' uses '${subnet}' instead of an IPv4 /24 subnet."
+    printf '%s' "${BASH_REMATCH[1]}"
+}
+
+# Takes effect only while the container is stopped.
+pin_address() {
+    local container_name="$1" address="$2"
+    # An interrupted run can leave the container disconnected already; connect reports real problems.
+    run_container network disconnect "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null 2>&1 || true
+    run_container network connect --ip "${address}" --alias "${container_name}" \
+        "${LAB_NETWORK_NAME}" "${container_name}" >/dev/null
+}
+
+# Print "<container> <address>" for every cluster node of this lab.
+lab_node_addresses() {
+    local prefix
+    prefix="$(lab_network_prefix)" || return 1
+    run_container ps --all --filter "label=${LAB_INSTANCE_LABEL}=${LAB_INSTANCE_ID}" --format '{{.Names}}' \
+        | LC_ALL=C sort | awk -v prefix="${prefix}" '{ print $1, prefix "." 199 + NR }'
+}
+
+pin_node_addresses() {
+    local cluster_name="$1" addresses container_name address
+    addresses="$(lab_node_addresses)" || return 1
+    while read -r container_name address; do
+        [[ "${container_name}" == "k3d-${cluster_name}-"* ]] || continue
+        pin_address "${container_name}" "${address}" || return 1
+    done <<<"${addresses}"
+}
+
+node_records_match_addresses() {
+    local cluster_name="$1" addresses records container_name address
+    addresses="$(lab_node_addresses)" || return 1
+    records="$("${KUBECTL_BIN}" --kubeconfig "$(kubeconfig_path_for "${cluster_name}")" --request-timeout=10s get nodes \
+        --output 'jsonpath={range .items[*]}{.metadata.name} {.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}')" \
+        || return 1
+    while read -r container_name address; do
+        [[ "${container_name}" == "k3d-${cluster_name}-"* && "${container_name}" != *-serverlb ]] || continue
+        grep --quiet --line-regexp --fixed-strings "${container_name} ${address}" <<<"${records}" || return 1
+    done <<<"${addresses}"
+}
+
+start_stopped_cluster() {
+    run_k3d cluster start "$1" --wait --timeout 180s
+}
+
 resume_owned_cluster() {
     local cluster_name="$1"
     validate_cluster_container_ownership "${cluster_name}"
-    if [[ "$(cluster_runtime_status "${cluster_name}")" != running ]]; then
-        info "Starting existing owned cluster '${cluster_name}'"
-        run_k3d cluster start "${cluster_name}" --wait --timeout 180s
+    local runtime_status
+    runtime_status="$(cluster_runtime_status "${cluster_name}")"
+    [[ "${runtime_status}" != running ]] || return 0
+    info "Starting existing owned cluster '${cluster_name}'"
+    if [[ "${CONTAINER_RUNTIME}" != podman ]]; then
+        start_stopped_cluster "${cluster_name}"
+        return
     fi
+    # An address can only be set while its container is stopped.
+    [[ "${runtime_status}" != partial ]] || run_k3d cluster stop "${cluster_name}"
+    pin_node_addresses "${cluster_name}" || die "The nodes of cluster '${cluster_name}' could not get fixed addresses."
+    local start_status=0
+    start_stopped_cluster "${cluster_name}" || start_status=$?
+    if node_records_match_addresses "${cluster_name}"; then
+        return "${start_status}"
+    fi
+    # The server copies changed addresses into the Node objects when it starts, so this happens only once.
+    info "Restarting cluster '${cluster_name}' to record its fixed node addresses"
+    run_k3d cluster stop "${cluster_name}"
+    start_stopped_cluster "${cluster_name}"
 }
 
 registry_runtime_status() {
@@ -1707,6 +1786,57 @@ verify_lab() {
     info "Profile '${PROFILE}' passed lab verification."
 }
 
+# Tests of every worktree share the lab, so unlike audit-tests this checks all of them.
+require_no_test_namespaces() {
+    local cluster_name="$1"
+    local namespaces
+    namespaces="$("${KUBECTL_BIN}" --kubeconfig "$(kubeconfig_path_for "${cluster_name}")" \
+        --context "$(expected_context_for "${cluster_name}")" --request-timeout=15s \
+        get namespaces --selector pole.dev/owned-by=pole-tests --output name)" \
+        || die "Cannot check cluster '${cluster_name}' for running tests. Use 'lab.sh stop --force' only when no session uses the lab."
+    [[ -z "${namespaces}" ]] \
+        || die "Cluster '${cluster_name}' has test namespaces: ${namespaces//$'\n'/, }. Wait for those tests; for leftovers, run 'lab.sh clean-tests' in their worktree or use 'lab.sh stop --force'."
+}
+
+stop_lab() {
+    local force=false
+    if [[ "$#" -eq 1 && "$1" == --force ]]; then
+        force=true
+    elif [[ "$#" -ne 0 ]]; then
+        die "The stop command accepts only --force."
+    fi
+    prepare_runtime
+    if [[ ! -f "${LAB_STATE_FILE}" ]]; then
+        info "No Pole Kubernetes lab state exists; nothing to stop."
+        return
+    fi
+    validate_state_contract teardown
+
+    # Check everything before stopping anything, so a refusal leaves the lab as it was.
+    local -a active_clusters=()
+    local cluster_name status
+    for cluster_name in "${PROFILE_CLUSTER_NAMES[@]}"; do
+        status="$(cluster_runtime_status "${cluster_name}")"
+        [[ "${status}" == running || "${status}" == partial ]] || continue
+        validate_cluster_container_ownership "${cluster_name}"
+        [[ "${force}" == true ]] || require_no_test_namespaces "${cluster_name}"
+        active_clusters+=("${cluster_name}")
+    done
+    local registry_status
+    registry_status="$(registry_runtime_status)"
+    [[ "${registry_status}" != running ]] || validate_registry_container_ownership
+
+    for cluster_name in "${active_clusters[@]}"; do
+        info "Stopping owned cluster '${cluster_name}'"
+        run_k3d cluster stop "${cluster_name}"
+    done
+    if [[ "${registry_status}" == running ]]; then
+        info "Stopping owned registry '${LAB_REGISTRY_NAME}'"
+        run_container stop "${LAB_REGISTRY_CONTAINER_ID}" >/dev/null
+    fi
+    info "Pole Kubernetes lab '${PROFILE}' is stopped. Run 'lab.sh up' with the same profile and overlays to start it again."
+}
+
 delete_cluster_if_present() {
     local cluster_name="$1"
     if cluster_exists "${cluster_name}"; then
@@ -1992,6 +2122,11 @@ main() {
             acquire_lifecycle_lock
             shift
             reset_lab "$@"
+            ;;
+        stop)
+            acquire_lifecycle_lock
+            shift
+            stop_lab "$@"
             ;;
         down)
             acquire_lifecycle_lock
