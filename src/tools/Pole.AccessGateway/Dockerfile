@@ -1,8 +1,8 @@
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1 AS base
 USER $APP_UID
 WORKDIR /app
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101 AS build
 ARG BUILD_CONFIGURATION=Release
 # Not /src: see src/api/Pole.Server/Dockerfile.
 WORKDIR /repo
