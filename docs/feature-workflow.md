@@ -92,6 +92,12 @@ Use one session per task. When its context grows long, update the handoff and co
 - **Merging:** merge one pull request at a time. Afterwards, rebase only the pull request that merges next, or
   one that now conflicts. A rebase needs fresh gate evidence, a force-push of the task branch with
   `--force-with-lease`, a follow-up bot review and a new CI run, so do not rebase every open branch.
+- **Primary checkout:** epic sessions read rules, skills and code there, so keep its `master` current. Run
+  `git pull --ff-only` in it when an epic session starts or resumes, before it starts an issue session, and after
+  each merge. Do this only when the checkout is on `master` without changes to tracked files; otherwise leave it as
+  it is and tell the maintainer. Do not use `reset`, `stash` or a merge commit to make the pull work. A session
+  keeps the instructions it loaded at its start, so read `AGENTS.md`, this page and the skills in use again when a
+  pull changes them.
 - **Cleanup:** a task is finished when its worktree is gone; each one takes several gigabytes. After the merge,
   copy any unique notes to the primary checkout. Then, as the last step and from the primary checkout, remove the
   worktree with `git worktree remove`, without `--force`, and delete its merged local branch. For a child issue the

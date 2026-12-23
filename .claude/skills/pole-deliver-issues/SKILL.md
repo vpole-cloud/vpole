@@ -29,7 +29,7 @@ Scope, verification, review and merge rules below apply to both modes.
 
 Follow the [epic rules](../../../docs/feature-workflow.md#epics) for ownership, messages and merging.
 
-1. Read the epic, its child issues and `.claude/notes/epic-<n>.md` in the primary checkout. Verify the recorded
+1. Update the [primary checkout](../../../docs/feature-workflow.md#parallel-sessions). Read the epic, its child issues and `.claude/notes/epic-<n>.md` there. Verify the recorded
    state against GitHub before relying on it.
 2. Agree with the maintainer on the order, dependencies, shared contracts and the pull request that makes the
    feature available. Mark each child issue `mockup first` or `no mockup`, and name anything the epic session
