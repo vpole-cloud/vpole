@@ -173,7 +173,8 @@ hub (`src/test/uiTestRealtime.ts`) that the test drives as the server would, sen
 interrupting the connection or revoking access, and inspecting the console's subscriptions.
 `ui-tests/realtime.spec.ts` is the example. `api.holdReads()` keeps a refresh running while a test acts;
 `ui-tests/background-refresh.spec.ts` uses it to prove that a refresh does not swallow a click.
-`npm run build` rejects a production bundle that contains the ui-test sign-in or realtime hub.
+`npm run build` fails when the production console imports anything from `sandbox/`, `ui-tests/` or
+`src/test/`, and rejects a bundle that contains the ui-test sign-in or realtime hub.
 
 The fake cannot drift from the server unnoticed. `FakePoleApi` checks every exchange against
 `ui-tests/openapi.json`, the server's OpenAPI document: a request to an operation the server lacks, a
@@ -183,6 +184,12 @@ regenerates the document from `Pole.Server` at build time without any infrastruc
 run `--check` and fail when the committed snapshot is stale. Every endpoint must declare its success
 response (`Produces<T>()`, `Produces(204)`, a redirect status or typed results), and the check fails
 on one that does not, because an undeclared body cannot be checked.
+
+The [console sandbox](../src/api/frontend/README.md#run-the-console-on-fake-data)
+(`npm run dev:sandbox`) uses the same fake and fixtures for development by hand. Keep fixtures that
+both need in `ui-tests/support`. `ui-tests/sandbox.spec.ts` runs against the sandbox's own dev server
+and fails when a registered view, resource section or create form asks for something the sandbox does
+not answer; `sandbox/scenario.test.ts` checks its answers against the OpenAPI document in every state.
 
 `ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
 than CSS, and assert layout invariants (`ui-tests/support/layout.ts`) instead of screenshots, which

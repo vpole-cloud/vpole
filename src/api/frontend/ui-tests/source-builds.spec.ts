@@ -13,13 +13,20 @@ import {
   useTheme,
 } from './support/layout'
 import { resourceGroup, serviceWorkspace, webService } from './support/resources'
+import {
+  buildConfiguration,
+  buildJob,
+  buildLog,
+  gitConnection,
+  offeredRepository,
+  sourceRepository,
+} from './support/sourceBuilds'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
 })
 
-const created = '2026-11-01T09:00:00Z'
 const dockerfile = [
   'FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build',
   'WORKDIR /src',
@@ -32,57 +39,16 @@ const dockerfile = [
 
 const group = resourceGroup('group-apps', { name: 'Applications' })
 const service = webService('svc', group, { name: 'payments-gateway' })
-const repository = {
-  id: 'source-1',
-  technicalName: 'payments-gateway-source',
-  connectionId: 'connection-1',
-  externalRepositoryId: '9001',
+const repository = sourceRepository({
   repositoryFullName: 'example-organisation/' + 'payments-'.repeat(4) + 'gateway',
-  repositoryUrl: 'https://github.com/example-organisation/payments-gateway',
-  isPrivate: true,
   branch: 'release/' + '2026-11-'.repeat(3) + 'hotfix',
-  revision: 1,
-  createdAtUtc: created,
-  updatedAtUtc: created,
-  gitOps: null,
-}
-const configuration = {
-  id: 'build-config-1',
-  technicalName: 'payments-gateway-build',
-  revision: 1,
-  sourceRepositoryId: repository.id,
-  webServiceId: service.id,
-  resourceGroupId: group.id,
-  recipe: { dockerfile },
-  createdByUserId: 'user-ada',
-  createdAtUtc: created,
-  updatedAtUtc: created,
-  gitOps: null,
-}
-const job = (id: string, state: Record<string, unknown>) => ({
-  id,
-  configurationId: configuration.id,
-  sourceRepositoryId: repository.id,
-  webServiceId: service.id,
-  resourceGroupId: group.id,
-  branch: repository.branch,
-  commitSha: 'c'.repeat(40),
-  recipe: { dockerfile },
-  state: {
-    status: 'Succeeded',
-    phase: null,
-    startedAtUtc: created,
-    completedAtUtc: created,
-    imageReference: `registry.example.com/${'tenant-a/'.repeat(3)}payments-gateway@sha256:${'d'.repeat(64)}`,
-    imageDigest: `sha256:${'d'.repeat(64)}`,
-    releaseId: 'release-1',
-    failureCode: null,
-    failureMessage: null,
-    ...state,
-  },
-  createdAtUtc: created,
-  updatedAtUtc: created,
 })
+const configuration = buildConfiguration(service, repository, { recipe: { dockerfile } })
+const job = (id: string, state: Record<string, unknown>) =>
+  buildJob(id, configuration, repository, {
+    imageReference: `registry.example.com/${'tenant-a/'.repeat(3)}payments-gateway@sha256:${'d'.repeat(64)}`,
+    ...state,
+  })
 const failed = job('build-failed', {
   status: 'Failed',
   imageReference: null,
@@ -105,30 +71,9 @@ const world = (api: FakePoleApi) => {
   }))
   for (const item of [failed, succeeded])
     api.json('GET', `/api/v1/source-build-jobs/${item.id}`, item)
-  api.json('GET', '/api/v1/git-provider-connections', [
-    {
-      id: repository.connectionId,
-      technicalName: 'example-github',
-      provider: 'GitHub',
-      accountLogin: 'example-organisation',
-      accountType: 'Organization',
-      repositorySelection: 'Selected',
-      createdAtUtc: created,
-      updatedAtUtc: created,
-    },
-  ])
+  api.json('GET', '/api/v1/git-provider-connections', [gitConnection])
   api.json('GET', `/api/v1/git-provider-connections/${repository.connectionId}/repositories`, {
-    items: [
-      {
-        id: repository.externalRepositoryId,
-        name: 'payments-gateway',
-        fullName: repository.repositoryFullName,
-        htmlUrl: repository.repositoryUrl,
-        isPrivate: true,
-        defaultBranch: 'main',
-        updatedAtUtc: created,
-      },
-    ],
+    items: [offeredRepository(repository)],
     page: 1,
     pageSize: 100,
     hasMore: false,
@@ -146,28 +91,14 @@ const world = (api: FakePoleApi) => {
       },
     ]),
   }))
-  api.json('GET', `/api/v1/source-build-jobs/${failed.id}/logs`, {
-    buildJobId: failed.id,
-    webServiceId: service.id,
-    captureState: 'Completed',
-    entries: [
+  api.json(
+    'GET',
+    `/api/v1/source-build-jobs/${failed.id}/logs`,
+    buildLog(failed, [
       'Step 4/7 : RUN dotnet publish src/Payments.Gateway/Payments.Gateway.csproj -c Release',
       `MSBUILD : error MSB1009: Project file does not exist. Switch: ${'src/'.repeat(12)}Payments.Gateway.csproj`,
-    ].map((text, index) => ({
-      sequence: index + 1,
-      stream: index ? 'stderr' : 'stdout',
-      text,
-      recordedAtUtc: created,
-    })),
-    // The cursor is the sequence of the last returned entry.
-    nextSequence: 2,
-    lastSequence: 2,
-    hasMore: false,
-    truncated: false,
-    expiresAtUtc: null,
-    capturedBytes: 512,
-    maximumBytes: 1048576,
-  })
+    ]),
+  )
 }
 
 const section = (name: string) =>

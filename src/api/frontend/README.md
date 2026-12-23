@@ -4,6 +4,41 @@ The Vite/React UI talks to Pole's authenticated API. Its static module boundary 
 in `src/shell/contracts.ts`. `src/modules/index.ts` explicitly composes trusted bundled modules;
 the generic shell does not import resource providers.
 
+## Run the console on fake data
+
+```bash
+npm ci
+npm run dev:sandbox
+```
+
+The sandbox serves the whole console with hot reload and needs only Node: no containers, network,
+Keycloak or API. Use it for layout, forms and UI states. It does not prove server behavior; for that
+run the [Aspire graph](../../../docs/aspire-local-development.md).
+
+The **Sandbox** panel in the corner selects what the console meets:
+
+| Option      | Values                                                                                |
+| ----------- | ------------------------------------------------------------------------------------- |
+| Content     | typical, empty, many (lists with several pages)                                       |
+| User        | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator |
+| Deployments | healthy, progressing, failed                                                          |
+| API         | normal, slow (two seconds per answer), failing (only the sign-in reads still work)    |
+
+`/sandbox/components` shows the shared components in their states, side by side in both themes.
+
+- A write gets a realistic answer, but later reads do not change: a created resource opens as an
+  existing example.
+- The answers come from the UI-test fakes and fixtures in `ui-tests/support` and are checked against
+  `ui-tests/openapi.json`. Restart the sandbox after regenerating that file.
+- A request without an answer gets a 501 and is reported in the panel and the terminal, as is an
+  exchange the server's contract does not allow. Add the answer to `sandbox/reads.ts` or
+  `sandbox/writes.ts`, and new example resources to `sandbox/resources.ts`.
+- `ui-tests/sandbox.spec.ts` opens every registered view, every section of one resource per
+  registered type and every create form, so a new view or type needs its sandbox answers in the same
+  change.
+- `src/` must not import `sandbox/`: ESLint rejects it, and `npm run build` fails when any sandbox
+  module enters the production build.
+
 ## Module ownership
 
 Owner views load lazily behind the shell's scoped Suspense/error boundary. Navigation and resource

@@ -1,0 +1,419 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { FakePoleApi, HttpMethod, RecordedRequest } from '../ui-tests/support/fakePoleApi'
+import {
+  defaultIsolationScope,
+  operation,
+  placement,
+  storageProfile,
+} from '../ui-tests/support/resources'
+import { member } from '../ui-tests/support/members'
+import type { SandboxResources } from './resources'
+
+/** The answer to one write of the console: its method, path below `/api/v1`, status and body. */
+export type SandboxWrite = readonly [
+  method: HttpMethod,
+  path: string,
+  status: number,
+  body?: (request: RecordedRequest) => unknown,
+]
+
+const sent = (request: RecordedRequest) => (request.body ?? {}) as Record<string, unknown>
+
+/** The fields named in `fields` as the request sent them, for an answer that echoes the new values. */
+const echo = (request: RecordedRequest, ...fields: string[]) =>
+  Object.fromEntries(
+    fields.filter((field) => sent(request)[field] !== undefined).map((f) => [f, sent(request)[f]]),
+  )
+
+/**
+ * The answers to every write the console sends. An answer looks like the server's, but nothing is
+ * stored: later reads do not change, and a "created" resource opens as the first typical one.
+ * `*` in a path stands for one segment.
+ */
+export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] => {
+  const [group] = known.groups
+  const [service] = known.services
+  const [cluster] = known.postgres
+  const [redis] = known.redis
+  const [instance] = known.seaweedFS
+  const [bucket, deletedBucket] = known.buckets
+  const [secret] = known.secrets
+  const [zone] = known.zones
+  const [source] = known.sources
+  const [repository] = known.repositories
+  const [configuration] = known.configurations
+  const [invited] = known.invitations
+  const [destination] = known.backups.destinations
+  const [policy] = known.backups.policies
+  const [backup] = known.backups.operations
+
+  const at = <T extends { id: string }>(items: readonly T[], request: RecordedRequest) => {
+    const segments = request.path.split('/')
+    return items.find((item) => segments.includes(item.id)) ?? items[0]
+  }
+  const updated = <T extends { revision: number }>(item: T) => ({
+    ...item,
+    revision: item.revision + 1,
+  })
+  const pending = (id: string) =>
+    placement(id, group, { status: 'Pending', desiredGeneration: 2, observedGeneration: 1 })
+  const released = (request: RecordedRequest) => {
+    const item = at(known.services, request)
+    return {
+      id: item.id,
+      resourceRevision: item.activeRevision + 1,
+      releaseId: `${item.id}-release-3`,
+      deployments: [pending(item.id)],
+    }
+  }
+  const deployment = (request: RecordedRequest) => pending(at(known.services, request).id)
+  const analysis = () => ({
+    repositoryId: repository.externalRepositoryId,
+    repositoryFullName: repository.repositoryFullName,
+    branch: repository.branch,
+    commitSha: 'c'.repeat(40),
+    analyzedAtUtc: new Date().toISOString(),
+    detectedFiles: ['package.json', 'Dockerfile'],
+    candidates: [
+      {
+        candidateKey: 'node',
+        kind: 'NodeJs',
+        displayName: 'Node.js application',
+        sourceRoot: '.',
+        manifestPath: 'package.json',
+        confidence: 'High',
+        signals: ['package.json'],
+        warnings: [],
+        commands: ['npm ci', 'npm run build'],
+        startCommand: 'npm start',
+        dockerfilePreview: configuration.recipe.dockerfile,
+      },
+    ],
+  })
+  const scheduled = () => ({
+    sourceId: source.id,
+    generation: source.synchronization.requestedGeneration + 1,
+  })
+  const retained = { lifecycle: 'Deleting', deletionDeadlineUtc: '2099-01-01T00:00:00Z' }
+  const restored = { lifecycle: 'Active', deletionDeadlineUtc: null }
+
+  return [
+    [
+      'POST',
+      '/tenants',
+      201,
+      (r) => ({
+        id: 'tenant-a',
+        name: 'Alpha',
+        role: 'Owner',
+        isDefault: false,
+        ...echo(r, 'name'),
+      }),
+    ],
+    [
+      'POST',
+      '/tenants/*/invitations',
+      201,
+      (r) => ({ ...invited, ...echo(r, 'email', 'role', 'resourceGroupRoles') }),
+    ],
+    [
+      'PUT',
+      '/tenants/*/invitations/*',
+      200,
+      (r) => ({ ...updated(at(known.invitations, r)), ...echo(r, 'role', 'resourceGroupRoles') }),
+    ],
+    [
+      'POST',
+      '/tenants/*/invitations/*/resend',
+      200,
+      (r) => ({ ...updated(at(known.invitations, r)), deliveryStatus: 'Sent' }),
+    ],
+    [
+      'POST',
+      '/tenants/*/invitations/*/revoke',
+      200,
+      (r) => ({ ...updated(at(known.invitations, r)), status: 'Revoked' }),
+    ],
+    [
+      'PUT',
+      '/tenants/*/members/*',
+      200,
+      (r) => ({ ...updated(at(known.members, r)), ...echo(r, 'role', 'resourceGroupRoles') }),
+    ],
+    ['DELETE', '/tenants/*/members/*', 204],
+    ['DELETE', '/private-access/grants/*', 204],
+    [
+      'POST',
+      '/tenant-invitations/preview',
+      200,
+      () => ({
+        tenantName: 'Alpha',
+        email: invited.email,
+        role: 'Viewer',
+        resourceGroupRoles: [],
+        expiresAtUtc: invited.expiresAtUtc,
+      }),
+    ],
+    [
+      'POST',
+      '/tenant-invitations/accept',
+      200,
+      () => ({ tenantId: 'tenant-a', defaultTenantId: 'tenant-a' }),
+    ],
+    ['POST', '/tenant-invitations/onboarding', 200, () => ({ setupEmailSent: true })],
+
+    [
+      'POST',
+      '/resource-groups',
+      201,
+      (r) => ({ ...group, ...echo(r, 'name', 'description', 'tags') }),
+    ],
+    [
+      'PUT',
+      '/resource-groups/*',
+      200,
+      (r) => ({ ...updated(at(known.groups, r)), ...echo(r, 'name', 'description', 'tags') }),
+    ],
+    ['DELETE', '/resource-groups/*', 204],
+    [
+      'POST',
+      '/resource-groups/*/isolation-scopes',
+      201,
+      (r) => ({
+        ...defaultIsolationScope(at(known.groups, r)),
+        id: 'scope-new',
+        isDefault: false,
+        ...echo(r, 'name'),
+      }),
+    ],
+    [
+      'POST',
+      '/resource-deployments/*/retry',
+      202,
+      () => operation('pole/web-service', service, group.id, pending(service.id)).deployment,
+    ],
+
+    [
+      'POST',
+      '/web-services',
+      202,
+      () => ({ webServiceId: service.id, deployments: [pending(service.id)] }),
+    ],
+    [
+      'PUT',
+      '/web-services/*',
+      202,
+      (r) => ({
+        id: released(r).id,
+        resourceRevision: released(r).resourceRevision,
+        deployments: released(r).deployments,
+      }),
+    ],
+    [
+      'DELETE',
+      '/web-services/*',
+      202,
+      (r) => ({ id: released(r).id, deployments: released(r).deployments }),
+    ],
+    ['POST', '/web-services/*/deployments', 202, deployment],
+    ['PUT', '/web-services/*/deployments/*', 202, deployment],
+    ['DELETE', '/web-services/*/deployments/*', 202, deployment],
+    ['POST', '/web-services/*/deployments/*/retry', 202, deployment],
+    ['POST', '/web-services/*/deployments/*/hostnames', 202, deployment],
+    ['DELETE', '/web-services/*/deployments/*/hostnames/*', 202, deployment],
+    ['POST', '/web-services/*/redeploy', 202, released],
+    ['POST', '/web-services/*/rollback', 202, released],
+    [
+      'PATCH',
+      '/web-services/*/image-tag',
+      202,
+      (r) => ({ ...released(r), tag: 'stable', ...echo(r, 'tag') }),
+    ],
+    [
+      'POST',
+      '/resource-connections',
+      202,
+      (r) => ({
+        id: 'connection-orders',
+        name: 'connection',
+        endpointId: 'primary',
+        generation: 1,
+        status: 'Active',
+        targetIds: ['target-1'],
+        ...echo(r, 'name', 'endpointId'),
+      }),
+    ],
+    [
+      'DELETE',
+      '/resource-connections/*',
+      202,
+      () => ({ id: 'connection-orders', generation: 2, status: 'Deleting' }),
+    ],
+
+    // The console follows the installation URL, so it leads back here instead of to GitHub.
+    [
+      'POST',
+      '/git-provider-connections/github/install',
+      200,
+      () => ({ installUrl: '/?view=integrations', expiresAtUtc: '2099-01-01T00:00:00Z' }),
+    ],
+    ['DELETE', '/git-provider-connections/*', 204],
+    ['POST', '/git-provider-connections/*/repositories/*/analysis', 200, analysis],
+    ['POST', '/git-provider-connections/*/repositories/*/links', 201, () => repository],
+    ['POST', '/source-repositories/*/reanalyze', 200, analysis],
+    ['DELETE', '/source-repositories/*', 204],
+    ['POST', '/source-build-configurations', 201, () => configuration],
+    ['PUT', '/source-build-configurations/*', 200, () => updated(configuration)],
+    ['DELETE', '/source-build-configurations/*', 204],
+    ['POST', '/source-build-configurations/*/builds', 202, () => known.jobs[0]],
+
+    ['POST', '/postgres', 202, (r) => ({ ...cluster, ...echo(r, 'name') })],
+    [
+      'PUT',
+      '/postgres/*',
+      202,
+      (r) => ({ id: at(known.postgres, r).id, placement: pending(at(known.postgres, r).id) }),
+    ],
+    [
+      'PATCH',
+      '/postgres/*/password',
+      202,
+      (r) => ({ id: at(known.postgres, r).id, placement: pending(at(known.postgres, r).id) }),
+    ],
+    [
+      'DELETE',
+      '/postgres/*',
+      202,
+      (r) => ({ id: at(known.postgres, r).id, placement: pending(at(known.postgres, r).id) }),
+    ],
+    ['POST', '/redis-services', 202, () => ({ redisId: redis.id, placement: pending(redis.id) })],
+    [
+      'PUT',
+      '/redis-services/*',
+      202,
+      (r) => ({ id: at(known.redis, r).id, placement: pending(at(known.redis, r).id) }),
+    ],
+    ['DELETE', '/redis-services/*', 202],
+    [
+      'POST',
+      '/seaweedfs',
+      202,
+      () => ({ seaweedFSId: instance.id, placement: pending(instance.id) }),
+    ],
+    [
+      'PUT',
+      '/seaweedfs/*',
+      200,
+      (r) => ({ ...updated(at(known.seaweedFS, r)), ...echo(r, 'tags') }),
+    ],
+    ['DELETE', '/seaweedfs/*', 200, (r) => ({ ...updated(at(known.seaweedFS, r)), ...retained })],
+    [
+      'POST',
+      '/seaweedfs/*/restore',
+      200,
+      (r) => ({ ...updated(at(known.seaweedFS, r)), ...restored }),
+    ],
+    ['POST', '/seaweedfs/*/buckets', 200, (r) => ({ ...bucket, ...echo(r, 'name') })],
+    ['DELETE', '/seaweedfs/*/buckets/*', 200, () => ({ ...updated(bucket), ...retained })],
+    [
+      'POST',
+      '/seaweedfs/*/buckets/*/restore',
+      200,
+      () => ({ ...updated(deletedBucket), ...restored }),
+    ],
+    ['POST', '/seaweedfs/*/buckets/*/rotate-credentials', 200, () => updated(bucket)],
+
+    ['POST', '/secrets', 201, (r) => ({ ...secret, ...echo(r, 'name') })],
+    [
+      'POST',
+      '/secrets/*/versions',
+      200,
+      (r) => ({
+        ...updated(at(known.secrets, r)),
+        currentVersion: at(known.secrets, r).currentVersion + 1,
+      }),
+    ],
+    ['POST', '/secrets/*/bindings', 200, (r) => updated(at(known.secrets, r))],
+    ['DELETE', '/secrets/*/bindings/*', 200, (r) => updated(at(known.secrets, r))],
+    ['DELETE', '/secrets/*', 204],
+    ['POST', '/domain-zones', 201, (r) => ({ ...zone, ...echo(r, 'label', 'domain') })],
+    ['DELETE', '/domain-zones/*', 204],
+
+    ['POST', '/gitops/sources', 201, () => source],
+    ['PUT', '/gitops/sources/*', 200, (r) => updated(at(known.sources, r))],
+    ['DELETE', '/gitops/sources/*', 204],
+    ['POST', '/gitops/sources/*/sync', 202, scheduled],
+    ['POST', '/gitops/sources/*/retry', 202, scheduled],
+    [
+      'POST',
+      '/gitops/sources/*/pause',
+      200,
+      (r) => ({ ...updated(at(known.sources, r)), activity: 'Paused' }),
+    ],
+    [
+      'POST',
+      '/gitops/sources/*/resume',
+      200,
+      (r) => ({ ...updated(at(known.sources, r)), activity: 'Active' }),
+    ],
+    ['POST', '/gitops/sources/*/previews', 201, () => known.previews[0]],
+    ['POST', '/gitops/sources/*/previews/*/confirm', 202, () => ({ runId: known.runs[0].id })],
+
+    ['POST', '/backups/destinations', 201, (r) => ({ ...destination, ...echo(r, 'name') })],
+    [
+      'PUT',
+      '/backups/destinations/*',
+      200,
+      (r) => ({ ...updated(destination), ...echo(r, 'name') }),
+    ],
+    ['DELETE', '/backups/destinations/*', 204],
+    ['POST', '/backups/policies', 201, (r) => ({ ...policy, ...echo(r, 'name') })],
+    [
+      'PUT',
+      '/backups/policies/*',
+      200,
+      (r) => ({ ...updated(policy), ...echo(r, 'name', 'suspended') }),
+    ],
+    ['DELETE', '/backups/policies/*', 204],
+    ['POST', '/backups/policies/*/runs', 202, () => backup],
+    ['POST', '/backups/archives/*/restores', 202, () => ({ ...backup, kind: 'Restore' })],
+    ['DELETE', '/backups/archives/*', 204],
+
+    [
+      'POST',
+      '/platform/storage/profiles',
+      201,
+      (r) => ({ ...storageProfile, ...echo(r, 'displayName') }),
+    ],
+    [
+      'PUT',
+      '/platform/storage/profiles/*',
+      200,
+      (r) => ({ ...updated(storageProfile), ...echo(r, 'displayName') }),
+    ],
+    [
+      'POST',
+      '/platform/tenants/*/owner-recovery',
+      200,
+      (r) => ({
+        tenantId: r.path.split('/')[5],
+        email: member('m-1', 'owner@example.com', 'Owner').email,
+        result: 'Promoted',
+        memberId: 'm-1',
+        invitationId: null,
+        invitationExpiresAtUtc: null,
+        replacedInvitation: false,
+        ...echo(r, 'email'),
+      }),
+    ],
+  ]
+}
+
+export const answerWrites = (api: FakePoleApi, known: SandboxResources) => {
+  for (const [method, path, status, body] of sandboxWrites(known))
+    api.on(method, new RegExp(`^/api/v1${path.replaceAll('*', '[^/]+')}$`), (request) =>
+      body ? { status, body: body(request) } : { status },
+    )
+}

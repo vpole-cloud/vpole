@@ -1,0 +1,73 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.sandbox-panel {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 1000;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px dashed var(--color-warning);
+  border-radius: 8px;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  font-size: 13px;
+}
+.sandbox-panel summary {
+  cursor: pointer;
+}
+.sandbox-panel form,
+.sandbox-panel form > div {
+  display: grid;
+  gap: 4px;
+}
+.sandbox-panel form {
+  gap: 8px;
+  margin-top: 8px;
+}
+.sandbox-panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sandbox-panel ul {
+  padding-left: 16px;
+}
+.sandbox-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  height: 100vh;
+}
+.sandbox-themes iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 60vh;
+  border: 0;
+}
+.sandbox-components {
+  display: grid;
+  gap: 32px;
+  padding: 24px 24px 80px;
+}
+.sandbox-components > section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.sandbox-components h3 {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.sandbox-components__state {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sandbox-panel li p {
+  white-space: pre-line;
+}

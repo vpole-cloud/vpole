@@ -7,6 +7,7 @@ import type { RealtimeChange, RealtimeSubscription } from '../../src/realtime/ty
 // Declares the window global through which tests drive the fake hub.
 import type {} from '../../src/test/uiTestRealtime'
 import { FakePoleApi } from './fakePoleApi'
+import { attachFakeApi } from './playwrightApi'
 import { OpenApiContract } from './openApiContract'
 import { browserEndpointVariable, consoleUrlVariable } from './globalSetup'
 
@@ -60,7 +61,7 @@ export const test = base.extend<
   },
   api: async ({ page, contract }, use) => {
     const api = new FakePoleApi(contract)
-    await api.attach(page)
+    await attachFakeApi(page, api)
     await use(api)
     api.verify()
   },

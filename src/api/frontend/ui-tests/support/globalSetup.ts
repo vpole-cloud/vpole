@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { fileURLToPath } from 'node:url'
-import { preview } from 'vite'
+import { createServer, preview } from 'vite'
 import { startBrowserContainer } from './browserContainer'
 
 export const consoleUrlVariable = 'POLE_UI_CONSOLE_URL'
+export const sandboxUrlVariable = 'POLE_UI_SANDBOX_URL'
 export const browserEndpointVariable = 'POLE_UI_BROWSER_WS'
 
 /**
- * Serves the ui-test build and starts the browser container once per run. Workers inherit both
- * addresses through the environment.
+ * Serves the ui-test build and the sandbox, and starts the browser container, once per run. Workers
+ * inherit the addresses through the environment.
  */
 export default async function globalSetup() {
   const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -26,17 +27,30 @@ export default async function globalSetup() {
     await server.close()
     throw new Error('The ui-test preview server did not report its address.')
   }
+  // Its own cache, so a sandbox that a developer runs meanwhile is not disturbed.
+  const sandbox = await createServer({
+    root,
+    mode: 'sandbox',
+    logLevel: 'error',
+    cacheDir: 'node_modules/.vite-ui-test-sandbox',
+    server: { host: '127.0.0.1', port: 4400, strictPort: false },
+  })
+  const stop = async () => {
+    await Promise.all([server.close(), sandbox.close()])
+  }
   let browser
   try {
+    await sandbox.listen()
     browser = await startBrowserContainer()
   } catch (error) {
-    await server.close()
+    await stop()
     throw error
   }
   process.env[consoleUrlVariable] = consoleUrl
+  process.env[sandboxUrlVariable] = sandbox.resolvedUrls!.local[0]
   process.env[browserEndpointVariable] = browser.wsEndpoint
   return async () => {
     await browser.stop()
-    await server.close()
+    await stop()
   }
 }

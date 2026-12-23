@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Page, Route } from '@playwright/test'
 import type { OpenApiContract } from './openApiContract'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -24,6 +23,13 @@ export interface FakeResponse {
   delayMs?: number
 }
 
+/** A fake response as it goes over the wire. */
+export interface FakeAnswer {
+  status: number
+  headers: Record<string, string>
+  body: string
+}
+
 type Responder = (request: RecordedRequest) => FakeResponse | Promise<FakeResponse>
 
 interface Handler {
@@ -35,8 +41,9 @@ interface Handler {
 }
 
 /**
- * The Pole API as the console sees it in a UI test. A test declares the answers it expects the
- * console to need; any other request fails the test, and every request is recorded for assertions.
+ * The Pole API as the console sees it in a UI test or the sandbox. The caller declares the answers
+ * the console needs; any other request is a problem, and every request is recorded for assertions.
+ * It knows nothing of the transport: `playwrightApi.ts` and `sandbox/` connect it to a browser.
  */
 export class FakePoleApi {
   private readonly handlers: Handler[] = []
@@ -130,76 +137,80 @@ export class FakePoleApi {
     )
   }
 
-  async attach(page: Page) {
-    await page.route(
-      (url) => url.pathname.startsWith('/api/'),
-      (route) => this.handle(route),
-    )
-  }
-
   /**
-   * Fails when the console sent a request the test did not expect, or when a request or fake
-   * response does not match the server's OpenAPI document.
+   * Requests nobody declared an answer for, and requests or fake responses that do not match the
+   * server's OpenAPI document.
    */
-  verify() {
-    const problems = [
+  problems(): string[] {
+    return [
       ...(this.unexpected.length
-        ? [`The console sent requests this test did not expect:\n${this.unexpected.join('\n')}`]
+        ? [`The console sent requests without a declared answer:\n${this.unexpected.join('\n')}`]
         : []),
       ...this.violations,
     ]
+  }
+
+  /** Fails when there are `problems`. */
+  verify() {
+    const problems = this.problems()
     if (problems.length) throw new Error(problems.join('\n'))
   }
 
-  private async handle(route: Route) {
-    const request = route.request()
-    const url = new URL(request.url())
-    const text = request.postData()
-    const recorded: RecordedRequest = {
-      method: request.method(),
-      // ASP.NET routes ignore a trailing slash, so `/api/v1/secrets/` is `/api/v1/secrets`.
-      path: url.pathname.replace(/(.)\/$/, '$1'),
-      query: url.searchParams,
-      headers: await request.allHeaders(),
-      body: text ? parse(text) : undefined,
-    }
-    this.recorded.push(recorded)
+  /** Records a request and answers it as the latest matching registration says. */
+  async answer(request: RecordedRequest): Promise<FakeAnswer> {
+    this.recorded.push(request)
     const handler = this.handlers.findLast(
       (candidate) =>
         candidate.remaining > 0 &&
-        candidate.method === recorded.method &&
-        matches(candidate.path, recorded.path) &&
-        (candidate.accepts?.(recorded) ?? true),
+        candidate.method === request.method &&
+        matches(candidate.path, request.path) &&
+        (candidate.accepts?.(request) ?? true),
     )
     if (!handler) {
-      this.unexpected.push(`${recorded.method} ${recorded.path}${url.search}`)
-      await route.fulfill({
+      const query = request.query.toString()
+      const name = `${request.method} ${request.path}${query && `?${query}`}`
+      this.unexpected.push(name)
+      return {
         status: 501,
-        contentType: 'application/problem+json',
-        body: JSON.stringify({ status: 501, title: 'Unexpected request in a UI test' }),
-      })
-      return
+        headers: { 'Content-Type': 'application/problem+json' },
+        body: JSON.stringify({ status: 501, title: `The fake API has no answer for ${name}` }),
+      }
     }
-    if (recorded.method === 'GET' && this.heldReads) {
+    if (request.method === 'GET' && this.heldReads) {
       this.heldReads.count++
       await this.heldReads.released
     }
     handler.remaining--
-    if (this.contract) this.violations.push(...this.contract.checkRequest(recorded))
-    const response = await handler.respond(recorded)
+    if (this.contract) this.violations.push(...this.contract.checkRequest(request))
+    const response = await handler.respond(request)
     if (response.delayMs) await new Promise((done) => setTimeout(done, response.delayMs))
     const status = response.status ?? 200
     if (this.contract)
       this.violations.push(
-        ...this.contract.checkResponse(recorded.method, recorded.path, status, response.body),
+        ...this.contract.checkResponse(request.method, request.path, status, response.body),
       )
-    await route.fulfill({
+    return {
       status,
       headers: { 'Content-Type': 'application/json', ...response.headers },
       body: response.text ?? (response.body === undefined ? '' : JSON.stringify(response.body)),
-    })
+    }
   }
 }
+
+/** A request as the fake API records it, from what a browser sent. */
+export const recordRequest = (
+  method: string,
+  url: URL,
+  headers: Record<string, string>,
+  text: string | null,
+): RecordedRequest => ({
+  method,
+  // ASP.NET routes ignore a trailing slash, so `/api/v1/secrets/` is `/api/v1/secrets`.
+  path: url.pathname.replace(/(.)\/$/, '$1'),
+  query: url.searchParams,
+  headers,
+  body: text ? parse(text) : undefined,
+})
 
 const matches = (pattern: string | RegExp, path: string) =>
   typeof pattern === 'string' ? pattern === path : pattern.test(path)

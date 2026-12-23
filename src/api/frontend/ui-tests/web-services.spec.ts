@@ -20,6 +20,7 @@ import {
   serviceWorkspace,
   webService,
 } from './support/resources'
+import { secretUsage, tenantSecret } from './support/secrets'
 import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
 
 const services = '/api/v1/web-services'
@@ -306,21 +307,9 @@ test.describe('every web service and resource group screen fits desktop and phon
 
 test.describe('web service operation, release and dependency states fit desktop and phone', () => {
   const group = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
-  const secret = {
-    id: 'secret-db',
-    tenantId: alpha.id,
-    resourceGroupId: group.id,
-    isolationScopeId: group.defaultIsolationScopeId,
+  const secret = tenantSecret('secret-db', group, {
     name: 'payments-database-credentials-for-the-europe-west-cluster',
-    purpose: 'Generic',
-    keyNames: ['DATABASE_PASSWORD'],
-    currentVersion: 1,
-    revision: 1,
-    lifecycle: 'Active',
-    createdAtUtc: '2026-11-01T09:00:00Z',
-    updatedAtUtc: '2026-11-01T09:00:00Z',
-    missingValueKeys: [],
-  }
+  })
   const service = webService('svc', group, {
     name: 'payments-gateway',
     activeRevision: 4,
@@ -437,20 +426,7 @@ test.describe('web service operation, release and dependency states fit desktop 
         api.json('GET', '/api/v1/secrets', { items: [secret], nextCursor: null })
         running(api, 'pole/postgresql', { id: 'postgres-payments', name: 'payments' }, group.id, [])
         api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
-          {
-            binding: {
-              id: 'binding-1',
-              consumerType: 'pole/web-service',
-              consumerId: service.id,
-              usage: 'Environment',
-              allDeployments: true,
-              deploymentIds: [],
-              keyMappings: {
-                DATABASE_PASSWORD: 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION',
-              },
-            },
-            affectedDeploymentIds: [placement.deploymentId],
-          },
+          secretUsage(service, 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION'),
         ])
         api.on('GET', '/api/v1/resource-connections', (request) => ({
           body: pageOf(request, [

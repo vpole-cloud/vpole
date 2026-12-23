@@ -22,6 +22,7 @@ import {
   serviceWorkspace,
   availableStorageProfile,
 } from './support/resources'
+import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from './support/runtime'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
@@ -233,31 +234,12 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
   const group = resourceGroup('group-data', { name: 'Customer data' })
   const redis = redisService('rd-sessions', group, { name: 'sessions-cache' })
   const deploymentId = redis.placement.deploymentId
-  const instance = {
-    uid: 'pod-uid-1',
-    name: `sessions-cache-0-${'a'.repeat(30)}`,
-    phase: 'Running',
-    ready: true,
-    currentGeneration: true,
-    restartCount: 0,
-    reasons: [],
-    containers: [
-      { name: 'redis', kind: 'Main', previousAvailable: false },
-      { name: 'metrics-exporter-with-a-long-name', kind: 'Main', previousAvailable: true },
-    ],
-    containersTruncated: false,
-  }
-  const diagnostics = (body: Record<string, unknown>) => ({
-    deploymentId,
-    resourceType: 'pole/redis',
-    resourceId: redis.id,
-    targetId: 'target-1',
-    deploymentRevision: 1,
-    desiredGeneration: 1,
-    checkedAtUtc: '2026-11-01T09:00:00Z',
-    observationVersion: 1,
-    diagnostics: body,
-  })
+  const instance = runtimeInstance(`sessions-cache-0-${'a'.repeat(30)}`, [
+    { name: 'redis', kind: 'Main', previousAvailable: false },
+    { name: 'metrics-exporter-with-a-long-name', kind: 'Main', previousAvailable: true },
+  ])
+  const diagnostics = (body: Record<string, unknown>) =>
+    runtimeDiagnostics('pole/redis', redis.id, redis.placement, body)
   const available = diagnostics({
     kind: 'Available',
     instances: [instance],
@@ -274,32 +256,18 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
     eventsTruncated: false,
     eventsUnavailableReason: null,
   })
-  const line = `1:M 01 Nov 2026 09:00:00.000 * Ready to accept connections tcp ${'x'.repeat(160)}\n`
-  const frames = (...items: object[]) => items.map((item) => JSON.stringify(item)).join('\n') + '\n'
-  // A stream opens, reports cumulative output bytes and ends with a reason.
-  const opened = { kind: 'Opened', text: null, reason: null, outputBytes: 0 }
-  const output = {
-    kind: 'Output',
-    text: line.repeat(3),
-    reason: null,
-    outputBytes: line.length * 3,
-  }
-  const ended = (reason: string) => ({
-    kind: 'Ended',
-    text: null,
-    reason,
-    outputBytes: output.outputBytes,
-  })
+  const output =
+    `1:M 01 Nov 2026 09:00:00.000 * Ready to accept connections tcp ${'x'.repeat(160)}\n`.repeat(3)
 
   const states: Record<string, { diagnostics: object; stream?: string; ready: string }> = {
     'recent output': {
       diagnostics: available,
-      stream: frames(opened, output, ended('EndOfWindow')),
+      stream: runtimeLogStream(output, 'EndOfWindow'),
       ready: 'Ready to accept connections',
     },
     'a target outage while reading': {
       diagnostics: available,
-      stream: frames(opened, output, ended('TargetUnavailable')),
+      stream: runtimeLogStream(output, 'TargetUnavailable'),
       ready: 'This target could not be reached.',
     },
     'unavailable discovery': {

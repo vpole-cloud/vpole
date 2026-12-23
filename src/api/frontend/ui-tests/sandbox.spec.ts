@@ -1,0 +1,257 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The sandbox answers from its own dev server, so these tests declare no answers. They fail when the
+// console asks for something the sandbox does not know.
+import type { Page, Request } from '@playwright/test'
+import type { SandboxCatalog } from '../sandbox/browser'
+import { sandboxResources } from '../sandbox/resources'
+import { problemHeader } from '../sandbox/state'
+import { expect as baseExpect, test as base } from './support/fixtures'
+import { sandboxUrlVariable } from './support/globalSetup'
+
+// The dev server compiles modules on first use, so its first pages are slower than a built console.
+const expect = baseExpect.configure({ timeout: 15_000 })
+
+/** The requests a page still waits for. */
+const pending = new WeakMap<Page, Set<Request>>()
+
+const test = base.extend<{ problems: string[] }>({
+  baseURL: async ({}, use) => {
+    await use(process.env[sandboxUrlVariable])
+  },
+  // Every problem of a run: an unhandled request, a contract mismatch, another host or a page error.
+  problems: [
+    async ({ page, baseURL }, use) => {
+      const problems: string[] = []
+      const waiting = new Set<Request>()
+      pending.set(page, waiting)
+      page.on('requestfinished', (request) => waiting.delete(request))
+      page.on('requestfailed', (request) => waiting.delete(request))
+      page.on('request', (request) => {
+        waiting.add(request)
+        if (!request.url().startsWith(baseURL!) && !request.url().startsWith('data:'))
+          problems.push(`request to another host: ${request.url()}`)
+      })
+      page.on('response', (response) => {
+        const problem = response.headers()[problemHeader]
+        if (problem)
+          problems.push(
+            `${response.request().method()} ${response.url()}: ${decodeURIComponent(problem)}`,
+          )
+      })
+      page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+      await use(problems)
+      expect(problems).toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+/** Chooses a sandbox option; every option except the API mode reloads the page. */
+const select = async (page: Page, option: string, value: string) => {
+  const form = page.getByRole('form', { name: 'Sandbox' })
+  if (!(await form.isVisible())) await page.getByText('Sandbox', { exact: true }).click()
+  const reloaded = option === 'API' ? undefined : page.waitForEvent('load')
+  await form.getByLabel(option, { exact: true }).selectOption(value)
+  await reloaded
+}
+const catalog = async (page: Page): Promise<SandboxCatalog> => {
+  await expect.poll(() => page.evaluate(() => Boolean(window.__POLE_SANDBOX__))).toBe(true)
+  return page.evaluate(() => window.__POLE_SANDBOX__!)
+}
+
+/** Waits until the console has everything it asked for, and expects no error on the screen. */
+const expectLoaded = async (page: Page, what: string) => {
+  const main = page.getByRole('main')
+  await expect(main, what).not.toBeEmpty()
+  await expect(
+    main.getByText(/^(Loading|Starting|Checking).*…$/).filter({ visible: true }),
+    what,
+  ).toHaveCount(0)
+  await expect.poll(() => pending.get(page)!.size, { message: `${what}: pending requests` }).toBe(0)
+  await expect(main.getByRole('alert').filter({ visible: true }), what).toHaveCount(0)
+}
+
+const resources = sandboxResources({ content: 'typical', deployments: 'healthy' })
+/** One typical resource of each registered type. A new type needs one here and in the sandbox. */
+const examples: Record<string, string> = {
+  'pole/resource-group': resources.groups[0].id,
+  'pole/web-service': resources.services[0].id,
+  'pole/postgresql': resources.postgres[0].id,
+  'pole/redis': resources.redis[0].id,
+  'pole/seaweedfs': resources.seaweedFS[0].id,
+  'pole/secret': resources.secrets[0].id,
+  'pole/gitops-source': resources.sources[0].id,
+  'pole/backup-destination': resources.backups.destinations[0].id,
+  'pole/backup-policy': resources.backups.policies[0].id,
+}
+
+/**
+ * Opens each view from the navigation, so the tenant and the loaded console stay as they are.
+ * `hidden` names the views the user has no permission for.
+ */
+const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: string[] = []) => {
+  const views = (await catalog(page)).views.filter(
+    (view) => (view.access === 'authenticated') === (access === 'platform'),
+  )
+  expect(views.map((view) => view.id)).toEqual(expect.arrayContaining(hidden))
+  expect(views.length).toBeGreaterThan(hidden.length)
+  for (const view of views) {
+    const link = page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('button', { name: view.label, exact: true })
+    if (hidden.includes(view.id)) {
+      await expect(link).toHaveCount(0)
+      continue
+    }
+    await link.click()
+    await expect(link).toHaveAttribute('aria-current', 'page')
+    await expectLoaded(page, view.label)
+  }
+}
+
+test('every registered tenant view opens for the owner, also in the empty second tenant', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.goto('/')
+  await openViews(page, 'tenant')
+  const tenant = page.getByRole('combobox', { name: 'Tenant', exact: true })
+  await tenant.selectOption('tenant-b')
+  await expect(tenant).toHaveValue('tenant-b')
+  // The owner of Alpha is a Viewer in Beta, and the tenant's activity needs a higher role.
+  await openViews(page, 'tenant', ['activity'])
+})
+
+test('every registered platform view opens for the administrator', async ({ page }) => {
+  await page.goto('/')
+  await select(page, 'User', 'administrator')
+  // The administrator has no tenant, so only views without one are theirs.
+  await openViews(page, 'platform')
+})
+
+test('one resource of every registered type opens with all its sections', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/')
+  const { resourceTypes } = await catalog(page)
+  expect(resourceTypes.map((type) => type.id).sort()).toEqual(Object.keys(examples).sort())
+  for (const { id } of resourceTypes) {
+    await page.goto(`/?resourceType=${id}&resource=${examples[id]}&tenant=tenant-a`)
+    await expectLoaded(page, id)
+    const sections = page.getByTestId('section-tabs').filter({ visible: true }).getByRole('tab')
+    for (const name of await sections.allTextContents()) {
+      await sections.getByText(name, { exact: true }).click()
+      await expectLoaded(page, `${id}, ${name}`)
+    }
+  }
+})
+
+test('every create form opens with its choices', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/')
+  const { resourceTypes } = await catalog(page)
+  for (const { id, viewId } of resourceTypes.filter((type) => type.viewId !== 'backups')) {
+    await page.goto(`/?view=${viewId}&resource=create&tenant=tenant-a`)
+    await expectLoaded(page, `create ${id}`)
+    await expect(
+      page.getByRole('main').locator('form').filter({ visible: true }).first(),
+    ).toBeVisible()
+  }
+})
+
+test('a created resource opens although nothing is stored', async ({ page }) => {
+  await page.goto('/')
+  await select(page, 'Content', 'empty')
+  await page.goto('/?view=resource-groups')
+  await expect(page.getByRole('main').getByText('0 groups')).toBeVisible()
+  await page.goto('/?view=resource-groups&resource=create&tenant=tenant-a')
+  await page.getByLabel('Name', { exact: true }).fill('new-group')
+  await page.getByRole('button', { name: 'Create group' }).click()
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: 'Applications' }).first(),
+  ).toBeVisible()
+})
+
+test('the panel changes content, user and deployments', async ({ page }) => {
+  await page.goto('/?view=web-services')
+  await expect(page.getByText('3 services')).toBeVisible()
+
+  await select(page, 'Content', 'many')
+  await expect(page.getByText('63 services')).toBeVisible()
+  await page.getByRole('main').getByRole('button', { name: 'Next page' }).click()
+  await expect(page.getByRole('main').getByText('Page 2 of 8')).toBeVisible()
+  await page.getByRole('main').getByPlaceholder('Find by name').fill('worker-60')
+  await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByText('1 services')).toBeVisible()
+
+  await select(page, 'User', 'viewer')
+  await expect(page.getByLabel('Tenant')).toHaveValue('tenant-a')
+  await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
+
+  await select(page, 'Deployments', 'failed')
+  await page.goto('/?view=postgres&resource=pg-orders&tenant=tenant-a&section=overview')
+  await expect(page.getByText('Reconciliation failed: ProgressDeadlineExceeded')).toBeVisible()
+})
+
+test('a failing API takes effect without a reload and keeps the console signed in', async ({
+  page,
+}) => {
+  await page.goto('/?view=web-services')
+  await expect(page.getByText('3 services')).toBeVisible()
+  await select(page, 'API', 'failing')
+  await page.getByRole('button', { name: 'Refresh web services' }).click()
+  await expect(page.getByText('The sandbox API is set to fail.').first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Tenant')).toHaveValue('tenant-a')
+})
+
+test('switching to the empty second tenant shows its own content', async ({ page }) => {
+  await page.goto('/?view=postgres')
+  await expect(page.getByRole('link', { name: 'orders-primary' })).toBeVisible()
+  await page.getByLabel('Tenant').selectOption('tenant-b')
+  await expect(page.getByRole('link', { name: 'orders-primary' })).toHaveCount(0)
+  await expectLoaded(page, 'Beta')
+})
+
+test('signing out and in again works', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('button', { name: 'Log in' }).first().click()
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+})
+
+test('a request without a fake answer is reported in the panel', async ({ page, problems }) => {
+  const otherTab = await page.context().newPage()
+  await otherTab.goto('/')
+  await page.goto('/')
+  await expect(page.getByLabel('Tenant')).toHaveValue('tenant-a')
+  const status = await page.evaluate(() =>
+    fetch('/api/v1/not-in-the-sandbox?page=2').then((response) => response.status),
+  )
+  expect(status).toBe(501)
+  const report = page.getByRole('list', { name: 'Fake API problems' })
+  await expect(report).toContainText('GET /api/v1/not-in-the-sandbox?page=2')
+  await expect(otherTab.getByText('fake API problems')).toHaveCount(0)
+  await expect.poll(() => problems.length).toBe(1)
+  expect(problems.splice(0)[0]).toContain(
+    'without a declared answer:\nGET /api/v1/not-in-the-sandbox?page=2',
+  )
+})
+
+test('the component page shows every state in both themes', async ({ page }) => {
+  await page.goto('/sandbox/components')
+  for (const theme of ['light', 'dark']) {
+    const frame = page.frameLocator(`iframe[title="Components, ${theme}"]`)
+    await expect(frame.locator('html')).toHaveAttribute('data-theme', theme)
+    await expect(frame.getByRole('heading', { name: `Shared components, ${theme}` })).toBeVisible()
+    const deployments = frame.getByRole('region', { name: 'Deployment, health and operations' })
+    for (const text of ['Ready', 'Rollout in progress', 'Not ready', 'Readiness unavailable'])
+      await expect(
+        deployments.getByTestId('readiness-status').getByText(text, { exact: true }).first(),
+      ).toBeVisible()
+    await frame.getByRole('button', { name: 'Open: ready' }).click()
+    await expect(frame.getByRole('dialog', { name: 'Delete checkout?' })).toBeVisible()
+    await frame.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  }
+})

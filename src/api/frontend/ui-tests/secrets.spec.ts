@@ -13,11 +13,17 @@ import {
 } from './support/layout'
 import {
   domainZone,
-  hostnameBinding,
+  hostnameUsage,
   resourceGroup,
   serviceWorkspace,
   webService,
 } from './support/resources'
+import {
+  secretProjection,
+  secretRotationRecord,
+  secretUsage,
+  tenantSecret,
+} from './support/secrets'
 import { ada, alpha, memberOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
@@ -28,37 +34,12 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
   const group = resourceGroup('group-apps', { name: 'Applications' })
   const service = webService('svc', group, { name: 'payments-gateway-for-the-europe-west-region' })
   const [deployment] = service.deployments
-  const secret = {
-    id: 'secret-db',
-    tenantId: alpha.id,
-    resourceGroupId: group.id,
-    isolationScopeId: group.defaultIsolationScopeId,
+  const secret = tenantSecret('secret-db', group, {
     name: 'payments-database-credentials-for-the-europe-west-cluster',
-    purpose: 'Generic',
     keyNames: ['DATABASE_PASSWORD', 'DATABASE_USER_NAME_WITH_A_VERY_LONG_KEY'],
     currentVersion: 3,
     revision: 3,
-    lifecycle: 'Active',
-    createdAtUtc: '2026-11-01T09:00:00Z',
-    updatedAtUtc: '2026-11-01T09:00:00Z',
-    missingValueKeys: [],
-  }
-  // A rotation by ada: the version is the only stored value; key names are recorded by name.
-  const secretAuditRecord = {
-    id: `${secret.id}-audit-1`,
-    actionId: 'pole/secret.rotated',
-    occurredAtUtc: '2026-11-01T09:00:00Z',
-    actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
-    subjects: [
-      { type: 'pole/secret', id: secret.id, name: secret.name, resourceGroupId: group.id },
-    ],
-    changes: [
-      { field: 'version', values: { before: '2', after: '3' } },
-      { field: 'keyNames', values: null },
-    ],
-    visibility: 'ResourceReaders',
-    requestContext: null,
-  }
+  })
   const workspace = (view: string, id: string, section?: string) =>
     `/?view=${view}&resource=${id}&tenant=${alpha.id}${section ? `&section=${section}` : ''}`
 
@@ -114,48 +95,23 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
           'GET',
           '/api/v1/audit-records/resource',
           (request) => request.query.get('resourceId') === secret.id,
-          () => ({ body: { items: [secretAuditRecord], nextCursor: null } }),
+          () => ({ body: { items: [secretRotationRecord(secret)], nextCursor: null } }),
         )
         api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
-          {
-            binding: {
-              id: 'binding-1',
-              consumerType: 'pole/web-service',
-              consumerId: service.id,
-              usage: 'Environment',
-              allDeployments: true,
-              deploymentIds: [],
-              keyMappings: {
-                DATABASE_PASSWORD: 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION',
-              },
-            },
-            affectedDeploymentIds: [deployment.deploymentId],
-          },
+          secretUsage(service, 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION'),
         ])
         api.json('GET', `/api/v1/secrets/${secret.id}/projections`, [
-          {
-            resourceDeploymentId: deployment.deploymentId,
-            bindingId: 'binding-1',
-            deploymentTargetId: deployment.deploymentTargetId,
+          secretProjection(deployment, {
             desiredVersion: 3,
             appliedVersion: 2,
             health: 'Failed',
-            lastAttemptAtUtc: '2026-11-01T09:00:00Z',
             failureCode: 'ProjectionRejectedBecauseTheTargetNamespaceIsTerminating',
-          },
+          }),
         ])
         api.json('GET', `/api/v1/domain-zones/${domainZone.id}`, domainZone)
         api.on('GET', `/api/v1/domain-zones/${domainZone.id}/bindings`, (request) => ({
           body: {
-            items: [
-              {
-                binding: hostnameBinding(service, deployment),
-                resourceDisplayName: service.name,
-                resourceGroupId: group.id,
-                placement: deployment,
-                gitOps: null,
-              },
-            ],
+            items: [hostnameUsage(service, group)],
             totalCount: 1,
             pageNumber: Number(request.query.get('pageNumber') ?? 1),
             pageSize: Number(request.query.get('pageSize') ?? 25),
