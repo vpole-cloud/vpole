@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Pole.ASP.Helpers;
+using Pole.Database;
 using Pole.Features.Quotas.Application.Auditing;
 using Pole.Features.Quotas.Application.Common;
 using Pole.Features.Quotas.Application.Services;
@@ -59,7 +60,9 @@ public static class QuotaServiceCollectionExtensions
         services.AddSingleton(serviceProvider =>
             QuotaAudit.TenantActions(serviceProvider.GetRequiredService<QuotaCatalog>()));
         services.AddQuotaPersistence();
+        services.TryAddScoped<CommandTransactions>();
         services.TryAddScoped<IQuotaUsageRelease, QuotaUsageRelease>();
+        services.TryAddScoped<IQuotaUsageReservation, QuotaUsageReservation>();
         services.TryAddScoped<IQuotaAdmissionExecutor, QuotaAdmissionExecutor>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, QuotaCatalogStartupService>());
 

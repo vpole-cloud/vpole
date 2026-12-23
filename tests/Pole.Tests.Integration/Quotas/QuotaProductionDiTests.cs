@@ -67,6 +67,7 @@ public sealed class QuotaProductionDiTests
         AssertResolved<LoadTenantQuotaUsage>(scope.ServiceProvider);
         AssertResolved<LoadActiveQuotaReservations>(scope.ServiceProvider);
         AssertResolved<PersistTenantQuotaPolicy>(scope.ServiceProvider);
+        AssertResolved<IQuotaUsageReservation>(scope.ServiceProvider);
         AssertResolved<IQuotaAdmissionExecutor>(scope.ServiceProvider);
     }
 

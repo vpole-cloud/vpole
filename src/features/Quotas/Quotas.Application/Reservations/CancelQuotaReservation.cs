@@ -39,11 +39,11 @@ internal sealed class MongoCancelQuotaReservation(
         switch (existing?.State)
         {
             case CancelledQuotaReservationState:
+            // The mutation's transaction committed, so its usage stays charged.
+            case CommittedQuotaReservationState:
                 return;
             case null:
                 throw new InvalidOperationException("Quota reservation disappeared before compensation completed.");
-            case CommittedQuotaReservationState:
-                throw new InvalidOperationException("A committed quota reservation cannot be cancelled.");
             case ActiveQuotaReservationState:
                 throw new InvalidOperationException("Quota reservation changed while compensation was in progress.");
             default:

@@ -1,24 +1,16 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using Microsoft.Extensions.Logging;
 using Pole.Database;
-using Pole.Features.Quotas.Application.Common;
-using Pole.Features.Quotas.Application.Reservations;
-using Pole.Features.Quotas.Application.Usage;
 using Pole.Features.Quotas.Contracts;
 
 namespace Pole.Features.Quotas.Application.Services;
 
+/// <summary>Reserves usage, then applies it and the caller's mutation in one transaction of its own.</summary>
 internal sealed class QuotaAdmissionExecutor(
     MongoRunTransaction runMongoTransaction,
-    QuotaCatalog catalog,
-    ReserveQuotaReservation reserveQuotaReservation,
-    CommitQuotaReservation commitQuotaReservation,
-    ApplyQuotaUsageDelta applyQuotaUsageDelta,
-    IQuotaUsageRelease releaseUsage,
-    CancelQuotaReservation cancelQuotaReservation,
-    ILogger<QuotaAdmissionExecutor> logger
+    CommandTransactions commandTransactions,
+    IQuotaUsageReservation quotas
 ) : IQuotaAdmissionExecutor
 {
     public async Task<TOutcome> ExecuteOutcomeAsync<TSpec, TOutcome>(
@@ -28,127 +20,41 @@ internal sealed class QuotaAdmissionExecutor(
     {
         ArgumentNullException.ThrowIfNull(request.QuotaError);
         ArgumentNullException.ThrowIfNull(request.MutationCallback);
+        if (commandTransactions.IsJoined)
+            throw new InvalidOperationException(
+                "The quota executor opens its own transaction and cannot run in a scope that joined another one.");
 
-        var delta = CalculateDelta(catalog, request.Mutation);
-        var positiveDelta = QuotaDelta.PositivePart(delta);
-        var negativeDelta = QuotaDelta.NegativePart(delta);
-
-        QuotaReservationLease? reservation = null;
-        if (!positiveDelta.IsEmpty)
-        {
-            var reservationResult = await reserveQuotaReservation(
-                request.TenantId,
-                positiveDelta,
-                request.ResourceKey,
-                cancellationToken);
-            switch (reservationResult)
+        return await quotas.ReserveAsync(
+                new ReserveQuotaUsageRequest<TSpec>(request.TenantId, request.ResourceKey, request.Mutation),
+                cancellationToken) switch
             {
-                case QuotaReservationLease lease:
-                    reservation = lease;
-                    break;
-                case QuotaExceeded error:
-                    return request.QuotaError(new QuotaExecutionError(new QuotaReservationError(error)));
-                case QuotaReservationConflict error:
-                    return request.QuotaError(new QuotaExecutionError(new QuotaReservationError(error)));
-            }
-        }
+                ReservedQuotaUsage usage => await MutateAsync(request, usage, cancellationToken),
+                QuotaReservationError denied => request.QuotaError(new QuotaExecutionError(denied)),
+            };
+    }
 
-        var committed = false;
-        try
-        {
-            var outcome = await runMongoTransaction.InvokeOutcomeAsync<TOutcome>(
-                async (transaction, transactionCancellationToken) =>
-                {
-                    committed = false;
-                    if (reservation is not null)
-                    {
-                        var commitResult = await commitQuotaReservation(
-                            reservation.ReservationId,
-                            transaction.Session,
-                            transactionCancellationToken);
-                        switch (commitResult)
-                        {
-                            case QuotaReservationCommitted:
-                                break;
-                            case QuotaReservationNotFound error:
-                                return transaction.Abort(
-                                    request.QuotaError(
-                                        new QuotaExecutionError(new QuotaReservationCommitError(error))));
-                            case QuotaReservationCancelled error:
-                                return transaction.Abort(
-                                    request.QuotaError(
-                                        new QuotaExecutionError(new QuotaReservationCommitError(error))));
-                            case QuotaReservationExpired error:
-                                return transaction.Abort(
-                                    request.QuotaError(
-                                        new QuotaExecutionError(new QuotaReservationCommitError(error))));
-                        }
-                    }
+    private async Task<TOutcome> MutateAsync<TSpec, TOutcome>(
+        ExecuteQuotaAdmissionRequest<TSpec, TOutcome> request,
+        ReservedQuotaUsage reserved,
+        CancellationToken cancellationToken)
+        where TOutcome : notnull
+    {
+        await using var usage = reserved;
+        return await runMongoTransaction.InvokeOutcomeAsync<TOutcome>(
+            async (transaction, transactionCancellationToken) =>
+            {
+                if (await usage.ApplyAsync(transaction.Session, transactionCancellationToken) is
+                    QuotaReservationCommitError unavailable)
+                    return transaction.Abort(request.QuotaError(new QuotaExecutionError(unavailable)));
 
-                    if (request.Mutation is DeleteQuotaMutation<TSpec> delete)
-                        await releaseUsage.ReleaseAsync(
-                            new ReleaseQuotaUsageRequest<TSpec>(request.TenantId, delete.Spec),
-                            transaction.Session,
-                            transactionCancellationToken);
-                    else if (!negativeDelta.IsEmpty)
-                        await applyQuotaUsageDelta(
-                            request.TenantId,
-                            negativeDelta,
-                            transaction.Session,
-                            transactionCancellationToken);
-
-                    var decision = await request.MutationCallback(
+                return await request.MutationCallback(
                         new QuotaAdmissionTransactionContext<TOutcome>(transaction.Session),
-                        transactionCancellationToken);
-                    committed = decision is QuotaAdmissionTransactionCommit<TOutcome>;
-                    return decision switch
+                        transactionCancellationToken) switch
                     {
                         QuotaAdmissionTransactionCommit<TOutcome> commit => transaction.Commit(commit.Outcome),
                         QuotaAdmissionTransactionAbort<TOutcome> abort => transaction.Abort(abort.Outcome),
                     };
-                },
-                cancellationToken: cancellationToken);
-
-            if (!committed)
-                await CancelBestEffortAsync(reservation);
-
-            return outcome;
-        }
-        catch
-        {
-            await CancelBestEffortAsync(reservation);
-            throw;
-        }
-    }
-
-    private static QuotaDelta CalculateDelta<TSpec>(QuotaCatalog catalog, QuotaMutation<TSpec> mutation) =>
-        mutation switch
-        {
-            CreateQuotaMutation<TSpec> create => catalog.Calculate(create.Spec),
-            UpdateQuotaMutation<TSpec> update => QuotaDelta.Difference(
-                catalog.Calculate(update.NextSpec),
-                catalog.Calculate(update.PreviousSpec)),
-            DeleteQuotaMutation<TSpec> delete => QuotaDelta.Difference(
-                QuotaDelta.Empty,
-                catalog.Calculate(delete.Spec)),
-            _ => throw new InvalidOperationException($"Unknown quota mutation type '{mutation.GetType().FullName}'."),
-        };
-
-    private async Task CancelBestEffortAsync(QuotaReservationLease? reservation)
-    {
-        if (reservation is null)
-            return;
-
-        try
-        {
-            await cancelQuotaReservation(reservation.ReservationId, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                exception,
-                "Failed to cancel quota reservation {ReservationId} during compensation",
-                reservation.ReservationId);
-        }
+            },
+            cancellationToken: cancellationToken);
     }
 }

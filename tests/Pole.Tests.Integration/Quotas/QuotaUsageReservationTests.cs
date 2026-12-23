@@ -1,0 +1,195 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.Quotas.Domain;
+using Pole.Features.RedisServices.Application.Common;
+using Pole.Tests.Integration.Infrastructure;
+using Xunit;
+
+namespace Pole.Tests.Integration.Quotas;
+
+[Collection(IntegrationTestCollection.Tenant4)]
+public sealed class QuotaUsageReservationTests(
+    MongoReplicaSetFixture fixture
+) : MediatorIntegrationTestBase(fixture)
+{
+    private static readonly RedisQuotaInput Small = RedisQuotaInput.Create(100, 512);
+    private static readonly RedisQuotaInput Large = RedisQuotaInput.Create(300, 256);
+
+    private IMongoCollection<QuotaReservation> Reservations =>
+        Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations");
+
+    private IMongoCollection<TenantQuotaUsage> Usages =>
+        Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages");
+
+    private MongoRunTransaction Transactions => Services.GetRequiredService<MongoRunTransaction>();
+
+    [Fact]
+    public async Task A_retried_transaction_charges_the_reserved_usage_once()
+    {
+        var attempts = 0;
+        await using (var usage = await ReserveAsync(Services, new CreateQuotaMutation<RedisQuotaInput>(Small)))
+            await Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
+            {
+                attempts++;
+                Assert.IsType<QuotaUsageApplied>((await usage.ApplyAsync(tx.Session, ct)).Value);
+                if (attempts > 1)
+                    return tx.Commit(true);
+
+                var transient = new MongoException("Injected transient failure.");
+                transient.AddErrorLabel("TransientTransactionError");
+                throw transient;
+            });
+
+        Assert.Equal(2, attempts);
+        Assert.Equal((100, 512), await UsageAsync());
+        Assert.IsType<CommittedQuotaReservationState>((await ReservationAsync()).State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_transaction_that_does_not_commit_gives_the_reservation_back(bool fails)
+    {
+        await using (var usage = await ReserveAsync(Services, new CreateQuotaMutation<RedisQuotaInput>(Small)))
+        {
+            var run = Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
+            {
+                await usage.ApplyAsync(tx.Session, ct);
+                return fails ? throw new TimeoutException() : tx.Abort(false);
+            });
+            if (fails)
+                await Assert.ThrowsAsync<TimeoutException>(() => run);
+            else
+                Assert.False(await run);
+            Assert.IsType<ActiveQuotaReservationState>((await ReservationAsync()).State);
+        }
+
+        Assert.Equal((0, 0), await UsageAsync());
+        Assert.IsType<CancelledQuotaReservationState>((await ReservationAsync()).State);
+    }
+
+    [Fact]
+    public async Task An_update_reserves_growth_and_releases_the_rest_in_the_same_transaction()
+    {
+        await SeedUsageAsync();
+
+        await using (var usage = await ReserveAsync(
+            Services,
+            new UpdateQuotaMutation<RedisQuotaInput>(Small, Large)))
+        {
+            Assert.Equal([new QuotaValue(CpuQuota.QuotaKey, 200)], (await ReservationAsync()).Delta);
+            await Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
+            {
+                await usage.ApplyAsync(tx.Session, ct);
+                return tx.Commit(true);
+            });
+        }
+
+        Assert.Equal((1200, 1792), await UsageAsync());
+    }
+
+    [Fact]
+    public async Task A_joined_scope_can_release_usage_but_cannot_reserve_it()
+    {
+        await SeedUsageAsync();
+
+        await RunJoinedAsync(commit: true, growth: true);
+        Assert.Equal((1000, 2048), await UsageAsync());
+
+        await RunJoinedAsync(commit: false, growth: false);
+        Assert.Equal((1000, 2048), await UsageAsync());
+
+        await RunJoinedAsync(commit: true, growth: false);
+        Assert.Equal((900, 1536), await UsageAsync());
+        Assert.False(await Reservations.Find(item => item.TenantId == Data.TenantId).AnyAsync());
+    }
+
+    [Fact]
+    public async Task The_executor_refuses_to_leave_a_joined_transaction()
+    {
+        await Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
+        {
+            using var scope = Join(tx);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider
+                .GetRequiredService<IQuotaAdmissionExecutor>()
+                .ExecuteOutcomeAsync(
+                    new ExecuteQuotaAdmissionRequest<RedisQuotaInput, TestQuotaOutcome>(
+                        Data.TenantId,
+                        QuotaResourceKey.Create("test", "joined"),
+                        new DeleteQuotaMutation<RedisQuotaInput>(Small),
+                        error => new TestQuotaOutcome(error),
+                        (_, _) => throw new InvalidOperationException("The mutation must not run.")),
+                    ct));
+            return tx.Abort(false);
+        });
+    }
+
+    private async Task RunJoinedAsync(bool commit, bool growth) =>
+        await Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
+        {
+            using var scope = Join(tx);
+            if (growth)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => ReserveAsync(
+                    scope.ServiceProvider,
+                    new CreateQuotaMutation<RedisQuotaInput>(Small)));
+                return tx.Commit(true);
+            }
+
+            await using var usage = await ReserveAsync(
+                scope.ServiceProvider,
+                new DeleteQuotaMutation<RedisQuotaInput>(Small));
+            await scope.ServiceProvider
+                .GetRequiredService<CommandTransactions>()
+                .InvokeOutcomeAsync<bool>(
+                    async (joined, token) =>
+                    {
+                        await usage.ApplyAsync(joined.Session, token);
+                        return joined.Commit(true);
+                    },
+                    ct);
+            return commit ? tx.Commit(true) : tx.Abort(false);
+        });
+
+    private IServiceScope Join(MongoTransactionContext<bool> owner)
+    {
+        var scope = Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<CommandTransactions>().Join(owner.AllowJoin());
+        return scope;
+    }
+
+    private async Task<ReservedQuotaUsage> ReserveAsync(
+        IServiceProvider services,
+        QuotaMutation<RedisQuotaInput> mutation) => Assert.IsAssignableFrom<ReservedQuotaUsage>(
+        (await services.GetRequiredService<IQuotaUsageReservation>()
+            .ReserveAsync(
+                new ReserveQuotaUsageRequest<RedisQuotaInput>(
+                    Data.TenantId,
+                    QuotaResourceKey.Create("test", "reservation"),
+                    mutation),
+                default)).Value);
+
+    private Task SeedUsageAsync() => Usages.InsertOneAsync(
+        QuotaDomainFactory.CreateUsage(Data.TenantId, DateTime.UtcNow) with
+        {
+            Values = ImmutableList.Create(
+                new QuotaValue(CpuQuota.QuotaKey, 1000),
+                new QuotaValue(RamQuota.QuotaKey, 2048)),
+        });
+
+    private async Task<(long Cpu, long Memory)> UsageAsync()
+    {
+        var usage = await Usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        return (QuotaValues.GetValue(usage.Values, CpuQuota.QuotaKey),
+            QuotaValues.GetValue(usage.Values, RamQuota.QuotaKey));
+    }
+
+    private Task<QuotaReservation> ReservationAsync() =>
+        Reservations.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+}

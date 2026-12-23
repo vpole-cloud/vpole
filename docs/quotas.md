@@ -63,7 +63,18 @@ WebService creation reserves quota before entering the transaction callback;
 generated DNS reservations, resource deployments, the logical resource, and
 their outbox writes are then persisted in that caller-owned transaction.
 
-Feature-owned persistence capabilities handle reservation and committed-usage updates. Resource handlers use `IQuotaAdmissionExecutor` instead of calling those capabilities directly.
+The executor is built on two steps that a command can also use directly through `IQuotaUsageReservation`:
+
+- **Reserve:** `ReserveAsync` calculates the delta and reserves only growing usage, before the command's transaction.
+  It returns a `ReservedQuotaUsage` or the typed denial.
+- **Apply:** `ApplyAsync` commits the reservation and releases reduced usage in the caller's transaction. Call it in
+  every attempt. Disposing the `ReservedQuotaUsage` after the transaction cancels a reservation that was not committed.
+
+A command that runs through `CommandTransactions` needs these steps, because the executor always opens its own
+transaction and refuses to run in a scope that joined another one. Growing usage in a joined scope also throws: its
+reservation could not follow the owner's commit or rollback. Keeping or releasing usage there is allowed.
+
+Feature-owned persistence capabilities handle reservation and committed-usage updates. Resource handlers use `IQuotaAdmissionExecutor` or `IQuotaUsageReservation` instead of calling those capabilities directly.
 
 Reservation persistence returns `ReserveQuotaReservationOutcome` with a lease,
 `QuotaExceeded`, or `QuotaReservationConflict`. Commit persistence returns
@@ -96,7 +107,7 @@ Tenants read current committed usage and active reservations through `/api/v1/te
 2. Add one `QuotaProfile<TSpec>` that composes the feature's shared and local quotas.
 3. Add a small resource-key helper so handlers do not build identity strings.
 4. Register the new quotas as `Quota` and the profile as `IQuotaProfile` in the feature registration, as `RedisServicesFeatureRegistration` does.
-5. Wrap quota-affecting create, update, delete, and rollback operations in `IQuotaAdmissionExecutor`.
+5. Wrap quota-affecting create, update, delete, and rollback operations in `IQuotaAdmissionExecutor`, or reserve and apply them through `IQuotaUsageReservation`.
 6. Keep resource persistence and outbox writes in the executor callback transaction.
 7. Test exact profile values, positive and negative deltas, policy denial, compensation, and tenant isolation.
 
