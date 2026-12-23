@@ -9,7 +9,8 @@ defines verification, review and publication.
 Before implementation, write one page that lets the maintainer understand the components and the data
 flow without reading the code. Publish it as a comment on the task's GitHub issue: GitHub renders the
 diagram, every session can open it, and the reviewer compares the code with it. Then give the
-maintainer the link and the open decisions, and wait for approval.
+maintainer the link and the open decisions, and wait for approval. For a child issue of an approved epic, the
+epic session answers instead, under [delegated decisions](#delegated-decisions).
 
 ```md
 ## Implementation plan (draft)
@@ -45,6 +46,20 @@ transaction boundary and each asynchronous step.
 The pull request description repeats the page as implemented, using the
 [PR handoff template](../.claude/skills/pole-deliver-issues/references/templates.md#pr-handoff).
 
+## Mockup first
+
+A large change to the console starts with a mockup, so the maintainer sees the screens before the API is
+built. Decide this before the work starts: an epic's plan marks each child issue `mockup first` or
+`no mockup`, and a single issue says it in its plan page. A new page or a changed user flow usually needs
+one; a new field or a small fix does not.
+
+1. Build the screens on the task branch in the [console sandbox](../src/api/frontend/README.md) with example
+   data, including the empty and failed states that matter. A new request needs a draft of its contract in
+   `ui-tests/openapi.json`; the generated snapshot replaces it when the API exists.
+2. Give the maintainer screenshots, the command that starts the sandbox and the links to open. Say what the
+   sandbox cannot show: a write there does not change later reads.
+3. Continue with the API and the backend after the maintainer accepts the mockup. Only the maintainer accepts it.
+
 ## Task notes
 
 Task notes let another session continue the work. Keep them in the **primary** checkout, at
@@ -69,38 +84,85 @@ Use one session per task. When its context grows long, update the handoff and co
 
 - **Isolation:** each session has its own worktree and task branch. Choose issues whose files do not
   overlap; common collisions are `AGENTS.md`, shared documentation and the frontend `api.ts` and `types.ts`.
-- **Capacity:** start with three sessions and add more only when memory allows.
+- **Capacity:** start with three issue sessions that are working at the same time, across all epics, and add more
+  only when memory and CI allow. Waiting sessions, including epic sessions, hardly count.
 - **Heavy runs:** for Kubernetes-backed runs, the epic session is the coordinating agent of
   [test scheduling](testing.md#parallelism-across-worktrees). Without one, ask the other active sessions before
   starting such a run or stopping the lab, and ask the maintainer when a session does not answer.
 - **Merging:** merge one pull request at a time. Afterwards, rebase only the pull request that merges next, or
-  one that now conflicts. A rebase needs fresh gate evidence, a force-push that the maintainer approves, a
-  follow-up bot review and a new CI run, so do not rebase every open branch.
+  one that now conflicts. A rebase needs fresh gate evidence, a force-push of the task branch with
+  `--force-with-lease`, a follow-up bot review and a new CI run, so do not rebase every open branch.
 - **Cleanup:** after the merge, copy any unique notes to the primary checkout, then, as the last
   step and from the primary checkout, remove the session's own worktree with `git worktree remove`, without
   `--force`. Leave other worktrees alone.
+
+## Delegated decisions
+
+When the maintainer approves an epic's plan, the epic session may approve the plans of its child issues and
+merge their pull requests without asking again. This rule is the maintainer's approval; the message that
+passes a decision to an issue session only reports it.
+
+**Proceed by default.** Ask the maintainer only when:
+
+- the result departs from the approved plan so much that it would surprise them; or
+- the change **weakens** tenant isolation, authorization, or the checks themselves: the quality gate, CI,
+  review rules or tests.
+
+Judge the effect, not the files. Work that the plan already describes needs no second approval, even in
+authorization, the public API or CI. A small departure, or a doubt about one, does not stop the work: proceed
+and name it in the report. Agents choose names, internal structure and other details that are easy to change,
+and list the notable choices in the plan comment as "Decided without the maintainer", with the reason.
+
+| Situation                                                                          | Action           |
+| ---------------------------------------------------------------------------------- | ---------------- |
+| The plan changes how a command is authorized, and the pull request does that       | Merge            |
+| An internal type, message or test layout differs from the plan                     | Merge            |
+| An extra field in an API response, needed by the planned screen                    | Merge and report |
+| A YAML or API shape other than the approved one, or a dropped acceptance criterion | Ask              |
+| A new infrastructure dependency that the plan does not name                        | Ask              |
+| A tenant check, a required test or a gate step is removed without a replacement    | Ask              |
+
+These stay with the maintainer: the epic's plan and scope, [mockups](#mockup-first), a review finding that
+stays disputed, and everything about an unfixed vulnerability. An epic's plan can delegate more or less.
+
+Ask in the epic session, with the options, their consequences and a recommendation. Collect questions that
+do not block work and ask them together. Continue the work that does not depend on the answer.
+
+An issue without an approved epic plan follows the usual rules: the maintainer approves its plan and its merge.
 
 ## Epics
 
 An epic with three or more child issues, or with contracts shared between them, has one coordinating
 session and one session per active child issue.
 
-|                 | Epic session                                                | Issue session                           |
-| --------------- | ----------------------------------------------------------- | --------------------------------------- |
-| Owns            | Order, shared contracts, cross-issue decisions, merge order | Plan page, implementation, pull request |
-| Writes code     | No                                                          | Yes, in its own worktree                |
-| Lives           | For the epic; restart it from its notes at any time         | Until its pull request is merged        |
-| Source of truth | The epic issue and `.claude/notes/epic-<n>.md`              | The plan comment and its task notes     |
+|                 | Epic session                                         | Issue session                           |
+| --------------- | ---------------------------------------------------- | --------------------------------------- |
+| Owns            | Order, shared contracts, child plan approval, merges | Plan page, implementation, pull request |
+| Writes code     | No                                                   | Yes, in its own worktree                |
+| Lives           | For the epic; restart it from its notes at any time  | Until its pull request is merged        |
+| Source of truth | The epic issue and `.claude/notes/epic-<n>.md`       | The plan comment and its task notes     |
 
 Record a decision in the epic issue or its notes first; a message to another session only points to it.
 Messages start a turn with the receiver's whole context, so send them only for these events:
 
-- **Issue to epic:** its pull request merged, a shared contract changed, or the epic's plan proved wrong.
-- **Epic to issue:** a dependency merged, or a decision that affects the issue changed.
+- **Issue to epic:** its plan or mockup is ready, its pull request is approved with green CI, a decision blocks it,
+  a shared contract changed, or the epic's plan proved wrong.
+- **Epic to issue:** its plan is approved or needs changes, its pull request merged, a dependency merged, or a
+  decision that affects the issue changed.
 - **Between any sessions:** a Kubernetes-backed run is about to start, or the lab is about to stop.
 
-A message from another session never carries the maintainer's approval. The maintainer approves a plan,
-a force-push or a merge in the session that performs it.
+Outside [delegated decisions](#delegated-decisions), a message from another session never carries the
+maintainer's approval: the maintainer answers in the session that performs the action. For an epic that is the
+epic session, which also performs the merges, so the maintainer rarely needs to open an issue session.
+
+Before it merges a child pull request, the epic session reads the plan comment, the PR's "Changed versus the
+plan" and "Verification changes", and the bot review with its plan line. It merges only the head commit that
+the bot approved and that has a green `Required verification`. After each merge it reports to the maintainer in
+three to five lines: the resulting behavior, the components and data flow that changed, and any departure
+from the plan.
+
+After the pull request that makes the feature available, the epic session arranges the check on a real
+deployment when the local instructions describe one.
 
 Child issues merge directly into `master`, not into a shared epic branch. A shared branch delays nightly
 verification, drifts from `master` and ends in a pull request too large to review. Instead:

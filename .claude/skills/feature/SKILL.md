@@ -16,8 +16,8 @@ Only the work affected by an unanswered question needs to wait for that decision
 
 1. Read the ticket when supplied, then inspect the affected code, nearby patterns, contracts, and focused Pole documentation.
 2. Resolve repository facts directly. Use parallel exploration only for substantial independent read-heavy areas; the primary agent owns decisions and synthesis.
-3. Write the [plan page](../../../docs/feature-workflow.md#plan-page) with its data-flow diagram, including compatibility, migration concerns and material risks when they apply. Publish it on the issue unless it reveals an unfixed vulnerability, then give the user the link and the decisions that need an answer.
-4. Wait for explicit user approval before implementing. Discussion and read-only exploration are allowed before this gate.
+3. Decide whether the change needs a [mockup first](../../../docs/feature-workflow.md#mockup-first); an epic's plan already says it for its child issues. Write the [plan page](../../../docs/feature-workflow.md#plan-page) with its data-flow diagram, including compatibility, migration concerns and material risks when they apply. Publish it on the issue unless it reveals an unfixed vulnerability, then give the user the link and the decisions that need an answer.
+4. Wait for explicit approval before implementing: from the user or, for a child issue of an approved epic, from its epic session under [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions). Tell the epic session when the plan is ready. Discussion and read-only exploration are allowed before this gate.
 5. After approval, verify the working tree and create or switch to the task branch before implementation edits.
 6. Mark the plan page approved with its decisions, and start the [task notes](../../../docs/feature-workflow.md#task-notes) with their handoff so another session can resume.
 
@@ -29,7 +29,7 @@ Only the work affected by an unanswered question needs to wait for that decision
 - Follow the `pole-add-feature-slice` skill when the work crosses feature layers, plus focused tenancy, outbox, Kubernetes, or frontend skills when applicable.
 - Keep one primary writer. Delegate implementation only when ownership is disjoint and the coordination benefit is clear.
 - End each stage with the smallest meaningful verification chosen through the `pole-test-runner` skill, then rewrite the handoff in the task notes.
-- If evidence invalidates the approved plan or expands scope materially, stop and return to the user with the new facts.
+- If evidence invalidates the approved plan or expands scope materially, stop that part and return with the new facts to the user or, for a child issue, to the epic session. Continue through small departures and record them.
 
 ## Complete
 
@@ -37,7 +37,7 @@ Use the `pole-post-task-review` skill over the complete diff. Report implemented
 
 Describe the pull request with the [PR handoff template](../pole-deliver-issues/references/templates.md#pr-handoff): the plan page as implemented, with its updated diagram and the differences from the plan.
 
-Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user, such as a merge.
+Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user. In an epic, the epic session merges: tell it when the bot has approved the head and CI is green.
 
 ## Delivery Gate
 
