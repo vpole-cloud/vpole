@@ -5,6 +5,7 @@ using System.Text.Json;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Domain;
 
 namespace Pole.Features.RedisServices.Application.Declarations;
 
@@ -91,11 +92,11 @@ internal static class RedisDeclarations
             DeclarationNames.Valid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.PlacementComputeProfile);
         DeclarationJson.Require(
-            value.Storage is not null && value.Storage.SizeGb is >= 1 and <= 1000,
+            value.Storage is not null && RedisStorageSize.IsValid(value.Storage.SizeGb),
             DeclarationFieldPaths.StorageSizeGb);
         DeclarationJson.Require(DeclarationNames.Valid(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
         DeclarationJson.Require(
-            value.Tags is not null && value.Tags.All(tag => !string.IsNullOrWhiteSpace(tag)),
+            value.Tags is not null && value.Tags.All(RedisTag.IsValid),
             DeclarationFieldPaths.Tags);
         return DeclarationJson.Write(
             value with

@@ -44,13 +44,13 @@ public sealed class CreateRedisValidator : AbstractValidator<CreateRedis>
                 "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
                 $"letters, digits and hyphens (maximum {RedisName.MaximumLength} characters).");
         RuleFor(command => command.ResourceGroup).NotEmpty();
-        RuleFor(command => command.Tags).NotNull();
+        RuleFor(command => command.Tags).RedisTags();
         RuleFor(command => command.Storage).NotNull();
         When(
             command => command.Storage is not null,
             () =>
             {
-                RuleFor(command => command.Storage.SizeGb).InclusiveBetween(1, 1000);
+                RuleFor(command => command.Storage.SizeGb).RedisStorageSize();
                 RuleFor(command => command.Storage.Profile).NotEmpty();
             });
     }

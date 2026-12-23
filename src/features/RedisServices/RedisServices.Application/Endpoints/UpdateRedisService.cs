@@ -236,6 +236,7 @@ public sealed class UpdateRedisServiceValidator : AbstractValidator<UpdateRedisS
             .NotNull()
             .WithMessage("Redis service specification is required.")
             .SetValidator(new RedisSpecDtoValidator());
+        RuleFor(x => x.Body.Tags).RedisTags();
         RuleFor(x => x.Body.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
     }
 }

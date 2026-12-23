@@ -66,7 +66,8 @@ Root, quota, registration, placement, ownership, receipt and outbox changes comm
 
 `RedisName` in the Domain is the only name rule: a technical name of at most 30 characters that begins with
 a letter and ends with a letter or digit. REST, declarations and the Mongo schema accept the same names;
-`RedisNameRuleTests` checks them against one table.
+`RedisNameRuleTests` checks them against one table. `RedisStorageSize` and `RedisTag` next to it do the same for the
+storage size and for tags, which must not be blank; `RedisInputRuleTests` checks both entries.
 
 Reads require `pole/redis.read` (Viewer). Create and update require `pole/redis.write`; delete
 requires `pole/redis.delete` (both Member).
