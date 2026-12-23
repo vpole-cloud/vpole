@@ -331,6 +331,32 @@ public sealed class TenantContextHttpTests
             Assert.Contains(error, Assert.IsType<InvalidOperationException>(failure).Message);
     }
 
+    /// <summary>C# init properties, every F# record and a bare parameter carry the attribute elsewhere.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEndpointThatBindsTheTenantAnywhereMustDeclareItsCommand(bool onProperty)
+    {
+        var builder = WebApplication.CreateBuilder();
+        ProductionFeatures.AddTenantAuthorization(builder.Services);
+        await using var app = builder.Build();
+        var group = app.MapGroup("").RequireTenantContext();
+        if (onProperty)
+            group.MapPost("/", ([AsParameters] TenantOnProperty request) => request.TenantId);
+        else
+            group.MapPost("/", ([FromTenantHeader] string tenantId) => tenantId);
+
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray());
+
+        Assert.Contains("declare the command it sends", failure.Message);
+    }
+
+    private sealed record TenantOnProperty
+    {
+        [FromTenantHeader] public string TenantId { get; init; } = "";
+    }
+
     [Fact]
     public async Task TechnicalEndpointOutsideApiGroupDoesNotRequireAuthenticationOrTenant()
     {

@@ -260,16 +260,43 @@ public sealed class RedisIntegrationTests(
             });
         var command = RedisTestData.CreateRedis(resourceGroup.Name);
 
-        var compute = await Mediator.Send(
-            command with { Placement = new RedisPlacementSpec(ComputeProfile: "private-compute") });
-        var storage = await Mediator.Send(command with { Storage = new RedisStorageSpec(5, "private-storage") });
+        // The other profile is valid, unknown or hidden too; that must not change the answer for the first one.
+        foreach (var storage in new[] { command.Storage.Profile, "missing", "private-storage" })
+        foreach (var compute in new[] { "missing", "private-compute" })
+            Assert.Equal(
+                new RedisReferenceUnavailable(RedisReference.ComputeProfile, compute),
+                (await Mediator.Send(
+                    command with
+                    {
+                        Placement = new RedisPlacementSpec(ComputeProfile: compute),
+                        Storage = new RedisStorageSpec(5, storage),
+                    })).AssertRefused<RedisReferenceUnavailable>());
+        foreach (var storage in new[] { "missing", "private-storage" })
+            Assert.Equal(
+                new RedisReferenceUnavailable(RedisReference.StorageProfile, storage),
+                (await Mediator.Send(command with { Storage = new RedisStorageSpec(5, storage) }))
+                .AssertRefused<RedisReferenceUnavailable>());
 
-        Assert.Equal(
-            new RedisReferenceUnavailable(RedisReference.ComputeProfile, "private-compute"),
-            compute.AssertRefused<RedisReferenceUnavailable>());
-        Assert.Equal(
-            new RedisReferenceUnavailable(RedisReference.StorageProfile, "private-storage"),
-            storage.AssertRefused<RedisReferenceUnavailable>());
+        // A visible compute profile that the target lacks is refused before any storage profile is looked at.
+        await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+            .InsertOneAsync(
+                RedisTestData.SeedComputeProfile(ObjectId.GenerateNewId().ToString(), isDefault: false) with
+                {
+                    TechnicalName = "elsewhere",
+                    TargetMappings = [],
+                });
+        foreach (var storage in new[] { "missing", "private-storage" })
+            Assert.Equal(
+                ComputeProfileUnavailableReason.DeploymentTargetNotConfigured,
+                Assert.IsType<ComputeProfileUnavailable>(
+                        (await Mediator.Send(
+                            command with
+                            {
+                                Placement = new RedisPlacementSpec(ComputeProfile: "elsewhere"),
+                                Storage = new RedisStorageSpec(5, storage),
+                            })).AssertRefused<ComputeProfileResolutionError>()
+                        .Value)
+                    .Reason);
     }
 
     /// <summary>A new service is prepared and activated in one transaction, as a declaration is in two.</summary>

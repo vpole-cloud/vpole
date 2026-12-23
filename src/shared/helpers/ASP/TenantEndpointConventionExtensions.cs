@@ -53,7 +53,7 @@ public static class TenantEndpointConventionExtensions
             var operations = parameters.Where(IsMediatorRequest)
                 .Concat(endpoint.Metadata.OfType<SentRequestMetadata>().Select(metadata => metadata.RequestType))
                 .ToArray();
-            if (operations.Length == 0 && parameters.Any(BindsTenant))
+            if (operations.Length == 0 && method.GetParameters().Any(BindsTenant))
                 throw new InvalidOperationException(
                     $"Endpoint '{endpoint.DisplayName}' binds the active tenant but no Mediator request; " +
                     $"declare the command it sends with {nameof(Sends)}.");
@@ -78,9 +78,13 @@ public static class TenantEndpointConventionExtensions
 
     private static bool IsTenantOperation(Type type) => typeof(ITenantOperation).IsAssignableFrom(type);
 
-    private static bool BindsTenant(Type type) => type.GetConstructors()
-        .SelectMany(constructor => constructor.GetParameters())
-        .Any(parameter => parameter.IsDefined(typeof(FromTenantHeaderAttribute), inherit: false));
+    /// <summary>The attribute may be on the parameter itself, or in its type on a constructor parameter or a property.</summary>
+    private static bool BindsTenant(ParameterInfo parameter) => IsTenantHeader(parameter) ||
+        parameter.ParameterType.GetConstructors().SelectMany(constructor => constructor.GetParameters()).Any(IsTenantHeader) ||
+        parameter.ParameterType.GetProperties().Any(IsTenantHeader);
+
+    private static bool IsTenantHeader(ICustomAttributeProvider member) =>
+        member.IsDefined(typeof(FromTenantHeaderAttribute), inherit: false);
 
     private static bool IsMediatorRequest(Type type) => type.GetInterfaces()
         .Any(candidate => candidate.IsGenericType &&

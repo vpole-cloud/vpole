@@ -196,10 +196,9 @@ the collection is absent and uses `collMod` when it already exists. The validato
 The migration is a self-contained historical artifact: its collection name, BSON field names,
 types, and discriminators are frozen in the migration file. It depends only on the migration
 contract and MongoDB driver, not on current Redis domain types or persistence registration. A
-future persistence rename therefore requires a new migration instead of rewriting this one.
+persistence rename therefore needs a new migration; only until Pole is first deployed may it change this file instead.
 Small BSON schema helpers are nested in the migration for readability and are not shared with
 future migrations, so changing a common helper cannot alter this historical contract.
-Until Pole is first deployed, no database keeps this schema, so the migration may still be edited in place.
 
 The schema requires the tenant and resource identity, the complete desired-state specification,
 tags, events, revision, and lifecycle. It also validates the exact discriminator and fields of the

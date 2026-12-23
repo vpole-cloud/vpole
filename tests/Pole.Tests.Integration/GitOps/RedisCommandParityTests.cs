@@ -60,9 +60,12 @@ public sealed class RedisCommandParityTests(
             await UseIngressAsync();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(Declaration())).Status);
 
+        var usage = await UsageAsync();
+
         Saved(await SendAsync(Creation()));
 
         await AssertSameStateAsync();
+        Assert.Equal(Twice(usage), await UsageAsync());
         var placement = await PlacementAsync(Declared);
         Assert.Equal(ingress ? "apps.example.test" : null, placement.ResolvedPlacement.Ingress?.PublicBaseDomain);
         Assert.Equal(2, placement.ResourceRevision);
@@ -86,13 +89,20 @@ public sealed class RedisCommandParityTests(
             });
         await Apply(Declaration());
         Saved(await SendAsync(Creation()));
+        var before = await UsageAsync();
 
         Assert.Equal(
             RepositoryPipelineStatus.ConfigurationApplied,
             (await Apply(Declaration("large", "changed"), commit: "changed")).Status);
+        var declared = await UsageAsync();
         Saved(await SendAsync(new ConfigureRedis(Data.TenantId, Requested, ["changed"], "large")));
 
         await AssertSameStateAsync();
+        var requested = await UsageAsync();
+        Assert.True(declared[CpuQuota.QuotaKey.Value] > before[CpuQuota.QuotaKey.Value]);
+        Assert.Equal(
+            declared.ToDictionary(item => item.Key, item => item.Value - before[item.Key]),
+            requested.ToDictionary(item => item.Key, item => item.Value - declared[item.Key]));
         var placement = await PlacementAsync(Requested);
         Assert.Equal(900, placement.ResolvedPlacement.Compute.Requests.CpuMillis);
         Assert.Equal(3, placement.ResourceRevision);
@@ -234,11 +244,19 @@ public sealed class RedisCommandParityTests(
     {
         var counts = await CountsAsync();
         Assert.All(counts, count => Assert.Equal(0, count));
-        var usages = await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
-            .Find(item => item.TenantId == Data.TenantId)
-            .ToListAsync();
-        Assert.All(usages.SelectMany(item => item.Values), item => Assert.Equal(0, item.Value));
+        Assert.All(await UsageAsync(), item => Assert.Equal(0, item.Value));
     }
+
+    private async Task<Dictionary<string, long>> UsageAsync()
+    {
+        var usage = await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
+            .Find(item => item.TenantId == Data.TenantId)
+            .SingleOrDefaultAsync();
+        return usage?.Values.ToDictionary(item => item.Key.Value, item => item.Value) ?? [];
+    }
+
+    private static Dictionary<string, long> Twice(Dictionary<string, long> usage) =>
+        usage.ToDictionary(item => item.Key, item => item.Value * 2);
 
     private async Task UseIngressAsync()
     {
