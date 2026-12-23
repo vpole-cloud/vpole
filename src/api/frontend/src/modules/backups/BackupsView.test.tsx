@@ -27,6 +27,20 @@ let rejectNextRestore = false
 let failArchiveRefresh = false
 let failRefreshAfterRestore = false
 let pagedHistory = false
+const small = {
+  id: 'small',
+  displayName: 'Small',
+  resources: { requests: { cpuMillis: 250, memoryMi: 256 } },
+}
+const large = {
+  id: 'large',
+  displayName: 'Large',
+  resources: { requests: { cpuMillis: 2000, memoryMi: 4096 } },
+}
+const disk = { id: 'disk', displayName: 'Disk', mediaType: 'SSD', performanceTier: 'Standard' }
+const bulk = { id: 'bulk', displayName: 'Bulk', mediaType: 'HDD', performanceTier: 'Bulk' }
+let availableCompute: unknown[] | null = [small, large]
+let availableStorage: unknown[] | null = [disk, bulk]
 const services = (tenantId: string, role: 'Owner' | 'Admin' | 'Member' = 'Owner'): AppServices => ({
   api: { baseUrl: 'https://api.test', tenantId, token: 'current' },
   auth: {
@@ -82,6 +96,8 @@ beforeEach(() => {
   failArchiveRefresh = false
   failRefreshAfterRestore = false
   pagedHistory = false
+  availableCompute = [small, large]
+  availableStorage = [disk, bulk]
   app = createTestApp()
   requests.reset()
   vi.stubGlobal('fetch', requests.fetch)
@@ -133,6 +149,19 @@ beforeEach(() => {
           },
         ]),
       )
+    if (path === '/api/v1/compute-profiles/available' || path === '/api/v1/storage-profiles') {
+      const query = new URL(String(input)).searchParams
+      expect([query.get('deploymentTargetId'), query.get('resourceType')]).toEqual([
+        'target',
+        'pole/postgresql',
+      ])
+      const profiles = path.endsWith('/available') ? availableCompute : availableStorage
+      return Promise.resolve(
+        profiles
+          ? Response.json(profiles)
+          : new Response('{"title":"Profiles unavailable"}', { status: 503 }),
+      )
+    }
     if (path === '/api/v1/secrets/')
       return Promise.resolve(Response.json({ items: [], nextCursor: null }))
     if (path === '/api/v1/postgres/')
@@ -158,10 +187,19 @@ beforeEach(() => {
           {
             id: 'archive',
             resourceGroupId: 'orders-group',
+            resourceType: 'pole/postgresql',
             resourceName: 'orders',
             serverName: 'pg-orders',
             active: !retired,
             supportsPointInTimeRecovery: true,
+            deploymentTargetId: 'target',
+            computeProfile: { id: 'small', name: 'Small', cpuMillis: 250, memoryMi: 256 },
+            storageProfile: {
+              id: 'disk',
+              name: 'Disk',
+              mediaType: 'SSD',
+              performanceTier: 'Standard',
+            },
           },
         ]),
       )
@@ -502,6 +540,77 @@ it.each(['copy', 'time'] as const)('submits a confirmed %s restore from the UI',
     expect(restoreAttempts[0].backupId).toBeUndefined()
   }
   expect(app.container.querySelector('dialog')).toBeNull()
+})
+
+const profileSelect = (label: string) =>
+  [...app.container.querySelectorAll('label')]
+    .find((item) => item.textContent?.startsWith(label))!
+    .querySelector('select')!
+async function chooseProfile(label: string, id: string) {
+  await act(async () => {
+    profileSelect(label).value = id
+    profileSelect(label).dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+const restoreButton = () =>
+  [...app.container.querySelectorAll('button')].find((item) => item.textContent === 'Restore')!
+
+it('preselects the original profiles and sends only another choice', async () => {
+  await render()
+  await selectArchive()
+  await fill('New cluster name', 'restored')
+  expect(profileSelect('Compute profile').value).toBe('small')
+  expect(profileSelect('Storage profile').value).toBe('disk')
+  expect(app.container.textContent).toContain('Original: Disk · SSD · Standard')
+  await clickButton('Restore')
+  await clickButton('Confirm')
+  await fill('New cluster name', 'restored')
+  await chooseProfile('Compute profile', 'large')
+  await clickButton('Restore')
+  expect(app.container.querySelector('dialog')!.textContent).toContain(
+    'Compute profile: Large · 2000 mCPU · 4096 MiB. Storage profile: Disk · SSD · Standard.',
+  )
+  await clickButton('Confirm')
+  expect(restoreAttempts[0]).not.toHaveProperty('computeProfileId')
+  expect(restoreAttempts[0]).not.toHaveProperty('storageProfileId')
+  expect(restoreAttempts[1]).toMatchObject({ computeProfileId: 'large' })
+  expect(restoreAttempts[1]).not.toHaveProperty('storageProfileId')
+  expect(restoreAttempts[1].idempotencyKey).not.toBe(restoreAttempts[0].idempotencyKey)
+})
+
+it('requires another profile when an original one is no longer available', async () => {
+  availableCompute = [large]
+  availableStorage = [bulk]
+  await render()
+  await selectArchive()
+  await fill('New cluster name', 'restored')
+  expect(app.container.textContent).toContain(
+    'The original compute profile, Small · 250 mCPU · 256 MiB, is no longer available.',
+  )
+  expect(profileSelect('Compute profile').value).toBe('')
+  await chooseProfile('Compute profile', 'large')
+  expect(restoreButton().disabled).toBe(true)
+  await chooseProfile('Storage profile', 'bulk')
+  expect(restoreButton().disabled).toBe(false)
+  await clickButton('Restore')
+  await clickButton('Confirm')
+  expect(restoreAttempts).toEqual([
+    expect.objectContaining({ computeProfileId: 'large', storageProfileId: 'bulk' }),
+  ])
+})
+
+it('leaves the original profiles to the server when the available ones cannot be read', async () => {
+  availableCompute = null
+  availableStorage = null
+  await render()
+  await selectArchive()
+  await fill('New cluster name', 'restored')
+  expect(app.container.textContent).toContain('Profiles unavailable')
+  expect(profileSelect('Compute profile').disabled).toBe(true)
+  await clickButton('Restore')
+  await clickButton('Confirm')
+  expect(restoreAttempts).toHaveLength(1)
+  expect(restoreAttempts[0]).not.toHaveProperty('computeProfileId')
 })
 
 it('retains the same restore command key after an unknown outcome and reopening its confirmation', async () => {

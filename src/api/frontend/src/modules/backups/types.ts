@@ -46,6 +46,22 @@ export interface BackupPolicy extends BackupPolicyInput {
   walArchivingStatus?: string | null
 }
 
+/** The source's compute profile with its requested CPU and memory, as it was when the archive was created. */
+export interface ArchiveComputeProfile {
+  id: string
+  name: string
+  cpuMillis: number
+  memoryMi: number
+}
+
+/** The source's storage profile, as it was when the archive was created. */
+export interface ArchiveStorageProfile {
+  id: string
+  name: string
+  mediaType: string
+  performanceTier: string
+}
+
 export interface BackupArchive {
   id: string
   /** The source's group when the archive was created, which authorizes its catalog, restores and forgetting. */
@@ -59,6 +75,10 @@ export interface BackupArchive {
   createdAt: string
   supportsPointInTimeRecovery: boolean
   storageGiB: number
+  /** A restore creates the new resource on this target. */
+  deploymentTargetId: string
+  computeProfile: ArchiveComputeProfile
+  storageProfile: ArchiveStorageProfile
 }
 
 export interface BackupCatalogEntry {
@@ -94,4 +114,7 @@ export type BackupRestoreInput = BackupRestoreSelection & {
   name: string
   confirmed: boolean
   storageGiB?: number
+  /** Without a profile, the restored resource gets the archive's original one. */
+  computeProfileId?: string
+  storageProfileId?: string
 }

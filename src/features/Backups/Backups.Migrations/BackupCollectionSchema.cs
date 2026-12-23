@@ -117,6 +117,13 @@ internal static class BackupCollectionSchema
             "BackupTimeSelection",
             ("TargetTimeUtc", Object(("DateTime", Type("date")), ("Ticks", Number("long", 0))))));
 
+    internal static BsonDocument RestoreResource() => Object(
+        ("_id", Text()),
+        ("Name", Text()),
+        ("StorageGiB", Nullable(Number("int", 1))),
+        ("ComputeProfileId", Nullable(Text())),
+        ("StorageProfileId", Nullable(Text())));
+
     internal static BsonDocument RecordedTarget() => Variant(
         "BackupRestoreTarget",
         "RecordedRestoreTarget",

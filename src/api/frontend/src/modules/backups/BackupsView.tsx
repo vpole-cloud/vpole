@@ -20,6 +20,8 @@ import {
   isBackupPolicyDirty,
   reapplyBackupPolicyChanges,
 } from './configurationModel'
+import { RestoreProfileField } from './RestoreProfileField'
+import { useRestoreProfiles } from './useRestoreProfiles'
 import type { BackupConfigurationVersion } from './configurationModel'
 import type {
   BackupArchive,
@@ -29,6 +31,8 @@ import type {
   BackupRestoreInput,
   BackupRestoreSelection,
 } from './types'
+
+const originalProfiles = { computeProfileId: '', storageProfileId: '' }
 
 type BackupEditor = { kind: 'destination' } | { kind: 'policy'; policyId: string | null } | null
 
@@ -94,6 +98,10 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
   const [newName, setNewName] = useState('')
   const [targetTime, setTargetTime] = useState('')
   const [restoreStorage, setRestoreStorage] = useState('')
+  const [profileSelection, setProfileSelection] = useState(originalProfiles)
+  const restorable = archive && can('restore', archive.resourceGroupId) ? archive : undefined
+  const profiles = useRestoreProfiles(restorable, profileSelection)
+  const restoreReady = Boolean(newName.trim()) && profiles.compute.ready && profiles.storage.ready
   const [editor, setEditor] = useState<BackupEditor>(null)
   const [pendingEditor, setPendingEditor] = useState<{ next: BackupEditor } | null>(null)
   const dirtyEditor = useRef(false)
@@ -134,13 +142,15 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
       .catch(() => {})
   }
   const restore = (source: BackupArchive, selection: BackupRestoreSelection) => {
-    if (!newName.trim()) return
+    if (!restoreReady) return
     const body: BackupRestoreInput = {
       ...selection,
       name: newName.trim(),
       confirmed: true,
       idempotencyKey: crypto.randomUUID(),
       ...(restoreStorage && { storageGiB: Number(restoreStorage) }),
+      ...(profiles.compute.requestedId && { computeProfileId: profiles.compute.requestedId }),
+      ...(profiles.storage.requestedId && { storageProfileId: profiles.storage.requestedId }),
     }
     const key = JSON.stringify([
       source.id,
@@ -148,13 +158,23 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
       body.backupId,
       body.targetTime,
       body.storageGiB,
+      body.computeProfileId,
+      body.storageProfileId,
     ])
     body.idempotencyKey = restoreKeys.current.get(key) ?? body.idempotencyKey
     restoreKeys.current.set(key, body.idempotencyKey)
+    const names = { compute: profiles.compute.selected, storage: profiles.storage.selected }
     if (body.backupId !== undefined) {
       const copy = catalog.resource?.find((item) => item.backupId === body.backupId)
-      if (copy) setConfirmation({ kind: 'restoreCopy', archive: source, command: body, copy })
-    } else setConfirmation({ kind: 'restoreTime', archive: source, command: body })
+      if (copy)
+        setConfirmation({
+          kind: 'restoreCopy',
+          archive: source,
+          command: body,
+          copy,
+          profiles: names,
+        })
+    } else setConfirmation({ kind: 'restoreTime', archive: source, command: body, profiles: names })
   }
   const confirmationAllowed =
     confirmation &&
@@ -438,6 +458,7 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
             setNewName('')
             setTargetTime('')
             setRestoreStorage('')
+            setProfileSelection(originalProfiles)
             setConfirmation(null)
           }}
         >
@@ -493,6 +514,26 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
               />
             </Field>
           )}
+          {restorable && (
+            <>
+              <RestoreProfileField
+                label="Compute profile"
+                choice={profiles.compute}
+                disabled={mutation.busy}
+                onSelect={(computeProfileId) =>
+                  setProfileSelection({ ...profileSelection, computeProfileId })
+                }
+              />
+              <RestoreProfileField
+                label="Storage profile"
+                choice={profiles.storage}
+                disabled={mutation.busy}
+                onSelect={(storageProfileId) =>
+                  setProfileSelection({ ...profileSelection, storageProfileId })
+                }
+              />
+            </>
+          )}
           <DataTable
             label="Completed backups"
             rowTestId={(item) => `backup-copy-${item.backupId}`}
@@ -513,7 +554,7 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
                     <Button
                       disabled={
                         mutation.busy ||
-                        !newName.trim() ||
+                        !restoreReady ||
                         !hasHealthyCurrentQueryData(catalog) ||
                         Boolean(catalog.error)
                       }
@@ -546,7 +587,7 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
                 type="submit"
                 disabled={
                   mutation.busy ||
-                  !newName.trim() ||
+                  !restoreReady ||
                   !targetTime ||
                   !hasHealthyCurrentQueryData(catalog) ||
                   Boolean(catalog.error)

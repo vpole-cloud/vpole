@@ -14,6 +14,7 @@ using Pole.Features.Audit.Contracts;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Contracts;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Backups.Events;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.ComputeProfiles.Domain;
@@ -24,6 +25,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Primitives;
+using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Features.StorageProfiles.Primitives;
 using Pole.Platform.Hosting;
@@ -39,6 +41,18 @@ internal sealed class BackupTestSetup(
 {
     /// <summary>The user of direct write calls, which bypass the API.</summary>
     internal static AuditActor Actor { get; } = new AuditUserActor("user-backup", "backup@example.com");
+
+    /// <summary>An archived placement whose profiles exist only as the archive describes them.</summary>
+    internal static ArchivePlacement Placement(string? deploymentTargetId = null) => new(
+        ObjectId.GenerateNewId().ToString(),
+        ObjectId.GenerateNewId().ToString(),
+        deploymentTargetId ?? TestPlatformDefaults.DeploymentTargetId,
+        ObjectId.GenerateNewId().ToString(),
+        "namespace",
+        ObjectId.GenerateNewId().ToString(),
+        ObjectId.GenerateNewId().ToString(),
+        new(ObjectId.GenerateNewId().ToString(), "Disk", "SSD", "Standard"),
+        new(ObjectId.GenerateNewId().ToString(), "Database", 250, 256));
 
     internal async Task SeedSourceAsync(
         IServiceProvider services,
@@ -134,6 +148,8 @@ internal sealed class BackupTestSetup(
             configureServices: services =>
             {
                 services.AddTestDeploymentTargets();
+                services.AddSingleton<DiscoverKubernetesStorageClassNames>(
+                    new TestStorageDiscoveryService("standard").GetStorageClassNamesAsync);
                 // The feature host has no Kubernetes cluster. Simulate only reconciliation of its Secret projection.
                 services.AddSingleton<EnsureConsumerSecretProjections>(_ => (request, _) => Task.FromResult(
                     new EnsureConsumerSecretProjectionsOutcome(

@@ -20,7 +20,7 @@ public sealed class PostgresBackupTests
         new("archive", "origin", new("https://objects.invalid", "bucket", "nested/prefix")),
         new("tenant", "pole/postgresql", "service"),
         new("17", 10, 1, 1),
-        new("group", "scope", "target", "cell", "namespace", "deployment", "storage", "compute"));
+        new("group", "scope", "target", "cell", "namespace", "deployment"));
 
     private static readonly BackupCredentialProjection Projection = new("projected-secret", "accessKey", "secretKey");
 

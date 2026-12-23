@@ -25,6 +25,7 @@ public static class StorageProfileEndpoints
                 .MapGetStorageProfilesEndpoint()
                 .MapCreateStorageProfileEndpoint()
                 .MapUpdateStorageProfileEndpoint()
+                .MapDeleteStorageProfileEndpoint()
                 .MapGetKubernetesStorageClassesEndpoint()
                 .MapGetStorageObservationEndpoint()
                 .MapGetKubernetesPersistentVolumesEndpoint()

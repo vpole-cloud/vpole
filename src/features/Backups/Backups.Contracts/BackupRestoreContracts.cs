@@ -16,7 +16,9 @@ public sealed record BackupTimeRecoveryTarget(
 public sealed record RestoreBackupResource(
     string Id,
     string Name,
-    int? StorageGiB
+    int? StorageGiB,
+    string ComputeProfileId,
+    string StorageProfileId
 );
 
 public sealed record RestoreBackupRequest(

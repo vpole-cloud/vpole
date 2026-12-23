@@ -25,6 +25,7 @@ public sealed class StorageProfileIntegrationTests(
 ) : IsolatedMediatorIntegrationTestBase(fixture, IntegrationSchemaProfile.StorageCatalog)
 {
     private const string SecondDeploymentTargetId = "507f1f77bcf86cd799439097";
+    private static readonly ResourceTypeId Widget = ResourceTypeId.Create("third-party/widget");
 
     [Fact]
     public async Task GetStorageProfiles_ReturnsProfiles_DefaultFirstThenDisplayName()
@@ -356,6 +357,69 @@ public sealed class StorageProfileIntegrationTests(
                 fenced,
                 WithMappings(fenced, fenced.TargetMappings.Single(IsDefaultTarget)),
                 TestAuditActors.User)).Value);
+        using var late = await Fixture.Client.StartSessionAsync();
+        late.StartTransaction();
+        Assert.IsType<StorageProfileResolutionFenceRejected>((await fence(admitted, late)).Value);
+        await late.AbortTransactionAsync();
+    }
+
+    [Fact]
+    public async Task Delete_RemovesOnlyAProfileThatIsNeitherDefaultNorUsed()
+    {
+        var profile = CreateProfile(ObjectId.GenerateNewId().ToString(), "Retired", "fast", [Widget]);
+        await DbContext.StorageProfiles.InsertOneAsync(profile);
+        var defaultProfile = await DbContext.StorageProfiles.Find(item => item.IsDefault).SingleAsync();
+        await Deployments.InsertOneAsync(Placement(profile.Id, TestData.DefaultDeploymentTargetId));
+        var delete = Services.GetRequiredService<DeleteStorageProfile>();
+
+        var rejectedDefault = await delete(defaultProfile.Id, defaultProfile.Revision, TestAuditActors.User);
+        var used = await delete(profile.Id, profile.Revision, TestAuditActors.User);
+        var kept = await DbContext.StorageProfiles
+            .Find(item => item.Id == profile.Id || item.Id == defaultProfile.Id)
+            .CountDocumentsAsync();
+        await Deployments.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty);
+        var unused = await delete(profile.Id, profile.Revision, TestAuditActors.User);
+
+        Assert.IsType<DefaultStorageProfileCannotBeDeleted>(rejectedDefault.Value);
+        Assert.Equal(profile.Id, Assert.IsType<StorageProfileReferencedByResourceDeployment>(used.Value).StorageProfileId);
+        Assert.Equal(2, kept);
+        Assert.IsType<StorageProfileDeleted>(unused.Value);
+        Assert.False(await DbContext.StorageProfiles.Find(item => item.Id == profile.Id).AnyAsync());
+    }
+
+    [Fact]
+    public async Task Delete_RacesANewPlacementWithoutStrandingIt()
+    {
+        var profile = CreateProfile(ObjectId.GenerateNewId().ToString(), "Raced", "fast", [Widget]);
+        await DbContext.StorageProfiles.InsertOneAsync(profile);
+        var delete = Services.GetRequiredService<DeleteStorageProfile>();
+        var fence = Services.GetRequiredService<FenceStorageProfileResolution>();
+        var admitted = new StorageProfileResolutionFenceRequest(
+            new StorageProfileResolutionRequest(
+                profile.Id,
+                TestData.DefaultDeploymentTargetId,
+                Data.TenantId,
+                Widget,
+                SizeGb: 5),
+            "fast");
+
+        // The placement transaction is open while the deletion starts, and commits first.
+        using (var session = await Fixture.Client.StartSessionAsync())
+        {
+            session.StartTransaction();
+            Assert.IsType<StorageProfileResolutionFenced>((await fence(admitted, session)).Value);
+            await Deployments.InsertOneAsync(session, Placement(profile.Id, TestData.DefaultDeploymentTargetId));
+            var deletion = Task.Run(() => delete(profile.Id, profile.Revision, TestAuditActors.User));
+            await Task.WhenAny(deletion, Task.Delay(TimeSpan.FromMilliseconds(200)));
+            await session.CommitTransactionAsync();
+            Assert.IsType<StorageProfileReferencedByResourceDeployment>((await deletion).Value);
+        }
+
+        Assert.True(await DbContext.StorageProfiles.Find(item => item.Id == profile.Id).AnyAsync());
+
+        // The deletion commits first, so the placement that was admitted before it is rejected.
+        await Deployments.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty);
+        Assert.IsType<StorageProfileDeleted>((await delete(profile.Id, profile.Revision, TestAuditActors.User)).Value);
         using var late = await Fixture.Client.StartSessionAsync();
         late.StartTransaction();
         Assert.IsType<StorageProfileResolutionFenceRejected>((await fence(admitted, late)).Value);

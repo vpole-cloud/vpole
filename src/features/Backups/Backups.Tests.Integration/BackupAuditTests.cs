@@ -163,6 +163,8 @@ public sealed class BackupAuditTests(
             [
                 new AuditChangeRecord("targetName", new AuditChangeValuesRecord(null, "restored")),
                 new AuditChangeRecord("storageGiB", new AuditChangeValuesRecord(null, "20")),
+                new AuditChangeRecord("computeProfile", new AuditChangeValuesRecord(null, "Database")),
+                new AuditChangeRecord("storageProfile", new AuditChangeValuesRecord(null, "Disk")),
                 new AuditChangeRecord("backupId", new AuditChangeValuesRecord(null, "copy")),
             ],
             records[4].Changes);

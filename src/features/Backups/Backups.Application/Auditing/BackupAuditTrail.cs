@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Features.Backups.Application.Mongo;
+using Pole.Features.Backups.Application.Operations;
 using Pole.Features.Backups.Domain;
 
 namespace Pole.Features.Backups.Application.Auditing;
@@ -79,6 +80,7 @@ public sealed class BackupAuditTrail(
         BackupArchive archive,
         BackupRestoreSelection selection,
         BackupRestoreResource target,
+        BackupRestoreProfiles profiles,
         AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
@@ -86,7 +88,7 @@ public sealed class BackupAuditTrail(
         var policy = await policies
             .Find(session, BackupsFilters<BackupPolicy>.ById(archive.TenantId, archive.PolicyId))
             .SingleOrDefaultAsync(ct);
-        await append(BackupAudit.RestoreRequestedRecord(archive, selection, target, policy, actor), session, ct);
+        await append(BackupAudit.RestoreRequestedRecord(archive, selection, target, profiles, policy, actor), session, ct);
     }
 
     public async Task ArchiveForgottenAsync(

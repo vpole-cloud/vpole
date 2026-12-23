@@ -90,7 +90,7 @@ public sealed class ResourceDeploymentBoundaryArchitectureTests
             typeof(MongoLoadExactResourceDeployment),
             typeof(MongoLoadResourceDeploymentSets),
             typeof(MongoLoadCurrentResourceDeploymentCompute),
-            typeof(MongoEnsureComputeProfileUnreferenced),
+            typeof(MongoEnsureProfileUnreferenced),
             typeof(MongoEnsureProfileTargetsUnreferenced),
             typeof(MongoEnsureNoUnfinishedResourceGroupDeployments),
             typeof(MongoEnsureNoUnfinishedIsolationScopeDeployments),

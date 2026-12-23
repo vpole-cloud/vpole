@@ -96,8 +96,6 @@ public sealed class BackupArchiveAccess(
                 placement.DeploymentTargetId,
                 placement.RuntimeCellId,
                 placement.NamespaceName,
-                placement.SourceDeploymentId,
-                placement.StorageProfileId,
-                placement.ComputeProfileId));
+                placement.SourceDeploymentId));
     }
 }

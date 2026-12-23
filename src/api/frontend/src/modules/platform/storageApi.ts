@@ -1,7 +1,13 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ApiError, buildHeaders, fetchJson, sendJson } from '../../api/transport'
+import {
+  ApiError,
+  buildHeaders,
+  fetchJson,
+  sendJson,
+  sendWithoutResponse,
+} from '../../api/transport'
 import type {
   StorageProfile,
   CreateStorageProfileInput,
@@ -109,6 +115,19 @@ export async function updateStorageProfile(
       signal,
       body: JSON.stringify(input),
     },
+  )
+}
+
+export async function deleteStorageProfile(
+  apiBaseUrl: string,
+  id: string,
+  revision: number,
+  token?: string,
+  signal?: AbortSignal,
+) {
+  return sendWithoutResponse(
+    `${apiBaseUrl}/api/v1/platform/storage/profiles/${encodeURIComponent(id)}?${new URLSearchParams({ revision: String(revision) })}`,
+    { method: 'DELETE', headers: buildHeaders(token), signal },
   )
 }
 

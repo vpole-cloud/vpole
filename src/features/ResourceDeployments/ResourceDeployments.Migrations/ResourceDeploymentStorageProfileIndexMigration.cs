@@ -14,7 +14,7 @@ public sealed class ResourceDeploymentStorageProfileIndexMigration : IMigration
     public string Name => "Resource deployment storage profile references";
 
     public string Description =>
-        "Indexes resolved storage profile references used to remove a storage profile's target mapping safely.";
+        "Indexes resolved storage profile references used to delete a storage profile or its target mapping safely.";
 
     public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default)
     {

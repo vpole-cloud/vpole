@@ -4,8 +4,11 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Endpoints;
+using Pole.Features.StorageProfiles.Contracts;
+using Pole.Mediator;
 using Pole.Observability;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -72,6 +75,27 @@ public sealed class StorageProfileAuditTests(
         var record = Assert.Single(await Records($"{Namespace}.updated"));
         Assert.Equal((Namespace, created.Id, "Renamed SSD"), Subject(record));
         Assert.Equal([Value("displayName", "Audited SSD", "Renamed SSD")], record.Changes);
+    }
+
+    [Fact]
+    public async Task Deletion_is_recorded_once_and_a_rejected_one_records_nothing()
+    {
+        var created = await CreateAsync(isDefault: false);
+
+        var stale = await Delete(created.Revision + 1);
+        var deleted = await Delete(created.Revision);
+        var repeated = await Delete(created.Revision);
+
+        Assert.IsType<StorageProfileRevisionConflict>(stale.AssertSuccess().Value);
+        Assert.IsType<StorageProfileDeleted>(deleted.AssertSuccess().Value);
+        Assert.IsType<StorageProfileNotFound>(repeated.AssertSuccess().Value);
+        var record = Assert.Single(await Records($"{Namespace}.deleted"));
+        Assert.Equal(Actor, record.Actor);
+        Assert.Equal((Namespace, created.Id, "Audited SSD"), Subject(record));
+        Assert.Empty(record.Changes);
+
+        Task<MediatorResult<DeleteStorageProfileOutcome>> Delete(long revision) => Mediator.Send(
+            new DeleteStorageProfileRequest(created.Id, revision, TestAuditActors.CurrentUser));
     }
 
     private async Task<StorageProfileDto> CreateAsync(bool isDefault)

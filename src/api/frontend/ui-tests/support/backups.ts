@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { availableComputeProfile, availableStorageProfile } from './resources'
+
 const at = '2026-11-01T09:00:00Z'
 
 export const backupDestination = (id: string, changes = {}) => ({
@@ -69,5 +71,17 @@ export const backupArchive = (id: string, changes = {}) => ({
   createdAt: at,
   supportsPointInTimeRecovery: true,
   storageGiB: 10,
+  deploymentTargetId: 'target-1',
+  computeProfile: {
+    id: availableComputeProfile.id,
+    name: availableComputeProfile.displayName,
+    ...availableComputeProfile.resources.requests,
+  },
+  storageProfile: {
+    id: availableStorageProfile.id,
+    name: availableStorageProfile.displayName,
+    mediaType: availableStorageProfile.mediaType,
+    performanceTier: availableStorageProfile.performanceTier,
+  },
   ...changes,
 })

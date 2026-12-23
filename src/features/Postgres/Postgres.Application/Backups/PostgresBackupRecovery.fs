@@ -146,8 +146,8 @@ type PostgresBackupRecovery
                   Version = version
                   Instances = Some request.Archive.Service.Instances
                   Storage = Some(request.Resource.StorageGiB.GetValueOrDefault(request.Archive.Service.StorageGiB))
-                  StorageProfileId = placement.StorageProfileId
-                  ComputeProfileId = Some placement.ComputeProfileId
+                  StorageProfileId = request.Resource.StorageProfileId
+                  ComputeProfileId = Some request.Resource.ComputeProfileId
                   Placement = Some(PlacementRequest(placement.IsolationScopeId, placement.DeploymentTargetId))
                   ReplicationMode = Some PostgresReplicationMode.Asynchronous }
             let command =

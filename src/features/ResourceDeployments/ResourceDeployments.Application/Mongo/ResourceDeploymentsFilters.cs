@@ -182,17 +182,19 @@ internal static class ResourceDeploymentFilters
         ReferencesComputeProfile(computeProfileId),
         OnDeploymentTargets(deploymentTargetIds));
 
-    public static FilterDefinition<ResourceDeployment> ReferencesStorageProfileOnTargets(
-        string storageProfileId,
-        IReadOnlyCollection<string> deploymentTargetIds)
+    public static FilterDefinition<ResourceDeployment> ReferencesStorageProfile(string storageProfileId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(storageProfileId);
-        return Builders<ResourceDeployment>.Filter.And(
-            Builders<ResourceDeployment>.Filter.Eq(
-                deployment => deployment.ResolvedPlacement.Storage!.StorageProfileId,
-                storageProfileId),
-            OnDeploymentTargets(deploymentTargetIds));
+        return Builders<ResourceDeployment>.Filter.Eq(
+            deployment => deployment.ResolvedPlacement.Storage!.StorageProfileId,
+            storageProfileId);
     }
+
+    public static FilterDefinition<ResourceDeployment> ReferencesStorageProfileOnTargets(
+        string storageProfileId,
+        IReadOnlyCollection<string> deploymentTargetIds) => Builders<ResourceDeployment>.Filter.And(
+        ReferencesStorageProfile(storageProfileId),
+        OnDeploymentTargets(deploymentTargetIds));
 
     private static FilterDefinition<ResourceDeployment> OnDeploymentTargets(
         IReadOnlyCollection<string> deploymentTargetIds)

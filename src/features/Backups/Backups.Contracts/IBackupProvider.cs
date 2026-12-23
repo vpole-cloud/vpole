@@ -9,6 +9,10 @@ public interface IBackupProvider
     string ResourceType { get; }
     string DeclarationKind { get; }
     bool SupportsPointInTimeRecovery { get; }
+
+    /// <summary>Whether a restored resource can use a compute profile that sets a Kubernetes runtime class.</summary>
+    bool SupportsComputeRuntimeClass { get; }
+
     ValidateBackupScheduleOutcome ValidateSchedule(BackupSchedule schedule);
     Task<DescribeBackupSourceOutcome> DescribeAsync(BackupSourceIdentity source, CancellationToken ct);
 

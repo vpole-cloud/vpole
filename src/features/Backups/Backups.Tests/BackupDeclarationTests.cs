@@ -207,6 +207,7 @@ public class BackupDeclarationTests
         public string DeclarationKind => "OtherService";
         public string ResourceType => "example/other";
         public bool SupportsPointInTimeRecovery => false;
+        public bool SupportsComputeRuntimeClass => false;
 
         public ValidateBackupScheduleOutcome ValidateSchedule(BackupSchedule schedule) => schedule.RetentionDays > 0
             ? new BackupScheduleAccepted()

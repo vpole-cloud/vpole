@@ -12,7 +12,7 @@ README's first sentence. The rules behind roles and dependencies are in
 | Feature | Role | Purpose | Uses contracts of |
 | --- | --- | --- | --- |
 | [Audit](../src/features/Audit/README.md) | Platform | Audit owns two logs: who changed which resource, when, and which fields changed. | none |
-| [Backups](../src/features/Backups/README.md) | Platform | Backups owns backup destinations, policies, manual backups and restores for tenant services. | Audit, GitOps, Outbox, ResourceDeployments, ResourceGroups, Secrets |
+| [Backups](../src/features/Backups/README.md) | Platform | Backups owns backup destinations, policies, manual backups and restores for tenant services. | Audit, ComputeProfiles, GitOps, Outbox, ResourceDeployments, ResourceGroups, Secrets, StorageProfiles |
 | [ComputeProfiles](../src/features/ComputeProfiles/README.md) | Platform | ComputeProfiles is the platform-owned catalog of portable workload compute and Kubernetes scheduling policy. | Audit, DeploymentTargets, Outbox, Realtime, ResourceDeployments, Tenants |
 | [ContainerRegistries](../src/features/ContainerRegistries/README.md) | Platform | The ContainerRegistries feature gives each tenant a private project in the platform's Harbor registry for the images that Pole builds. | Audit |
 | [DeploymentTargets](../src/features/DeploymentTargets/README.md) | Platform | The DeploymentTargets feature is the platform-owned registry of Kubernetes clusters that Pole can deploy to. | Audit, Outbox, Realtime |

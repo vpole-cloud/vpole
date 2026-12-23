@@ -20,6 +20,7 @@ internal sealed class TestBackupProvider(
     public string ResourceType => TestBackupSource.Type;
     public string DeclarationKind => "TestDatabase";
     public bool SupportsPointInTimeRecovery => true;
+    public bool SupportsComputeRuntimeClass => false;
 
     public ValidateBackupScheduleOutcome ValidateSchedule(BackupSchedule schedule) => schedule.RetentionDays > 0
         ? new BackupScheduleAccepted()
@@ -27,7 +28,7 @@ internal sealed class TestBackupProvider(
 
     public IReadOnlyList<BackupCatalogEntry> Catalog { get; set; } = [];
     public BackupServiceSnapshot Service { get; set; } = new("17", 4, 1, 1);
-    public int? RestoreStorageGiB { get; private set; }
+    public RestoreBackupResource? RestoreResource { get; private set; }
     public Func<RestoreBackupRequest, CancellationToken, Task<RestoreBackupOutcome>>? CreateTarget { get; set; }
     public ReadBackupCatalogOutcome? CatalogResponse { get; set; }
     private int _catalogCount;
@@ -115,7 +116,7 @@ internal sealed class TestBackupProvider(
 
     public async Task<RestoreBackupOutcome> RestoreAsync(RestoreBackupRequest request, CancellationToken ct)
     {
-        RestoreStorageGiB = request.Resource.StorageGiB;
+        RestoreResource = request.Resource;
         return CreateTarget is null ? await RecordDefaultTargetAsync(request, ct) : await CreateTarget(request, ct);
     }
 

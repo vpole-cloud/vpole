@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
+using Pole.Features.StorageProfiles.Application.Endpoints;
 using Pole.Features.StorageProfiles.Application.Resolution;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Domain;
@@ -29,6 +30,8 @@ public static class StorageProfilePersistenceRegistration
 
         services.AddCapability<MongoCheckStorageProfileSize, CheckStorageProfileSize>(implementation =>
             implementation.InvokeAsync);
+        services.AddCapability<MongoDescribeStorageProfile, DescribeStorageProfile>(implementation =>
+            implementation.InvokeAsync);
         services.AddCapability<MongoFindStorageProfileId, FindStorageProfileId>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadStorageProfileById, LoadStorageProfileById>(implementation =>
@@ -41,6 +44,8 @@ public static class StorageProfilePersistenceRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoPersistUpdatedStorageProfile, PersistUpdatedStorageProfile>(implementation =>
             implementation.InvokeAsync);
+        services.AddCapability<MongoDeleteStorageProfile, DeleteStorageProfile>(implementation =>
+            implementation.InvokeAsync);
         services.AddCapability<MongoResolveStorageProfile, ResolveStorageProfile>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoFenceStorageProfileResolution, FenceStorageProfileResolution>(implementation =>
@@ -49,6 +54,8 @@ public static class StorageProfilePersistenceRegistration
         services.TryAddSingleton<RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome>>(serviceProvider =>
             serviceProvider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         services.TryAddSingleton<RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome>>(serviceProvider =>
+            serviceProvider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
+        services.TryAddSingleton<RunMongoOutcomeTransaction<DeleteStorageProfileOutcome>>(serviceProvider =>
             serviceProvider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         return services;
     }

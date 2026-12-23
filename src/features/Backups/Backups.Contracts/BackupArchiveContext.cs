@@ -22,9 +22,7 @@ public sealed record BackupSourcePlacement(
     string DeploymentTargetId,
     string RuntimeCellId,
     string NamespaceName,
-    string DeploymentId,
-    string StorageProfileId,
-    string ComputeProfileId
+    string DeploymentId
 );
 
 public sealed record BackupObjectStorageLocation(

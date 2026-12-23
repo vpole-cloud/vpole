@@ -10,6 +10,7 @@ using Pole.Features.Backups.Domain;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
 using Pole.Workloads;
 
 namespace Pole.Features.Backups.Application.Archives;
@@ -45,6 +46,7 @@ public sealed class CreateBackupArchive(
     FenceResourceDeploymentPlanningSnapshot fencePlacement,
     LoadResourceDeploymentConnectionPlacements namespaces,
     RetainProjectionPlacement retainPlacement,
+    DescribeStorageProfile describeStorageProfile,
     TimeProvider clock,
     StoreOutboxWrites outbox
 )
@@ -121,6 +123,11 @@ public sealed class CreateBackupArchive(
                     return new BackupDestinationPlacementUnavailable();
             }
 
+            // The placement fenced above uses the profile, so it cannot be deleted before this transaction commits.
+            var storageProfile = await describeStorageProfile(source.Storage.StorageProfileId, session, ct);
+            if (storageProfile is null)
+                return new BackupSourcePlacementUnavailable();
+
             var placement = new ArchivePlacement(
                 source.ResourceGroupId,
                 source.IsolationScopeId,
@@ -129,8 +136,16 @@ public sealed class CreateBackupArchive(
                 physical.KubernetesNamespace,
                 source.DeploymentId,
                 placementId,
-                source.Storage.StorageProfileId,
-                source.Compute.ComputeProfileId);
+                new(
+                    storageProfile.StorageProfileId,
+                    storageProfile.DisplayName,
+                    storageProfile.MediaType.ToString(),
+                    storageProfile.PerformanceTier.ToString()),
+                new(
+                    source.Compute.ComputeProfileId,
+                    source.Compute.DisplayName,
+                    source.Compute.Requests.CpuMillis,
+                    source.Compute.Requests.MemoryMi));
             var id = ObjectId.GenerateNewId().ToString();
             var archive = BackupArchive.Create(
                 id,

@@ -26,7 +26,10 @@ At most one profile is the default. Making a profile the default demotes the pre
 transaction. The default must be enabled. It is only a hint for clients: workload APIs require an explicit
 profile ID, and the console preselects the default one.
 
-The current catalog is in `StorageProfiles`. `StorageProfileRevisions` keeps an immutable copy of each revision.
+A profile can be deleted while it is not the default and no placement uses it. Backup archives do not keep a
+profile alive: they describe it, and a restore then selects [another profile](../Backups/README.md#restore-profiles).
+
+The catalog is in `StorageProfiles`.
 Inventory observation uses `StorageObservationControls`, `StorageObservationDemands` and
 `StorageObservationSnapshots`. Demands and unused snapshots expire by TTL.
 
@@ -35,14 +38,15 @@ Inventory observation uses `StorageObservationControls`, `StorageObservationDema
 The catalog and the inventory are platform-wide. Platform administrators use:
 
 ```http
-GET  /api/v1/platform/storage/profiles
-POST /api/v1/platform/storage/profiles
-PUT  /api/v1/platform/storage/profiles/{id}
+GET    /api/v1/platform/storage/profiles
+POST   /api/v1/platform/storage/profiles
+PUT    /api/v1/platform/storage/profiles/{id}
+DELETE /api/v1/platform/storage/profiles/{id}?revision=...
 
-GET  /api/v1/platform/storage/storage-classes?deploymentTargetId=...
-GET  /api/v1/platform/storage/persistent-volumes?deploymentTargetId=...
-GET  /api/v1/platform/storage/persistent-volume-claims?deploymentTargetId=...
-GET  /api/v1/platform/storage/observation?deploymentTargetId=...
+GET    /api/v1/platform/storage/storage-classes?deploymentTargetId=...
+GET    /api/v1/platform/storage/persistent-volumes?deploymentTargetId=...
+GET    /api/v1/platform/storage/persistent-volume-claims?deploymentTargetId=...
+GET    /api/v1/platform/storage/observation?deploymentTargetId=...
 ```
 
 - `PUT` replaces the editable values and needs the current `revision`. A stale revision returns `409`. A fixed
@@ -51,6 +55,9 @@ GET  /api/v1/platform/storage/observation?deploymentTargetId=...
   (`storage-profiles.target-mappings.invalid`). Only new mappings are checked against their clusters.
 - Removing a mapping that a placement uses returns `409`
   (`resource-deployments.storage-profile-targets-referenced`) and lists the targets.
+- `DELETE` also needs the current `revision`. It returns `409` for the default profile
+  (`storage-profiles.default-delete-forbidden`) and for a profile that a placement uses
+  (`resource-deployments.storage-profile-referenced`).
 - An unavailable target returns `503` (`storage-profiles.discovery-unavailable`).
 
 Tenants list the profiles they can use for one resource type and target:
@@ -73,15 +80,16 @@ RedisServices, Postgres and SeaweedFS call `ResolveStorageProfile` when they cre
 profile state, tenant access, resource type, size limits and target mapping, and then checks in the cluster
 that the storage class exists. This check always reads the cluster, never the shared inventory snapshot.
 
-Postgres repeats this check on every API update of a cluster, even when the storage does not change. The update
-is rejected when the profile is disabled or no longer allows the tenant or resource type.
+An update that keeps the profile of a workload does not repeat this check, so a disabled profile does not block
+other changes. Growth of a PostgreSQL volume is checked only against the current size limits. See
+[workload placement](../../../docs/workload-placement.md#resource-deployments-and-compute).
 
-`ResourceDeployment` keeps the resolved profile ID, revision and storage class, so later profile edits do not
-change the storage of existing workloads. The placement transaction also increments the profile's resolution fence. A profile
-update that started from an older state then fails with `409` instead of removing a mapping that is in use.
+`ResourceDeployment` keeps the resolved profile ID and storage class, so later profile edits do not change the
+storage of existing workloads. The placement transaction also increments the profile's resolution fence. An
+update or deletion that started from an older state then fails with `409` instead of removing a mapping or a
+profile that is in use. A placement that started before a deletion fails in the same way.
 
-Declarative workloads name a profile and an exact revision. An older revision supplies the storage class, but
-the current profile still decides whether the tenant, type, size and target are allowed. See the
+Declarative workloads name a profile without a revision. See the
 [GitOps README](../GitOps/README.md#named-catalogs-and-yaml).
 
 ## Events and observation
@@ -103,15 +111,13 @@ otherwise. The protocol is described in [shared observation](../../shared/Observ
 
 ## Limitations
 
-- There is no delete endpoint. Disable a profile to stop new use. This also blocks API updates of existing
-  PostgreSQL clusters that use it.
 - Pole creates no default profile at startup. An administrator must create the first one.
 - An inventory larger than the configured limits is reported as unavailable, not as a partial list.
 
 ## Tests
 
-`tests/Pole.Tests.Integration/StorageProfiles` covers the domain, API, history, resolution, audit, events and
-observation. `StorageProfileResolutionFenceTests` in `tests/Pole.Tests.Integration/ResourceDeployments` covers
+`tests/Pole.Tests.Integration/StorageProfiles` covers the domain, API, resolution, deletion, audit, events
+and observation. `StorageProfileResolutionFenceTests` in `tests/Pole.Tests.Integration/ResourceDeployments` covers
 the placement fence.
 
 Related documentation: [workload placement](../../../docs/workload-placement.md),
