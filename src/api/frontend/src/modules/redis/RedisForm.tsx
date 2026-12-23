@@ -11,7 +11,15 @@ import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
-import { parseRedisTags, redisType, type RedisSection } from './workspaceState'
+import {
+  isRedisName,
+  parseRedisTags,
+  redisNameMaximumLength,
+  redisNamePattern,
+  redisNameRule,
+  redisType,
+  type RedisSection,
+} from './workspaceState'
 import { redisPermissions } from './permissions'
 
 export function NewRedisView({
@@ -92,13 +100,13 @@ export function NewRedisView({
           if (mutation.busy) return
           if (
             !allowed ||
-            !/^[a-z0-9-]{1,30}$/.test(name.trim()) ||
+            !isRedisName(name.trim()) ||
             !Number.isInteger(size) ||
             size < 1 ||
             size > 1000
           ) {
             setValidation(
-              'Use a name of up to 30 lowercase letters, digits or hyphens and 1–1000 GiB of storage. Select available placement and profiles.',
+              `Name: ${redisNameRule} Use 1–1000 GiB of storage and select available placement and profiles.`,
             )
             return
           }
@@ -140,12 +148,12 @@ export function NewRedisView({
       >
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
-            <Field label="Name" hint="Up to 30 lowercase letters, digits or hyphens.">
+            <Field label="Name" hint={redisNameRule}>
               <input
                 className="field__control"
                 required
-                maxLength={30}
-                pattern="[a-z0-9-]+"
+                maxLength={redisNameMaximumLength}
+                pattern={redisNamePattern}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />

@@ -72,7 +72,7 @@ public sealed class RedisSchemaValidationMigration : IMigration
                 ],
                 ("_id", Type("objectId")),
                 ("TenantId", StringType(minimumLength: 1)),
-                ("Name", StringType(minimumLength: 1, maximumLength: 30, pattern: "^[a-z0-9-]+$")),
+                ("Name", StringType(minimumLength: 1, maximumLength: 30, pattern: "^[a-z](?:[a-z0-9-]*[a-z0-9])?$")),
                 ("ResourceGroupId", StringType(minimumLength: 1)),
                 ("Spec", RedisSpecSchema()),
                 ("Tags", ArrayOf(StringType(), uniqueItems: true)),

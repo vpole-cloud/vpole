@@ -250,10 +250,10 @@ public sealed class CreateRedisServiceRequestBodyValidator : AbstractValidator<C
     public CreateRedisServiceRequestBodyValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty()
-            .MaximumLength(30)
-            .Matches("^[a-z0-9-]+$")
-            .WithMessage("Name must contain only lowercase letters, numbers, and hyphens.");
+            .Must(RedisName.IsValid)
+            .WithMessage(
+                "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
+                $"letters, digits and hyphens (maximum {RedisName.MaximumLength} characters).");
         RuleFor(x => x.ResourceGroupId).NotEmpty().MongoObjectId("Resource group ID");
         RuleFor(x => x.Spec).SetValidator(new RedisSpecDtoValidator());
         RuleFor(body => body.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
