@@ -20,7 +20,7 @@ Start with `docs/README.md`. To find the feature that owns something, or what de
 
 ## Verified commands
 
-The repository pins .NET SDK `11.0.100` in `global.json`.
+The repository pins .NET SDK `11.0.101` in `global.json`.
 
 From the repository root:
 
