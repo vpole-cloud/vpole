@@ -124,7 +124,7 @@ app.MapGet(
     (HttpRequest request, GitHubStubState state) =>
     {
         state.Record(request);
-        return Results.Ok(new { total_count = 1, repositories = Array.Empty<object>() });
+        return Results.Ok(new { total_count = 2, repositories = Array.Empty<object>() });
     });
 
 app.MapGet(

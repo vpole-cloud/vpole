@@ -20,6 +20,8 @@ const callbackErrors: Record<string, string> = {
   'contents-permission-required': 'The installation must grant read access to repository contents.',
   'github-installation-unavailable': 'GitHub could not verify the installation.',
   'installation-access-denied': 'Your GitHub user cannot access this installation.',
+  'installation-access-incomplete':
+    'Your GitHub user must have access to every repository of this installation. Ask a user with that access to connect it, or limit the repositories of the installation on GitHub.',
   'oauth-verification-failed': 'GitHub user verification failed.',
   'git-providers.github.setup-not-found':
     'This GitHub setup expired, was already used, or was started by another user or in another tenant. Connect GitHub again.',

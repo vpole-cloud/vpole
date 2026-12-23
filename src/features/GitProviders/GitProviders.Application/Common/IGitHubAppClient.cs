@@ -14,6 +14,17 @@ public sealed record GitHubInstallation(
     IReadOnlyDictionary<string, string> Permissions
 );
 
+/// <summary>How much of an installation a GitHub user can read.</summary>
+public enum GitHubInstallationAccess
+{
+    /// <summary>The user cannot see the installation or any of its repositories.</summary>
+    None,
+
+    /// <summary>The installation has repositories that the user cannot read.</summary>
+    SomeRepositories,
+    AllRepositories,
+}
+
 public interface IGitHubAppClient
 {
     Task<GitHubInstallation> GetInstallationAsync(string installationId, CancellationToken cancellationToken = default);
@@ -23,7 +34,7 @@ public interface IGitHubAppClient
         string codeVerifier,
         CancellationToken cancellationToken = default);
 
-    Task<bool> UserCanAccessInstallationAsync(
+    Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
         string userAccessToken,
         string installationId,
         CancellationToken cancellationToken = default);
