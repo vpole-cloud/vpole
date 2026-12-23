@@ -5,6 +5,12 @@ namespace Pole.Features.GitProviders.Application.Common;
 
 public sealed record GitHubIntegrationNotConfigured;
 
+/// <summary>
+///     The setup does not exist, expired, was already used, or was started by another user or tenant. The
+///     cases are not distinguished for the caller.
+/// </summary>
+public sealed record GitHubSetupNotFound;
+
 public sealed record GitProviderConnectionNotFound(
     string ConnectionId
 );

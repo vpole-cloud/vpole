@@ -7,6 +7,8 @@ import keycloak from './keycloak'
 import { CredentialVersionContext } from './credentialVersion'
 import App from '../App'
 import { safeIdentityRedirect } from '../modules/tenants/invitationHandoff'
+// Takes the GitHub confirmation out of the address before Keycloak reads it.
+import '../modules/platform/gitHubConfirmation'
 
 // Identity initialization is one document-lifetime configuration. Workspace navigation
 // and credential renewal must never change it and restart the provider.

@@ -35,9 +35,9 @@ public sealed class GitMetadataOutboxTests(
         var metadata = Metadata();
         var now = DateTime.UtcNow;
         var persistence = SetupPersistence(Fixture.StoreOutboxWrites);
-        var id = await persistence.UpsertConnectionAsync(attempt, metadata, now, default);
+        var id = await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default);
         Assert.IsType<LinkedGitProviderConnection>(id.Value);
-        Assert.Equal(id, await persistence.UpsertConnectionAsync(attempt, metadata, now, default));
+        Assert.Equal(id, await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default));
         Assert.IsType<GitProviderConnectionOwnershipRejected>(
             (await persistence.UpsertConnectionAsync(
                 attempt with
@@ -45,6 +45,7 @@ public sealed class GitMetadataOutboxTests(
                     TenantId = ObjectId.GenerateNewId().ToString(),
                 },
                 metadata,
+                TestAuditActors.User,
                 now,
                 default)).Value);
         Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync(ConnectionEvent));
@@ -54,6 +55,7 @@ public sealed class GitMetadataOutboxTests(
             {
                 AccountLogin = "private-account-name",
             },
+            TestAuditActors.User,
             now.AddSeconds(1),
             default);
         Assert.Equal(2, await DbContext.CountAllOutboxMessagesAsync(ConnectionEvent));
@@ -139,7 +141,7 @@ public sealed class GitMetadataOutboxTests(
         if (mutation is "connection-update" or "connection-delete")
             connectionId = Assert.IsType<LinkedGitProviderConnection>(
                     (await SetupPersistence(Fixture.StoreOutboxWrites)
-                        .UpsertConnectionAsync(attempt, metadata, now, default)).Value)
+                        .UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default)).Value)
                 .Id;
         var repository = Repository();
         if (mutation is "repository-create" or "repository-delete")
@@ -164,6 +166,7 @@ public sealed class GitMetadataOutboxTests(
                     {
                         AccountLogin = "replacement",
                     },
+                    TestAuditActors.User,
                     now.AddSeconds(1),
                     default),
             "connection-delete" => new MongoDeleteGitProviderConnection(

@@ -10,6 +10,10 @@ public sealed class GitHubSetupTokenService
 {
     public string CreateState() => Base64Url(RandomNumberGenerator.GetBytes(32));
 
+    /// <summary>Whether a value has the shape of a token from <see cref="CreateState" />.</summary>
+    public static bool IsToken(string? value) => value is { Length: 43 } &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
     public string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     public string CreateCodeVerifier() => Base64Url(RandomNumberGenerator.GetBytes(48));

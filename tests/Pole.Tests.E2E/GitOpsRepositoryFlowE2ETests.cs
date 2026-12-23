@@ -146,6 +146,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests(
             ct);
         using var callback = await fixture.Stub.GetAsync(begin.GetProperty("installUrl").GetString(), ct);
         callback.EnsureSuccessStatusCode();
+        await fixture.ConfirmGitHubConnectionAsync(callback, fixture.Alpha, ct);
         var connections = await JsonAsync(HttpMethod.Get, "/api/v1/git-provider-connections", null, ct);
         return connections.EnumerateArray()
             .Single(item => item.GetProperty("technicalName").GetString() == "github-e2e")

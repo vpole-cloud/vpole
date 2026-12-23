@@ -173,8 +173,7 @@ Source delivery is recorded with `ResourceReaders` visibility:
 | `pole/source-build-configuration` | `created`, `updated`, `deleted`, `build-started` | `dockerfile` (name only), `branch`, `commit`    |
 
 These records belong to the tenant, not a group, and name each subject by its technical name. A
-completed GitHub setup records `connected` with the user who started it; setup attempts keep no
-email. Completing setup for an installation already linked to the tenant records only the changed
+completed GitHub setup records `connected` with the user who confirmed it in the console. Completing setup for an installation already linked to the tenant records only the changed
 fields; repeating setup with no such change records nothing. GitHub tokens, setup state and webhook payloads are never recorded. A Dockerfile change is
 recorded by field name only. A manual build records the branch and commit it builds; build
 progress, recovery and promotion are not recorded. GitOps declarations of

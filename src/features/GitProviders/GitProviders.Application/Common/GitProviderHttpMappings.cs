@@ -4,6 +4,7 @@
 using System.Net;
 using Pole.ASP.Helpers;
 using Pole.Features.GitProviders.Application.ProviderOperations;
+using Pole.Features.GitProviders.Application.Setup;
 using Pole.Features.GitProviders.Contracts;
 
 namespace Pole.Features.GitProviders.Application.Common;
@@ -27,6 +28,28 @@ public static class GitProviderHttpMappings
         HttpStatusCode.Conflict,
         "git-providers.github.not-configured",
         "GitHub App integration is not configured");
+
+    public static HttpProblem MapGitHubSetupNotFound(GitHubSetupNotFound _) => Problem(
+        HttpStatusCode.NotFound,
+        "git-providers.github.setup-not-found",
+        "The GitHub setup expired, was already used, or was started by another user or tenant");
+
+    public static HttpProblem MapConnectionOwnershipRejected(GitProviderConnectionOwnershipRejected _) => Problem(
+        HttpStatusCode.Conflict,
+        "git-providers.github.installation-already-linked",
+        "This GitHub installation belongs to another tenant");
+
+    public static HttpProblem MapConnectionNameConflict(GitProviderConnectionNameConflict conflict) => Problem(
+        HttpStatusCode.Conflict,
+        "git-providers.connections.name-conflict",
+        "The connection technical name is already used",
+        ("technicalName", conflict.TechnicalName));
+
+    public static HttpProblem MapConnectionNameMismatch(GitProviderConnectionNameMismatch mismatch) => Problem(
+        HttpStatusCode.Conflict,
+        "git-providers.connections.name-mismatch",
+        "This installation is already connected with another technical name",
+        ("technicalName", mismatch.TechnicalName));
 
     public static HttpProblem MapConnectionNotFound(GitProviderConnectionNotFound notFound) => Problem(
         HttpStatusCode.NotFound,

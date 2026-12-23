@@ -107,18 +107,16 @@ internal sealed class GitHubSetupService(
             if (!canAccess)
                 return FrontendRedirect("error", "installation-access-denied");
 
-            var result = await setupPersistence.UpsertConnectionAsync(
-                attempt,
-                oauthSetup.Installation,
-                now,
-                cancellationToken);
-            return result switch
-            {
-                LinkedGitProviderConnection linked => FrontendRedirect("connected", linked.Id),
-                GitProviderConnectionOwnershipRejected => FrontendRedirect("error", "installation-already-linked"),
-                GitProviderConnectionNameConflict => FrontendRedirect("error", "connection-name-conflict"),
-                GitProviderConnectionNameMismatch => FrontendRedirect("error", "connection-name-mismatch"),
-            };
+            // Whoever followed the GitHub links is not necessarily the user who started the setup, so the
+            // console confirms it with that user's session before anything is linked.
+            var confirmationToken = tokenService.CreateState();
+            var confirmation = new AwaitingGitHubConfirmation(
+                tokenService.Hash(confirmationToken),
+                oauthSetup.Installation);
+            var awaiting = await setupPersistence.AwaitConfirmationAsync(attempt.Id, confirmation, cancellationToken);
+            return awaiting is null
+                ? FrontendRedirect("error", "expired-or-invalid-state")
+                : ConfirmationRedirect(awaiting.TenantId, confirmationToken);
         }
         catch (Exception exception) when (exception is GitHubApiException or CryptographicException)
         {
@@ -126,16 +124,20 @@ internal sealed class GitHubSetupService(
         }
     }
 
-    private string FrontendRedirect(string status, string value)
-    {
-        var query = new Dictionary<string, string?>
+    // Browsers do not send the fragment to a server, so the token stays out of access logs and referrers.
+    private string ConfirmationRedirect(string tenantId, string confirmationToken) =>
+        FrontendRedirect("confirm", "tenant", tenantId) + "#github-confirmation=" + confirmationToken;
+
+    private string FrontendRedirect(string status, string reason) => FrontendRedirect(status, "reason", reason);
+
+    private string FrontendRedirect(string status, string key, string value) => QueryHelpers.AddQueryString(
+        options.FrontendBaseUrl.TrimEnd('/') + "/",
+        new Dictionary<string, string?>
         {
             ["view"] = "integrations",
             ["github"] = status,
-        };
-        query[status == "connected" ? "connectionId" : "reason"] = value;
-        return QueryHelpers.AddQueryString(options.FrontendBaseUrl.TrimEnd('/') + "/", query);
-    }
+            [key] = value,
+        });
 
     private static bool HasContentsReadPermission(GitHubInstallation installation) =>
         installation.Permissions.TryGetValue("contents", out var permission) && permission is "read" or "write";

@@ -94,7 +94,11 @@ public sealed record GitHubSetupAttempt(
 ) : ITenantOwned;
 
 [BsonDiscriminator(RootClass = true)]
-[BsonKnownTypes(typeof(AwaitingGitHubInstallation), typeof(AwaitingGitHubOAuth), typeof(ConsumedGitHubSetup))]
+[BsonKnownTypes(
+    typeof(AwaitingGitHubInstallation),
+    typeof(AwaitingGitHubOAuth),
+    typeof(AwaitingGitHubConfirmation),
+    typeof(ConsumedGitHubSetup))]
 public abstract record GitHubSetupState;
 
 public sealed record AwaitingGitHubInstallation(
@@ -104,6 +108,15 @@ public sealed record AwaitingGitHubInstallation(
 public sealed record AwaitingGitHubOAuth(
     string OAuthStateHash,
     string ProtectedCodeVerifier,
+    GitHubInstallationMetadata Installation
+) : GitHubSetupState;
+
+/// <summary>
+///     GitHub verified the installation. The user who started the setup must still confirm it with their own
+///     session, because anyone can follow the GitHub links.
+/// </summary>
+public sealed record AwaitingGitHubConfirmation(
+    string ConfirmationTokenHash,
     GitHubInstallationMetadata Installation
 ) : GitHubSetupState;
 

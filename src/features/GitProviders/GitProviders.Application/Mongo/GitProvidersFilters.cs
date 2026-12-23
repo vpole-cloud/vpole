@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.GitProviders.Application.Setup;
 using Pole.Features.GitProviders.Domain;
 
 namespace Pole.Features.GitProviders.Application.Mongo;
@@ -96,4 +97,22 @@ internal static class GitProviderFilters
             Builders<GitHubSetupAttempt>.Filter.Eq(item => ((AwaitingGitHubOAuth)item.State).OAuthStateHash, stateHash),
             Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, AwaitingGitHubOAuth>(item => item.State),
             Builders<GitHubSetupAttempt>.Filter.Gt(item => item.ExpiresAtUtc, now));
+
+    internal static FilterDefinition<GitHubSetupAttempt> ConsumedGitHubSetupById(string attemptId) =>
+        Builders<GitHubSetupAttempt>.Filter.And(
+            Builders<GitHubSetupAttempt>.Filter.Eq(item => item.Id, attemptId),
+            Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, ConsumedGitHubSetup>(item => item.State));
+
+    /// <summary>Matches only for the tenant and the user that started the setup.</summary>
+    internal static FilterDefinition<GitHubSetupAttempt> AwaitingGitHubConfirmation(
+        ConfirmGitHubSetupRequest request,
+        string tokenHash,
+        DateTime now) => Builders<GitHubSetupAttempt>.Filter.And(
+        Builders<GitHubSetupAttempt>.Filter.ForTenant(request.TenantId),
+        Builders<GitHubSetupAttempt>.Filter.Eq(item => item.InitiatedByUserId, request.User.UserId),
+        Builders<GitHubSetupAttempt>.Filter.Eq(
+            item => ((AwaitingGitHubConfirmation)item.State).ConfirmationTokenHash,
+            tokenHash),
+        Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, AwaitingGitHubConfirmation>(item => item.State),
+        Builders<GitHubSetupAttempt>.Filter.Gt(item => item.ExpiresAtUtc, now));
 }

@@ -722,6 +722,7 @@ public sealed class SourceBuildE2ETests(
             beginJson.RootElement.GetProperty("installUrl").GetString(),
             cancellationToken);
         callback.EnsureSuccessStatusCode();
+        await fixture.ConfirmGitHubConnectionAsync(callback, fixture.Alpha, cancellationToken);
 
         using var verifiedList = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,

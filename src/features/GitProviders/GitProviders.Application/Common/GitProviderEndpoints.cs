@@ -21,6 +21,7 @@ public static class GitProviderEndpoints
                 .WithTags("GitProviderConnections")
                 .MapGetGitProviderConnectionsEndpoint()
                 .MapBeginGitHubInstallationEndpoint()
+                .MapCompleteGitHubInstallationEndpoint()
                 .MapDeleteGitProviderConnectionEndpoint()
                 .MapGetProviderRepositoriesEndpoint()
                 .MapGetProviderBranchesEndpoint()

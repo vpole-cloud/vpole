@@ -19,6 +19,7 @@ using Aspire.Hosting.Testing;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -751,6 +752,27 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         if (!string.IsNullOrWhiteSpace(tenantId))
             request.Headers.Add("X-Pole-Tenant-ID", tenantId);
         return request;
+    }
+
+    /// <summary>
+    ///     Finishes a GitHub setup whose stub callbacks were followed to the console address, as the console does
+    ///     with the session of the user who began it.
+    /// </summary>
+    public async Task ConfirmGitHubConnectionAsync(
+        HttpResponseMessage callback,
+        TestUser user,
+        CancellationToken cancellationToken = default)
+    {
+        var fragment = callback.RequestMessage!.RequestUri!.Fragment.TrimStart('#');
+        using var confirm = CreateAuthenticatedRequest(
+            HttpMethod.Post,
+            "/api/v1/git-provider-connections/github/complete",
+            user,
+            user.DefaultTenantId);
+        confirm.Content = JsonContent.Create(
+            new { ConfirmationToken = QueryHelpers.ParseQuery(fragment)["github-confirmation"].Single() });
+        using var response = await Api.SendAsync(confirm, cancellationToken);
+        response.EnsureSuccessStatusCode();
     }
 
     public HttpRequestMessage CreatePlatformAdminRequest(HttpMethod method, string path)

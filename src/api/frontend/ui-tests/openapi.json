@@ -3133,6 +3133,64 @@
         }
       }
     },
+    "/api/v1/git-provider-connections/github/complete": {
+      "post": {
+        "tags": ["GitProviderConnections"],
+        "operationId": "CompleteGitHubInstallation",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteGitHubInstallationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteGitHubInstallationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/git-provider-connections/{ConnectionId}": {
       "delete": {
         "tags": ["GitProviderConnections"],
@@ -11205,6 +11263,24 @@
             "additionalProperties": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CompleteGitHubInstallationBody": {
+        "required": ["confirmationToken"],
+        "type": "object",
+        "properties": {
+          "confirmationToken": {
+            "type": "string"
+          }
+        }
+      },
+      "CompleteGitHubInstallationResponse": {
+        "required": ["connectionId"],
+        "type": "object",
+        "properties": {
+          "connectionId": {
+            "type": "string"
           }
         }
       },

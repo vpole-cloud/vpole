@@ -141,7 +141,7 @@ Staging and Production do not map the dashboard. Job scheduling and execution ru
 | `/test-keycloak`                                            | Authenticated console user                                                                                                           |
 | `/health`, `/alive`, OpenAPI and Scalar                     | Development only                                                                                                                     |
 | `/.well-known/pole-cli`                                     | Public CLI authentication discovery                                                                                                  |
-| GitHub setup and OAuth callbacks, webhook                   | Setup state and provider verification for callbacks, signed payload for webhooks                                                     |
+| GitHub setup and OAuth callbacks, webhook                   | Setup state and provider verification for callbacks, which link nothing by themselves; signed payload for webhooks                   |
 | Realtime                                                    | Bearer-authenticated session creation, dedicated cookie for hub access and session deletion. Disabled session bootstrap returns 404. |
 | Private Access streams and gateways                         | Session tickets, gateway client certificates and authenticated peer relays according to the transport route                          |
 

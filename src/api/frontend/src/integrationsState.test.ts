@@ -35,13 +35,19 @@ const analysis = (...candidates: SourceBuildPlan[]): RepositoryAnalysis => ({
 })
 
 describe('integration callback navigation', () => {
-  it('opens integrations and captures a successful callback', () => {
+  it('opens integrations and captures a failed callback', () => {
     expect(
-      readIntegrationNavigation('?view=integrations&github=connected&connectionId=connection-1'),
+      readIntegrationNavigation('?view=integrations&github=error&reason=not-configured'),
     ).toEqual({
       view: 'integrations',
-      githubNotice: { status: 'connected', connectionId: 'connection-1' },
+      githubNotice: { status: 'error', reason: 'not-configured' },
     })
+  })
+
+  it('never reports a connection from the address alone', () => {
+    expect(
+      readIntegrationNavigation('?view=integrations&github=connected&connectionId=connection-1'),
+    ).toEqual({ view: 'integrations', githubNotice: null })
   })
 
   it('clears only transient callback values', () => {

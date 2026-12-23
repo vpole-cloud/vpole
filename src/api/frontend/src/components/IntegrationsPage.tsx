@@ -20,11 +20,14 @@ const callbackErrors: Record<string, string> = {
   'contents-permission-required': 'The installation must grant read access to repository contents.',
   'github-installation-unavailable': 'GitHub could not verify the installation.',
   'installation-access-denied': 'Your GitHub user cannot access this installation.',
-  'connection-name-conflict': 'This connection name is already used in the tenant.',
-  'connection-name-mismatch':
-    'This installation is already connected with a different immutable name.',
-  'installation-already-linked': 'This GitHub installation belongs to another Pole tenant.',
   'oauth-verification-failed': 'GitHub user verification failed.',
+  'git-providers.github.setup-not-found':
+    'This GitHub setup expired, was already used, or was started by another user or in another tenant. Connect GitHub again.',
+  'git-providers.github.installation-already-linked':
+    'This GitHub installation belongs to another Pole tenant.',
+  'git-providers.connections.name-conflict': 'This connection name is already used in the tenant.',
+  'git-providers.connections.name-mismatch':
+    'This installation is already connected with a different immutable name.',
 }
 
 const shortSha = (value: string) => value.slice(0, 10)
@@ -122,9 +125,11 @@ export function IntegrationsPage({
           role={notice.status === 'error' ? 'alert' : 'status'}
         >
           <span>
-            {notice.status === 'connected'
-              ? 'GitHub installation connected.'
-              : (callbackErrors[notice.reason] ?? 'GitHub connection failed.')}
+            {notice.status === 'error'
+              ? (callbackErrors[notice.reason] ?? 'GitHub connection failed.')
+              : notice.status === 'confirming'
+                ? 'Finishing the GitHub connection…'
+                : 'GitHub installation connected.'}
           </span>
           <button onClick={onDismissNotice} type="button">
             Dismiss

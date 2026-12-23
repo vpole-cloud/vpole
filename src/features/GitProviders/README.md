@@ -31,6 +31,7 @@ Tenant routes require the `X-Pole-Tenant-ID` header:
 ```http
 GET    /api/v1/git-provider-connections
 POST   /api/v1/git-provider-connections/github/install
+POST   /api/v1/git-provider-connections/github/complete
 DELETE /api/v1/git-provider-connections/{connectionId}
 GET    /api/v1/git-provider-connections/{connectionId}/repositories
 GET    /api/v1/git-provider-connections/{connectionId}/repositories/{repositoryId}/branches
@@ -52,8 +53,12 @@ Three GitHub integration routes work without a Pole session: `GET /api/v1/integr
 ## Main flows
 
 **Connect.** The install route returns a GitHub installation link. After the installation, Pole checks that the App can
-read contents, then uses GitHub OAuth to check that the user can access the installation. Only then does it save the
-connection. Repeating the setup in the same tenant with the same name refreshes the account data.
+read contents, then uses GitHub OAuth to check that the user can access the installation. It then returns to the console
+with a one-time token in the URL fragment. The console sends the token to the complete route, and only then does Pole
+save the connection. Repeating the setup in the same tenant with the same name refreshes the account data.
+
+The complete route accepts the token once, within ten minutes of the start, and only from the user and tenant that
+started the setup. That user must still have the manage permission.
 
 **Link.** Pole checks that the repository and branch are accessible before it saves the link. The same repository and
 branch can be linked only once per connection.

@@ -25,6 +25,10 @@ export interface BeginGitHubInstallationResponse {
   expiresAtUtc: string
 }
 
+export interface CompleteGitHubInstallationResponse {
+  connectionId: string
+}
+
 export interface ProviderRepository {
   id: string
   name: string

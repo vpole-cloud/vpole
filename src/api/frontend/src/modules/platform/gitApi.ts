@@ -4,6 +4,7 @@
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
 import type {
   BeginGitHubInstallationResponse,
+  CompleteGitHubInstallationResponse,
   GitProviderConnection,
   GitProviderPage,
   ProviderBranch,
@@ -38,6 +39,22 @@ export async function beginGitHubInstallation(
       body: JSON.stringify({ technicalName }),
       headers: buildHeaders(token, tenantId),
       signal,
+    },
+  )
+}
+
+export async function completeGitHubInstallation(
+  apiBaseUrl: string,
+  confirmationToken: string,
+  token?: string,
+  tenantId?: string,
+) {
+  return sendJson<CompleteGitHubInstallationResponse>(
+    `${apiBaseUrl}/api/v1/git-provider-connections/github/complete`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ confirmationToken }),
+      headers: buildHeaders(token, tenantId),
     },
   )
 }
