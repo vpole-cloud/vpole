@@ -13,6 +13,7 @@ import type { RedisService } from '../../types'
 import { redisModule } from './RedisModule'
 import { overviewModule } from '../platform/PlatformModules'
 import { RedisView } from './RedisView'
+import { isRedisName, redisNamePattern } from './workspaceState'
 import { OverviewView } from '../platform/PlatformViews'
 
 const registry = createAppRegistry([
@@ -349,6 +350,31 @@ it('creates the backend Redis shape with one eligible target, profiles and norma
       expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'alpha' }),
     )
   }
+})
+
+it.each(['1cache', '-cache', 'cache-', 'Cache', 'cache_1', 'a'.repeat(31)])(
+  'does not send the invalid Redis name %s',
+  async (name) => {
+    await render()
+    await click('New Redis')
+    await fill('Name', name)
+    await act(async () =>
+      field('Name')
+        .closest('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    )
+    expect(text()).toContain('Start with a letter and end with a letter or digit. Use 1–1000 GiB')
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  },
+)
+
+it('uses the Redis name rule as a pattern that browsers accept', () => {
+  const pattern = new RegExp(`^(?:${redisNamePattern})$`, 'v')
+  for (const name of ['a', 'cache', 'orders-cache-2', 'a'.repeat(30)]) {
+    expect(pattern.test(name)).toBe(true)
+    expect(isRedisName(name)).toBe(true)
+  }
+  expect(isRedisName('a'.repeat(31))).toBe(false)
 })
 
 it('preserves drafts and typed errors, keeps compute snapshot on update and confirms dirty close', async () => {

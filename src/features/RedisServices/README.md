@@ -37,6 +37,10 @@ A missing previously created resource is blocked. A newly selected profile,
 scope admission, placement and root versions take transactional write fences before mutation or no-op.
 Root, quota, registration, placement, ownership, receipt and outbox changes commit together.
 
+`RedisName` in the Domain is the only name rule: a technical name of at most 30 characters that begins with
+a letter and ends with a letter or digit. REST, declarations and the Mongo schema accept the same names;
+`RedisNameRuleTests` checks them against one table.
+
 Reads require `pole/redis.read` (Viewer). Create and update require `pole/redis.write`; delete
 requires `pole/redis.delete` (both Member).
 

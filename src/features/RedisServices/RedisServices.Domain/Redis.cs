@@ -115,7 +115,7 @@ public static class RedisFactory
         RedisCreateOptions options) => new(
         Id: options.Id,
         TenantId: tenantId,
-        Name: name,
+        Name: RedisName.Require(name),
         ResourceGroupId: resourceGroupId,
         Spec: spec,
         Tags: options.Tags,

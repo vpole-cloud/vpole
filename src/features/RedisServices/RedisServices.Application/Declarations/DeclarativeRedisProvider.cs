@@ -67,7 +67,7 @@ internal sealed class DeclarativeRedisProvider(
         CancellationToken ct) => lifecycle.RemoveAsync(request, session, ct);
 
     public string Kind => ResourceKind;
-    public int MaximumNameLength => 30;
+    public int MaximumNameLength => RedisName.MaximumLength;
 
     public string DescribeFailure(IDeclarationFailure failure) => RedisDeclarations.DescribeFailure(failure);
     public JsonElement NormalizeAndValidate(JsonElement spec) => RedisDeclarations.NormalizeAndValidate(spec);

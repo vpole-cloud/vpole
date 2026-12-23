@@ -11,6 +11,7 @@
     <ItemGroup>
         <ProjectReference Include="../../../shared/Multitenancy.Primitives/Multitenancy.Primitives.csproj"/>
         <ProjectReference Include="..\..\..\shared\Models\Models.csproj"/>
+        <ProjectReference Include="..\..\..\shared\Workloads\Workloads.csproj"/>
     </ItemGroup>
 
 </Project>
