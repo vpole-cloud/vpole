@@ -5,13 +5,15 @@ const handoffKey = 'pole.github.confirmation-handoff'
 const parameter = 'github-confirmation'
 
 // Runs before Keycloak.init(), which would send the whole address to the identity provider. A sign-in
-// leaves the page, so the token waits for the return in this tab's storage.
+// leaves the page, so the token waits for the return in this tab's storage. The return keeps
+// `github=confirm`; any other address drops a token that was never sent.
 function capture(): string {
-  const fragment = new URLSearchParams(window.location.hash.slice(1))
-  const linked = fragment.get(parameter)
+  const linked = new URLSearchParams(window.location.hash.slice(1)).get(parameter)
+  const confirming = new URLSearchParams(window.location.search).get('github') === 'confirm'
   try {
-    if (linked === null) return sessionStorage.getItem(handoffKey) ?? ''
-    sessionStorage.setItem(handoffKey, linked)
+    if (linked !== null) sessionStorage.setItem(handoffKey, linked)
+    else if (confirming) return sessionStorage.getItem(handoffKey) ?? ''
+    else sessionStorage.removeItem(handoffKey)
   } catch {
     /* Without storage the confirmation works only when no sign-in is needed. */
   }

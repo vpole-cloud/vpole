@@ -45,6 +45,14 @@ it('spends the token once and shares the running request only within its scope',
   expect(send).toHaveBeenCalledOnce()
 })
 
+it('drops an unsent token when a later setup returns with an error', async () => {
+  sessionStorage.setItem('pole.github.confirmation-handoff', 'older-token')
+  window.history.replaceState(null, '', '/?view=integrations&github=error&reason=not-configured')
+  const { hasGitHubConfirmation } = await import('./gitHubConfirmation')
+  expect(hasGitHubConfirmation()).toBe(false)
+  expect(sessionStorage.length).toBe(0)
+})
+
 it('has nothing to confirm on an ordinary visit', async () => {
   window.history.replaceState(null, '', '/?view=integrations#source')
   const { confirmGitHubSetup, hasGitHubConfirmation } = await import('./gitHubConfirmation')
