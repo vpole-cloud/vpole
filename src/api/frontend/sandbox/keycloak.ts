@@ -3,10 +3,14 @@
 
 import keycloak from '../src/test/uiTestKeycloak'
 
-// The fake identity only records a sign-in. Here it has to work, so that "Log out" is not a dead end:
-// a reload starts signed in again.
+// The sandbox has no identity provider to visit: signing in reloads the page, which starts signed in,
+// and signing out goes straight to the page that the provider would return to.
 keycloak.login = () => {
   window.location.reload()
+  return Promise.resolve()
+}
+keycloak.logout = (options) => {
+  window.location.assign(options?.redirectUri ?? '/')
   return Promise.resolve()
 }
 
