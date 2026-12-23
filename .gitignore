@@ -19,6 +19,7 @@ aspire.config.json
 .codex/notes/
 .claude/notes/
 .claude/settings.local.json
+CLAUDE.local.md
 .claude/worktrees/
 /.artifacts/
 /src/api/frontend/coverage/

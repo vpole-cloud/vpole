@@ -31,6 +31,9 @@ For independent review, use the supplied request or issue, approved plan when pr
 
 Compare the implementation with the approved plan page and the PR's data-flow diagram, and report
 weakened verification, as R7 and R8 require. A lightweight review also checks for weakened verification.
+An epic session can merge on this review without asking the maintainer, so judge independently whether the PR
+departs from the plan in a way [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions) leaves to
+the maintainer. Such a departure is not a defect by itself: report it in the plan line, not as a finding.
 
 Work through R1–R8 in the checklist. Prioritize correctness, tenant/authority failures, data loss
 and regressions, then design and readability. Code style and Pole's agreed design rules are part
@@ -114,11 +117,12 @@ says, such as the author's gate results. Aim for at most 100 visible words in an
 request for changes. Never drop or shorten away a finding that must be fixed to meet that.
 
 1. **Verdict:** one or two sentences. If tests fail, name them and the known cause first.
-2. **Must fix:** one line per finding with its priority, title and file/line. Put the failure scenario and
+2. **Plan:** one line: "follows the plan", the small departures, or "needs the maintainer" with the reason.
+3. **Must fix:** one line per finding with its priority, title and file/line. Put the failure scenario and
    the proposed correction in its line comment. Explain it in the summary only when no changed line fits.
-3. **Optional notes:** at most three, one sentence each, most useful first.
-4. **Not verified:** one line with the gaps that matter for the merge.
-5. **Review record:** the complete compact record, including what you ran, inside
+4. **Optional notes:** at most three, one sentence each, most useful first.
+5. **Not verified:** one line with the gaps that matter for the merge.
+6. **Review record:** the complete compact record, including what you ran, inside
    `<details><summary>Review record</summary>`, with a blank line after the opening tag.
 
 The review is public. Report an unfixed vulnerability that already exists in `master` only to the primary

@@ -6,7 +6,8 @@ description: Coordinate a Pole epic or a batch of GitHub issues through prioriti
 # Pole Issue Delivery
 
 The primary agent coordinates delivery, applies agreed product decisions and owns acceptance
-of delegated work. Bring unresolved product choices to the maintainer. Compose bounded assignments; do not create persistent agent personas.
+of delegated work. Under [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions) it settles most
+questions itself and asks the maintainer the rest. Compose bounded assignments; do not create persistent agent personas.
 
 Read `AGENTS.md`, [agent delivery](../../../docs/agent-delivery.md), and the relevant feature
 documentation. Those sources own engineering rules, canonical examples and publication gates.
@@ -16,7 +17,7 @@ and the `pole-post-task-review` skill for review when those stages apply.
 ## Choose the coordination mode
 
 - **Epic with separate sessions:** the default for an epic with three or more child issues or shared contracts,
-  when the maintainer wants to discuss each issue. This session coordinates and does not write code; each
+  because the maintainer can open and discuss each issue. This session coordinates and does not write code; each
   child issue runs in its own session with the `feature` or `fix-bug` skill. Follow
   [Coordinate an epic](#coordinate-an-epic).
 - **Delegated agents:** for a batch of well-defined issues that need no separate discussion. Follow
@@ -31,14 +32,26 @@ Follow the [epic rules](../../../docs/feature-workflow.md#epics) for ownership, 
 1. Read the epic, its child issues and `.claude/notes/epic-<n>.md` in the primary checkout. Verify the recorded
    state against GitHub before relying on it.
 2. Agree with the maintainer on the order, dependencies, shared contracts and the pull request that makes the
-   feature available. Record them in a comment on the epic issue, with a data-flow diagram of the whole feature.
-3. For each child issue ready to start, give the maintainer the command that opens its session and a first
-   prompt with the issue, the epic notes path, the settled decisions and the dependencies. The maintainer
-   starts the session. By default, start a dependent issue after its dependency merges; a short
+   feature available. Mark each child issue `mockup first` or `no mockup`, and name anything the epic session
+   should decide differently from [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions).
+   Publish all of it as a draft [plan](../../../docs/feature-workflow.md#plan-page) in a comment on the epic issue,
+   with a data-flow diagram of the whole feature. Wait for the maintainer's explicit approval, then mark the
+   comment `(approved <date>)`. Start no implementation before that.
+3. For each child issue ready to start, start its session in the background, within the shared
+   [capacity](../../../docs/feature-workflow.md#parallel-sessions). Its first prompt names the issue, the epic
+   notes path, this session's name, the settled decisions, the dependencies and whether a mockup comes first.
+   By default, start a dependent issue after its dependency merges; a short
    [stacked pull request](../../../docs/feature-workflow.md#epics) is the exception.
-4. When an issue session reports an event, verify it in GitHub or the code, update the epic notes, then notify
+4. Review each child plan against the epic's plan and the code. Approve it, or return it with concrete changes;
+   ask the maintainer only what delegated decisions reserves for them. Pass mockups to the maintainer.
+5. When an issue session reports an event, verify it in GitHub or the code, update the epic notes, then notify
    only the sessions it affects.
-5. Keep the epic notes to the current handoff, a table of issues (state, session, branch, pull request) and the
+6. Merge approved child pull requests one at a time, as the
+   [epic rules](../../../docs/feature-workflow.md#epics) describe, and report each merge to the maintainer briefly.
+   Then [clean up](../../../docs/feature-workflow.md#parallel-sessions) the issue session and its worktree.
+7. When an issue session stops without a message, read its state. If it waits for a permission prompt, tell the
+   maintainer which session to open; do not perform the blocked action for it.
+8. Keep the epic notes to the current handoff, a table of issues (state, session, branch, pull request) and the
    decisions. Rewrite them instead of appending a log.
 
 ## Establish scope and choose work
@@ -112,7 +125,8 @@ or manifest tests alone cannot establish that the API starts or a browser displa
   publishes its review as the review bot; after its approval, `pr_review.py mark-ready` marks the
   PR ready without waiting for CI.
   Keep fixing CI failures. Never hand the bot token to implementation agents.
-- If merge is authorized, use the dependency order. Rebase onto the actual merged base, resolve
+- If merge is authorized, by the maintainer or by delegated decisions, use the dependency order. Rebase
+  onto the actual merged base, resolve
   conflicts deliberately, satisfy the selected local gate and await green CI for the exact head before
   each merge. Use a head-match guard and preserve linear history. Honor “do not merge” independently
   of permission to implement or publish.

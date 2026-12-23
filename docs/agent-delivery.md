@@ -318,10 +318,11 @@ current head. Because `master` requires resolved conversations, it first resolve
 threads from earlier reviews, whose fixes that approval confirmed; threads attached to the approval
 itself stay open for the author to read and resolve. `mark-ready` also warns when the PR changes
 `scripts/` or `.github/workflows/`, because such a PR can weaken the checks that judge it; the primary agent repeats
-the warning when it asks for the merge. Every PR gets this review, because `master`
+the warning when it asks for or reports the merge. Every PR gets this review, because `master`
 requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
 lightweight review of intent, commands, links and authority wording. Keep watching CI and
-fix its failures; merge requires the green `Required verification` check and the user's approval.
+fix its failures; merge requires the green `Required verification` check and the approval of the user or, for a
+child of an approved epic, of its [coordinating session](feature-workflow.md#delegated-decisions).
 
 An approval covers only the commit it names. Any commit pushed after it, including a CI fix, needs a
 follow-up review of the new commits by the same reviewer, which publishes a new review for the new
