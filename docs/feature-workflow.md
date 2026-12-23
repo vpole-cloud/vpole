@@ -124,23 +124,27 @@ passes a decision to an issue session only reports it.
 
 **Proceed by default.** Ask the maintainer only when:
 
-- the result departs from the approved plan so much that it would surprise them; or
+- the result departs from the epic's plan, which they approved, so much that it would surprise them; or
 - the change **weakens** tenant isolation, authorization, or the checks themselves: the quality gate, CI,
   review rules or tests.
 
-Judge the effect, not the files. Work that the plan already describes needs no second approval, even in
+Ask yourself the same two questions when you approve a child plan and when you merge. A child plan that you
+approved yourself does not answer them: if it weakens a guard or would surprise the maintainer, ask once, before
+approving it.
+
+Judge the effect, not the files. Work that the epic's plan already describes needs no second approval, even in
 authorization, the public API or CI. A small departure, or a doubt about one, does not stop the work: proceed
 and name it in the report. Agents choose names, internal structure and other details that are easy to change,
 and list the notable choices in the plan comment as "Decided without the maintainer", with the reason.
 
-| Situation                                                                          | Action           |
-| ---------------------------------------------------------------------------------- | ---------------- |
-| The plan changes how a command is authorized, and the pull request does that       | Merge            |
-| An internal type, message or test layout differs from the plan                     | Merge            |
-| An extra field in an API response, needed by the planned screen                    | Merge and report |
-| A YAML or API shape other than the approved one, or a dropped acceptance criterion | Ask              |
-| A new infrastructure dependency that the plan does not name                        | Ask              |
-| A tenant check, a required test or a gate step is removed without a replacement    | Ask              |
+| Situation                                                                           | Action           |
+| ----------------------------------------------------------------------------------- | ---------------- |
+| The epic's plan changes how a command is authorized, and the pull request does that | Merge            |
+| An internal type, message or test layout differs from the plan                      | Merge            |
+| An extra field in an API response, needed by the planned screen                     | Merge and report |
+| A YAML or API shape other than the approved one, or a dropped acceptance criterion  | Ask              |
+| A new infrastructure dependency that the plan does not name                         | Ask              |
+| A tenant check, a required test or a gate step is removed without a replacement     | Ask              |
 
 These stay with the maintainer: the epic's plan and scope, [mockups](#mockup-first), a review finding that
 stays disputed, and everything about an unfixed vulnerability. An epic's plan can delegate more or less.
