@@ -22,11 +22,10 @@ internal static class FunctionComputeResourceDeploymentMappings
         ToFunctionResourceDeploymentConfiguration(this ResolvedComputeProfile compute, FunctionResources resources) =>
         new(
             compute.ComputeProfileId,
-            compute.ComputeProfileRevision,
             compute.DeploymentTargetId,
             compute.DisplayName,
-            new ResourceDeploymentComputeResourceValues(resources.Requests.CpuMillis, resources.Requests.MemoryMi),
-            new ResourceDeploymentComputeResourceValues(resources.Limits.CpuMillis, resources.Limits.MemoryMi),
+            ToResourceDeployment(resources.Requests),
+            ToResourceDeployment(resources.Limits),
             compute.Architecture,
             compute.ExtendedResources
                 .Select(resource => new ResourceDeploymentExtendedResource(resource.Name, resource.Quantity))
@@ -49,6 +48,18 @@ internal static class FunctionComputeResourceDeploymentMappings
                     toleration.TolerationSeconds))
                 .ToImmutableList(),
             compute.RuntimeClassName);
+
+    /// <summary>A function sets its own CPU and memory; the rest of the placement comes from the profile.</summary>
+    public static ResourceDeploymentComputeConfiguration WithFunctionResources(
+        this ResourceDeploymentComputeConfiguration compute,
+        FunctionResources resources) => compute with
+    {
+        Requests = ToResourceDeployment(resources.Requests),
+        Limits = ToResourceDeployment(resources.Limits),
+    };
+
+    private static ResourceDeploymentComputeResourceValues ToResourceDeployment(FunctionResourceValues resources) =>
+        new(resources.CpuMillis, resources.MemoryMi);
 
     private static ResourceDeploymentNodeAffinityTerm ToResourceDeployment(ComputeNodeAffinityTermValue term) => new(
         term.Expressions

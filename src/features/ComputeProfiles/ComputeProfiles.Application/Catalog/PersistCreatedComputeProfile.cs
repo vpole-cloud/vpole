@@ -33,7 +33,6 @@ internal sealed class MongoPersistCreatedComputeProfile(
     ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
     RunMongoOutcomeTransaction<PersistCreatedComputeProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
-    ComputeProfileHistory history,
     AppendPlatformAuditRecord appendAuditRecord
 )
 {
@@ -62,7 +61,6 @@ internal sealed class MongoPersistCreatedComputeProfile(
                 {
                     var demoted = await ComputeProfileDefaultPersistence.DemoteOtherDefaultsAsync(
                         computeProfiles,
-                        history,
                         transaction.Session,
                         exceptProfileId: null,
                         profile.UpdatedAtUtc,
@@ -84,7 +82,6 @@ internal sealed class MongoPersistCreatedComputeProfile(
                     return transaction.Abort(new ComputeProfileTechnicalNameConflict(profile.TechnicalName));
                 }
 
-                await history.StoreAsync(profile, transaction.Session, ct);
                 await appendAuditRecord(ComputeProfileAudit.CreatedRecord(profile, actor), transaction.Session, ct);
                 await ComputeProfileAuditRecords.AppendDemotionsAsync(
                     appendAuditRecord,

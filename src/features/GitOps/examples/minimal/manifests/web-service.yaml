@@ -6,7 +6,7 @@ spec:
   resourceGroup: gitops-minimal-group
   placement:
     deploymentTarget: demo-target
-    computeProfile: { name: demo-compute, revision: 1 }
+    computeProfile: demo-compute
   image: { server: docker.io, name: traefik/whoami, tag: v1.11.0 }
   exposure: Private
   replicas: 1

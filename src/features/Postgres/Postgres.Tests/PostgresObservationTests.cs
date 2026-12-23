@@ -135,7 +135,6 @@ public sealed class PostgresObservationTests
                 null,
                 new ResourceDeploymentComputeConfiguration(
                     "profile",
-                    1,
                     targetId,
                     "Small",
                     new ResourceDeploymentComputeResourceValues(100, 128),

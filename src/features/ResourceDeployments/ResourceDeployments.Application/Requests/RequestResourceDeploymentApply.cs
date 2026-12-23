@@ -14,7 +14,7 @@ internal sealed class MongoRequestResourceDeploymentApply(
     IMongoCollection<ResourceDeployment> resourceDeployments,
     StoreOutboxWrites storeOutboxWrites,
     LoadResourcePlacementInTransaction loadResourcePlacement,
-    FenceResolvedComputeProfiles fenceResolvedComputeProfiles,
+    ResourceDeploymentComputeSelection computeSelection,
     TimeProvider timeProvider,
     ResourceDeploymentIsolationProjection isolation
 )
@@ -71,22 +71,15 @@ internal sealed class MongoRequestResourceDeploymentApply(
                 return new ResourceDeploymentMutationError(
                     new ResourceDeploymentReplacementTargetMismatch(request.ResourceId));
 
-            var computeFence = await fenceResolvedComputeProfiles(
-                [
-                    new ComputeProfileResolutionFenceRequest(
-                        request.ReplacementCompute.ComputeProfileId,
-                        request.ReplacementCompute.ComputeProfileRevision,
-                        request.ReplacementCompute.DeploymentTargetId,
-                        request.TenantId,
-                        request.ResourceType),
-                ],
+            var selection = await computeSelection.SelectAsync(
+                [new ComputeReplacement(current, request.ReplacementCompute)],
                 session,
                 cancellationToken);
-            if (computeFence is ComputeProfileResolutionFenceRejected)
+            if (selection is not SelectedCompute selected)
                 return new ResourceDeploymentMutationError(
                     new ResourceDeploymentComputeConfigurationChanged([request.ReplacementCompute.ComputeProfileId]));
 
-            placement = placement with { Compute = request.ReplacementCompute.ToDomain() };
+            placement = placement with { Compute = selected.ByDeploymentId[current.Id] };
         }
 
         var updated = current.RequestReconciliation(

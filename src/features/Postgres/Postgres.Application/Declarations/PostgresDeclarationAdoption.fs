@@ -13,6 +13,7 @@ open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
 open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.DeploymentTargets.Contracts
+open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.StorageProfiles.Contracts
 
 type PostgresDeclarationAdoption
@@ -23,10 +24,10 @@ type PostgresDeclarationAdoption
         git: IGitOpsMutations,
         outbox: StoreOutboxWrites,
         resolveTarget: ResolveNamedDeploymentTarget,
-        resolveCompute: ResolveNamedComputeProfile,
-        resolveStorage: ResolveNamedStorageProfile,
-        loadCompute: ResolveComputeProfilePlanningSnapshot,
-        loadStorage: ResolveStorageProfilePlanningSnapshot
+        findComputeId: FindComputeProfileId,
+        findStorageId: FindStorageProfileId,
+        selectCompute: SelectPlacementCompute,
+        selectStorage: SelectPlacementStorage
     ) =
 
     let references (request: ReadPreviewReferencesRequest) session ct =
@@ -37,9 +38,9 @@ type PostgresDeclarationAdoption
                 ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)
 
             let computeAddress =
-                ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name)
+                ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile)
 
-            let storageAddress = ResourceAddress("StorageProfile", spec.Storage.Profile.Name)
+            let storageAddress = ResourceAddress("StorageProfile", spec.Storage.Profile)
 
             let matches address id =
                 request.References
@@ -57,121 +58,81 @@ type PostgresDeclarationAdoption
 
             match target.Value with
             | :? DeploymentTargetLookupDto as target when matches targetAddress target.Id ->
-                let! compute =
-                    resolveCompute.Invoke(
-                        NamedComputeProfileRequest(
-                            request.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            computeAddress.Name,
-                            target.Id,
-                            spec.Placement.ComputeProfile.Revision
-                        ),
-                        ct
+                let! current =
+                    reader.LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct)
+
+                let selection profileId =
+                    PlacementProfileSelection(
+                        request.TenantId,
+                        PostgresResourceDeployment.ResourceType,
+                        profileId,
+                        target.Id,
+                        current
                     )
 
-                let! storage =
-                    resolveStorage.Invoke(
-                        NamedStorageProfileRequest(
-                            request.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            storageAddress.Name,
-                            target.Id,
-                            spec.Storage.SizeGb,
-                            spec.Storage.Profile.Revision
-                        ),
-                        ct
-                    )
+                let! computeId = findComputeId.Invoke(computeAddress.Name, ct)
 
-                match compute.Value, storage.Value with
-                | (:? ResolvedComputeProfile as compute), (:? ResolvedStorageProfile as storage) when
-                    matches computeAddress compute.ComputeProfileId
-                    && matches storageAddress storage.ProfileId
-                    ->
-                    let! computeState =
-                        loadCompute.Invoke(
-                            ComputeProfilePlanningRequest(
-                                request.TenantId,
-                                PostgresResourceDeployment.ResourceType,
-                                compute.ComputeProfileId,
-                                target.Id,
-                                spec.Placement.ComputeProfile.Revision
-                            ),
-                            session,
-                            ct
-                        )
+                let! computeSelected =
+                    task {
+                        if isNull computeId || not (matches computeAddress computeId) then
+                            return false
+                        else
+                            let! selected = selectCompute.Invoke(selection computeId, ct)
+                            return selected.Value :? ResourceDeploymentComputeConfiguration
+                    }
 
-                    let! storageState =
-                        loadStorage.Invoke(
-                            StorageProfilePlanningRequest(
-                                request.TenantId,
-                                PostgresResourceDeployment.ResourceType,
-                                storage.ProfileId,
-                                target.Id,
-                                spec.Storage.SizeGb,
-                                spec.Storage.Profile.Revision
-                            ),
-                            session,
-                            ct
-                        )
+                let! storageId = findStorageId.Invoke(storageAddress.Name, ct)
 
-                    match computeState.Value, storageState.Value with
-                    | (:? ComputeProfilePlanningSnapshot as compute), (:? StorageProfilePlanningSnapshot as storage) ->
-                        let current =
-                            request.References
-                            |> Seq.filter (fun item ->
-                                item.Address <> targetAddress
-                                && item.Address <> computeAddress
-                                && item.Address <> storageAddress)
+                let! storageSelected =
+                    task {
+                        if isNull storageId || not (matches storageAddress storageId) then
+                            return false
+                        else
+                            let! selected = selectStorage.Invoke(selection storageId, spec.Storage.SizeGb, ct)
+                            return selected.Value :? SelectedPlacementStorage
+                    }
 
-                        return
-                            ReadPreviewReferencesOutcome(
-                                GitPreviewReferencesSnapshot(
-                                    [| yield! current
-                                       GitPreviewResolvedReference(
-                                           targetAddress,
-                                           target.Id,
-                                           DeclarationVersionToken(
-                                               [| DeclarationDocumentVersion(
-                                                      DeploymentTargetVersionKeys.Revision(target.Id),
-                                                      target.Revision
-                                                  )
-                                                  DeclarationDocumentVersion(
-                                                      DeploymentTargetVersionKeys.WorkloadConfiguration(target.Id),
-                                                      target.WorkloadConfiguration.Revision
-                                                  ) |]
-                                           )
-                                       )
-                                       GitPreviewResolvedReference(
-                                           computeAddress,
-                                           compute.Compute.ComputeProfileId,
-                                           DeclarationVersionToken(
-                                               [| DeclarationDocumentVersion(
-                                                      ComputeProfileVersionKeys.Policy(compute.Compute.ComputeProfileId),
-                                                      compute.PolicyRevision
-                                                  ) |]
-                                           )
-                                       )
-                                       GitPreviewResolvedReference(
-                                           storageAddress,
-                                           storage.Storage.ProfileId,
-                                           DeclarationVersionToken(
-                                               [| DeclarationDocumentVersion(
-                                                      StorageProfileVersionKeys.Policy(storage.Storage.ProfileId),
-                                                      storage.PolicyRevision
-                                                  ) |]
-                                           )
-                                       ) |]
-                                )
-                            )
-                    | _ ->
-                        return
-                            ReadPreviewReferencesOutcome(
-                                PostgresDeclarations.blocked PostgresDeclarationError.StorageProfileUnavailable
-                            )
-                | _ ->
+                if not computeSelected then
                     return
                         ReadPreviewReferencesOutcome(
                             PostgresDeclarations.blocked PostgresDeclarationError.ComputeProfileUnavailable
+                        )
+                elif not storageSelected then
+                    return
+                        ReadPreviewReferencesOutcome(
+                            PostgresDeclarations.blocked PostgresDeclarationError.StorageProfileUnavailable
+                        )
+                else
+                    let others =
+                        request.References
+                        |> Seq.filter (fun item ->
+                            item.Address <> targetAddress
+                            && item.Address <> computeAddress
+                            && item.Address <> storageAddress)
+
+                    return
+                        ReadPreviewReferencesOutcome(
+                            GitPreviewReferencesSnapshot(
+                                [| yield! others
+                                   GitPreviewResolvedReference(
+                                       targetAddress,
+                                       target.Id,
+                                       DeclarationVersionToken(
+                                           [| DeclarationDocumentVersion(
+                                                  DeploymentTargetVersionKeys.Revision(target.Id),
+                                                  target.Revision
+                                              )
+                                              DeclarationDocumentVersion(
+                                                  DeploymentTargetVersionKeys.WorkloadConfiguration(target.Id),
+                                                  target.WorkloadConfiguration.Revision
+                                              ) |]
+                                       )
+                                   )
+                                   // A profile keeps its values for life, so an approved plan has no profile version
+                                   // to compare.
+                                   GitPreviewResolvedReference(computeAddress, computeId, DeclarationVersionToken([||]))
+                                   GitPreviewResolvedReference(storageAddress, storageId, DeclarationVersionToken([||])) |]
+                            )
                         )
             | _ ->
                 return
@@ -222,7 +183,7 @@ type PostgresDeclarationAdoption
                     placement.FixedReplicas
               Compute =
                 if desired then
-                    PostgresResourceDeploymentMappings.compute data.Catalog.Compute.Compute
+                    data.Catalog.Compute
                 else
                     placement.Compute }
 

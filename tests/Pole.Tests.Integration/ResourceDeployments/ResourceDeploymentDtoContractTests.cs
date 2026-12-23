@@ -58,7 +58,7 @@ public sealed class ResourceDeploymentDtoContractTests
             ResourceDeploymentStatus.Prepared,
             null,
             new ComputeConfigurationSummaryDto(
-                new ComputeProfileReference("profile", 3),
+                new ComputeProfileReference("profile"),
                 "Small",
                 new ComputeResourceValuesDto(100, 128),
                 new ComputeResourceValuesDto(200, 256),
@@ -83,6 +83,6 @@ public sealed class ResourceDeploymentDtoContractTests
         Assert.Equal(ResourceDeploymentStatus.Prepared, restored.Status);
         Assert.Equal(ResourceDeploymentDesiredOperation.Apply, restored.DesiredOperation);
         Assert.Equal(placement.Isolation, restored.Isolation);
-        Assert.Equal(3, restored.Compute.Profile.ComputeProfileRevision);
+        Assert.Equal(placement.Compute.Profile, restored.Compute.Profile);
     }
 }

@@ -27,17 +27,10 @@ public static class StorageProfilePersistenceRegistration
         services.TryAddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IMongoDatabase>().GetCollection<StorageProfile>(CollectionName));
 
-        services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IMongoDatabase>()
-            .GetCollection<StorageProfileRevision>("StorageProfileRevisions"));
-        services.AddScoped<StorageProfileHistory>();
-        services.AddCapability<MongoResolveNamedStorageProfile, ResolveNamedStorageProfile>(implementation =>
+        services.AddCapability<MongoCheckStorageProfileSize, CheckStorageProfileSize>(implementation =>
             implementation.InvokeAsync);
-        services
-            .AddCapability<MongoStorageProfilePlanningSnapshots,
-                ResolveStorageProfilePlanningSnapshot>(implementation => implementation.ReadAsync);
-        services.AddScoped<FenceStorageProfilePlanningSnapshot>(provider =>
-            provider.GetRequiredService<MongoStorageProfilePlanningSnapshots>().FenceAsync);
-
+        services.AddCapability<MongoFindStorageProfileId, FindStorageProfileId>(implementation =>
+            implementation.InvokeAsync);
         services.AddCapability<MongoLoadStorageProfileById, LoadStorageProfileById>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadStorageProfiles, LoadStorageProfiles>(implementation =>

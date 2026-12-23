@@ -134,7 +134,6 @@ public sealed class ResourceDeploymentObservationOwnerTests
                 null,
                 new ResourceDeploymentComputeConfiguration(
                     "cccccccccccccccccccccccd",
-                    1,
                     "aaaaaaaaaaaaaaaaaaaaaaab",
                     "Test",
                     new ResourceDeploymentComputeResourceValues(250, 256),

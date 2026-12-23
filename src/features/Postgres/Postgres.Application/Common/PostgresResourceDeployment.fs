@@ -27,7 +27,6 @@ module PostgresResourceDeploymentMappings =
     let compute (profile: ResolvedComputeProfile) =
         ResourceDeploymentComputeConfiguration(
             profile.ComputeProfileId,
-            profile.ComputeProfileRevision,
             profile.DeploymentTargetId,
             profile.DisplayName,
             ResourceDeploymentComputeResourceValues(profile.Requests.CpuMillis, profile.Requests.MemoryMi),
@@ -59,7 +58,7 @@ module PostgresResourceDeploymentMappings =
         )
 
     let storage (profile: ResolvedStorageProfile) =
-        ResourceDeploymentStorageConfiguration(profile.ProfileId, profile.ProfileRevision, profile.StorageClassName)
+        ResourceDeploymentStorageConfiguration(profile.ProfileId, profile.StorageClassName)
 
     let private kubernetesAffinityTerm (term: ResourceDeploymentNodeAffinityTerm) =
         KubernetesNodeAffinityTerm(

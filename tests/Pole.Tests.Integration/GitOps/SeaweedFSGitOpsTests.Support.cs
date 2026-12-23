@@ -95,11 +95,11 @@ public abstract partial class DeclarativePipelineTestBase
                 resourceGroup: objects
                 placement:
                   deploymentTarget: lab
-                  computeProfile: { name: small, revision: 1 }
+                  computeProfile: small
                 mode: {{mode}}
                 storage:
                   sizeGb: {{sizeGb}}
-                  profile: { name: seaweedfs-storage, revision: 1 }
+                  profile: seaweedfs-storage
                 {{(metadata is null ? "" : $"metadata: {{ postgresCluster: {metadata} }}")}}
                 tags: [production, media]
               ---

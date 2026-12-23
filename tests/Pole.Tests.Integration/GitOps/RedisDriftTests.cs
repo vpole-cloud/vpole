@@ -47,8 +47,7 @@ public sealed class RedisDriftTests(
             .Find(item => item.TenantId == Data.TenantId && item.Name == "private-cache")
             .SingleAsync();
         Assert.Equal(scope.Id, placement.IsolationScopeId);
-        Assert.Equal(1, placement.ResolvedPlacement.Storage!.StorageProfileRevision);
-        Assert.Equal("standard", placement.ResolvedPlacement.Storage.StorageClassName);
+        Assert.Equal("standard", placement.ResolvedPlacement.Storage!.StorageClassName);
         await RedisResources.ReplaceOneAsync(
             item => item.Id == resource.Id,
             resource with
@@ -65,6 +64,8 @@ public sealed class RedisDriftTests(
                 {
                     Compute = placement.ResolvedPlacement.Compute with
                     {
+                        ComputeProfileId = Id(),
+                        DisplayName = "Drifted compute",
                         Limits = placement.ResolvedPlacement.Compute.Limits with { CpuMillis = 9999 },
                     },
                 },
@@ -128,7 +129,14 @@ public sealed class RedisDriftTests(
             ],
             records.Select(record => record.Actor));
         Assert.Contains(records[0].Changes, change => change.Field == "storage.sizeGb" && change.Values is not null);
-        Assert.Equal([new AuditChangeRecord("tags", null)], records[1].Changes);
+        Assert.Equal(
+            [
+                new AuditChangeRecord(
+                    "computeProfile",
+                    new AuditChangeValuesRecord("Drifted compute", placement.ResolvedPlacement.Compute.DisplayName)),
+                new AuditChangeRecord("tags", null),
+            ],
+            records[1].Changes);
     }
 
     [Fact]
@@ -275,7 +283,7 @@ public sealed class RedisDriftGlobalTests(
     [Theory]
     [InlineData("size")]
     [InlineData("scope")]
-    [InlineData("storageRevision")]
+    [InlineData("storageProfile")]
     public async Task RedisImmutablePlacementChangesAreBlocked(string field)
     {
         await SeedRedisPlanningCatalog();
@@ -284,16 +292,12 @@ public sealed class RedisDriftGlobalTests(
         var storage = await DbContext.StorageProfiles
             .Find(item => item.Id == NamedCatalogTestData.RedisStorageProfileId)
             .SingleAsync();
-        var updated = storage with { Revision = 2 };
-        await DbContext.StorageProfiles.ReplaceOneAsync(item => item.Id == storage.Id, updated);
-        await Fixture.Database
-            .GetCollection<StorageProfileRevision>("StorageProfileRevisions")
-            .InsertOneAsync(StorageProfileRevisionFactory.Create(updated));
+        await DbContext.StorageProfiles.InsertOneAsync(storage with { Id = Id(), TechnicalName = "other-storage" });
         var result = await Apply(
             RedisSnapshot(
                 size: field == "size" ? 5 : 4,
                 scope: field == "scope" ? null : "private-cache",
-                storageRevision: field == "storageRevision" ? 2 : 1));
+                storageProfile: field == "storageProfile" ? "other-storage" : "redis-storage"));
         Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
         var unchanged = await RedisResources.Find(item => item.Id == original.Id).SingleAsync();
         Assert.Equal(original.Revision, unchanged.Revision);
@@ -304,30 +308,26 @@ public sealed class RedisDriftGlobalTests(
     }
 
     [Fact]
-    public async Task RedisPinnedHistoricalStorageUsesCurrentPolicyAndDoesNotMigrateClass()
+    public async Task RedisRunWithoutChangesSucceedsAfterItsProfilesAreDisabled()
     {
         await SeedRedisPlanningCatalog();
-        var storage = await DbContext.StorageProfiles
-            .Find(item => item.Id == NamedCatalogTestData.RedisStorageProfileId)
-            .SingleAsync();
-        await DbContext.StorageProfiles.ReplaceOneAsync(
-            item => item.Id == storage.Id,
-            storage with
-            {
-                Revision = 2,
-                TargetMappings = [StorageProfileTargetMapping.Create(TestData.DefaultDeploymentTargetId, "fast")],
-            });
-        var result = await Apply(RedisSnapshot());
-        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
-        var resource = await RedisResources.Find(Builders<Redis>.Filter.Empty).SingleAsync();
-        var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == resource.Id).SingleAsync();
-        Assert.Equal("standard", placement.ResolvedPlacement.Storage!.StorageClassName);
-        await DbContext.StorageProfiles.UpdateOneAsync(
-            item => item.Id == storage.Id,
-            Builders<StorageProfile>.Update.Set(item => item.IsEnabled, false).Inc(item => item.Revision, 1));
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(RedisSnapshot())).Status);
+        await DisableProfiles(NamedCatalogTestData.RedisStorageProfileId);
         var events = await BusinessEvents();
-        result = await Apply(RedisSnapshot());
-        Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
+
+        var result = await Apply(RedisSnapshot());
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
         Assert.Equal(events, await BusinessEvents());
+    }
+
+    [Fact]
+    public async Task RedisCreationWithADisabledStorageProfileIsBlocked()
+    {
+        await SeedRedisPlanningCatalog();
+        await DisableProfiles(NamedCatalogTestData.RedisStorageProfileId);
+
+        Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(RedisSnapshot())).Status);
+        Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(item => item.ResourceType == "pole/redis"));
     }
 }

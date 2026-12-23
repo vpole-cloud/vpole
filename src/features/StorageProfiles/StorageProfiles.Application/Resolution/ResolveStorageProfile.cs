@@ -13,7 +13,6 @@ namespace Pole.Features.StorageProfiles.Application.Resolution;
 
 internal sealed class MongoResolveStorageProfile(
     IMongoCollection<StorageProfile> profiles,
-    IMongoCollection<StorageProfileRevision> revisions,
     DiscoverKubernetesStorageClassNames discover
 )
 {
@@ -31,18 +30,7 @@ internal sealed class MongoResolveStorageProfile(
         if (unavailable is not null)
             return unavailable.Value;
 
-        var selected = current;
-        if (request.Revision is { } revision && revision != current.Revision)
-        {
-            var historical = await revisions.Find(StorageProfileRevisionFilters.Identity(current.Id, revision))
-                .FirstOrDefaultAsync(cancellationToken);
-            if (historical is null)
-                return new StorageProfileResolutionError(new StorageProfileRevisionUnavailable(current.Id, revision));
-
-            selected = historical.Snapshot;
-        }
-
-        return await StorageProfileResolution.ResolveAsync(selected, request, discover, cancellationToken);
+        return await StorageProfileResolution.ResolveAsync(current, request, discover, cancellationToken);
     }
 }
 
@@ -61,8 +49,7 @@ internal static class StorageProfileResolution
         if (!profile.AllowedResourceTypes.Contains(request.ResourceType.Value))
             return new StorageProfileResourceTypeNotAllowed(profile.Id, request.ResourceType);
 
-        if ((profile.SizeLimits?.MinSizeGb is { } min && request.SizeGb < min) ||
-            (profile.SizeLimits?.MaxSizeGb is { } max && request.SizeGb > max))
+        if (!AllowsSize(profile, request.SizeGb))
             return new StorageProfileSizeNotAllowed(profile.Id, request.SizeGb);
 
         if (!profile.TargetMappings.Any(mapping => mapping.DeploymentTargetId == request.DeploymentTargetId))
@@ -70,6 +57,9 @@ internal static class StorageProfileResolution
 
         return null;
     }
+
+    public static bool AllowsSize(StorageProfile profile, int sizeGb) =>
+        !(sizeGb < profile.SizeLimits?.MinSizeGb) && !(sizeGb > profile.SizeLimits?.MaxSizeGb);
 
     public static async Task<ResolveStorageProfileOutcome> ResolveAsync(
         StorageProfile selected,
@@ -96,7 +86,6 @@ internal static class StorageProfileResolution
 
         return new ResolvedStorageProfile(
             selected.Id,
-            selected.Revision,
             request.DeploymentTargetId,
             selected.DisplayName,
             mapping.StorageClassName,
@@ -112,7 +101,7 @@ internal static class StorageProfileResolution
             throw new ArgumentException(
                 "Valid profile, tenant, target and resource type are required.",
                 nameof(request));
-        if (request.SizeGb <= 0 || request.Revision is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "Size and explicit revision must be positive.");
+        if (request.SizeGb <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "Size must be positive.");
     }
 }

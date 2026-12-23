@@ -54,9 +54,6 @@ public sealed class FunctionLifecycleTests(
         var compute = await profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
         compute = compute with { AllowedResourceTypes = compute.AllowedResourceTypes.Add("pole/function-app") };
         await profiles.ReplaceOneAsync(item => item.Id == compute.Id, compute);
-        await Fixture.Database
-            .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-            .ReplaceOneAsync(item => item.Id == $"{compute.Id}/1", ComputeProfileRevisionFactory.Create(compute));
         var targets = Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
         var target = await targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();
         await targets.ReplaceOneAsync(
@@ -515,7 +512,7 @@ public sealed class FunctionLifecycleTests(
         {
             ResourceGroup = "alpha",
             FunctionRoute = current.FunctionRoute,
-            Placement = new FunctionDeclarationPlacement("lab", new FunctionPinnedProfile("small", 1), null),
+            Placement = new FunctionDeclarationPlacement("lab", "small", null),
             Image = new FunctionDeclarationImage("registry.example", "team/functions", "v1"),
             Resources = revision.Resources,
             Scaling = revision.Scaling,

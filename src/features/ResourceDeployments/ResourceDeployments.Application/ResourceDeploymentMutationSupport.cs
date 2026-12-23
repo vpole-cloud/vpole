@@ -60,9 +60,7 @@ internal static class ResourceDeploymentMutationSupport
         string resourceId,
         ComputeProfileReference expectedCompute,
         ResourceDeployment current) =>
-        current.ResolvedPlacement.Compute.Matches(
-            expectedCompute.ComputeProfileId,
-            expectedCompute.ComputeProfileRevision)
+        current.ResolvedPlacement.Compute.Uses(expectedCompute.ComputeProfileId)
             ? (ResourceDeploymentMutationError?)null
             : new ResourceDeploymentMutationError(
                 new ResourceDeploymentComputeConfigurationChanged([expectedCompute.ComputeProfileId]));

@@ -509,7 +509,7 @@ internal sealed class PostgresNativeTestApi : DelegatingHandler
                     1,
                     "owned",
                     null,
-                    new ResourceDeploymentStorageConfiguration("profile", 1, "owned-storage"),
+                    new ResourceDeploymentStorageConfiguration("profile", "owned-storage"),
                     ResourceDeploymentTestData.ContractCompute("target"))),
             3,
             1);

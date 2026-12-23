@@ -7,6 +7,9 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Application.Mongo;
+using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
 using static Pole.Features.SeaweedFS.Application.Declarations.SeaweedFSDeclarations;
 
@@ -16,10 +19,12 @@ internal sealed class SeaweedFSDeclarationReferences(
     IGitOpsMutations git,
     MongoRunTransaction transactions,
     ResolveNamedDeploymentTarget resolveTargetName,
-    ResolveNamedComputeProfile resolveComputeName,
-    ResolveNamedStorageProfile resolveStorageName,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
-    ResolveStorageProfilePlanningSnapshot loadStorage
+    FindComputeProfileId findComputeId,
+    FindStorageProfileId findStorageId,
+    IMongoCollection<SeaweedFSService> resources,
+    LoadResourceDeploymentPlanningSnapshot loadPlacements,
+    SelectPlacementCompute selectCompute,
+    SelectPlacementStorage selectStorage
 )
 {
     public async Task<PrepareDeclarationReferencesOutcome> PrepareReferencesAsync(
@@ -28,8 +33,8 @@ internal sealed class SeaweedFSDeclarationReferences(
     {
         var spec = DeclarationJson.Read<SeaweedFSDeclaration>(operation.Declaration.Spec);
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
-        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name);
-        var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile.Name);
+        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
+        var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile);
         var pinned = await transactions.InvokeOutcomeAsync<SeaweedFSPlanningReferences>(
             async (tx, token) =>
             {
@@ -45,7 +50,14 @@ internal sealed class SeaweedFSDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, storageAddress),
                     tx.Session,
                     token);
-                return tx.Commit(new SeaweedFSPlanningReferences(target, compute, storage));
+                var placement = compute is null || storage is null
+                    ? await LoadCurrentPlacementAsync(
+                        operation.Context.TenantId,
+                        operation.Declaration.Address.Name,
+                        tx.Session,
+                        token)
+                    : null;
+                return tx.Commit(new SeaweedFSPlanningReferences(target, compute, storage, placement));
             },
             ct);
 
@@ -73,24 +85,24 @@ internal sealed class SeaweedFSDeclarationReferences(
             targetId = ((GitReferencePinned)result.Value).ResourceId;
         }
 
+        // An accepted name keeps its ID for good, so only a profile that the placement may use is accepted.
         if (pinned.ComputeId is null)
         {
-            var found = await resolveComputeName(
-                new NamedComputeProfileRequest(
-                    operation.Context.TenantId,
-                    ResourceType,
-                    computeAddress.Name,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                ct);
-            if (found is not ResolvedComputeProfile compute)
+            if (await findComputeId(computeAddress.Name, ct) is not { } computeId || await selectCompute(
+                    new PlacementProfileSelection(
+                        operation.Context.TenantId,
+                        ResourceType,
+                        computeId,
+                        targetId,
+                        pinned.Placement),
+                    ct) is PlacementProfileUnavailable)
                 return Blocked(SeaweedFSDeclarationError.ComputeProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
                 new PinGitReferenceRequest(
                     operation.Context,
                     operation.ResourceId,
-                    new GitReferenceTarget(computeAddress, compute.ComputeProfileId)),
+                    new GitReferenceTarget(computeAddress, computeId)),
                 ct);
             if (result is StaleGitExecution stale)
                 return stale;
@@ -98,23 +110,22 @@ internal sealed class SeaweedFSDeclarationReferences(
 
         if (pinned.StorageId is null)
         {
-            var found = await resolveStorageName(
-                new NamedStorageProfileRequest(
-                    operation.Context.TenantId,
-                    ResourceType,
-                    storageAddress.Name,
-                    targetId,
+            if (await findStorageId(storageAddress.Name, ct) is not { } storageId || await selectStorage(
+                    new PlacementProfileSelection(
+                        operation.Context.TenantId,
+                        ResourceType,
+                        storageId,
+                        targetId,
+                        pinned.Placement),
                     spec.Storage.SizeGb,
-                    spec.Storage.Profile.Revision),
-                ct);
-            if (found is not ResolvedStorageProfile storage)
+                    ct) is PlacementProfileUnavailable)
                 return Blocked(SeaweedFSDeclarationError.StorageProfileUnavailable);
 
             var result = await git.PinReferenceAsync(
                 new PinGitReferenceRequest(
                     operation.Context,
                     operation.ResourceId,
-                    new GitReferenceTarget(storageAddress, storage.ProfileId)),
+                    new GitReferenceTarget(storageAddress, storageId)),
                 ct);
             if (result is StaleGitExecution stale)
                 return stale;
@@ -130,63 +141,25 @@ internal sealed class SeaweedFSDeclarationReferences(
     {
         var spec = DeclarationJson.Read<SeaweedFSDeclaration>(request.Consumer.Spec);
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
-        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name);
-        var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile.Name);
+        var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
+        var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile);
         var target = await resolveTargetName(
             new NamedDeploymentTargetRequest(request.TenantId, ResourceType, targetAddress.Name),
             ct);
         if (target is not DeploymentTargetLookupDto foundTarget ||
             !Matches(request.References, targetAddress, foundTarget.Id))
             return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
-        var compute = await resolveComputeName(
-            new NamedComputeProfileRequest(
-                request.TenantId,
-                ResourceType,
-                computeAddress.Name,
-                foundTarget.Id,
-                spec.Placement.ComputeProfile.Revision),
-            ct);
-        if (compute is not ResolvedComputeProfile foundCompute || !Matches(
-                request.References,
-                computeAddress,
-                foundCompute.ComputeProfileId))
+        var current = await LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct);
+        if (await findComputeId(computeAddress.Name, ct) is not { } computeId ||
+            !Matches(request.References, computeAddress, computeId) || await selectCompute(
+                new PlacementProfileSelection(request.TenantId, ResourceType, computeId, foundTarget.Id, current),
+                ct) is PlacementProfileUnavailable)
             return Blocked(SeaweedFSDeclarationError.ComputeProfileUnavailable);
-        var storage = await resolveStorageName(
-            new NamedStorageProfileRequest(
-                request.TenantId,
-                ResourceType,
-                storageAddress.Name,
-                foundTarget.Id,
+        if (await findStorageId(storageAddress.Name, ct) is not { } storageId ||
+            !Matches(request.References, storageAddress, storageId) || await selectStorage(
+                new PlacementProfileSelection(request.TenantId, ResourceType, storageId, foundTarget.Id, current),
                 spec.Storage.SizeGb,
-                spec.Storage.Profile.Revision),
-            ct);
-        if (storage is not ResolvedStorageProfile foundStorage || !Matches(
-                request.References,
-                storageAddress,
-                foundStorage.ProfileId))
-            return Blocked(SeaweedFSDeclarationError.StorageProfileUnavailable);
-        var computePolicy = await loadCompute(
-            new ComputeProfilePlanningRequest(
-                request.TenantId,
-                ResourceType,
-                foundCompute.ComputeProfileId,
-                foundTarget.Id,
-                spec.Placement.ComputeProfile.Revision),
-            session,
-            ct);
-        if (computePolicy is not ComputeProfilePlanningSnapshot pinnedCompute)
-            return Blocked(SeaweedFSDeclarationError.ComputeProfileUnavailable);
-        var storagePolicy = await loadStorage(
-            new StorageProfilePlanningRequest(
-                request.TenantId,
-                ResourceType,
-                foundStorage.ProfileId,
-                foundTarget.Id,
-                spec.Storage.SizeGb,
-                spec.Storage.Profile.Revision),
-            session,
-            ct);
-        if (storagePolicy is not StorageProfilePlanningSnapshot pinnedStorage)
+                ct) is PlacementProfileUnavailable)
             return Blocked(SeaweedFSDeclarationError.StorageProfileUnavailable);
 
         return new GitPreviewReferencesSnapshot(
@@ -205,25 +178,25 @@ internal sealed class SeaweedFSDeclarationReferences(
                         DeploymentTargetVersionKeys.WorkloadConfiguration(foundTarget.Id),
                         foundTarget.WorkloadConfiguration.Revision),
                 ])),
-            new GitPreviewResolvedReference(
-                computeAddress,
-                foundCompute.ComputeProfileId,
-                new DeclarationVersionToken(
-                [
-                    new DeclarationDocumentVersion(
-                        ComputeProfileVersionKeys.Policy(foundCompute.ComputeProfileId),
-                        pinnedCompute.PolicyRevision),
-                ])),
-            new GitPreviewResolvedReference(
-                storageAddress,
-                foundStorage.ProfileId,
-                new DeclarationVersionToken(
-                [
-                    new DeclarationDocumentVersion(
-                        StorageProfileVersionKeys.Policy(foundStorage.ProfileId),
-                        pinnedStorage.PolicyRevision),
-                ])),
+            // A profile keeps its values for life, so an approved plan has no profile version to compare.
+            new GitPreviewResolvedReference(computeAddress, computeId, new DeclarationVersionToken([])),
+            new GitPreviewResolvedReference(storageAddress, storageId, new DeclarationVersionToken([])),
         ]);
+    }
+
+    internal async Task<ResourceDeploymentPlanningItem?> LoadCurrentPlacementAsync(
+        string tenantId,
+        string name,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var current = await resources.Find(session, SeaweedFSFilters.ByName(tenantId, name)).FirstOrDefaultAsync(ct);
+        return current is not null && await loadPlacements(
+            new ResourceDeploymentPlanningRequest(tenantId, ResourceType, current.Id),
+            session,
+            ct) is ResourceDeploymentPlanningSnapshot { Items: [var placement] }
+            ? placement
+            : null;
     }
 
     private static bool Matches(
@@ -234,6 +207,7 @@ internal sealed class SeaweedFSDeclarationReferences(
     private sealed record SeaweedFSPlanningReferences(
         string? TargetId,
         string? ComputeId,
-        string? StorageId
+        string? StorageId,
+        ResourceDeploymentPlanningItem? Placement
     );
 }

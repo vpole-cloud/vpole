@@ -24,10 +24,8 @@ internal sealed class RedisDeclarationPlanner(
     FenceIsolationScopePlanningSnapshot fenceScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
     FenceDeploymentTargetPlanningSnapshot fenceTarget,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
-    FenceComputeProfilePlanningSnapshot fenceCompute,
-    ResolveStorageProfilePlanningSnapshot loadStorage,
-    FenceStorageProfilePlanningSnapshot fenceStorage,
+    SelectPlacementCompute selectCompute,
+    SelectPlacementStorage selectStorage,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     FenceResourceDeploymentPlanningSnapshot fencePlacements
 )
@@ -112,9 +110,9 @@ internal sealed class RedisDeclarationPlanner(
                     dependencies.Scope.IsolationScopeId,
                     dependencies.Target.Target.Id,
                     spec.Storage.SizeGb,
-                    dependencies.Storage.Storage.ProfileId,
-                    StorageConfiguration(dependencies.Storage.Storage)),
-                dependencies.Compute.Compute.ToResourceDeploymentConfiguration(),
+                    dependencies.Storage.Configuration.StorageProfileId,
+                    dependencies.Storage.Configuration),
+                dependencies.Compute,
                 spec.Tags) with
             {
                 Dependencies = new DeclarationVersionToken(DependencyVersions(dependencies)),
@@ -158,9 +156,7 @@ internal sealed class RedisDeclarationPlanner(
         }
 
         if (await fenceScope(dependencies.Scope, session, ct) is not IsolationScopePlanningFenced ||
-            await fenceTarget(dependencies.Target, session, ct) is not DeploymentTargetPlanningFenced ||
-            await fenceCompute(dependencies.Compute, session, ct) is not ComputeProfilePlanningFenced ||
-            await fenceStorage(dependencies.Storage, session, ct) is not StorageProfilePlanningFenced)
+            await fenceTarget(dependencies.Target, session, ct) is not DeploymentTargetPlanningFenced)
             return new DeclarationPreconditionsChanged();
 
         if (dependencies.Placements is { } placements &&
@@ -221,43 +217,6 @@ internal sealed class RedisDeclarationPlanner(
                 ct) is not DeploymentTargetPlanningSnapshot target)
             return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
 
-        var computeId = await git.ResolveAcceptedAsync(
-            new ResolveAcceptedGitReferenceRequest(
-                context,
-                operation.ResourceId,
-                new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name)),
-            session,
-            ct);
-        if (computeId is null || await loadCompute(
-                new ComputeProfilePlanningRequest(
-                    context.TenantId,
-                    RedisResourceDeployment.ResourceType,
-                    computeId,
-                    targetId,
-                    spec.Placement.ComputeProfile.Revision),
-                session,
-                ct) is not ComputeProfilePlanningSnapshot compute)
-            return Blocked(RedisDeclarationError.ComputeProfileUnavailable);
-
-        var storageId = await git.ResolveAcceptedAsync(
-            new ResolveAcceptedGitReferenceRequest(
-                context,
-                operation.ResourceId,
-                new ResourceAddress("StorageProfile", spec.Storage.Profile.Name)),
-            session,
-            ct);
-        if (storageId is null || await loadStorage(
-                new StorageProfilePlanningRequest(
-                    context.TenantId,
-                    RedisResourceDeployment.ResourceType,
-                    storageId,
-                    targetId,
-                    spec.Storage.SizeGb,
-                    spec.Storage.Profile.Revision),
-                session,
-                ct) is not StorageProfilePlanningSnapshot storage)
-            return Blocked(RedisDeclarationError.StorageProfileUnavailable);
-
         var current = await resources.Find(session, RedisFilters.ById(context.TenantId, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
         if (current?.Lifecycle is DeletingRedisLifecycle)
@@ -282,6 +241,32 @@ internal sealed class RedisDeclarationPlanner(
         {
             return Blocked(RedisDeclarationError.PlacementUnavailable);
         }
+
+        var placement = placements?.Items[0];
+        var computeId = await git.ResolveAcceptedAsync(
+            new ResolveAcceptedGitReferenceRequest(
+                context,
+                operation.ResourceId,
+                new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile)),
+            session,
+            ct);
+        if (computeId is null || await selectCompute(
+                new PlacementProfileSelection(context.TenantId, ResourceType, computeId, targetId, placement),
+                ct) is not ResourceDeploymentComputeConfiguration compute)
+            return Blocked(RedisDeclarationError.ComputeProfileUnavailable);
+
+        var storageId = await git.ResolveAcceptedAsync(
+            new ResolveAcceptedGitReferenceRequest(
+                context,
+                operation.ResourceId,
+                new ResourceAddress("StorageProfile", spec.Storage.Profile)),
+            session,
+            ct);
+        if (storageId is null || await selectStorage(
+                new PlacementProfileSelection(context.TenantId, ResourceType, storageId, targetId, placement),
+                spec.Storage.SizeGb,
+                ct) is not SelectedPlacementStorage storage)
+            return Blocked(RedisDeclarationError.StorageProfileUnavailable);
 
         return new RedisPlanningDependencies(current, scope, target, compute, storage, placements);
     }

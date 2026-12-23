@@ -24,7 +24,7 @@ public sealed class PostgresBackupReconciliationTests
         new("archive-a", "server", new("https://s3.invalid", "bucket", "p")),
         new("tenant", "pole/postgresql", "service"),
         new("17", 10, 1, 1),
-        new("group", "scope", "target", "cell", "ns", "deployment", "storage", 1, "compute", 1));
+        new("group", "scope", "target", "cell", "ns", "deployment", "storage", "compute"));
 
     private static readonly BackupCredentialProjection Projection = new("projection", "access", "secret");
 
@@ -597,7 +597,7 @@ public sealed class PostgresBackupReconciliationTests
             1,
             ResourceDeploymentStatus.Applied,
             null,
-            new(new("compute", 1), "Database", new(250, 256), new(500, 512), []),
+            new(new("compute"), "Database", new(250, 256), new(500, 512), []),
             [],
             1,
             1,

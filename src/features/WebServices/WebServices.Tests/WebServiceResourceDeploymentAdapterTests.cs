@@ -835,7 +835,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 Status: ResourceDeploymentStatus.Pending,
                 FailureCode: null,
                 Compute: new ComputeConfigurationSummaryDto(
-                    new ComputeProfileReference("profile-1", 1),
+                    new ComputeProfileReference("profile-1"),
                     "test",
                     new ComputeResourceValuesDto(100, 128),
                     new ComputeResourceValuesDto(100, 128),

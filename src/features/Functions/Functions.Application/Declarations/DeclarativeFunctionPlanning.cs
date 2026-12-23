@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using MongoDB.Driver;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Mongo;
@@ -26,8 +25,7 @@ internal sealed class FunctionDeclarationPlanning(
     FenceIsolationScopePlanningSnapshot fenceScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
     FenceDeploymentTargetPlanningSnapshot fenceTarget,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
-    FenceComputeProfilePlanningSnapshot fenceCompute,
+    SelectPlacementCompute selectCompute,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     FenceResourceDeploymentPlanningSnapshot fencePlacements,
     LoadConsumerSecretPlanningSnapshot loadSecrets,
@@ -105,7 +103,7 @@ internal sealed class FunctionDeclarationPlanning(
                     dependencies.Scope.IsolationScopeId,
                     dependencies.Target.Target.Id,
                     declaration.FunctionRoute,
-                    dependencies.Compute.Compute.ToFunctionResourceDeploymentConfiguration(spec.Resources),
+                    dependencies.Compute,
                     spec,
                     declaration.Tags)) with
             {
@@ -167,8 +165,7 @@ internal sealed class FunctionDeclarationPlanning(
         }
 
         if (await fenceScope(dependencies.Scope, session, ct) is not IsolationScopePlanningFenced ||
-            await fenceTarget(dependencies.Target, session, ct) is not DeploymentTargetPlanningFenced ||
-            await fenceCompute(dependencies.Compute, session, ct) is not ComputeProfilePlanningFenced)
+            await fenceTarget(dependencies.Target, session, ct) is not DeploymentTargetPlanningFenced)
             return new DeclarationPreconditionsChanged();
 
         if (dependencies.Current is { } found &&
@@ -283,19 +280,6 @@ internal sealed class FunctionDeclarationPlanning(
                 ct) is not DeploymentTargetPlanningSnapshot target)
             return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
 
-        var computeId = await input.Reference(
-            new ResourceAddress("ComputeProfile", declaration.Placement.ComputeProfile.Name));
-        if (computeId is null || await loadCompute(
-                new ComputeProfilePlanningRequest(
-                    input.TenantId,
-                    FunctionResourceDeployment.ResourceType,
-                    computeId,
-                    targetId,
-                    declaration.Placement.ComputeProfile.Revision),
-                session,
-                ct) is not ComputeProfilePlanningSnapshot compute)
-            return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
-
         var root = await resources.Find(session, FunctionAppFilters.ByTenantAndId(input.TenantId, input.ResourceId))
             .FirstOrDefaultAsync(ct);
         FunctionPlanningCurrent? current = null;
@@ -316,6 +300,18 @@ internal sealed class FunctionDeclarationPlanning(
         {
             return Blocked(FunctionDeclarationError.FunctionRouteUnavailable);
         }
+
+        var computeId = await input.Reference(
+            new ResourceAddress("ComputeProfile", declaration.Placement.ComputeProfile));
+        if (computeId is null || await selectCompute(
+                new PlacementProfileSelection(
+                    input.TenantId,
+                    ResourceType,
+                    computeId,
+                    targetId,
+                    current?.Placements.Items[0]),
+                ct) is not ResourceDeploymentComputeConfiguration compute)
+            return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
 
         var references = ImmutableDictionary.CreateBuilder<string, FunctionSecretReference>();
         ConsumerSecretPlanningSnapshot? secrets = null;
@@ -350,7 +346,13 @@ internal sealed class FunctionDeclarationPlanning(
             secrets = (ConsumerSecretPlanningSnapshot)loaded.Value;
         }
 
-        return new FunctionPlanningDependencies(current, scope, target, compute, references.ToImmutable(), secrets);
+        return new FunctionPlanningDependencies(
+            current,
+            scope,
+            target,
+            compute.WithFunctionResources(declaration.Resources),
+            references.ToImmutable(),
+            secrets);
     }
 }
 
@@ -366,7 +368,7 @@ internal sealed record FunctionPlanningDependencies(
     FunctionPlanningCurrent? Current,
     IsolationScopePlanningSnapshot Scope,
     DeploymentTargetPlanningSnapshot Target,
-    ComputeProfilePlanningSnapshot Compute,
+    ResourceDeploymentComputeConfiguration Compute,
     ImmutableDictionary<string, FunctionSecretReference> SecretReferences,
     ConsumerSecretPlanningSnapshot? Secrets
 );

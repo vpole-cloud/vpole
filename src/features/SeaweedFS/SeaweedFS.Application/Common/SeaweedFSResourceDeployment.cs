@@ -22,7 +22,6 @@ internal static class ComputeProfileResourceDeploymentMappings
     public static ResourceDeploymentComputeConfiguration
         ToResourceDeploymentConfiguration(this ResolvedComputeProfile compute) => new(
         compute.ComputeProfileId,
-        compute.ComputeProfileRevision,
         compute.DeploymentTargetId,
         compute.DisplayName,
         new ResourceDeploymentComputeResourceValues(compute.Requests.CpuMillis, compute.Requests.MemoryMi),

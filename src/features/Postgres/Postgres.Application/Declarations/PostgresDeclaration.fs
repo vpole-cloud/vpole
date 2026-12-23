@@ -14,16 +14,13 @@ open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.Secrets.Contracts
 
-type PostgresPinnedProfile = { Name: string; Revision: int64 }
-
 type PostgresDeclarationPlacement =
     { DeploymentTarget: string
-      ComputeProfile: PostgresPinnedProfile
+      ComputeProfile: string
       IsolationScope: string }
 
 type PostgresDeclarationStorage =
-    { SizeGb: int
-      Profile: PostgresPinnedProfile }
+    { SizeGb: int; Profile: string }
 
 type PostgresDeclaredBootstrap = { Secret: string; Key: string }
 
@@ -107,11 +104,6 @@ module PostgresDeclarations =
         | "SynchronousHa" -> PostgresReplicationMode.SynchronousHa
         | _ -> invalidArg "replicationMode" "Unsupported PostgreSQL replication mode."
 
-    let private validProfile (profile: PostgresPinnedProfile) =
-        not (isNull (box profile))
-        && DeclarationNames.Valid profile.Name
-        && profile.Revision > 0L
-
     let normalize (settings: PostgresSettings) (spec: JsonElement) =
         let value = DeclarationJson.Read<PostgresDeclaration> spec
         DeclarationJson.Require(DeclarationNames.Valid value.ResourceGroup, DeclarationFieldPaths.ResourceGroup)
@@ -130,7 +122,7 @@ module PostgresDeclarations =
         )
 
         DeclarationJson.Require(
-            validProfile value.Placement.ComputeProfile,
+            DeclarationNames.Valid value.Placement.ComputeProfile,
             DeclarationFieldPaths.PlacementComputeProfile
         )
 
@@ -139,7 +131,7 @@ module PostgresDeclarations =
             DeclarationFieldPaths.StorageSizeGb
         )
 
-        DeclarationJson.Require(validProfile value.Storage.Profile, DeclarationFieldPaths.StorageProfile)
+        DeclarationJson.Require(DeclarationNames.Valid value.Storage.Profile, DeclarationFieldPaths.StorageProfile)
         DeclarationJson.Require(PostgresSettings.isSupportedVersion settings value.Version, "spec.version")
         DeclarationJson.Require(instances value > 0, "spec.instances")
         DeclarationJson.Require(
@@ -267,7 +259,6 @@ module PostgresDeclarations =
                        StorageSizeGb = input.StorageSizeGb
                        FixedReplicas = input.FixedReplicas
                        ComputeProfileId = input.Compute.ComputeProfileId
-                       ComputeProfileRevision = input.Compute.ComputeProfileRevision
                        Compute = computeProjection input.Compute |}
 
         DeclarationProjection(DeclarationJson.Write input.Identity, configuration)

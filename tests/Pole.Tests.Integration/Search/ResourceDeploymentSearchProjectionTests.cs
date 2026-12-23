@@ -254,7 +254,7 @@ public sealed class ResourceDeploymentSearchProjectionTests(
         status,
         failureCode,
         new ComputeConfigurationSummaryDto(
-            new ComputeProfileReference(TestData.DefaultComputeProfileId, 1),
+            new ComputeProfileReference(TestData.DefaultComputeProfileId),
             "General purpose",
             new ComputeResourceValuesDto(250, 256),
             new ComputeResourceValuesDto(1000, 1024),

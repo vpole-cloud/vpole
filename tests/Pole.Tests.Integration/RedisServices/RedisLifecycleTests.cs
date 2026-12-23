@@ -321,7 +321,7 @@ public sealed class RedisLifecycleTests(
             {
                 ResolvedPlacement = completed.ResolvedPlacement with
                 {
-                    Compute = completed.ResolvedPlacement.Compute with { ComputeProfileRevision = 9 },
+                    Compute = completed.ResolvedPlacement.Compute with { ComputeProfileId = Id() },
                 },
             },
         };
@@ -405,7 +405,6 @@ public sealed class RedisLifecycleTests(
                     session)).Value);
         var compute = new ResourceDeploymentComputeConfiguration(
             TestData.DefaultComputeProfileId,
-            1,
             TestData.DefaultDeploymentTargetId,
             "default",
             new ResourceDeploymentComputeResourceValues(250, 256),
@@ -431,8 +430,9 @@ public sealed class RedisLifecycleTests(
                         target.WorkloadConfiguration.Revision,
                         null),
                     compute,
-                    new ResourceDeploymentStorageConfiguration(TestData.DefaultStorageProfileId, 1, "standard"),
-                    ResourcePlacementCapability.SingleTarget),
+                    new ResourceDeploymentStorageConfiguration(TestData.DefaultStorageProfileId, "standard"),
+                    ResourcePlacementCapability.SingleTarget,
+                    StorageSizeGb: 10),
                 session)).Value);
         await session.CommitTransactionAsync();
         return new GitLifecycleResourceReference(new ResourceAddress(kind, "lifecycle-workload"), id);

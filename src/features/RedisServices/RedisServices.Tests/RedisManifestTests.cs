@@ -177,11 +177,9 @@ public sealed class RedisManifestTests
         "pole-cache",
         new ResourceDeploymentStorageConfiguration(
             "507f1f77bcf86cd799439034",
-            StorageProfileRevision: 7,
             StorageClassName: "fast-cache"),
         new ResourceDeploymentComputeConfiguration(
             "507f1f77bcf86cd799439035",
-            ComputeProfileRevision: 3,
             DeploymentTargetId: "507f1f77bcf86cd799439036",
             DisplayName: "GPU cache",
             new ResourceDeploymentComputeResourceValues(250, 256),

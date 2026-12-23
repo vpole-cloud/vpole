@@ -65,12 +65,6 @@ internal static class RedisPlanning
         new(
             DeploymentTargetVersionKeys.WorkloadConfiguration(dependencies.Target.Target.Id),
             dependencies.Target.Target.WorkloadConfiguration.Revision),
-        new(
-            ComputeProfileVersionKeys.Policy(dependencies.Compute.Compute.ComputeProfileId),
-            dependencies.Compute.PolicyRevision),
-        new(
-            StorageProfileVersionKeys.Policy(dependencies.Storage.Storage.ProfileId),
-            dependencies.Storage.PolicyRevision),
         .. dependencies.Placements?.Items.Select(item => new DeclarationDocumentVersion(
             ResourceDeploymentVersionKeys.Revision(item.DeploymentId),
             item.Revision)) ?? [],
@@ -89,14 +83,8 @@ internal static class RedisPlanning
                 {
                     tags = tags.Order(StringComparer.Ordinal),
                     computeProfileId = compute.ComputeProfileId,
-                    computeProfileRevision = compute.ComputeProfileRevision,
                     compute = ComputeProjection(compute),
                 }));
-
-    internal static ResourceDeploymentStorageConfiguration StorageConfiguration(ResolvedStorageProfile storage) => new(
-        storage.ProfileId,
-        storage.ProfileRevision,
-        storage.StorageClassName);
 }
 
 internal sealed record RedisManagedIdentity(
@@ -112,8 +100,8 @@ internal sealed record RedisPlanningDependencies(
     Redis? Current,
     IsolationScopePlanningSnapshot Scope,
     DeploymentTargetPlanningSnapshot Target,
-    ComputeProfilePlanningSnapshot Compute,
-    StorageProfilePlanningSnapshot Storage,
+    ResourceDeploymentComputeConfiguration Compute,
+    SelectedPlacementStorage Storage,
     ResourceDeploymentPlanningSnapshot? Placements
 );
 

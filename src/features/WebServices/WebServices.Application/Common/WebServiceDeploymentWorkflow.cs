@@ -34,7 +34,7 @@ internal static class WebServiceDeploymentWorkflow
     }
 
     public static WebServiceQuotaInput ToQuotaInput(
-        IEnumerable<(ResolvedComputeProfile Compute, int FixedReplicas)> deployments,
+        IEnumerable<(ResourceDeploymentComputeConfiguration Compute, int FixedReplicas)> deployments,
         WebServiceSpec spec)
     {
         ArgumentNullException.ThrowIfNull(deployments);

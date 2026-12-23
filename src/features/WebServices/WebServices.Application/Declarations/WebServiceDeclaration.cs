@@ -14,14 +14,9 @@ using static Pole.Features.WebServices.Application.Declarations.WebServiceDeclar
 
 namespace Pole.Features.WebServices.Application.Declarations;
 
-public sealed record PinnedComputeProfile(
-    string Name,
-    long Revision
-);
-
 public sealed record WebServiceDeclarationPlacement(
     string DeploymentTarget,
-    PinnedComputeProfile ComputeProfile,
+    string ComputeProfile,
     string? IsolationScope = null
 );
 
@@ -107,9 +102,7 @@ internal static class WebServiceDeclarations
             WebServiceDeclarationError.PreparedPlacementIdentityUnavailable => "PreparedPlacementIdentityUnavailable",
             WebServiceDeclarationError.ImmutablePlacementChange => "ImmutablePlacementChange",
             WebServiceDeclarationError.PreparedResourceUnavailable => "PreparedResourceUnavailable",
-            WebServiceDeclarationError.ComputeProfileNameAmbiguous => "ComputeProfileNameAmbiguous",
-            WebServiceDeclarationError.ComputeProfileRevisionUnavailable => "ComputeProfileRevisionUnavailable",
-            WebServiceDeclarationError.PinnedComputeProfileUnavailable => "PinnedComputeProfileUnavailable",
+            WebServiceDeclarationError.ComputeProfileUnavailable => "ComputeProfileUnavailable",
             WebServiceDeclarationError.QuotaUnavailable => "QuotaUnavailable",
             WebServiceDeclarationError.ResourceGroupUnavailable => "ResourceGroupUnavailable",
             WebServiceDeclarationError.ExpectedRevisionConflict => "ExpectedRevisionConflict",
@@ -177,9 +170,7 @@ internal static class WebServiceDeclarations
             DeclarationFieldPaths.Image);
         DeclarationJson.Require(
             value.Placement is not null && ResourceTechnicalName.IsValid(value.Placement.DeploymentTarget) &&
-            value.Placement.ComputeProfile is not null &&
-            ResourceTechnicalName.IsValid(value.Placement.ComputeProfile.Name) &&
-            value.Placement.ComputeProfile.Revision > 0,
+            ResourceTechnicalName.IsValid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.Placement);
         DeclarationJson.Require(
             value.Placement.IsolationScope is null || (ResourceTechnicalName.IsValid(value.Placement.IsolationScope) &&

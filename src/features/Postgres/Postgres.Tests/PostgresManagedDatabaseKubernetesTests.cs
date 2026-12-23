@@ -385,7 +385,6 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         1,
         new ResourceDeploymentComputeConfiguration(
             TestData.DefaultComputeProfileId,
-            1,
             claim.Target.DeploymentTargetId,
             "Default",
             new ResourceDeploymentComputeResourceValues(250, 256),

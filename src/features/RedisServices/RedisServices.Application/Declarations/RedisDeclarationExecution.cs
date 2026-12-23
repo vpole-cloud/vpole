@@ -49,7 +49,7 @@ internal sealed class RedisDeclarationExecution(
 
         var dependencies = (RedisPlanningDependencies)loaded.Value;
         var current = dependencies.Current;
-        var compute = dependencies.Compute.Compute;
+        var compute = dependencies.Compute;
         var nextQuota = RedisQuotaInput.Create(compute.Requests.CpuMillis, compute.Requests.MemoryMi);
         var previousCompute = dependencies.Placements?.Items[0].Compute;
         QuotaMutation<RedisQuotaInput> mutation = current is null
@@ -114,7 +114,7 @@ internal sealed class RedisDeclarationExecution(
             operation.Context.TenantId,
             operation.Declaration.Address.Name,
             dependencies.Scope.ResourceGroupId,
-            new RedisSpec(new Storage(spec.Storage.SizeGb, dependencies.Storage.Storage.ProfileId)),
+            new RedisSpec(new Storage(spec.Storage.SizeGb, dependencies.Storage.Configuration.StorageProfileId)),
             RedisFactory.DefaultCreateOptions with
             {
                 Id = operation.ResourceId,
@@ -150,12 +150,11 @@ internal sealed class RedisDeclarationExecution(
                 resource.ResourceGroupId,
                 dependencies.Scope.IsolationScopeId,
                 new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
-                dependencies.Compute.Compute.ToResourceDeploymentConfiguration(),
-                StorageConfiguration(dependencies.Storage.Storage),
+                dependencies.Compute,
+                dependencies.Storage.Configuration,
                 ResourcePlacementCapability.SingleTarget,
                 DeferredActivation: true,
-                PinnedCompute: true,
-                StoragePolicyRevision: dependencies.Storage.PolicyRevision),
+                StorageSizeGb: spec.Storage.SizeGb),
             session,
             ct);
         if (created is not PlacementSummaryDto)
@@ -170,8 +169,8 @@ internal sealed class RedisDeclarationExecution(
                 GitOpsActor(operation),
                 RedisAudit.CreationChanges(
                     resource,
-                    dependencies.Storage.Storage.DisplayName,
-                    dependencies.Compute.Compute.DisplayName)),
+                    dependencies.Storage.DisplayName ?? spec.Storage.Profile,
+                    dependencies.Compute.DisplayName)),
             session,
             ct);
         return new GitOperationResult(resource.Id, Changed: true);
@@ -197,13 +196,10 @@ internal sealed class RedisDeclarationExecution(
                     new ResourceDeploymentSetApplyItem(
                         placement.DeploymentId,
                         placement.Revision,
-                        new ComputeProfileReference(
-                            placement.Compute.ComputeProfileId,
-                            placement.Compute.ComputeProfileRevision),
+                        new ComputeProfileReference(placement.Compute.ComputeProfileId),
                         new PreserveIngress(),
-                        dependencies.Compute.Compute.ToResourceDeploymentConfiguration(),
-                        FixedReplicas: 1,
-                        PinnedCompute: true),
+                        dependencies.Compute,
+                        FixedReplicas: 1),
                 ]),
             session,
             ct);
@@ -228,7 +224,7 @@ internal sealed class RedisDeclarationExecution(
             current,
             next,
             (placement.Compute.ComputeProfileId, placement.Compute.DisplayName),
-            (dependencies.Compute.Compute.ComputeProfileId, dependencies.Compute.Compute.DisplayName));
+            (dependencies.Compute.ComputeProfileId, dependencies.Compute.DisplayName));
         if (changes.Count > 0)
             await appendAuditRecord(
                 RedisAudit.Record(next, RedisAudit.Updated, GitOpsActor(operation), changes),

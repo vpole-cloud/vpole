@@ -29,6 +29,12 @@ module TypedResultInterop =
         | :? Pole.Features.StorageProfiles.Contracts.StorageProfileResolutionError as error -> Error error
         | value -> invalidOp $"Unexpected storage profile outcome: {value}"
 
+    let storageProfileSize (result: Pole.Features.StorageProfiles.Contracts.CheckStorageProfileSizeOutcome) =
+        match result.Value with
+        | :? Pole.Features.StorageProfiles.Contracts.StorageProfileSizeAllowed -> Ok()
+        | :? Pole.Features.StorageProfiles.Contracts.StorageProfileResolutionError as error -> Error error
+        | value -> invalidOp $"Unexpected storage profile size outcome: {value}"
+
     let resourceRegistration
         (result: Pole.Features.ResourceGroups.Contracts.ResourceRegistrationOutcome)
         : Result<

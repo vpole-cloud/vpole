@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
@@ -15,6 +16,7 @@ using Pole.Features.GitOps.Primitives;
 using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Domain;
+using Pole.Features.StorageProfiles.Domain;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Declarations;
 using Pole.Features.WebServices.Domain;
@@ -96,7 +98,7 @@ public abstract partial class DeclarativePipelineTestBase(
     internal static ManifestFile[] Snapshot(
         string tag = "1",
         string[]? keys = null,
-        long profileRevision = 1)
+        string computeProfile = NamedCatalogTestData.ProfileName)
     {
         static string Document(
             string kind,
@@ -131,8 +133,7 @@ public abstract partial class DeclarativePipelineTestBase(
                                 placement = new
                                 {
                                     deploymentTarget = NamedCatalogTestData.TargetName,
-                                    computeProfile = new
-                                        { name = NamedCatalogTestData.ProfileName, revision = profileRevision },
+                                    computeProfile,
                                 },
                                 ports = new[]
                                     { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
@@ -163,6 +164,19 @@ public abstract partial class DeclarativePipelineTestBase(
         new GitSourceIdentity(Data.TenantId, sourceId ?? source),
         files ?? Snapshot(),
         commit);
+
+    /// <summary>Stops new selections of the default compute profile and one storage profile.</summary>
+    private protected async Task DisableProfiles(string storageProfileId)
+    {
+        await Fixture.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
+            .UpdateOneAsync(
+                item => item.Id == TestData.DefaultComputeProfileId,
+                Builders<ComputeProfile>.Update.Set(item => item.IsEnabled, false));
+        await DbContext.StorageProfiles.UpdateOneAsync(
+            item => item.Id == storageProfileId,
+            Builders<StorageProfile>.Update.Set(item => item.IsEnabled, false));
+    }
 
     private protected async Task AssertNoAcceptedSnapshotAsync()
     {

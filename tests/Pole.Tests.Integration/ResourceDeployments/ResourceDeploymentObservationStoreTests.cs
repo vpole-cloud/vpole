@@ -634,9 +634,9 @@ public sealed class ResourceDeploymentObservationStoreTests(
                     item => item.ResolvedPlacement.TargetWorkloadConfigurationRevision,
                     1),
                 "fixed-replicas" => Builders<ResourceDeployment>.Update.Inc(item => item.FixedReplicas, 1),
-                "compute" => Builders<ResourceDeployment>.Update.Inc(
-                    item => item.ResolvedPlacement.Compute.ComputeProfileRevision,
-                    1),
+                "compute" => Builders<ResourceDeployment>.Update.Set(
+                    item => item.ResolvedPlacement.Compute.ComputeProfileId,
+                    ObjectId.GenerateNewId().ToString()),
                 _ => throw new InvalidOperationException("Unknown test mutation."),
             };
             await Fixture.DbContext.ResourceDeployments.UpdateOneAsync(

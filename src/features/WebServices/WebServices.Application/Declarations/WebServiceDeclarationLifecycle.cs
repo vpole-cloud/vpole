@@ -156,9 +156,7 @@ internal sealed class WebServiceDeclarationLifecycle(
                     placements.Select(item => new ResourceDeploymentSetDeletionItem(
                             item.DeploymentId,
                             item.Revision,
-                            new ComputeProfileReference(
-                                item.Compute.ComputeProfileId,
-                                item.Compute.ComputeProfileRevision)))
+                            new ComputeProfileReference(item.Compute.ComputeProfileId)))
                         .ToArray()),
                 WebServiceAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
                 request.Authority,

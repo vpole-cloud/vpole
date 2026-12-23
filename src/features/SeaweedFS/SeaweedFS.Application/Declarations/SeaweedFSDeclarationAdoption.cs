@@ -4,6 +4,7 @@
 using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
@@ -21,8 +22,8 @@ internal sealed class SeaweedFSDeclarationAdoption(
     SeaweedFSDeclarationReferences referencePreparation,
     LoadIsolationScopePlanningSnapshot loadScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
-    ResolveStorageProfilePlanningSnapshot loadStorage
+    SelectPlacementCompute selectCompute,
+    SelectPlacementStorage selectStorage
 )
 {
     public async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
@@ -74,26 +75,29 @@ internal sealed class SeaweedFSDeclarationAdoption(
                 session,
                 ct) is not DeploymentTargetPlanningSnapshot target)
             return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
-        if (await loadCompute(
-                new ComputeProfilePlanningRequest(
+        var placement = await referencePreparation.LoadCurrentPlacementAsync(
+            request.TenantId,
+            request.Declaration.Address.Name,
+            session,
+            ct);
+        if (await selectCompute(
+                new PlacementProfileSelection(
                     request.TenantId,
                     ResourceType,
-                    Reference(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name))!,
+                    Reference(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile))!,
                     target.Target.Id,
-                    spec.Placement.ComputeProfile.Revision),
-                session,
-                ct) is not ComputeProfilePlanningSnapshot compute)
+                    placement),
+                ct) is not ResourceDeploymentComputeConfiguration compute)
             return Blocked(SeaweedFSDeclarationError.ComputeProfileUnavailable);
-        if (await loadStorage(
-                new StorageProfilePlanningRequest(
+        if (await selectStorage(
+                new PlacementProfileSelection(
                     request.TenantId,
                     ResourceType,
-                    Reference(new ResourceAddress("StorageProfile", spec.Storage.Profile.Name))!,
+                    Reference(new ResourceAddress("StorageProfile", spec.Storage.Profile))!,
                     target.Target.Id,
-                    spec.Storage.SizeGb,
-                    spec.Storage.Profile.Revision),
-                session,
-                ct) is not StorageProfilePlanningSnapshot storage)
+                    placement),
+                spec.Storage.SizeGb,
+                ct) is not SelectedPlacementStorage storage)
             return Blocked(SeaweedFSDeclarationError.StorageProfileUnavailable);
 
         var desired = Project(
@@ -104,9 +108,9 @@ internal sealed class SeaweedFSDeclarationAdoption(
                 target.Target.Id,
                 spec.DomainMode,
                 spec.Storage.SizeGb,
-                StorageConfiguration(storage.Storage),
+                storage.Configuration,
                 postgresId,
-                compute.Compute.ToResourceDeploymentConfiguration()),
+                compute),
             spec.Tags);
         if (!JsonElement.DeepEquals(found.Projection.Identity, desired.Identity))
             return new DeclarationReadBlocked(new DeclarationReplacementRequired());

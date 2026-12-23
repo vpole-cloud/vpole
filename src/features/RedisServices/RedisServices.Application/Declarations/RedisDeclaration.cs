@@ -8,20 +8,15 @@ using Pole.Features.RedisServices.Application.Common;
 
 namespace Pole.Features.RedisServices.Application.Declarations;
 
-public sealed record RedisPinnedProfile(
-    string Name,
-    long Revision
-);
-
 public sealed record RedisDeclarationPlacement(
     string DeploymentTarget,
-    RedisPinnedProfile ComputeProfile,
+    string ComputeProfile,
     string? IsolationScope
 );
 
 public sealed record RedisDeclarationStorage(
     int SizeGb,
-    RedisPinnedProfile Profile
+    string Profile
 );
 
 public sealed record RedisDeclaration
@@ -93,12 +88,12 @@ internal static class RedisDeclarations
                 value.Placement.IsolationScope != "default"),
             DeclarationFieldPaths.PlacementIsolationScope);
         DeclarationJson.Require(
-            ValidProfile(value.Placement.ComputeProfile),
+            DeclarationNames.Valid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.PlacementComputeProfile);
         DeclarationJson.Require(
             value.Storage is not null && value.Storage.SizeGb is >= 1 and <= 1000,
             DeclarationFieldPaths.StorageSizeGb);
-        DeclarationJson.Require(ValidProfile(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
+        DeclarationJson.Require(DeclarationNames.Valid(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
         DeclarationJson.Require(
             value.Tags is not null && value.Tags.All(tag => !string.IsNullOrWhiteSpace(tag)),
             DeclarationFieldPaths.Tags);
@@ -148,9 +143,6 @@ internal static class RedisDeclarations
                 [new DeclarationDependency(address, DeclarationPhase.Prepare)]),
         ];
     }
-
-    private static bool ValidProfile(RedisPinnedProfile? profile) =>
-        profile is not null && DeclarationNames.Valid(profile.Name) && profile.Revision > 0;
 
     internal static DeclarationReadBlocked Blocked(RedisDeclarationError reason) =>
         new(new RedisDeclarationRejected(reason));

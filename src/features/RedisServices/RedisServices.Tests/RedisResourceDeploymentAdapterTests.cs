@@ -196,12 +196,10 @@ public sealed class RedisResourceDeploymentAdapterTests
             includeStorage
                 ? new ResourceDeploymentStorageConfiguration(
                     StorageProfileId,
-                    StorageProfileRevision: 7,
                     StorageClassName)
                 : null,
             new ResourceDeploymentComputeConfiguration(
                 "507f1f77bcf86cd799439019",
-                ComputeProfileRevision: 1,
                 TargetId,
                 "General purpose",
                 new ResourceDeploymentComputeResourceValues(250, 256),

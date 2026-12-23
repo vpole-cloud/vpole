@@ -10,20 +10,25 @@ open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.GitOps.Contracts
 open Pole.Features.Postgres.Application.Common
+open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.StorageProfiles.Contracts
 
 type private PostgresCatalogReferences =
     { TargetId: string
       ComputeId: string
-      StorageId: string }
+      StorageId: string
+      Placement: ResourceDeploymentPlanningItem }
 
 type PostgresDeclarationReferences
     (
         git: IGitOpsMutations,
         transactions: MongoRunTransaction,
         resolveTarget: ResolveNamedDeploymentTarget,
-        resolveCompute: ResolveNamedComputeProfile,
-        resolveStorage: ResolveNamedStorageProfile
+        findComputeId: FindComputeProfileId,
+        findStorageId: FindStorageProfileId,
+        planning: PostgresPlanningReader,
+        selectCompute: SelectPlacementCompute,
+        selectStorage: SelectPlacementStorage
     ) =
 
     let pin (operation: GitOperationInput) address id ct =
@@ -50,9 +55,9 @@ type PostgresDeclarationReferences
                 ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)
 
             let computeAddress =
-                ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile.Name)
+                ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile)
 
-            let storageAddress = ResourceAddress("StorageProfile", spec.Storage.Profile.Name)
+            let storageAddress = ResourceAddress("StorageProfile", spec.Storage.Profile)
 
             let! pinned =
                 transactions.InvokeOutcomeAsync<PostgresCatalogReferences>(
@@ -91,11 +96,23 @@ type PostgresDeclarationReferences
                                     token
                                 )
 
+                            let! placement =
+                                if isNull compute || isNull storage then
+                                    planning.LoadCurrentPlacementAsync(
+                                        operation.Context.TenantId,
+                                        operation.Declaration.Address.Name,
+                                        transaction.Session,
+                                        token
+                                    )
+                                else
+                                    Task.FromResult<ResourceDeploymentPlanningItem>(null)
+
                             return
                                 transaction.Commit
                                     { TargetId = target
                                       ComputeId = compute
-                                      StorageId = storage }
+                                      StorageId = storage
+                                      Placement = placement }
                         }),
                     ct
                 )
@@ -120,54 +137,59 @@ type PostgresDeclarationReferences
                         | _ -> return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
                 }
 
+            let selection targetId profileId =
+                PlacementProfileSelection(
+                    operation.Context.TenantId,
+                    PostgresResourceDeployment.ResourceType,
+                    profileId,
+                    targetId,
+                    pinned.Placement
+                )
+
+            // An accepted name keeps its ID for good, so only a profile that the placement may use is accepted.
+            let profile pinnedId (address: ResourceAddress) (find: string -> Task<string>) isAvailable unavailable =
+                task {
+                    if not (isNull pinnedId) then
+                        return Ok()
+                    else
+                        let! id = find address.Name
+                        let! available = if isNull id then Task.FromResult false else isAvailable id
+
+                        if available then
+                            let! result = pin operation address id ct
+                            return result |> Result.map ignore
+                        else
+                            return PostgresPlanning.rejected unavailable
+                }
+
             let compute targetId =
                 task {
-                    if not (isNull pinned.ComputeId) then
-                        return Ok targetId
-                    else
-                        let! found =
-                            resolveCompute.Invoke(
-                                NamedComputeProfileRequest(
-                                    operation.Context.TenantId,
-                                    PostgresResourceDeployment.ResourceType,
-                                    computeAddress.Name,
-                                    targetId,
-                                    spec.Placement.ComputeProfile.Revision
-                                ),
-                                ct
-                            )
+                    let! result =
+                        profile
+                            pinned.ComputeId
+                            computeAddress
+                            (fun name -> findComputeId.Invoke(name, ct))
+                            (fun id ->
+                                task {
+                                    let! selected = selectCompute.Invoke(selection targetId id, ct)
+                                    return not (selected.Value :? PlacementProfileUnavailable)
+                                })
+                            PostgresDeclarationError.ComputeProfileUnavailable
 
-                        match found.Value with
-                        | :? ResolvedComputeProfile as profile ->
-                            let! result = pin operation computeAddress profile.ComputeProfileId ct
-                            return result |> Result.map (fun _ -> targetId)
-                        | _ -> return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
+                    return result |> Result.map (fun () -> targetId)
                 }
 
             let storage targetId =
-                task {
-                    if not (isNull pinned.StorageId) then
-                        return Ok()
-                    else
-                        let! found =
-                            resolveStorage.Invoke(
-                                NamedStorageProfileRequest(
-                                    operation.Context.TenantId,
-                                    PostgresResourceDeployment.ResourceType,
-                                    storageAddress.Name,
-                                    targetId,
-                                    spec.Storage.SizeGb,
-                                    spec.Storage.Profile.Revision
-                                ),
-                                ct
-                            )
-
-                        match found.Value with
-                        | :? ResolvedStorageProfile as profile ->
-                            let! result = pin operation storageAddress profile.ProfileId ct
-                            return result |> Result.map ignore
-                        | _ -> return PostgresPlanning.rejected PostgresDeclarationError.StorageProfileUnavailable
-                }
+                profile
+                    pinned.StorageId
+                    storageAddress
+                    (fun name -> findStorageId.Invoke(name, ct))
+                    (fun id ->
+                        task {
+                            let! selected = selectStorage.Invoke(selection targetId id, spec.Storage.SizeGb, ct)
+                            return not (selected.Value :? PlacementProfileUnavailable)
+                        })
+                    PostgresDeclarationError.StorageProfileUnavailable
 
             let! result =
                 Task.FromResult target

@@ -46,11 +46,12 @@ public sealed record ResourceDeploymentToleration(
 
 /// <summary>
 ///     ResourceDeployments-owned representation of an immutable compute resolution.
-///     Callers map provider contracts into this snapshot before crossing the feature boundary.
+///     Callers map provider contracts into this snapshot before crossing the feature boundary. A placement that selects
+///     a profile stores these requests and limits, and reads everything else under the profile lock, so the values
+///     cannot be older than the target mapping of the profile.
 /// </summary>
 public sealed record ResourceDeploymentComputeConfiguration(
     string ComputeProfileId,
-    long ComputeProfileRevision,
     string DeploymentTargetId,
     string DisplayName,
     ResourceDeploymentComputeResourceValues Requests,

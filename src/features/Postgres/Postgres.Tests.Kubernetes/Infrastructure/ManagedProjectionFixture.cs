@@ -75,7 +75,6 @@ internal sealed class ManagedProjectionFixture : IDisposable
                     1,
                     new ResourceDeploymentComputeConfiguration(
                         PostgresTestData.DefaultComputeProfileId,
-                        1,
                         Projection.DeploymentTargetId,
                         "test",
                         new ResourceDeploymentComputeResourceValues(250, 256),

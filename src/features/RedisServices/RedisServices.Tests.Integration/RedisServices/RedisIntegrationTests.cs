@@ -114,7 +114,6 @@ public sealed class RedisIntegrationTests(
             .Find(profile => profile.IsDefault)
             .SingleAsync();
         Assert.Equal(defaultProfile.Id, deployment.ResolvedPlacement.Compute.ComputeProfileId);
-        Assert.Equal(defaultProfile.Revision, deployment.ResolvedPlacement.Compute.ComputeProfileRevision);
         Assert.Equal(1L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-created"));
         var outbox = await DbContext.OutboxMessages
             .Find(message => message.EventType == "pole.redis/v1/redis-service-created")
@@ -285,7 +284,7 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
-    public async Task Update_WithComputeProfileId_AdoptsLatestProfileRevision()
+    public async Task Update_WithCurrentComputeProfileId_KeepsPlacementValues()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
@@ -305,14 +304,12 @@ public sealed class RedisIntegrationTests(
         updateResult.AssertSuccess();
         var updatedDeployment = await LoadDeploymentAsync(created.RedisId);
         Assert.Equal(
-            originalDeployment.ResolvedPlacement.Compute.ComputeProfileId,
-            updatedDeployment.ResolvedPlacement.Compute.ComputeProfileId);
-        Assert.Equal(updatedProfile.Revision, updatedDeployment.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal("Renamed compute", updatedDeployment.ResolvedPlacement.Compute.DisplayName);
+            originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
+            updatedDeployment.ResolvedPlacement.Compute.ToBsonDocument());
     }
 
     [Fact]
-    public async Task DisabledProfile_BlocksAdoption_ButOmittedUpdatePreservesSnapshot()
+    public async Task DisabledProfile_BlocksANewSelectionButNotAnUpdateOfAServiceThatUsesIt()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var profile = RedisTestData.SeedComputeProfile(
@@ -347,15 +344,19 @@ public sealed class RedisIntegrationTests(
             originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
             preservedDeployment.ResolvedPlacement.Compute.ToBsonDocument());
 
-        var explicitAdoption = await Mediator.Send(
-            new UpdateRedisServiceRequest(
-                created.RedisId,
-                new UpdateRedisServiceRequestBody(
-                    RedisTestData.ValidRedisSpec(),
-                    ImmutableHashSet.Create("updated"),
-                    profile.Id),
-                RedisTestData.TenantId, RedisTestData.User));
-        Assert.IsType<ComputeProfileResolutionError>(explicitAdoption.AssertSuccess<UpdateRedisServiceOutcome>().Value);
+        var sameProfile = UpdateRequest(created.RedisId, RedisTestData.TenantId);
+        (await Mediator.Send(sameProfile with { Body = sameProfile.Body with { ComputeProfileId = profile.Id } }))
+            .AssertSuccess();
+        Assert.Equal(
+            originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
+            (await LoadDeploymentAsync(created.RedisId)).ResolvedPlacement.Compute.ToBsonDocument());
+
+        var otherService = (await Mediator.Send(
+            defaultRequest with { Body = defaultRequest.Body with { Name = "other-redis" } })).AssertSuccess();
+        var selection = UpdateRequest(otherService.RedisId, RedisTestData.TenantId);
+        var rejected = await Mediator.Send(
+            selection with { Body = selection.Body with { ComputeProfileId = profile.Id } });
+        Assert.IsType<ComputeProfileResolutionError>(rejected.AssertSuccess<UpdateRedisServiceOutcome>().Value);
     }
 
     [Fact]

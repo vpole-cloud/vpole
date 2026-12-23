@@ -166,86 +166,29 @@ public sealed class CatalogTechnicalNameApiTests(
         body["technicalName"] = "renamed";
         using var rejected = await Client.PutAsJsonAsync(Root(catalog) + id, body);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        if (catalog == "compute-profiles")
-        {
-            var history = await Fixture.Database
-                .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-                .Find(item => item.ComputeProfileId == id)
-                .SortBy(item => item.Revision)
-                .ToListAsync();
-            Assert.Equal([1L, 2L], history.Select(item => item.Revision).ToArray());
-            Assert.All(history, item => Assert.Equal("stable-name", item.Snapshot.TechnicalName));
-        }
     }
 
     [Fact]
-    public async Task Profile_resolution_checks_tenant_resource_target_and_explicit_history_revision()
+    public async Task Compute_profile_name_resolves_to_its_identity_even_when_disabled()
     {
-        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
-        using var created = await Client.PostAsJsonAsync(Root("compute-profiles"), Body("compute-profiles", "pinned"));
-        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-        var profile = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        await Fixture.PrepareNamedCatalogAsync();
         await Profiles.UpdateOneAsync(
-            item => item.Id == profile,
-            Builders<ComputeProfile>.Update.Set(
-                item => item.TenantAccess,
-                SelectedTenantsComputeProfileAccess.Create([Data.TenantId])));
+            item => item.TechnicalName == NamedCatalogTestData.ProfileName,
+            Builders<ComputeProfile>.Update.Set(item => item.IsEnabled, false));
         using var provider = TestServiceProviderFactory.Create(Fixture);
         using var scope = provider.CreateScope();
-        var resolve = scope.ServiceProvider.GetRequiredService<ResolveNamedComputeProfile>();
-        var request = new NamedComputeProfileRequest(
-            Data.TenantId,
-            ResourceTypeId.Create("pole/web-service"),
-            "pinned",
-            TestData.DefaultDeploymentTargetId,
-            1);
-        var accepted = Assert.IsType<ResolvedComputeProfile>((await resolve(request)).Value);
-        Assert.Equal(profile, accepted.ComputeProfileId);
-        Assert.Equal(1, accepted.ComputeProfileRevision);
-        Assert.IsType<NamedComputeProfileUnavailable>(
-            (await resolve(
-                request with
-                {
-                    TenantId = ObjectId.GenerateNewId().ToString(),
-                })).Value);
-        Assert.IsType<NamedComputeProfileUnavailable>(
-            (await resolve(
-                request with
-                {
-                    ResourceType = ResourceTypeId.Create("unavailable/type"),
-                })).Value);
-        Assert.IsType<NamedComputeProfileUnavailable>(
-            (await resolve(
-                request with
-                {
-                    DeploymentTargetId = ObjectId.GenerateNewId().ToString(),
-                })).Value);
-        Assert.IsType<NamedComputeProfileUnavailable>((await resolve(request with { Name = "unknown" })).Value);
-        Assert.Equal(
-            ComputeProfileUnavailableReason.RevisionUnavailable,
-            Assert.IsType<ComputeProfileUnavailable>((await resolve(request with { Revision = 99 })).Value).Reason);
+        var find = scope.ServiceProvider.GetRequiredService<FindComputeProfileId>();
+
+        Assert.Equal(TestData.DefaultComputeProfileId, await find(NamedCatalogTestData.ProfileName));
+        Assert.Null(await find("unknown"));
     }
 
     [Fact]
     public async Task Ambiguous_names_in_corrupted_catalogs_are_rejected_instead_of_choosing_a_match()
     {
         await Fixture.PrepareNamedCatalogAsync();
-        await Profiles.Indexes.DropOneAsync("UX_ComputeProfiles_TechnicalName");
-        await Profiles.InsertOneAsync(
-            TestData.SeedComputeProfile(ObjectId.GenerateNewId().ToString(), isDefault: false) with
-            {
-                TechnicalName = NamedCatalogTestData.ProfileName,
-            });
         using var provider = TestServiceProviderFactory.Create(Fixture);
         using var scope = provider.CreateScope();
-        Assert.IsType<NamedComputeProfileAmbiguous>(
-            (await scope.ServiceProvider.GetRequiredService<ResolveNamedComputeProfile>()(
-                new NamedComputeProfileRequest(
-                    Data.TenantId,
-                    ResourceTypeId.Create("pole/web-service"),
-                    NamedCatalogTestData.ProfileName,
-                    TestData.DefaultDeploymentTargetId,
-                    1))).Value);
         await Fixture.DbContext.DeploymentTargets.Indexes.DropOneAsync("UX_DeploymentTargets_TechnicalName");
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(
             ComputeProfileTestData.CreateTarget() with

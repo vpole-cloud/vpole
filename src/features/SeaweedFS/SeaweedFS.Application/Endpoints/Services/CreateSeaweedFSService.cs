@@ -261,10 +261,10 @@ public sealed class CreateSeaweedFSServiceHandler(
                 placement.Compute.ToResourceDeploymentConfiguration(),
                 new ResourceDeploymentStorageConfiguration(
                     placement.Storage.ProfileId,
-                    placement.Storage.ProfileRevision,
                     placement.Storage.StorageClassName),
                 ResourcePlacementCapability.SingleTarget,
-                FixedReplicas: service.Spec.Mode == SeaweedFSMode.Replicated ? 3 : 1),
+                FixedReplicas: service.Spec.Mode == SeaweedFSMode.Replicated ? 3 : 1,
+                StorageSizeGb: service.Spec.Storage.SizeGb),
             transaction.Session,
             ct);
         if (deploymentResult is CreateResourceDeploymentError deploymentError)

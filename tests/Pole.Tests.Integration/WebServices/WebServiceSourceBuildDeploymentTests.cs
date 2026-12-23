@@ -327,7 +327,7 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Status: ResourceDeploymentStatus.Applied,
         FailureCode: null,
         new ComputeConfigurationSummaryDto(
-            new ComputeProfileReference(ObjectId.GenerateNewId().ToString(), 1),
+            new ComputeProfileReference(ObjectId.GenerateNewId().ToString()),
             "default",
             new ComputeResourceValuesDto(250, 256),
             new ComputeResourceValuesDto(1000, 512),
@@ -404,7 +404,6 @@ public sealed class WebServiceSourceBuildDeploymentTests(
                     item.FixedReplicas,
                     new ResourceDeploymentComputeConfiguration(
                         item.Compute.Profile.ComputeProfileId,
-                        item.Compute.Profile.ComputeProfileRevision,
                         item.DeploymentTargetId,
                         item.Compute.DisplayName,
                         new ResourceDeploymentComputeResourceValues(

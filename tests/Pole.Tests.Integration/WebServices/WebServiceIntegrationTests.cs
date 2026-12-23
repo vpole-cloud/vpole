@@ -568,46 +568,37 @@ public sealed class WebServiceIntegrationTests(
         Assert.Equal(WebServiceReleaseOutcome.Succeeded, release.Outcome);
     }
 
-    [Fact]
-    public async Task UpdateDeployment_OmissionPreservesCompute_AndExplicitIdAdoptsLatestRevision()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TestData.DefaultComputeProfileId)]
+    public async Task UpdateDeployment_KeepsPlacementValuesWhenTheProfileInUseIsDisabled(string? computeProfileId)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
         var initial = Assert.Single(created.Deployments);
-        var profiles = Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
-        var currentProfile
-            = await profiles.Find(profile => profile.Id == TestData.DefaultComputeProfileId).SingleAsync();
-        var revisedProfile = currentProfile with
-        {
-            Resources = ComputeProfileResourceRequirements.Create(
-                ComputeProfileResourceQuantity.Create(500, 512),
-                ComputeProfileResourceQuantity.Create(1500, 1536)),
-            Revision = 2,
-            UpdatedAtUtc = currentProfile.UpdatedAtUtc.AddMinutes(1),
-        };
-        await profiles.ReplaceOneAsync(profile => profile.Id == currentProfile.Id, revisedProfile);
+        var before = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
+        await Fixture.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
+            .UpdateOneAsync(
+                profile => profile.Id == TestData.DefaultComputeProfileId,
+                Builders<ComputeProfile>.Update
+                    .Set(profile => profile.IsEnabled, false)
+                    .Set(profile => profile.DisplayName, "Renamed compute")
+                    .Inc(profile => profile.Revision, 1));
 
         (await Mediator.Send(
             new UpdateWebServiceDeploymentRequest(
                 created.WebServiceId,
                 initial.DeploymentId,
-                new UpdateWebServiceDeploymentBody(initial.FixedReplicas),
+                new UpdateWebServiceDeploymentBody(initial.FixedReplicas + 1, computeProfileId),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
-        var preserved = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
-        Assert.Equal(1, preserved.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(250, preserved.ResolvedPlacement.Compute.Requests.CpuMillis);
 
-        (await Mediator.Send(
-            new UpdateWebServiceDeploymentRequest(
-                created.WebServiceId,
-                initial.DeploymentId,
-                new UpdateWebServiceDeploymentBody(initial.FixedReplicas, TestData.DefaultComputeProfileId),
-                Data.TenantId,
-                Data.User))).AssertSuccess();
-        var adopted = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
-        Assert.Equal(2, adopted.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal(500, adopted.ResolvedPlacement.Compute.Requests.CpuMillis);
+        var after = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
+        Assert.Equal(initial.FixedReplicas + 1, after.FixedReplicas);
+        Assert.Equal(
+            before.ResolvedPlacement.Compute.ToBsonDocument(),
+            after.ResolvedPlacement.Compute.ToBsonDocument());
     }
 
     [Fact]

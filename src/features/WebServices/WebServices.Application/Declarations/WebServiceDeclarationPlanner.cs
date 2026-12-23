@@ -23,10 +23,10 @@ internal sealed class WebServiceDeclarationPlanner(
     WebServicePlanningReader planningReader,
     LoadIsolationScopePlanningSnapshot loadPlanningScope,
     LoadResourceDeploymentPlanningSnapshot loadPlanningPlacements,
-    ResolveComputeProfilePlanningSnapshot resolvePlanningCompute,
+    SelectPlacementCompute selectCompute,
     ResolveDeploymentTargetPlanningSnapshot resolvePlanningTarget,
     ResolveNamedDeploymentTarget resolveTargetName,
-    ResolveNamedComputeProfile resolveProfileName
+    FindComputeProfileId findProfileId
 )
 {
     public async Task<ReadCurrentDeclarationOutcome> ReadCurrentAsync(
@@ -69,7 +69,6 @@ internal sealed class WebServiceDeclarationPlanner(
             new PlanningPlacement(current.ResourceGroupId, current.IsolationScopeId, placement.DeploymentTargetId),
             new PlanningCompute(
                 placement.Compute.ComputeProfileId,
-                placement.Compute.ComputeProfileRevision,
                 placement.FixedReplicas,
                 ComputeProjection(placement.Compute)),
             IngressProjection(placement.Ingress));
@@ -153,41 +152,19 @@ internal sealed class WebServiceDeclarationPlanner(
         if (targetRead is not DeploymentTargetPlanningSnapshot targetSnapshot)
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
-        string profileId;
-        if (bound?.ComputeProfileName == spec.Placement.ComputeProfile.Name)
-            profileId = bound.ComputeProfileId;
-        else if (await resolveProfileName(
-                     new NamedComputeProfileRequest(
-                         request.TenantId,
-                         WebServiceResourceDeployment.ResourceType,
-                         spec.Placement.ComputeProfile.Name,
-                         targetId,
-                         spec.Placement.ComputeProfile.Revision),
-                     cancellationToken) is ResolvedComputeProfile profile)
-            profileId = profile.ComputeProfileId;
-        else
-            return PlanningBlocked(WebServiceDeclarationError.PinnedComputeProfileUnavailable);
-
-        var computeRead = await resolvePlanningCompute(
-            new ComputeProfilePlanningRequest(
-                request.TenantId,
-                WebServiceResourceDeployment.ResourceType,
-                profileId,
-                targetId,
-                spec.Placement.ComputeProfile.Revision),
-            session,
-            cancellationToken);
-        if (computeRead is not ComputeProfilePlanningSnapshot compute)
-            return PlanningBlocked(
-                computeRead is ComputeProfilePlanningUnavailable
-                {
-                    Error.Value: ComputeProfileUnavailable
-                    {
-                        Reason: ComputeProfileUnavailableReason.RevisionUnavailable,
-                    },
-                }
-                    ? WebServiceDeclarationError.ComputeProfileRevisionUnavailable
-                    : WebServiceDeclarationError.PinnedComputeProfileUnavailable);
+        var profileId = bound?.ComputeProfileName == spec.Placement.ComputeProfile
+            ? bound.ComputeProfileId
+            : await findProfileId(spec.Placement.ComputeProfile, cancellationToken);
+        var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
+        if (profileId is null || await selectCompute(
+                new PlacementProfileSelection(
+                    request.TenantId,
+                    WebServiceResourceDeployment.ResourceType,
+                    profileId,
+                    targetId,
+                    placement),
+                cancellationToken) is not ResourceDeploymentComputeConfiguration compute)
+            return PlanningBlocked(WebServiceDeclarationError.ComputeProfileUnavailable);
 
         var references = ImmutableDictionary.CreateBuilder<string, SecretEnvironmentReference>();
         foreach (var (name, reference) in spec.SecretEnvironment)
@@ -244,9 +221,8 @@ internal sealed class WebServiceDeclarationPlanner(
             new PlanningPlacement(groupId, scope.IsolationScopeId, targetId),
             new PlanningCompute(
                 profileId,
-                spec.Placement.ComputeProfile.Revision,
                 spec.FixedReplicas,
-                ComputeProjection(compute.Compute.ToResourceDeploymentConfiguration())),
+                ComputeProjection(compute)),
             DesiredIngress(spec, targetSnapshot.Target));
     }
 
@@ -303,7 +279,6 @@ internal sealed class WebServiceDeclarationPlanner(
                 identity,
                 new PlanningCompute(
                     placement.Compute.ComputeProfileId,
-                    placement.Compute.ComputeProfileRevision,
                     placement.FixedReplicas,
                     ComputeProjection(placement.Compute)),
                 IngressProjection(placement.Ingress));
@@ -354,10 +329,9 @@ internal sealed class WebServiceDeclarationPlanner(
                 spec.Exposure,
                 identity,
                 new PlanningCompute(
-                    dependencies.Compute.Compute.ComputeProfileId,
-                    spec.Placement.ComputeProfile.Revision,
+                    dependencies.Compute.ComputeProfileId,
                     spec.FixedReplicas,
-                    ComputeProjection(dependencies.Compute.Compute.ToResourceDeploymentConfiguration())),
+                    ComputeProjection(dependencies.Compute)),
                 DesiredIngress(spec, dependencies.Target.Target));
         return projection with { Dependencies = new DeclarationVersionToken(DependencyVersions(dependencies)) };
     }

@@ -27,10 +27,10 @@ kind/name requires an adoption or replacement decision; creating a source never 
 
 1. Create an admitted DeploymentTarget with technical name `demo-target`. The full snapshot needs
    managed public ingress, a public base domain and Function gateway network-source admission.
-2. Create ComputeProfile `demo-compute` with revision `1`, and allow the selected tenant, target and
-   workload kinds. The full snapshot additionally needs StorageProfile `demo-storage`, revision `1`,
-   with an available storage class and current policy allowing 1 GiB PostgreSQL and Redis volumes.
-   Historical revisions supply pinned configuration; current access and size restrictions still apply.
+2. Create ComputeProfile `demo-compute`, and allow the selected tenant, target and workload kinds. The
+   full snapshot additionally needs StorageProfile `demo-storage` with an available storage class and
+   size limits allowing 1 GiB PostgreSQL and Redis volumes. A workload that already uses a profile keeps
+   its values if the profile is disabled later; only a new selection needs current access.
 3. Connect a GitHub App installation with technical name `github-demo` through Integrations. Grant
    it access to the manifest repository and, for the full snapshot, the application repository.
 4. Copy the chosen `manifests` directory into the manifest repository, or keep its complete example

@@ -99,7 +99,7 @@ public sealed class ForgetRetiredArchive(
                                 archive.DestinationId,
                                 item.DeploymentId,
                                 item.Revision,
-                                new(item.Compute.ComputeProfileId, item.Compute.ComputeProfileRevision)),
+                                new(item.Compute.ComputeProfileId)),
                             tx.Session,
                             token) is ResourceDeploymentMutationError)
                         return tx.Abort(new ForgetRetiredArchiveOutcome(new ArchivePlacementConflict()));

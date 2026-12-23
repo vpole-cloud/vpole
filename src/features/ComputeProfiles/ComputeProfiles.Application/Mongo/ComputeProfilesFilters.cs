@@ -11,13 +11,6 @@ internal static class ComputeProfileFilters
     public static FilterDefinition<ComputeProfile> ByTechnicalName(string name) =>
         Builders<ComputeProfile>.Filter.Eq(item => item.TechnicalName, name);
 
-    public static FilterDefinition<ComputeProfile> NamedForWorkload(
-        string name,
-        string tenantId,
-        string targetId,
-        ResourceTypeId resourceType) => ByTechnicalName(name) & AllowsTenant(tenantId) & AvailableForTarget(targetId) &
-        Builders<ComputeProfile>.Filter.AnyEq(profile => profile.AllowedResourceTypes, resourceType.Value);
-
     public static FilterDefinition<ComputeProfile> All() => Builders<ComputeProfile>.Filter.Empty;
 
     public static FilterDefinition<ComputeProfile> ById(string computeProfileId) =>
@@ -78,10 +71,4 @@ internal static class ComputeProfileFilters
         Builders<ComputeProfile>.Filter.AnyEq(candidate => candidate.AllowedResourceTypes, resourceType.Value),
         AllowsTenant(tenantId),
         Builders<ComputeProfile>.Filter.Lt(candidate => candidate.ResolutionFence, long.MaxValue));
-}
-
-internal static class ComputeProfileRevisionFilters
-{
-    public static FilterDefinition<ComputeProfileRevision> Identity(string id, long revision) =>
-        Builders<ComputeProfileRevision>.Filter.Eq(item => item.Id, $"{id}/{revision}");
 }

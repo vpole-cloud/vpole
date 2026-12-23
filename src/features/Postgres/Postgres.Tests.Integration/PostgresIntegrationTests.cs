@@ -406,7 +406,7 @@ public sealed class PostgresIntegrationTests(
     }
 
     [Fact]
-    public async Task Update_WithComputeProfile_AdoptsItsCurrentRevisionAndQuotaRequests()
+    public async Task Update_WithComputeProfile_AdoptsItsValuesAndQuotaRequests()
     {
         var (cluster, deployment) = await CreateClusterAsync();
         var profile = CreateComputeProfile(requestedCpuMillis: 600, requestedMemoryMi: 700);
@@ -428,13 +428,12 @@ public sealed class PostgresIntegrationTests(
             .Find(item => item.Id == deployment.Id)
             .SingleAsync();
         Assert.Equal(profile.Id, updatedDeployment.ResolvedPlacement.Compute.ComputeProfileId);
-        Assert.Equal(profile.Revision, updatedDeployment.ResolvedPlacement.Compute.ComputeProfileRevision);
         Assert.Equal(600, updatedDeployment.ResolvedPlacement.Compute.Requests.CpuMillis);
         Assert.Equal(700, updatedDeployment.ResolvedPlacement.Compute.Requests.MemoryMi);
     }
 
     [Fact]
-    public async Task Update_WithCurrentComputeProfileId_AdoptsItsLatestRevision()
+    public async Task Update_WithCurrentComputeProfileId_KeepsPlacementValues()
     {
         var (cluster, deployment) = await CreateClusterAsync();
         var currentProfile = PostgresTestData.SeedComputeProfile();
@@ -466,8 +465,9 @@ public sealed class PostgresIntegrationTests(
         var updatedDeployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == deployment.Id)
             .SingleAsync();
-        Assert.Equal(updatedProfile.Revision, updatedDeployment.ResolvedPlacement.Compute.ComputeProfileRevision);
-        Assert.Equal("Renamed compute", updatedDeployment.ResolvedPlacement.Compute.DisplayName);
+        Assert.Equal(
+            deployment.ResolvedPlacement.Compute.ToBsonDocument(),
+            updatedDeployment.ResolvedPlacement.Compute.ToBsonDocument());
     }
 
     [Fact]

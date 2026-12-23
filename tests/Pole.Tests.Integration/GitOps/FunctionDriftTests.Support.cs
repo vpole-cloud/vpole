@@ -53,7 +53,7 @@ public abstract partial class DeclarativePipelineTestBase
                 functionRoute: {{route}}-{{Data.TenantId}}
                 placement:
                   deploymentTarget: lab
-                  computeProfile: {name: small, revision: 1}
+                  computeProfile: small
                   {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 image: {server: example.test, name: function, tag: one}
                 environment: {APP_MODE: production}

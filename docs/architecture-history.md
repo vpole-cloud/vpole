@@ -35,7 +35,7 @@ and deployment target. ResourceDeployment stores the complete immutable resolved
 later catalog edits do not silently alter existing workloads and reconciliation never depends on
 mutable profile state.
 
-Resolution and mutation are coordinated by revision/fence updates. Profile target mappings also
+Resolution and mutation are coordinated by fence updates. Profile target mappings also
 own transactional deployment-target references, and hard deletion is allowed only when no
 ResourceDeployment snapshot still references the profile.
 

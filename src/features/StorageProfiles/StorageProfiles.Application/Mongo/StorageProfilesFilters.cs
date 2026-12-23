@@ -28,10 +28,6 @@ internal static class StorageProfileFilters
             Builders<StorageProfile>.Filter.Eq(candidate => candidate.ResolutionFence, profile.ResolutionFence));
     }
 
-    public static FilterDefinition<StorageProfile> AtPolicy(string id, long revision) => ById(id) &
-        Builders<StorageProfile>.Filter.Eq(profile => profile.Revision, revision) &
-        Builders<StorageProfile>.Filter.Lt(profile => profile.ResolutionFence, long.MaxValue);
-
     public static FilterDefinition<StorageProfile> Default() =>
         Builders<StorageProfile>.Filter.Eq(profile => profile.IsDefault, true);
 
@@ -46,24 +42,6 @@ internal static class StorageProfileFilters
             Builders<StorageProfile>.Filter.ElemMatch(
                 profile => profile.TargetMappings,
                 mapping => mapping.DeploymentTargetId == deploymentTargetId));
-
-    public static FilterDefinition<StorageProfile> AvailableAtResolution(StorageProfileResolutionFenceRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var mapping = Builders<StorageProfileTargetMapping>.Filter.And(
-            Builders<StorageProfileTargetMapping>.Filter.Eq(
-                candidate => candidate.DeploymentTargetId,
-                request.DeploymentTargetId),
-            Builders<StorageProfileTargetMapping>.Filter.Eq(
-                candidate => candidate.StorageClassName,
-                request.StorageClassName));
-        return Builders<StorageProfile>.Filter.And(
-            ById(request.StorageProfileId),
-            Builders<StorageProfile>.Filter.Eq(profile => profile.Revision, request.StorageProfileRevision),
-            Builders<StorageProfile>.Filter.Eq(profile => profile.IsEnabled, true),
-            Builders<StorageProfile>.Filter.ElemMatch(profile => profile.TargetMappings, mapping),
-            Builders<StorageProfile>.Filter.Lt(profile => profile.ResolutionFence, long.MaxValue));
-    }
 }
 
 internal static class StorageObservationFilters
@@ -87,10 +65,4 @@ internal static class StorageObservationFilters
         StorageObservationContext context) => Builders<StorageObservationSnapshotDocument>.Filter.Eq(
         item => item.ConnectionVersion,
         context.ConnectionVersion);
-}
-
-internal static class StorageProfileRevisionFilters
-{
-    public static FilterDefinition<StorageProfileRevision> Identity(string id, long revision) =>
-        Builders<StorageProfileRevision>.Filter.Eq(item => item.Id, $"{id}/{revision}");
 }

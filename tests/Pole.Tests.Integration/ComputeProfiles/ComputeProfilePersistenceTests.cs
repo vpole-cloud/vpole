@@ -154,7 +154,6 @@ public sealed class ComputeProfilePersistenceTests(
                 TestAuditActors.User)).Value);
         var admitted = new ComputeProfileResolutionFenceRequest(
             current.Id,
-            current.Revision,
             firstTarget.Id,
             ComputeProfileTestData.TenantId,
             ResourceTypeId.Create("pole/web-service"));
@@ -383,31 +382,13 @@ public sealed class ComputeProfilePersistenceTests(
         var demotions = commands.Where(command => command.Collection == "ComputeProfiles").ToArray();
         Assert.Equal(2, demotions.Length);
         Assert.All(demotions, command => Assert.InRange(command.Count, 1, 128));
-        var historyCommands = commands.Where(command => command.Collection == "ComputeProfileRevisions").ToArray();
-        Assert.Equal(3, historyCommands.Length); // Two demotion batches plus the new profile.
-        Assert.All(historyCommands, command => Assert.InRange(command.Count, 1, 256));
-        var history = await Fixture.Database
-            .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-            .Find(Builders<ComputeProfileRevision>.Filter.Empty)
-            .ToListAsync();
-        Assert.Equal(259, history.Count);
-        foreach (var original in legacy)
-        {
-            Assert.True(
-                Assert.Single(history, item => item.ComputeProfileId == original.Id && item.Revision == 1)
-                    .Snapshot.IsDefault);
-            Assert.False(
-                Assert.Single(history, item => item.ComputeProfileId == original.Id && item.Revision == 2)
-                    .Snapshot.IsDefault);
-        }
-
         Assert.Equal(
             promoted.Id,
             (await profiles.Find(Builders<ComputeProfile>.Filter.Eq(item => item.IsDefault, true)).SingleAsync()).Id);
     }
 
     [Fact]
-    public async Task Default_promotion_rolls_back_demotions_and_history_if_outbox_fails()
+    public async Task Default_promotion_rolls_back_demotions_if_outbox_fails()
     {
         await PrepareDatabaseAsync();
         var target = ComputeProfileTestData.CreateTarget();
@@ -429,11 +410,6 @@ public sealed class ComputeProfilePersistenceTests(
         Assert.Equal(old.Id, remaining.Id);
         Assert.Equal(old.Revision, remaining.Revision);
         Assert.True(remaining.IsDefault);
-        Assert.Equal(
-            0,
-            await Fixture.Database
-                .GetCollection<ComputeProfileRevision>("ComputeProfileRevisions")
-                .CountDocumentsAsync(Builders<ComputeProfileRevision>.Filter.Empty));
     }
 
     private async Task PrepareDatabaseAsync()

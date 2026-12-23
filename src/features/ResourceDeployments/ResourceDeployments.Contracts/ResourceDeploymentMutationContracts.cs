@@ -132,14 +132,17 @@ public delegate Task<ResourceDeploymentMutationOutcome> RetryExactResourceDeploy
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
+/// <summary>
+///     A replacement compute profile is checked and locked only when the placement does not use it yet. Otherwise the
+///     placement keeps the values that it stored when it selected the profile.
+/// </summary>
 public sealed record ResourceDeploymentSetApplyItem(
     string ResourceDeploymentId,
     long ExpectedDeploymentRevision,
     ComputeProfileReference ExpectedCompute,
     ResourceDeploymentIngressChange IngressChange,
     ResourceDeploymentComputeConfiguration? ReplacementCompute = null,
-    int? FixedReplicas = null,
-    bool PinnedCompute = false
+    int? FixedReplicas = null
 );
 
 public abstract record ResourceDeploymentIngressChange;

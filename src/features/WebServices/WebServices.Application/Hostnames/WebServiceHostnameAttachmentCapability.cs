@@ -257,9 +257,7 @@ internal sealed class WebServiceHostnameAttachmentCapability(
                     new ResourceDeploymentSetApplyItem(
                         placement.DeploymentId,
                         placement.Revision,
-                        new ComputeProfileReference(
-                            placement.Compute.ComputeProfileId,
-                            placement.Compute.ComputeProfileRevision),
+                        new ComputeProfileReference(placement.Compute.ComputeProfileId),
                         new ReplaceIngress(
                             ResourceDeploymentIngressConfiguration.Create(
                                 ingress.IngressClassName,

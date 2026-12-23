@@ -40,8 +40,7 @@ public sealed record ResourceDeploymentEndpointDto(
 }
 
 public sealed record ComputeProfileReference(
-    string ComputeProfileId,
-    long ComputeProfileRevision
+    string ComputeProfileId
 );
 
 public sealed record ComputeResourceValuesDto(

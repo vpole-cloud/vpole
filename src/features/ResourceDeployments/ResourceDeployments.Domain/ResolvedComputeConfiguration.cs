@@ -162,7 +162,6 @@ public sealed record ResolvedComputeToleration(
 public sealed record ResolvedComputeConfiguration(
     [property: BsonRepresentation(BsonType.ObjectId)]
     string ComputeProfileId,
-    long ComputeProfileRevision,
     string DisplayName,
     ResolvedComputeResourceValues Requests,
     ResolvedComputeResourceValues Limits,
@@ -177,7 +176,6 @@ public sealed record ResolvedComputeConfiguration(
 {
     public static ResolvedComputeConfiguration Create(
         string computeProfileId,
-        long computeProfileRevision,
         string displayName,
         ResolvedComputeResourceValues requests,
         ResolvedComputeResourceValues limits,
@@ -204,7 +202,6 @@ public sealed record ResolvedComputeConfiguration(
 
         return new ResolvedComputeConfiguration(
             ResourceDeploymentValueGuard.ObjectId(computeProfileId, nameof(computeProfileId)),
-            ResourceDeploymentValueGuard.Positive(computeProfileRevision, nameof(computeProfileRevision)),
             ResourceDeploymentValueGuard.Required(
                 displayName,
                 nameof(displayName),
@@ -233,9 +230,8 @@ public sealed record ResolvedComputeConfiguration(
             KubernetesValueGuard.OptionalDnsSubdomain(runtimeClassName, nameof(runtimeClassName)));
     }
 
-    public bool Matches(string computeProfileId, long computeProfileRevision) =>
-        string.Equals(ComputeProfileId, computeProfileId, StringComparison.Ordinal) &&
-        ComputeProfileRevision == computeProfileRevision;
+    public bool Uses(string computeProfileId) =>
+        string.Equals(ComputeProfileId, computeProfileId, StringComparison.Ordinal);
 
     private static ImmutableList<ResolvedComputeExtendedResource> NormalizeExtendedResources(
         IEnumerable<ResolvedComputeExtendedResource>? extendedResources)

@@ -211,7 +211,10 @@ public sealed class UpdateWebServiceDeploymentHandler(
         PlacementSummaryDto current,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Body.ComputeProfileId))
+        if (string.IsNullOrWhiteSpace(request.Body.ComputeProfileId) || string.Equals(
+                request.Body.ComputeProfileId,
+                current.Compute.Profile.ComputeProfileId,
+                StringComparison.Ordinal))
             return new ReplacementComputeResolution(null);
 
         var resolved = await resolveComputeProfiles(
@@ -230,7 +233,7 @@ public sealed class UpdateWebServiceDeploymentHandler(
 
     private static ComputeConfigurationSummaryDto ToComputeSummary(ResourceDeploymentComputeConfiguration compute) =>
         new(
-            new ComputeProfileReference(compute.ComputeProfileId, compute.ComputeProfileRevision),
+            new ComputeProfileReference(compute.ComputeProfileId),
             compute.DisplayName,
             new ComputeResourceValuesDto(compute.Requests.CpuMillis, compute.Requests.MemoryMi),
             new ComputeResourceValuesDto(compute.Limits.CpuMillis, compute.Limits.MemoryMi),

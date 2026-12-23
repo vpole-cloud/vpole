@@ -215,7 +215,7 @@ architecture](docs/runtime-architecture.md#operations).
 ## Repository GitOps
 
 The `FunctionApp` provider follows the [repository contract](../GitOps/docs/repository-contracts.md).
-A declaration pins one target and a named ComputeProfile revision, with an optional named scope.
+A declaration names one target and one ComputeProfile, with an optional named scope.
 The Function route, group, scope and target cannot change after creation. Explicit resource requests
 and limits retain the Function API's precedence over the selected compute profile.
 

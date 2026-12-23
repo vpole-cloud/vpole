@@ -103,7 +103,6 @@ public sealed class StorageProfileRealtimeOutboxTests(
                 Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>(),
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome>>(),
                 failingStore,
-                Services.GetRequiredService<StorageProfileHistory>(),
                 Services.GetRequiredService<AppendPlatformAuditRecord>());
             await Assert.ThrowsAsync<InvalidOperationException>(() => persistence.InvokeAsync(
                 candidate,
@@ -124,7 +123,6 @@ public sealed class StorageProfileRealtimeOutboxTests(
                 DbContext.StorageProfiles,
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome>>(),
                 failingStore,
-                Services.GetRequiredService<StorageProfileHistory>(),
                 Services.GetRequiredService<AppendPlatformAuditRecord>());
             await Assert.ThrowsAsync<InvalidOperationException>(() => persistence.InvokeAsync(
                 candidate with
@@ -141,8 +139,6 @@ public sealed class StorageProfileRealtimeOutboxTests(
         Assert.Equal(defaultBefore.Revision, defaultAfter.Revision);
         Assert.Equal(defaultBefore.UpdatedAtUtc, defaultAfter.UpdatedAtUtc);
         Assert.Equal(0, await DbContext.CountAllOutboxMessagesAsync(EventType));
-        var history = Fixture.Database.GetCollection<StorageProfileRevision>("StorageProfileRevisions");
-        Assert.Equal(0, await history.CountDocumentsAsync(Builders<StorageProfileRevision>.Filter.Empty));
     }
 
     [Fact]

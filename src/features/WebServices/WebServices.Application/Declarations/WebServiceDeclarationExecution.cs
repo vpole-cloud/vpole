@@ -6,7 +6,6 @@ using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
@@ -57,12 +56,12 @@ internal sealed class WebServiceDeclarationExecution(
         var dependencies = (WebServicePlanningDependencies)loaded.Value;
         var current = dependencies.Current;
         var deployments = dependencies.Placements?.Items ?? [];
-        var compute = dependencies.Compute.Compute;
+        var compute = dependencies.Compute;
         var selectedTarget = dependencies.Target.Target;
         var binding = new WebServiceDeclaredPlacement(
             spec.Placement.DeploymentTarget,
             selectedTarget.Id,
-            spec.Placement.ComputeProfile.Name,
+            spec.Placement.ComputeProfile,
             compute.ComputeProfileId);
         var domainSpec = ToSpec(
             spec,
@@ -125,8 +124,8 @@ internal sealed class WebServiceDeclarationExecution(
                             spec,
                             domainSpec,
                             dependencies.Scope,
-                            compute!,
-                            selectedTarget!,
+                            compute,
+                            selectedTarget,
                             binding,
                             tx.Session,
                             token);
@@ -178,7 +177,7 @@ internal sealed class WebServiceDeclarationExecution(
         WebServiceDeclaration spec,
         WebServiceSpec domainSpec,
         IsolationScopePlanningSnapshot scope,
-        ResolvedComputeProfile compute,
+        ResourceDeploymentComputeConfiguration compute,
         DeploymentTargetLookupDto target,
         WebServiceDeclaredPlacement binding,
         IClientSessionHandle session,
@@ -226,13 +225,12 @@ internal sealed class WebServiceDeclarationExecution(
                     groupId,
                     service.IsolationScopeId,
                     new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
-                    compute.ToResourceDeploymentConfiguration(),
+                    compute,
                     null,
                     ResourcePlacementCapability.MultiTarget,
                     spec.FixedReplicas,
                     service.ActiveRevision,
-                    DeferredActivation: true,
-                    PinnedCompute: true),
+                    DeferredActivation: true),
             ]),
             session,
             ct);
@@ -266,7 +264,7 @@ internal sealed class WebServiceDeclarationExecution(
         WebServiceDeclaration spec,
         WebService current,
         WebServicePlanningDependencies dependencies,
-        ResolvedComputeProfile compute,
+        ResourceDeploymentComputeConfiguration compute,
         WebServiceDeclaredPlacement binding,
         IClientSessionHandle session,
         CancellationToken ct)
@@ -339,20 +337,17 @@ internal sealed class WebServiceDeclarationExecution(
         var next = (awaiting
             ? current.AcceptConfigurationAwaitingArtifact(desired, spec.Tags, desiredExposure)
             : current.ActivatePrepared(desired, spec.Tags, desiredExposure)).BindDeclaredPlacement(binding);
-        var replacementCompute = compute.ToResourceDeploymentConfiguration();
         var placementChanged = placements.Any(item => item.FixedReplicas != spec.FixedReplicas ||
             (item.State == ResourceDeploymentPlanningState.Prepared && !awaiting) ||
             IngressProjection(item.Ingress) != DesiredIngress(spec, dependencies.Target.Target) ||
-            item.Compute.ComputeProfileId != replacementCompute.ComputeProfileId ||
-            item.Compute.ComputeProfileRevision != replacementCompute.ComputeProfileRevision || !JsonElement.DeepEquals(
-                ComputeProjection(item.Compute),
-                ComputeProjection(replacementCompute)));
+            item.Compute.ComputeProfileId != compute.ComputeProfileId);
 
         if (next == current && !placementChanged)
             return new GitOperationResult(current.Id);
 
-        if (next == current)
-            next = current.AdvancePlacementDesiredState();
+        // A new profile changes only the binding, and the release of this change still needs its own revision.
+        if (next.ActiveRevision == current.ActiveRevision)
+            next = next.AdvancePlacementDesiredState();
 
         var exposure = await ingressPreparation.PrepareIngressAsync(
             new PrepareWebServiceIngressRequest(next, dependencies.Target.Target, placements),
@@ -371,11 +366,10 @@ internal sealed class WebServiceDeclarationExecution(
                 placements.Select(item => new ResourceDeploymentSetApplyItem(
                         item.DeploymentId,
                         item.Revision,
-                        new ComputeProfileReference(item.Compute.ComputeProfileId, item.Compute.ComputeProfileRevision),
+                        new ComputeProfileReference(item.Compute.ComputeProfileId),
                         ingress[item.DeploymentId],
-                        replacementCompute,
-                        spec.FixedReplicas,
-                        PinnedCompute: true))
+                        compute,
+                        spec.FixedReplicas))
                     .ToArray(),
                 awaiting ? ResourceDeploymentActivation.KeepPrepared : ResourceDeploymentActivation.Reconcile),
             session,

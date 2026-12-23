@@ -12,14 +12,9 @@ using Pole.Functions.Protocol;
 
 namespace Pole.Features.Functions.Application.Declarations;
 
-public sealed record FunctionPinnedProfile(
-    string Name,
-    long Revision
-);
-
 public sealed record FunctionDeclarationPlacement(
     string DeploymentTarget,
-    FunctionPinnedProfile ComputeProfile,
+    string ComputeProfile,
     string? IsolationScope
 );
 
@@ -100,7 +95,7 @@ internal static class FunctionDeclarationJson
             value.Placement is not null && DeclarationNames.Valid(value.Placement.DeploymentTarget),
             DeclarationFieldPaths.PlacementDeploymentTarget);
         DeclarationJson.Require(
-            value.Placement.ComputeProfile is { Revision: > 0 } profile && DeclarationNames.Valid(profile.Name),
+            DeclarationNames.Valid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.PlacementComputeProfile);
         DeclarationJson.Require(
             value.Placement.IsolationScope is null || (DeclarationNames.Valid(value.Placement.IsolationScope) &&

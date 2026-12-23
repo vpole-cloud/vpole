@@ -4,19 +4,19 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using MongoDB.Driver;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Mongo;
 using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceDeployments.Contracts;
 using static Pole.Features.Functions.Application.Declarations.FunctionDeclarations;
 
 namespace Pole.Features.Functions.Application.Declarations;
 
 internal sealed class FunctionDeclarationAdoption(
     IMongoCollection<FunctionApp> resources,
-    ResolveComputeProfilePlanningSnapshot loadCompute,
+    SelectPlacementCompute selectCompute,
     FunctionDeclarationPlanning planning,
     FunctionDeclarationReferences referenceReader,
     FunctionDeclarationLifecycle lifecycleReader
@@ -62,16 +62,11 @@ internal sealed class FunctionDeclarationAdoption(
             new ResourceAddress("DeploymentTarget", declaration.Placement.DeploymentTarget))!.ResourceId;
         var computeId = PreviewReference(
             references,
-            new ResourceAddress("ComputeProfile", declaration.Placement.ComputeProfile.Name))!.ResourceId;
-        if (await loadCompute(
-                new ComputeProfilePlanningRequest(
-                    request.TenantId,
-                    ResourceType,
-                    computeId,
-                    targetId,
-                    declaration.Placement.ComputeProfile.Revision),
-                session,
-                cancellationToken) is not ComputeProfilePlanningSnapshot compute)
+            new ResourceAddress("ComputeProfile", declaration.Placement.ComputeProfile))!.ResourceId;
+        var placement = current.Placements.Items[0];
+        if (await selectCompute(
+                new PlacementProfileSelection(request.TenantId, ResourceType, computeId, targetId, placement),
+                cancellationToken) is not ResourceDeploymentComputeConfiguration compute)
             return Blocked(FunctionDeclarationError.ComputeProfileUnavailable);
 
         var secrets = ImmutableDictionary.CreateBuilder<string, FunctionSecretReference>();
@@ -84,7 +79,6 @@ internal sealed class FunctionDeclarationAdoption(
         }
 
         var spec = FunctionDeclarationJson.Spec(declaration, secrets.ToImmutable(), current.Latest?.Spec.Image);
-        var placement = current.Placements.Items[0];
         var projected = Project(
             DeclarationPhase.Configure,
             new FunctionProjectionState(
@@ -102,7 +96,7 @@ internal sealed class FunctionDeclarationAdoption(
                 scopeId,
                 targetId,
                 declaration.FunctionRoute,
-                compute.Compute.ToFunctionResourceDeploymentConfiguration(spec.Resources),
+                compute.WithFunctionResources(spec.Resources),
                 spec,
                 declaration.Tags));
         if (references.All(item => item.State == GitPreviewReferenceState.Existing) &&

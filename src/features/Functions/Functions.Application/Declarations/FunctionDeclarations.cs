@@ -5,7 +5,6 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
@@ -132,7 +131,6 @@ internal static class FunctionDeclarations
                     tags = state.Tags.Order(StringComparer.Ordinal),
                     configuration = ManagedSpec(state.Spec),
                     state.Compute.ComputeProfileId,
-                    state.Compute.ComputeProfileRevision,
                     compute = ComputeProjection(state.Compute),
                 }));
 
@@ -298,9 +296,6 @@ internal static class FunctionDeclarations
         new(
             DeploymentTargetVersionKeys.WorkloadConfiguration(dependencies.Target.Target.Id),
             dependencies.Target.Target.WorkloadConfiguration.Revision),
-        new(
-            ComputeProfileVersionKeys.Policy(dependencies.Compute.Compute.ComputeProfileId),
-            dependencies.Compute.PolicyRevision),
         .. dependencies.Secrets?.Secrets.SelectMany(version => new DeclarationDocumentVersion[]
         {
             new(SecretVersionKeys.Revision(version.SecretId), version.Revision),
@@ -361,7 +356,6 @@ internal static class FunctionDeclarations
             item.DeploymentTargetId,
             item.FixedReplicas,
             item.Compute.ComputeProfileId,
-            item.Compute.ComputeProfileRevision,
             compute = ComputeProjection(item.Compute),
             item.Storage,
             ingress = item.Ingress is { } ingress

@@ -90,7 +90,6 @@ public static class TestData
 
     public static ResolvedStorageProfile DefaultResolvedStorageProfile(string storageClassName = "standard") => new(
         DefaultStorageProfileId,
-        ProfileRevision: 1,
         DefaultDeploymentTargetId,
         "Standard",
         storageClassName,

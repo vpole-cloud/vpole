@@ -65,7 +65,7 @@ type PostgresDeclarationExecution
                     operation.Declaration.Address.Name,
                     catalog.Scope.ResourceGroupId,
                     spec.Version,
-                    catalog.Storage.Storage.ProfileId,
+                    catalog.Storage.Configuration.StorageProfileId,
                     { Id = Some operation.ResourceId
                       Instances = PostgresDeclarations.instances spec
                       Storage = spec.Storage.SizeGb
@@ -109,9 +109,8 @@ type PostgresDeclarationExecution
                               IsolationScopeId = catalog.Scope.IsolationScopeId
                               Target =
                                 ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null)
-                              Compute = PostgresResourceDeploymentMappings.compute catalog.Compute.Compute
-                              Storage = PostgresResourceDeploymentMappings.storage catalog.Storage.Storage
-                              StoragePolicyRevision = catalog.Storage.PolicyRevision }
+                              Compute = catalog.Compute
+                              Storage = catalog.Storage.Configuration }
 
                     let! placement = createPlacement.Invoke(request, session, ct)
 
@@ -125,8 +124,10 @@ type PostgresDeclarationExecution
                                     (gitOpsActor operation)
                                     (PostgresAudit.creationChanges
                                         resource
-                                        catalog.Storage.Storage.DisplayName
-                                        catalog.Compute.Compute.DisplayName),
+                                        (catalog.Storage.DisplayName
+                                         |> Option.ofObj
+                                         |> Option.defaultValue spec.Storage.Profile)
+                                        catalog.Compute.DisplayName),
                                 session,
                                 ct
                             )
@@ -201,14 +202,10 @@ type PostgresDeclarationExecution
                             [| ResourceDeploymentSetApplyItem(
                                    placement.DeploymentId,
                                    placement.Revision,
-                                   ComputeProfileReference(
-                                       placement.Compute.ComputeProfileId,
-                                       placement.Compute.ComputeProfileRevision
-                                   ),
+                                   ComputeProfileReference(placement.Compute.ComputeProfileId),
                                    PreserveIngress(),
-                                   PostgresResourceDeploymentMappings.compute data.Catalog.Compute.Compute,
-                                   FixedReplicas = Nullable next.Spec.Instances,
-                                   PinnedCompute = true
+                                   data.Catalog.Compute,
+                                   FixedReplicas = Nullable next.Spec.Instances
                                ) |]
                         ),
                         session,
@@ -239,7 +236,7 @@ type PostgresDeclarationExecution
                                 current
                                 next
                                 (placement.Compute.ComputeProfileId, placement.Compute.DisplayName)
-                                (data.Catalog.Compute.Compute.ComputeProfileId, data.Catalog.Compute.Compute.DisplayName)
+                                (data.Catalog.Compute.ComputeProfileId, data.Catalog.Compute.DisplayName)
 
                         if not changes.IsEmpty then
                             do!
@@ -258,7 +255,7 @@ type PostgresDeclarationExecution
 
     let execute (operation: GitOperation) (data: PostgresPlanningDependencies) ct =
         let spec = DeclarationJson.Read<PostgresDeclaration> operation.Declaration.Spec
-        let compute = data.Catalog.Compute.Compute
+        let compute = data.Catalog.Compute
 
         let nextQuota =
             PostgresQuotaInput.create

@@ -19,7 +19,7 @@ public sealed class PostgresBackupHistoryTests
         new("archive", "server", new("https://s3.invalid", "bucket", "p")),
         new("tenant", "pole/postgresql", "service"),
         new("17", 10, 1, 1),
-        new("group", "scope", "target", "cell", "ns", "deployment", "storage", 1, "compute", 1));
+        new("group", "scope", "target", "cell", "ns", "deployment", "storage", "compute"));
 
     [Fact]
     public async Task Initial_snapshot_is_one_page_and_a_restarted_provider_resumes_its_opaque_continuation()

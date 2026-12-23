@@ -88,7 +88,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             runtimeCellGeneration: 1,
             targetWorkloadConfigurationRevision: 1,
             ingress: null,
-            ResolvedStorageConfiguration.Create("507f1f77bcf86cd799439069", storageProfileRevision: 1, "fast"),
+            ResolvedStorageConfiguration.Create("507f1f77bcf86cd799439069", "fast"),
             ResourceDeploymentTestData.Compute(),
             now);
         var deployment = ResourceDeploymentFactory.Create(
@@ -206,7 +206,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
                 runtimeCellGeneration: 1,
                 targetWorkloadConfigurationRevision: 1,
                 ingress: null,
-                ResolvedStorageConfiguration.Create("507f1f77bcf86cd799439069", storageProfileRevision: 1, "fast"),
+                ResolvedStorageConfiguration.Create("507f1f77bcf86cd799439069", "fast"),
                 ResourceDeploymentTestData.Compute(),
                 now.AddSeconds(1)),
             ResourcePlacementCapability.SingleTarget,

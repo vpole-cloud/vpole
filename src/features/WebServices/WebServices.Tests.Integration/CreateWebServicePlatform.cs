@@ -42,7 +42,6 @@ internal sealed class CreateWebServicePlatform(
                 request.Targets
                     .Select(target => new ResolvedComputeProfile(
                         "507f1f77bcf86cd799439097",
-                        1,
                         target.DeploymentTargetId,
                         "General purpose",
                         new ComputeResourceValues(250, 256),
@@ -170,7 +169,7 @@ internal sealed class CreateWebServicePlatform(
             ResourceDeploymentStatus.Pending,
             null,
             new ComputeConfigurationSummaryDto(
-                new ComputeProfileReference(compute.ComputeProfileId, compute.ComputeProfileRevision),
+                new ComputeProfileReference(compute.ComputeProfileId),
                 compute.DisplayName,
                 new ComputeResourceValuesDto(compute.Requests.CpuMillis, compute.Requests.MemoryMi),
                 new ComputeResourceValuesDto(compute.Limits.CpuMillis, compute.Limits.MemoryMi),

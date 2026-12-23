@@ -79,7 +79,6 @@ internal sealed class MongoLoadResourceDeploymentRuntimePlacement(
     private static ResourceDeploymentComputeConfiguration
         ToContract(ResolvedComputeConfiguration compute, string deploymentTargetId) => new(
         compute.ComputeProfileId,
-        compute.ComputeProfileRevision,
         deploymentTargetId,
         compute.DisplayName,
         new ResourceDeploymentComputeResourceValues(compute.Requests.CpuMillis, compute.Requests.MemoryMi),

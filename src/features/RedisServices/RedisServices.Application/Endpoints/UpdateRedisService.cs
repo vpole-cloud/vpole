@@ -147,7 +147,10 @@ public sealed class UpdateRedisServiceHandler(
         var currentCompute = (CurrentResourceDeploymentComputeDto)currentComputeResult.Value;
 
         ResolvedComputeProfile? replacementCompute = null;
-        if (!string.IsNullOrWhiteSpace(request.Body.ComputeProfileId))
+        if (!string.IsNullOrWhiteSpace(request.Body.ComputeProfileId) && !string.Equals(
+                request.Body.ComputeProfileId,
+                currentCompute.Compute.Profile.ComputeProfileId,
+                StringComparison.Ordinal))
         {
             var computeResult = await resolveComputeProfile(
                 new ComputeProfileResolutionRequest(

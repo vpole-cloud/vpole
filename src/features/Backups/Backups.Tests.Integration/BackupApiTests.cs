@@ -531,9 +531,7 @@ public sealed class BackupApiTests(
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
-                1,
-                ObjectId.GenerateNewId().ToString(),
-                1),
+                ObjectId.GenerateNewId().ToString()),
             new("scan", new BackupExecutionOrigin("trace", "correlation")),
             DateTime.UtcNow);
         await mongo.Database.GetCollection<BackupArchive>("BackupArchives").InsertOneAsync(stored);

@@ -9,7 +9,6 @@ namespace Pole.Features.StorageProfiles.Contracts;
 
 public sealed record ResolvedStorageProfile(
     string ProfileId,
-    long ProfileRevision,
     string DeploymentTargetId,
     string DisplayName,
     string StorageClassName,
@@ -19,7 +18,6 @@ public sealed record ResolvedStorageProfile(
 
 public sealed record ResolvedStorageProfileDto(
     string ProfileId,
-    long ProfileRevision,
     string DeploymentTargetId,
     string DisplayName,
     string StorageClassName,
@@ -31,7 +29,6 @@ public static class ResolvedStorageProfileExtensions
 {
     public static ResolvedStorageProfileDto ToDto(this ResolvedStorageProfile profile) => new(
         profile.ProfileId,
-        profile.ProfileRevision,
         profile.DeploymentTargetId,
         profile.DisplayName,
         profile.StorageClassName,
@@ -44,17 +41,11 @@ public sealed record StorageProfileResolutionRequest(
     string DeploymentTargetId,
     string TenantId,
     ResourceTypeId ResourceType,
-    int SizeGb,
-    long? Revision = null
+    int SizeGb
 );
 
 public sealed record StorageProfileNotFound(
     string StorageProfileId
-);
-
-public sealed record StorageProfileRevisionUnavailable(
-    string StorageProfileId,
-    long Revision
 );
 
 public sealed record StorageProfileDisabled(
@@ -97,7 +88,6 @@ public sealed record StorageProfileDiscoveryUnavailable(
 
 public union StorageProfileResolutionError(
     StorageProfileNotFound,
-    StorageProfileRevisionUnavailable,
     StorageProfileDisabled,
     StorageProfileTenantAccessDenied,
     StorageProfileResourceTypeNotAllowed,
@@ -115,18 +105,32 @@ public delegate Task<ResolveStorageProfileOutcome> ResolveStorageProfile(
     StorageProfileResolutionRequest request,
     CancellationToken cancellationToken = default);
 
+public sealed record StorageProfileSizeAllowed;
+
+public union CheckStorageProfileSizeOutcome(StorageProfileSizeAllowed, StorageProfileResolutionError);
+
+/// <summary>
+///     Checks only the current size limits of a profile that a workload already uses. A volume may grow after its profile
+///     is disabled or closed to the tenant, because the workload does not select the profile again.
+/// </summary>
+public delegate Task<CheckStorageProfileSizeOutcome> CheckStorageProfileSize(
+    string storageProfileId,
+    int sizeGb,
+    CancellationToken cancellationToken = default);
+
 public sealed record StorageProfileResolutionFenceRequest(
-    string StorageProfileId,
-    long StorageProfileRevision,
-    string DeploymentTargetId,
-    string StorageClassName,
-    long? PolicyRevision = null
+    StorageProfileResolutionRequest Selection,
+    string StorageClassName
 );
 
 public sealed record StorageProfileResolutionFenceRejected(
     string StorageProfileId
 );
 
+/// <summary>
+///     Repeats the policy check of a selected profile and locks it inside the caller's MongoDB transaction. The profile
+///     must still map the deployment target to the storage class that the caller resolved.
+/// </summary>
 public delegate Task<FenceStorageProfileResolutionOutcome> FenceStorageProfileResolution(
     StorageProfileResolutionFenceRequest request,
     IClientSessionHandle session,

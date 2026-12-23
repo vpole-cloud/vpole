@@ -262,18 +262,8 @@ public sealed class UpdateFunctionAppHandler(
                 current.Id,
                 current.Placement.ResourceDeploymentId,
                 deployment.DeploymentRevision,
-                new ComputeProfileReference(
-                    deployment.Compute.ComputeProfileId,
-                    deployment.Compute.ComputeProfileRevision),
-                deployment.Compute with
-                {
-                    Requests = new ResourceDeploymentComputeResourceValues(
-                        candidate.Spec.Resources.Requests.CpuMillis,
-                        candidate.Spec.Resources.Requests.MemoryMi),
-                    Limits = new ResourceDeploymentComputeResourceValues(
-                        candidate.Spec.Resources.Limits.CpuMillis,
-                        candidate.Spec.Resources.Limits.MemoryMi),
-                },
+                new ComputeProfileReference(deployment.Compute.ComputeProfileId),
+                deployment.Compute.WithFunctionResources(candidate.Spec.Resources),
                 ResourceRevision: candidate.RevisionNumber),
             transaction.Session,
             cancellationToken);

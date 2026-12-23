@@ -22,7 +22,6 @@ internal static class ComputeProfileDefaultPersistence
 
     public static async Task<DemoteComputeProfileDefaultsOutcome> DemoteOtherDefaultsAsync(
         IMongoCollection<ComputeProfile> computeProfiles,
-        ComputeProfileHistory history,
         IClientSessionHandle session,
         string? exceptProfileId,
         DateTime updatedAtUtc,
@@ -56,7 +55,6 @@ internal static class ComputeProfileDefaultPersistence
             var result = await computeProfiles.BulkWriteAsync(session, writes, cancellationToken: cancellationToken);
             if (result.MatchedCount != defaults.Count)
                 return new ComputeProfileRevisionConflict(exceptProfileId ?? defaults[0].Id);
-            await history.StoreManyAsync(defaults.Concat(replacements).ToArray(), session, cancellationToken);
             demoted.AddRange(defaults.Zip(replacements));
             if (defaults.Count < DefaultDemotionBatchSize)
                 break;

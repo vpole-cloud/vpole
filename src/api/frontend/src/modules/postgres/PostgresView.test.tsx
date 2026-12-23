@@ -52,7 +52,7 @@ const initial: PostgresCluster = {
     desiredOperation: 'Apply',
     compute: {
       displayName: 'Small',
-      profile: { computeProfileId: 'small', computeProfileRevision: 1 },
+      profile: { computeProfileId: 'small' },
       requests: { cpuMillis: 100, memoryMi: 128 },
       limits: { cpuMillis: 200, memoryMi: 256 },
       extendedResources: [],

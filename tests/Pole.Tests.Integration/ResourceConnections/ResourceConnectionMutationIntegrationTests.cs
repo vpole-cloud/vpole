@@ -170,9 +170,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                 destinationId,
                 deployment.Id,
                 deployment.Revision,
-                new ComputeProfileReference(
-                    deployment.ResolvedPlacement.Compute.ComputeProfileId,
-                    deployment.ResolvedPlacement.Compute.ComputeProfileRevision)),
+                new ComputeProfileReference(deployment.ResolvedPlacement.Compute.ComputeProfileId)),
             session);
 
         var error = Assert.IsType<ResourceDeploymentMutationError>(result.Value);
@@ -346,9 +344,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                 source.ResourceId,
                 secondSource.Id,
                 secondSource.Revision,
-                new ComputeProfileReference(
-                    secondSource.ResolvedPlacement.Compute.ComputeProfileId,
-                    secondSource.ResolvedPlacement.Compute.ComputeProfileRevision)),
+                new ComputeProfileReference(secondSource.ResolvedPlacement.Compute.ComputeProfileId)),
             session);
         Assert.IsType<PlacementSummaryDto>(removal.Value);
         await session.CommitTransactionAsync();

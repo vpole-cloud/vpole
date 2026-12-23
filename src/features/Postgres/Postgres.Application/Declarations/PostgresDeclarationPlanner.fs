@@ -12,12 +12,10 @@ open Pole.Features.GitOps.Primitives
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
-open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.Secrets.Contracts
-open Pole.Features.StorageProfiles.Contracts
 
 type PostgresDeclarationPlanner
     (
@@ -26,8 +24,6 @@ type PostgresDeclarationPlanner
         loadPlacements: LoadResourceDeploymentPlanningSnapshot,
         fenceScope: FenceIsolationScopePlanningSnapshot,
         fenceTarget: FenceDeploymentTargetPlanningSnapshot,
-        fenceCompute: FenceComputeProfilePlanningSnapshot,
-        fenceStorage: FenceStorageProfilePlanningSnapshot,
         fencePlacements: FenceResourceDeploymentPlanningSnapshot,
         fenceCredentials: FenceConsumerSecretPlanningSnapshot,
         fenceAdoption: FenceManagedSecretAdoption
@@ -176,13 +172,13 @@ type PostgresDeclarationPlanner
                                   Version = spec.Version
                                   BootstrapSecretId = data.BootstrapSecretId
                                   BootstrapKey = spec.BootstrapPassword.Key
-                                  StorageProfileId = catalog.Storage.Storage.ProfileId
-                                  Storage = PostgresResourceDeploymentMappings.storage catalog.Storage.Storage }
+                                  StorageProfileId = catalog.Storage.Configuration.StorageProfileId
+                                  Storage = catalog.Storage.Configuration }
                               Instances = PostgresDeclarations.instances spec
                               ReplicationMode = PostgresDeclarations.replicationMode spec
                               StorageSizeGb = spec.Storage.SizeGb
                               FixedReplicas = PostgresDeclarations.instances spec
-                              Compute = PostgresResourceDeploymentMappings.compute catalog.Compute.Compute }
+                              Compute = catalog.Compute }
 
                     return
                         ProjectDesiredDeclarationOutcome(
@@ -245,8 +241,6 @@ type PostgresDeclarationPlanner
                 else
                     let! scope = fenceScope.Invoke(data.Catalog.Scope, session, ct)
                     let! target = fenceTarget.Invoke(data.Catalog.Target, session, ct)
-                    let! compute = fenceCompute.Invoke(data.Catalog.Compute, session, ct)
-                    let! storage = fenceStorage.Invoke(data.Catalog.Storage, session, ct)
 
                     let! placements =
                         match data.Placements with
@@ -278,8 +272,6 @@ type PostgresDeclarationPlanner
                     if
                         (scope.Value :? IsolationScopePlanningFenced)
                         && (target.Value :? DeploymentTargetPlanningFenced)
-                        && (compute.Value :? ComputeProfilePlanningFenced)
-                        && (storage.Value :? StorageProfilePlanningFenced)
                         && placements
                         && credentials
                         && adoptedCredential

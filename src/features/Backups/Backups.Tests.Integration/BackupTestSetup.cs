@@ -98,7 +98,6 @@ internal sealed class BackupTestSetup(
                         new(target, 1, null),
                         new(
                             computeId,
-                            1,
                             target,
                             "Database",
                             new(250, 256),
@@ -110,8 +109,9 @@ internal sealed class BackupTestSetup(
                             [],
                             [],
                             null),
-                        new(storageId, 1, "standard"),
-                        ResourcePlacementCapability.SingleTarget),
+                        new(storageId, "standard"),
+                        ResourcePlacementCapability.SingleTarget,
+                        StorageSizeGb: 10),
                     tx.Session,
                     ct);
                 Assert.IsType<PlacementSummaryDto>(placement.Value);

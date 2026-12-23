@@ -81,8 +81,9 @@ CloudNativePG manages replica counts and volume growth.
 
 Create resolves the default or requested `ComputeProfile` for the active tenant and target. The
 deployment stores the resulting CPU, memory, extended-resource, and scheduling snapshot. Update
-without a profile ID preserves that snapshot; an explicit ID adopts the latest eligible profile
-revision. Delete and password rotation fence their mutations against the current snapshot.
+without a profile ID, or with the ID already in use, preserves that snapshot; another ID selects that
+profile, which must be available. Growth of a volume is checked against the current size limits of its
+storage profile; other updates repeat no storage profile checks. Delete and password rotation fence their mutations against the current snapshot.
 
 Configuration updates require a positive `expectedRevision` matching the logical database
 revision. A stale draft receives `409 postgres.update.concurrent-change` before quota admission
@@ -142,9 +143,9 @@ on the existing claim; changing its selected host requires a new consumer identi
 
 ## Repository GitOps
 
-`PostgresCluster` declarations use `spec.resourceGroup`, `placement.deploymentTarget`, a pinned
-`placement.computeProfile: {name, revision}`, optional `placement.isolationScope`, and
-`storage: {sizeGb, profile: {name, revision}}`. Version is an integer. `instances` defaults to one.
+`PostgresCluster` declarations use `spec.resourceGroup`, `placement.deploymentTarget`,
+`placement.computeProfile: <name>`, optional `placement.isolationScope`, and
+`storage: {sizeGb, profile: <name>}`. Version is an integer. `instances` defaults to one.
 `bootstrapPassword: {secret, key}` supplies the initial password for the SQL superuser `postgres`.
 A `SecretBinding` for the `PostgresCluster` consumer
 must explicitly declare `usage: Bootstrap`; it grants initialization without creating a runtime
@@ -152,8 +153,8 @@ projection of the source Secret.
 
 The provider follows Prepare → Bind → Configure. Prepare creates an inert root and deferred
 placement; Configure accepts the latest desired capacity and encrypted credential together in one
-revision. Group, scope, target, version, bootstrap reference and storage profile/revision
-are immutable. Instance count, storage growth and switching compute profile revisions follow the ordinary update workflows.
+revision. Group, scope, target, version, bootstrap reference and storage profile
+are immutable. Instance count, storage growth and switching the compute profile follow the ordinary update workflows.
 
 Polling and Sync compare the actual managed placement and capacity with the accepted snapshot,
 including at unchanged commits. A verified no-op keeps business revisions, credentials and events

@@ -153,7 +153,7 @@ public sealed class WebServiceNativeObservationTests
                     ResourceDeploymentStatus.Applied,
                     null,
                     new ComputeConfigurationSummaryDto(
-                        new ComputeProfileReference("profile", 1),
+                        new ComputeProfileReference("profile"),
                         "test",
                         new ComputeResourceValuesDto(100, 100),
                         new ComputeResourceValuesDto(100, 100),

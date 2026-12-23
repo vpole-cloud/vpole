@@ -250,7 +250,6 @@ public sealed class PostgresResourceDeploymentAdapterTests
     {
         var compute = new ResourceDeploymentComputeConfiguration(
             ComputeProfileId,
-            3,
             TargetId,
             "PostgreSQL compute",
             new ResourceDeploymentComputeResourceValues(250, 256),
@@ -270,7 +269,6 @@ public sealed class PostgresResourceDeploymentAdapterTests
             includeStorage
                 ? new ResourceDeploymentStorageConfiguration(
                     StorageProfileId,
-                    StorageProfileRevision: 2,
                     StorageClassName)
                 : null,
             compute);
