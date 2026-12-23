@@ -100,12 +100,15 @@ internal sealed class GitHubSetupService(
         {
             var verifier = _protector.Unprotect(oauthSetup.ProtectedCodeVerifier);
             var userAccessToken = await gitHubClient.ExchangeOAuthCodeAsync(code, verifier, cancellationToken);
-            var canAccess = await gitHubClient.UserCanAccessInstallationAsync(
+            var access = await gitHubClient.GetUserInstallationAccessAsync(
                 userAccessToken,
                 oauthSetup.Installation.ExternalInstallationId,
                 cancellationToken);
-            if (!canAccess)
+            if (access is GitHubInstallationAccess.None)
                 return FrontendRedirect("error", "installation-access-denied");
+            // The connection reads every repository of the installation, so its creator must be able to as well.
+            if (access is GitHubInstallationAccess.SomeRepositories)
+                return FrontendRedirect("error", "installation-access-incomplete");
 
             // Whoever followed the GitHub links is not necessarily the user who started the setup, so the
             // console confirms it with that user's session before anything is linked.

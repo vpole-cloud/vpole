@@ -53,9 +53,13 @@ Three GitHub integration routes work without a Pole session: `GET /api/v1/integr
 ## Main flows
 
 **Connect.** The install route returns a GitHub installation link. After the installation, Pole checks that the App can
-read contents, then uses GitHub OAuth to check that the user can access the installation. It then returns to the console
-with a one-time token in the URL fragment. The console sends the token to the complete route, and only then does Pole
-save the connection. Repeating the setup in the same tenant with the same name refreshes the account data.
+read contents, then uses GitHub OAuth to check that the user can read every repository of the installation, because the
+connection gives the tenant all of them. It then returns to the console with a one-time token in the URL fragment. The
+console sends the token to the complete route, and only then does Pole save the connection. Repeating the setup in the
+same tenant with the same name refreshes the account data.
+
+The repository check runs only during setup. Repositories added to the installation later become available to the tenant
+without a new check.
 
 The complete route accepts the token once, within ten minutes of the start, and only from the user and tenant that
 started the setup. That user must still have the manage permission.

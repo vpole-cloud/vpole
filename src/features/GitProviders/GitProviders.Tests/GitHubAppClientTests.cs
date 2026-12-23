@@ -64,20 +64,53 @@ public sealed class GitHubAppClientTests
         Assert.Equal(2, tokenRequests);
     }
 
-    [Fact]
-    public async Task UserInstallationAccess_ReturnsFalseForForbidden()
+    [Theory]
+    [InlineData(0, 0, GitHubInstallationAccess.None)]
+    [InlineData(0, 2, GitHubInstallationAccess.None)]
+    [InlineData(1, 2, GitHubInstallationAccess.SomeRepositories)]
+    [InlineData(2, 2, GitHubInstallationAccess.AllRepositories)]
+    public async Task UserInstallationAccess_ComparesTheUsersRepositoriesWithTheInstallation(
+        int readable,
+        int installed,
+        GitHubInstallationAccess expected)
+    {
+        var client = CreateClient(new DelegateHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/user/installations/42/repositories" => Json(HttpStatusCode.OK, Repositories(request, "user-token", readable)),
+            "/app/installations/42/access_tokens" => Json(
+                HttpStatusCode.Created,
+                """{ "token": "installation-token", "expires_at": "2099-01-01T00:00:00Z" }"""),
+            "/installation/repositories" => Json(
+                HttpStatusCode.OK,
+                Repositories(request, "installation-token", installed)),
+            var path => throw new InvalidOperationException($"Unexpected request to {path}."),
+        }));
+
+        Assert.Equal(expected, await client.GetUserInstallationAccessAsync("user-token", "42"));
+
+        static string Repositories(HttpRequestMessage request, string token, int count)
+        {
+            Assert.Equal(token, request.Headers.Authorization?.Parameter);
+            return $$"""{ "total_count": {{count}}, "repositories": [] }""";
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task UserInstallationAccess_IsNoneWhenGitHubHidesTheInstallation(HttpStatusCode status)
     {
         var handler = new DelegateHandler(request =>
         {
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
             Assert.Equal("short-lived-user-token", request.Headers.Authorization?.Parameter);
-            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            return new HttpResponseMessage(status);
         });
         var client = CreateClient(handler);
 
-        var canAccess = await client.UserCanAccessInstallationAsync("short-lived-user-token", "42");
+        var access = await client.GetUserInstallationAccessAsync("short-lived-user-token", "42");
 
-        Assert.False(canAccess);
+        Assert.Equal(GitHubInstallationAccess.None, access);
     }
 
     [Fact]

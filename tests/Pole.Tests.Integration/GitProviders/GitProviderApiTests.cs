@@ -209,8 +209,12 @@ public sealed class GitProviderApiTests(
             record.Changes);
     }
 
-    [Fact]
-    public async Task GitHubSetup_RejectsExpiredStateAndSpendsOAuthStateWhenOwnershipFails()
+    [Theory]
+    [InlineData(GitHubInstallationAccess.None, "installation-access-denied")]
+    [InlineData(GitHubInstallationAccess.SomeRepositories, "installation-access-incomplete")]
+    public async Task GitHubSetup_RejectsExpiredStateAndSpendsOAuthStateWhenAccessIsInsufficient(
+        GitHubInstallationAccess access,
+        string reason)
     {
         var install = await BeginInstallationAsync();
         await Fixture.DbContext.GitHubSetupAttempts.UpdateOneAsync(
@@ -222,10 +226,10 @@ public sealed class GitProviderApiTests(
 
         await Fixture.DbContext.GitHubSetupAttempts.DeleteManyAsync(_ => true);
         var oauth = await BeginOAuthAsync();
-        GitHubClient.CanAccessInstallation = false;
+        GitHubClient.InstallationAccess = access;
 
         var denied = await Client.GetAsync(OAuthCallbackUrl(oauth.OAuthState));
-        AssertRedirect(denied, "reason", "installation-access-denied");
+        AssertRedirect(denied, "reason", reason);
         var replay = await Client.GetAsync(OAuthCallbackUrl(oauth.OAuthState));
         AssertRedirect(replay, "reason", "expired-or-invalid-state");
         Assert.False(await Fixture.DbContext.GitProviderConnections.Find(_ => true).AnyAsync());

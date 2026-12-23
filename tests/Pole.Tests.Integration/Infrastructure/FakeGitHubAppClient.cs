@@ -53,7 +53,7 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
 
     public RepositorySourceSnapshot Snapshot { get; set; }
 
-    public bool CanAccessInstallation { get; set; } = true;
+    public GitHubInstallationAccess InstallationAccess { get; set; } = GitHubInstallationAccess.AllRepositories;
     public GitHubApiException? RepositoryFailure { get; set; }
     public int RepositoryCalls { get; private set; }
     public string? LastCodeVerifier { get; private set; }
@@ -92,13 +92,13 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
         return Task.FromResult("discarded-user-access-token");
     }
 
-    public Task<bool> UserCanAccessInstallationAsync(
+    public Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
         string userAccessToken,
         string installationId,
         CancellationToken cancellationToken = default)
     {
         LastUserAccessToken = userAccessToken;
-        return Task.FromResult(CanAccessInstallation);
+        return Task.FromResult(InstallationAccess);
     }
 
     public Task<ProviderPage<ProviderRepository>> GetRepositoriesAsync(

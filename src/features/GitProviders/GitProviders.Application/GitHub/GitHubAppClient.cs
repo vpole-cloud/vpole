@@ -67,7 +67,7 @@ public sealed class GitHubAppClient(
         return response.AccessToken;
     }
 
-    public async Task<bool> UserCanAccessInstallationAsync(
+    public async Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
         string userAccessToken,
         string installationId,
         CancellationToken cancellationToken = default)
@@ -76,13 +76,26 @@ public sealed class GitHubAppClient(
             HttpMethod.Get,
             ApiUrl($"/user/installations/{Escape(installationId)}/repositories?per_page=1"),
             userAccessToken);
-        using var response = await httpClient.SendAsync(request, cancellationToken);
-        if (response.IsSuccessStatusCode)
-            return true;
-        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
-            return false;
+        int readable;
+        try
+        {
+            readable = (await SendAsync<RepositoriesResponse>(request, cancellationToken)).TotalCount;
+        }
+        catch (GitHubApiException exception) when (!exception.IsRateLimited &&
+                                                   exception.StatusCode is (HttpStatusCode.NotFound
+                                                       or HttpStatusCode.Forbidden))
+        {
+            return GitHubInstallationAccess.None;
+        }
 
-        throw await CreateExceptionAsync(response, GitHubRequestTarget.Other, cancellationToken);
+        if (readable == 0)
+            return GitHubInstallationAccess.None;
+
+        // The user's repositories are a subset of the installation's, so equal counts mean the same repositories.
+        var installation = await GetRepositoryPageAsync(installationId, 1, 1, cancellationToken);
+        return readable < installation.TotalCount
+            ? GitHubInstallationAccess.SomeRepositories
+            : GitHubInstallationAccess.AllRepositories;
     }
 
     public async Task<ProviderPage<ProviderRepository>> GetRepositoriesAsync(
@@ -91,18 +104,27 @@ public sealed class GitHubAppClient(
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var token = await GetInstallationTokenAsync(installationId, cancellationToken);
-        using var request = CreateRequest(
-            HttpMethod.Get,
-            ApiUrl($"/installation/repositories?page={page}&per_page={pageSize}"),
-            token);
-        var response = await SendAsync<RepositoriesResponse>(request, cancellationToken);
+        var response = await GetRepositoryPageAsync(installationId, page, pageSize, cancellationToken);
         var repositories = response.Repositories.Select(MapRepository).ToArray();
         return new ProviderPage<ProviderRepository>(
             repositories,
             page,
             pageSize,
             page * pageSize < response.TotalCount);
+    }
+
+    private async Task<RepositoriesResponse> GetRepositoryPageAsync(
+        string installationId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var token = await GetInstallationTokenAsync(installationId, cancellationToken);
+        using var request = CreateRequest(
+            HttpMethod.Get,
+            ApiUrl($"/installation/repositories?page={page}&per_page={pageSize}"),
+            token);
+        return await SendAsync<RepositoriesResponse>(request, cancellationToken);
     }
 
     public async Task<ProviderRepository> GetRepositoryAsync(
