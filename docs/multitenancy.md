@@ -333,6 +333,9 @@ permission there, after validation and the active-tenant checks, and handlers ne
   it cannot reference, `ResourceTypeField` is `null` and an unregistered type is a server error.
 - `ITenantResourceGroupTarget` with `ResourceGroupId`: a creation in a group, checked with
   `Has(permission, ResourceGroupId)`. Group existence stays with the handler.
+- `ITenantResourceByNameOperation<TResource>` with `ResourceName` and `ITenantResourceGroupByNameTarget` with
+  `ResourceGroupName`: the same two checks for a command that names its resource or the group of a new one
+  (see [targets given by name](#targets-given-by-name)).
 - `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
   group. The permission must be granted in every group of the tenant (`ReadScopeFor(permission)` is
   `AllResourceGroups`), which means a tenant-wide role; group roles alone, even Admin in each
@@ -352,6 +355,19 @@ tenant-level check, so a member of selected groups only needs no tenant-wide rol
 feature registers with its locator through `AddResourceGroupLocator<TResource, TLocator>` next to
 its permission set. A locator is one small query: `ForReadScope` plus the ID, projecting
 `ResourceGroupId`. Handlers then load by tenant and ID as before.
+
+##### Targets given by name
+
+A command shared by REST and GitOps names its resource. For a user, the feature's locator resolves the name within
+`ReadScope`: it implements `IResourceNameLocator<TResource>`, and `AddResourceGroupLocator` then serves both kinds of
+operation. The resource group's own locator is registered with `isResourceGroup: true`. A missing name and a hidden one
+get the same 404 of the owning feature, with the name in `resourceName` or `resourceGroupName`. This also holds for a
+creation in a group: by ID, a group outside the caller's scope is a 403.
+
+A name can move to another resource, even in another group, between the check and the write. The pipeline therefore
+records the ID it authorized for that command instance in the scoped `AuthorizedNames`. The handler must refuse to
+change a resource, or create one in a group, whose ID differs from `AuthorizedNames.IdOf(command)`. For an automation
+actor the value is null: its authority covers the name, and its own preconditions pin the ID.
 
 ##### Documents of two groups
 

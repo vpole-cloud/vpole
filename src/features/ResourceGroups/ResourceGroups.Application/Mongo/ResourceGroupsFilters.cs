@@ -128,6 +128,12 @@ internal static class ResourceGroupFilters
             Builders<ResourceGroup>.Filter.InReadScope(group => group.Id, scope),
             Builders<ResourceGroup>.Filter.Eq(group => group.Id, resourceGroupId));
 
+    /// <summary>The same visibility for a group that the caller names, matched like a declaration's group.</summary>
+    public static FilterDefinition<ResourceGroup> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<ResourceGroup>.Filter.And(
+            Builders<ResourceGroup>.Filter.InReadScope(group => group.Id, scope),
+            ByTechnicalName(scope.TenantId, name));
+
     /// <summary>The groups the caller may list, optionally matching a name fragment.</summary>
     public static FilterDefinition<ResourceGroup> Search(TenantReadScope scope, string? search) =>
         string.IsNullOrWhiteSpace(search)

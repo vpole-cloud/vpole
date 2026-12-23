@@ -66,6 +66,31 @@ public interface ITenantResourceGroupTarget : ITenantOperation
 }
 
 /// <summary>
+///     An operation on an existing resource that the request names. Declare it through
+///     <see cref="ITenantResourceByNameOperation{TResource}" />.
+/// </summary>
+public interface ITenantResourceByNameOperation : ITenantOperation
+{
+    string ResourceName { get; }
+}
+
+/// <summary>
+///     Authorized like <see cref="ITenantResourceOperation{TResource}" />, but by name. The handler reads the resource ID
+///     that was authorized from <see cref="AuthorizedNames" /> and must refuse any other resource with that name.
+/// </summary>
+public interface ITenantResourceByNameOperation<TResource> : ITenantResourceByNameOperation
+    where TResource : ITenantOwned;
+
+/// <summary>
+///     A creation in a group that the request names. A missing group and one outside the read scope get the same 404.
+///     The handler reads the authorized group ID from <see cref="AuthorizedNames" />.
+/// </summary>
+public interface ITenantResourceGroupByNameTarget : ITenantOperation
+{
+    string ResourceGroupName { get; }
+}
+
+/// <summary>
 ///     Lists group-owned resources. The handler filters with
 ///     <see cref="ITenantPermissionEvaluator.ReadScopeFor(ITenantReadScopedOperation)" />: only the readable groups
 ///     whose role grants the declared permission. The Mediator rejects the operation when that scope is empty.
@@ -223,8 +248,10 @@ public sealed record StoredResourceTargetsRegistration(
 public enum ResourceGroupDeclarationKind
 {
     Resource,
+    ResourceByName,
     NamedResource,
     ResourceGroup,
+    ResourceGroupByName,
     ReadScopedList,
     AllResourceGroups,
 }
@@ -257,22 +284,25 @@ public static class ResourceGroupDeclarations
         operationType,
         static type =>
         {
-            var declarations = type.GetInterfaces()
-                .Where(candidate => candidate.IsGenericType &&
-                    candidate.GetGenericTypeDefinition() == typeof(ITenantResourceOperation<>))
-                .Select(candidate => new ResourceGroupDeclaration(
-                    ResourceGroupDeclarationKind.Resource,
-                    candidate.GetGenericArguments()[0]))
+            var declarations = Targets(typeof(ITenantResourceOperation<>), ResourceGroupDeclarationKind.Resource)
+                .Concat(Targets(typeof(ITenantResourceByNameOperation<>), ResourceGroupDeclarationKind.ResourceByName))
                 .ToList();
             if (typeof(ITenantNamedResourceOperation).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.NamedResource));
             if (typeof(ITenantResourceGroupTarget).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup));
+            if (typeof(ITenantResourceGroupByNameTarget).IsAssignableFrom(type))
+                declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroupByName));
             if (typeof(ITenantReadScopedOperation).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ReadScopedList));
             if (typeof(ITenantAllResourceGroupsOperation).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.AllResourceGroups));
             return declarations.AsReadOnly();
+
+            IEnumerable<ResourceGroupDeclaration> Targets(Type marker, ResourceGroupDeclarationKind kind) => type
+                .GetInterfaces()
+                .Where(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == marker)
+                .Select(candidate => new ResourceGroupDeclaration(kind, candidate.GetGenericArguments()[0]));
         });
 }
 
@@ -286,6 +316,37 @@ public interface IResourceGroupLocator<TResource>
 {
     /// <summary>The resource's group, or null when it does not exist in the scope's tenant or lies outside it.</summary>
     Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken);
+}
+
+/// <summary>A resource found by name, with its group.</summary>
+public sealed record LocatedResource(
+    string ResourceId,
+    string ResourceGroupId
+);
+
+/// <summary>A locator that also finds the resource by its tenant-unique name.</summary>
+public interface IResourceNameLocator<TResource> : IResourceGroupLocator<TResource>
+    where TResource : ITenantOwned
+{
+    /// <summary>The resource, or null when the name does not exist in the scope's tenant or lies outside the scope.</summary>
+    Task<LocatedResource?> LocateByNameAsync(TenantReadScope scope, string name, CancellationToken cancellationToken);
+}
+
+/// <summary>
+///     The IDs behind the names that authorization accepted in this scope. A name can move to another resource, possibly
+///     in another group, before the handler writes, so the handler compares what it loads with the authorized ID.
+/// </summary>
+public sealed class AuthorizedNames
+{
+    private readonly Dictionary<ITenantOperation, string> ids = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    ///     The resource ID, or for a creation the group ID, that was authorized for this operation instance. Null when
+    ///     no user was authorized by name, as for an automation actor, whose authority covers the name itself.
+    /// </summary>
+    public string? IdOf(ITenantOperation operation) => ids.GetValueOrDefault(operation);
+
+    internal void Record(ITenantOperation operation, string id) => ids[operation] = id;
 }
 
 /// <summary>
@@ -325,7 +386,9 @@ public sealed record ResourceGroupLocatorRegistration(
     ResourceNotFoundProblem NotFound,
     Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<string?>> Locate,
     NamedResourceType? Named = null,
-    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<IReadOnlyList<string>?>>? LocateAll = null
+    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<IReadOnlyList<string>?>>? LocateAll = null,
+    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<LocatedResource?>>? LocateByName = null,
+    bool IsResourceGroup = false
 )
 {
     /// <summary>Every group of the resource, primary first, or null when it is missing or any group is hidden.</summary>
@@ -381,11 +444,15 @@ public sealed class ResourceGroupLocators
                     $"Operation '{resolver.OperationType.FullName}' has more than one stored-target resolver.");
 
         this.registrations = byType.ToFrozenDictionary();
+        ResourceGroup = byType.Values.SingleOrDefault(registration => registration.IsResourceGroup);
         named = byName.ToFrozenDictionary(StringComparer.Ordinal);
         this.storedTargets = resolvers.ToFrozenDictionary();
     }
 
     public bool Contains(Type resourceType) => registrations.ContainsKey(resourceType);
+
+    /// <summary>The registration that finds a resource group itself, or null when the host has none.</summary>
+    public ResourceGroupLocatorRegistration? ResourceGroup { get; }
 
     public ResourceGroupLocatorRegistration? Find(Type resourceType) =>
         registrations.GetValueOrDefault(resourceType);
@@ -457,6 +524,7 @@ public sealed class ResourceGroupAuthorizer(
     ITenantPermissionEvaluator permissions,
     TenantPermissionCatalog catalog,
     ResourceGroupLocators locators,
+    AuthorizedNames authorizedNames,
     IServiceProvider services
 )
 {
@@ -548,6 +616,61 @@ public sealed class ResourceGroupAuthorizer(
         permissions.Has(permission, resourceGroupId)
             ? new ResourceGroupAccessGranted(resourceGroupId)
             : new ResourceGroupPermissionRequired(permission);
+
+    /// <summary>Checks the resource that the operation names and records the ID that was authorized.</summary>
+    public Task<ResourceGroupAccess> AuthorizeResourceByNameAsync(
+        ITenantResourceByNameOperation operation,
+        Type resourceType,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return AuthorizeByNameAsync(
+            operation,
+            locators.Find(resourceType),
+            operation.ResourceName,
+            "resourceName",
+            permission,
+            cancellationToken);
+    }
+
+    /// <summary>Checks the group that a creation names and records the ID that was authorized.</summary>
+    public Task<ResourceGroupAccess> AuthorizeResourceGroupByNameAsync(
+        ITenantResourceGroupByNameTarget operation,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return AuthorizeByNameAsync(
+            operation,
+            locators.ResourceGroup,
+            operation.ResourceGroupName,
+            "resourceGroupName",
+            permission,
+            cancellationToken);
+    }
+
+    private async Task<ResourceGroupAccess> AuthorizeByNameAsync(
+        ITenantOperation operation,
+        ResourceGroupLocatorRegistration? locator,
+        string name,
+        string nameField,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        if (locator?.LocateByName is not { } locate)
+            throw new InvalidOperationException(
+                $"Operation '{operation.GetType().FullName}' names a target that no registered locator finds by name.");
+        var located = string.IsNullOrWhiteSpace(name)
+            ? null
+            : await locate(services, permissions.ReadScope, name, cancellationToken);
+        if (located is null)
+            return new ResourceGroupResourceNotFound(name ?? "", locator.NotFound with { ResourceIdName = nameField });
+        if (!permissions.Has(permission, located.ResourceGroupId))
+            return new ResourceGroupPermissionRequired(permission);
+        authorizedNames.Record(operation, located.ResourceId);
+        return new ResourceGroupAccessGranted(located.ResourceGroupId);
+    }
 
     public bool AuthorizeReadScopedList(string permission) => !permissions.ReadScopeFor(permission).IsEmpty;
 

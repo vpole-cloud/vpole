@@ -14,7 +14,7 @@ namespace Pole.Features.RedisServices.Application.Services;
 /// </summary>
 internal sealed class RedisGroupLocator(
     IMongoCollection<Redis> redisServices
-) : IResourceGroupLocator<Redis>
+) : IResourceNameLocator<Redis>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "redis-services.not-found",
@@ -27,5 +27,13 @@ internal sealed class RedisGroupLocator(
         CancellationToken cancellationToken) => redisServices
         .Find(RedisFilters.VisibleById(scope, resourceId))
         .Project(redis => (string?)redis.ResourceGroupId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await redisServices
+        .Find(RedisFilters.VisibleByName(scope, name))
+        .Project(redis => new LocatedResource(redis.Id, redis.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

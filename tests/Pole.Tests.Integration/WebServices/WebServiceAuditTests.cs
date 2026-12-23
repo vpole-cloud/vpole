@@ -164,6 +164,7 @@ public sealed class WebServiceAuditTests(
                             new MembershipResourceGroupAccessResolver()),
                         Services.GetRequiredService<TenantPermissionCatalog>(),
                         Services.GetRequiredService<ResourceGroupLocators>(),
+                        new AuthorizedNames(),
                         Services));
 
         var outcome = await handler.HandleAsync(

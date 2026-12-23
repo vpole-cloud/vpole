@@ -157,15 +157,29 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
                         cancellationToken));
         }
 
-        var access = declaration is { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource }
-            ? await resourceGroups.AuthorizeResourceAsync(
-                resource,
-                ResourceGroupDeclarations.ResourceIdOf(operation, resource),
-                permission,
-                cancellationToken)
-            : resourceGroups.AuthorizeResourceGroup(
+        var access = declaration switch
+        {
+            { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource } =>
+                await resourceGroups.AuthorizeResourceAsync(
+                    resource,
+                    ResourceGroupDeclarations.ResourceIdOf(operation, resource),
+                    permission,
+                    cancellationToken),
+            { Kind: ResourceGroupDeclarationKind.ResourceByName, ResourceType: { } resource } =>
+                await resourceGroups.AuthorizeResourceByNameAsync(
+                    (ITenantResourceByNameOperation)operation,
+                    resource,
+                    permission,
+                    cancellationToken),
+            { Kind: ResourceGroupDeclarationKind.ResourceGroupByName } =>
+                await resourceGroups.AuthorizeResourceGroupByNameAsync(
+                    (ITenantResourceGroupByNameTarget)operation,
+                    permission,
+                    cancellationToken),
+            _ => resourceGroups.AuthorizeResourceGroup(
                 ((ITenantResourceGroupTarget)operation).ResourceGroupId,
-                permission);
+                permission),
+        };
         return access switch
         {
             ResourceGroupAccessGranted => null,

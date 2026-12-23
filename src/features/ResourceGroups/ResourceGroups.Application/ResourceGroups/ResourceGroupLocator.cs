@@ -15,7 +15,7 @@ namespace Pole.Features.ResourceGroups.Application.ResourceGroups;
 /// </summary>
 internal sealed class ResourceGroupLocator(
     IMongoCollection<ResourceGroup> resourceGroups
-) : IResourceGroupLocator<ResourceGroup>
+) : IResourceNameLocator<ResourceGroup>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "resource-groups.not-found",
@@ -28,5 +28,13 @@ internal sealed class ResourceGroupLocator(
         CancellationToken cancellationToken) => resourceGroups
         .Find(ResourceGroupFilters.VisibleById(scope, resourceId))
         .Project(group => (string?)group.Id)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await resourceGroups
+        .Find(ResourceGroupFilters.VisibleByName(scope, name))
+        .Project(group => new LocatedResource(group.Id, group.Id))
         .FirstOrDefaultAsync(cancellationToken);
 }

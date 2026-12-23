@@ -171,10 +171,23 @@ public static class OperationAccess
                 $"declares no resource-group target."
                 : null;
 
-        return declarations[0] is { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource } &&
-            locators is not null && !locators.Contains(resource)
-                ? $"Operation '{operationType.FullName}' targets resource '{resource.FullName}', which has no " +
-                $"registered resource-group locator."
-                : null;
+        if (locators is null)
+            return null;
+
+        return declarations[0] switch
+        {
+            { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource }
+                when !locators.Contains(resource) =>
+                $"Operation '{operationType.FullName}' targets resource '{resource.FullName}', which has no " +
+                $"registered resource-group locator.",
+            { Kind: ResourceGroupDeclarationKind.ResourceByName, ResourceType: { } resource }
+                when locators.Find(resource)?.LocateByName is null =>
+                $"Operation '{operationType.FullName}' names a resource '{resource.FullName}', which has no " +
+                $"registered locator by name.",
+            { Kind: ResourceGroupDeclarationKind.ResourceGroupByName }
+                when locators.ResourceGroup?.LocateByName is null =>
+                $"Operation '{operationType.FullName}' names a resource group, but no locator finds groups by name.",
+            _ => null,
+        };
     }
 }
