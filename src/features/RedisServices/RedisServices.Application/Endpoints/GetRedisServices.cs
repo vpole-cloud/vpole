@@ -103,8 +103,7 @@ public sealed class GetRedisServicesRequestValidator : AbstractValidator<GetRedi
 {
     public GetRedisServicesRequestValidator()
     {
-        RuleFor(request => request.PageNumber).GreaterThan(0);
-        RuleFor(request => request.PageSize).GreaterThan(0);
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize);
         RuleFor(request => request.ResourceGroupId).OptionalMongoObjectId("Resource group ID");
     }
 }

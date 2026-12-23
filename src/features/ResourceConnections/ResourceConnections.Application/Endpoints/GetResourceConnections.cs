@@ -35,8 +35,7 @@ public sealed class GetResourceConnectionsRequestValidator : AbstractValidator<G
 {
     public GetResourceConnectionsRequestValidator()
     {
-        RuleFor(request => request.PageNumber).GreaterThan(0);
-        RuleFor(request => request.PageSize).InclusiveBetween(1, 100);
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize, 100);
         When(
             request => request.SourceResourceType is not null || request.SourceResourceId is not null,
             () =>
@@ -46,10 +45,6 @@ public sealed class GetResourceConnectionsRequestValidator : AbstractValidator<G
                     .Must(value => ResourceTypeId.TryCreate(value, out _));
                 RuleFor(request => request.SourceResourceId).NotEmpty().MongoObjectId("Source resource ID");
             });
-        RuleFor(request => request)
-            .Must(request => request.PageNumber <= 0 || request.PageSize <= 0 ||
-                (long)(request.PageNumber - 1) * request.PageSize <= int.MaxValue)
-            .WithMessage("The requested page offset is too large.");
     }
 }
 

@@ -48,6 +48,7 @@
         <ProjectReference Include="..\..\..\shared\Request\Request.csproj"/>
         <ProjectReference Include="..\..\..\shared\Mediator\Mediator.csproj"/>
         <ProjectReference Include="..\..\..\shared\ResultType\ResultType.csproj"/>
+        <ProjectReference Include="..\..\..\shared\Validation\Validation.csproj"/>
         <ProjectReference Include="..\Search.Contracts\Search.Contracts.csproj"/>
         <ProjectReference Include="..\Search.Events\Search.Events.csproj"/>
         <ProjectReference Include="..\..\Outbox\Outbox.Contracts\Outbox.Contracts.csproj"/>

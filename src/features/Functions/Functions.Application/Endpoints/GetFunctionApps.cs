@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,7 @@ using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Request;
 using Pole.Mediator;
+using Pole.Validation;
 
 namespace Pole.Features.Functions.Application.Endpoints;
 
@@ -44,6 +46,14 @@ public sealed record GetFunctionAppsRequest
     [FromQuery] public string? Search { get; init; }
     [FromQuery] public string? ResourceGroupId { get; init; }
     [FromTenantHeader] public string TenantId { get; init; } = "";
+}
+
+public sealed class GetFunctionAppsRequestValidator : AbstractValidator<GetFunctionAppsRequest>
+{
+    public GetFunctionAppsRequestValidator()
+    {
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize);
+    }
 }
 
 public sealed class GetFunctionAppsHandler(

@@ -20,6 +20,7 @@ open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.Request
 open Pole.Mediator
+open Pole.Validation
 
 type GetPostgresClustersOutcome = PostgresClusterPage of PaginatedResponse<PostgresClusterDto>
 
@@ -101,8 +102,7 @@ type GetPostgresClustersRequestValidator() as this =
     inherit AbstractValidator<GetPostgresClustersRequest>()
 
     do
-        this.RuleFor(_.PageNumber).GreaterThan(0) |> ignore
-        this.RuleFor(_.PageSize).GreaterThan(0) |> ignore
+        this.ValidatePage(_.PageNumber, _.PageSize)
 
 [<AbstractClass; Sealed>]
 type GetPostgresClusters =

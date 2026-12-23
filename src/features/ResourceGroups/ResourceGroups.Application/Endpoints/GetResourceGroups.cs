@@ -14,6 +14,7 @@ using Pole.Features.Request;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Mediator;
+using Pole.Validation;
 
 namespace Pole.Features.ResourceGroups.Application.Endpoints;
 
@@ -90,7 +91,6 @@ public class GetResourceGroupsRequestValidator : AbstractValidator<GetResourceGr
 {
     public GetResourceGroupsRequestValidator()
     {
-        RuleFor(request => request.PageNumber).GreaterThan(0);
-        RuleFor(request => request.PageSize).InclusiveBetween(1, 200);
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize);
     }
 }

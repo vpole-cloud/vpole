@@ -119,6 +119,8 @@ Domain validation checks business rules, aggregate invariants, or facts that dep
 - Perform contextual rules in handlers, application/domain services, or focused helper abstractions close to the decision being made.
 - Do not move domain rules into request validators solely to use one validation mechanism.
 - A lower layer should still protect the invariants it owns, but it should not duplicate the complete request validator.
+- Validate `PageNumber` and `PageSize` of a list request with `ValidatePage` from `Pole.Validation`. Pass a smaller
+  maximum when the default of 200 is too high for the query.
 
 ## Expected failures
 
