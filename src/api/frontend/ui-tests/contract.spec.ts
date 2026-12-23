@@ -30,6 +30,12 @@ test('a fake response must be one the server could send', () => {
   ).toContainEqual(expect.stringContaining("must have required property 'name'"))
 })
 
+test('a described problem may carry the members the server adds to it', () => {
+  const complete = ['POST', '/api/v1/git-provider-connections/github/complete', 404] as const
+  expect(contract.checkResponse(...complete, { title: 'Not found', code: 'missing' })).toEqual([])
+  expect(contract.checkResponse(...complete, { title: 404 })).toHaveLength(1)
+})
+
 test('the console may only call operations the server has', () => {
   expect(contract.checkRequest({ method: 'GET', path: '/api/v1/tenants', headers })).toEqual([])
   expect(contract.checkRequest({ method: 'GET', path: '/api/v1/tenant-list', headers })).toEqual([

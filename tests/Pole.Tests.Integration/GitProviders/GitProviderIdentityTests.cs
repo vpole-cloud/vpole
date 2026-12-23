@@ -29,17 +29,18 @@ public sealed class GitProviderIdentityTests(
         var attempt = Attempt("production");
         var persistence = Persistence();
         var linked = Assert.IsType<LinkedGitProviderConnection>(
-            (await persistence.UpsertConnectionAsync(attempt, Installation("42"), DateTime.UnixEpoch, default)).Value);
-        var repeat = await persistence.UpsertConnectionAsync(attempt, Installation("42"), DateTime.UnixEpoch, default);
+            (await persistence.UpsertConnectionAsync(attempt, Installation("42"), TestAuditActors.User, DateTime.UnixEpoch, default)).Value);
+        var repeat = await persistence.UpsertConnectionAsync(attempt, Installation("42"), TestAuditActors.User, DateTime.UnixEpoch, default);
         Assert.Equal(linked, repeat.Value);
         Assert.IsType<GitProviderConnectionNameMismatch>(
             (await persistence.UpsertConnectionAsync(
                 attempt with { TechnicalName = "renamed" },
                 Installation("42"),
+                TestAuditActors.User,
                 DateTime.UnixEpoch,
                 default)).Value);
         Assert.IsType<GitProviderConnectionNameConflict>(
-            (await persistence.UpsertConnectionAsync(attempt, Installation("43"), DateTime.UnixEpoch, default)).Value);
+            (await persistence.UpsertConnectionAsync(attempt, Installation("43"), TestAuditActors.User, DateTime.UnixEpoch, default)).Value);
 
         var foreignTenant = ObjectId.GenerateNewId().ToString();
         using var provider = new ServiceCollection().AddSingleton(Fixture.Database)
@@ -55,6 +56,7 @@ public sealed class GitProviderIdentityTests(
             (await persistence.UpsertConnectionAsync(
                 attempt with { TenantId = foreignTenant },
                 Installation("44"),
+                TestAuditActors.User,
                 DateTime.UnixEpoch,
                 default)).Value);
         Assert.Equal(
@@ -79,6 +81,7 @@ public sealed class GitProviderIdentityTests(
                         .UpsertConnectionAsync(
                             attempt,
                             Installation(sameInstallation ? "42" : (42 + index).ToString()),
+                            TestAuditActors.User,
                             DateTime.UnixEpoch,
                             default)));
 

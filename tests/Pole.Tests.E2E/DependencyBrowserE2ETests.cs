@@ -588,6 +588,7 @@ public sealed class DependencyBrowserE2ETests(
             ct);
         using var callback = await fixture.Stub.GetAsync(Text(begin, "installUrl"), ct);
         callback.EnsureSuccessStatusCode();
+        await fixture.ConfirmGitHubConnectionAsync(callback, fixture.Alpha, ct);
         return Text((await SendAsync(HttpMethod.Get, "/api/v1/git-provider-connections", null, ct))[0], "id");
     }
 

@@ -102,6 +102,7 @@ public static class GitProviderApplicationRegistration
         services.AddCapability<GitHubAppJwtFactory, CreateGitHubAppJwt>(factory => factory.Invoke);
         services.AddCapability<MongoCreateGitHubSetupAttempt, CreateGitHubSetupAttempt>(persistence =>
             persistence.InvokeAsync);
+        services.AddCapability<GitHubSetupConfirmation, ConfirmGitHubSetup>(confirmation => confirmation.InvokeAsync);
         services.AddCapability<MongoFindNamedGitProviderConnection, FindNamedGitProviderConnection>(persistence =>
             persistence.InvokeAsync);
         services.AddCapability<MongoLoadGitProviderConnection, LoadGitProviderConnection>(persistence =>

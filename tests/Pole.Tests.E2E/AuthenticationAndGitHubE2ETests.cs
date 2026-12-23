@@ -64,6 +64,7 @@ public sealed class AuthenticationAndGitHubE2ETests(
 
         using var callbackResponse = await fixture.Stub.GetAsync(installationUrl!);
         callbackResponse.EnsureSuccessStatusCode();
+        await fixture.ConfirmGitHubConnectionAsync(callbackResponse, fixture.Alpha);
 
         using var connectionsRequest = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,

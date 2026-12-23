@@ -4,7 +4,9 @@
 import type { RepositoryAnalysis } from './gitTypes'
 
 export type GitHubConnectionNotice =
-  { status: 'connected'; connectionId?: string } | { status: 'error'; reason: string }
+  | { status: 'confirming' }
+  | { status: 'connected'; connectionId: string }
+  | { status: 'error'; reason: string }
 
 export interface IntegrationNavigation {
   view: string
@@ -25,16 +27,6 @@ export function readIntegrationNavigation(
         ? 'integrations'
         : 'overview'
 
-  if (githubStatus === 'connected') {
-    return {
-      view,
-      githubNotice: {
-        status: 'connected',
-        connectionId: query.get('connectionId') ?? undefined,
-      },
-    }
-  }
-
   if (githubStatus === 'error') {
     return {
       view,
@@ -51,7 +43,6 @@ export function readIntegrationNavigation(
 export function clearTransientIntegrationParams(href: string) {
   const url = new URL(href)
   url.searchParams.delete('github')
-  url.searchParams.delete('connectionId')
   url.searchParams.delete('reason')
   return `${url.pathname}${url.search}${url.hash}`
 }

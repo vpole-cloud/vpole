@@ -23,6 +23,7 @@ export {
 export {
   fetchGitProviderConnections,
   beginGitHubInstallation,
+  completeGitHubInstallation,
   disconnectGitProviderConnection,
   fetchProviderRepositories,
   fetchProviderBranches,

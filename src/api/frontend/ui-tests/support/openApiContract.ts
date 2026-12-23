@@ -197,12 +197,18 @@ export class OpenApiContract {
   }
 }
 
-/** Objects that list properties and say nothing about others accept no others, like the server's DTOs. */
+/**
+ * Objects that list properties and say nothing about others accept no others, like the server's DTOs.
+ * Problem details stay open: the server adds members such as `code`, which its document does not list.
+ */
 function closeObjects(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(closeObjects)
   if (!value || typeof value !== 'object') return value
   const result = Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [key, closeObjects(child)]),
+    Object.entries(value).map(([key, child]) => [
+      key,
+      key === 'ProblemDetails' ? child : closeObjects(child),
+    ]),
   ) as JsonObject
   const types = Array.isArray(result.type) ? result.type : [result.type]
   if (

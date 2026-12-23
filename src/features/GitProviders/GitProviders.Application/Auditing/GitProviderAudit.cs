@@ -46,9 +46,6 @@ internal static class GitProviderAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    /// <summary>The user who started the setup; setup attempts keep no email.</summary>
-    public static AuditActor SetupUser(GitHubSetupAttempt attempt) => new AuditUserActor(attempt.InitiatedByUserId, null);
-
     public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
 
     /// <summary>A new connection, or a completed setup of a linked installation; only changed fields are stored.</summary>

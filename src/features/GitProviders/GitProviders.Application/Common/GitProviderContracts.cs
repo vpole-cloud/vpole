@@ -23,6 +23,10 @@ public sealed record BeginGitHubInstallationResponse(
     DateTime ExpiresAtUtc
 );
 
+public sealed record CompleteGitHubInstallationResponse(
+    string ConnectionId
+);
+
 public sealed record ProviderRepositoryDto(
     string Id,
     string Name,

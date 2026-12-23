@@ -53,15 +53,41 @@ internal sealed class GitHubSetupPersistence(
         },
         cancellationToken);
 
+    internal async Task<GitHubSetupAttempt?> AwaitConfirmationAsync(
+        string attemptId,
+        AwaitingGitHubConfirmation confirmation,
+        CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
+        GitProviderFilters.ConsumedGitHubSetupById(attemptId),
+        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, confirmation),
+        new FindOneAndUpdateOptions<GitHubSetupAttempt>
+        {
+            ReturnDocument = ReturnDocument.After,
+        },
+        cancellationToken);
+
+    internal async Task<GitHubSetupAttempt?> ConsumeConfirmationAsync(
+        ConfirmGitHubSetupRequest request,
+        string tokenHash,
+        DateTime now,
+        CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
+        GitProviderFilters.AwaitingGitHubConfirmation(request, tokenHash, now),
+        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, new ConsumedGitHubSetup(now)),
+        new FindOneAndUpdateOptions<GitHubSetupAttempt>
+        {
+            ReturnDocument = ReturnDocument.Before,
+        },
+        cancellationToken);
+
     internal async Task<UpsertGitProviderConnectionOutcome> UpsertConnectionAsync(
         GitHubSetupAttempt attempt,
         GitHubInstallationMetadata installation,
+        AuditActor actor,
         DateTime now,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await UpsertAsync(attempt, installation, now, cancellationToken);
+            return await UpsertAsync(attempt, installation, actor, now, cancellationToken);
         }
         catch (MongoWriteException exception) when (MongoDuplicateKey.IsForIndex(
                                                         exception,
@@ -74,7 +100,7 @@ internal sealed class GitHubSetupPersistence(
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (existing is not null)
-                return await UpsertAsync(attempt, installation, now, cancellationToken);
+                return await UpsertAsync(attempt, installation, actor, now, cancellationToken);
 
             return new GitProviderConnectionNameConflict(attempt.TechnicalName);
         }
@@ -83,13 +109,14 @@ internal sealed class GitHubSetupPersistence(
                                                         GitProviderConnectionIndexes.Installation,
                                                         _connections.CollectionNamespace.CollectionName))
         {
-            return await UpsertAsync(attempt, installation, now, cancellationToken);
+            return await UpsertAsync(attempt, installation, actor, now, cancellationToken);
         }
     }
 
     private async Task<UpsertGitProviderConnectionOutcome> UpsertAsync(
         GitHubSetupAttempt attempt,
         GitHubInstallationMetadata installation,
+        AuditActor actor,
         DateTime now,
         CancellationToken cancellationToken)
     {
@@ -130,7 +157,7 @@ internal sealed class GitHubSetupPersistence(
                         var record = GitProviderAudit.ConnectedRecord(
                             existing,
                             relinked,
-                            GitProviderAudit.SetupUser(attempt));
+                            actor);
                         if (record.Changes.Count > 0)
                             await appendAuditRecord(record, tx.Session, ct);
                     }
@@ -157,7 +184,7 @@ internal sealed class GitHubSetupPersistence(
 
                 await outbox(tx.Session, [OutboxWrite.Create(connection.ToChangedEvent())], ct);
                 await appendAuditRecord(
-                    GitProviderAudit.ConnectedRecord(null, connection, GitProviderAudit.SetupUser(attempt)),
+                    GitProviderAudit.ConnectedRecord(null, connection, actor),
                     tx.Session,
                     ct);
                 return tx.Commit(new LinkedGitProviderConnection(connection.Id));
@@ -166,11 +193,11 @@ internal sealed class GitHubSetupPersistence(
     }
 }
 
-internal sealed record LinkedGitProviderConnection(
+public sealed record LinkedGitProviderConnection(
     string Id
 );
 
-internal sealed record GitProviderConnectionOwnershipRejected;
+public sealed record GitProviderConnectionOwnershipRejected;
 
 internal union UpsertGitProviderConnectionOutcome(
     LinkedGitProviderConnection,
@@ -178,10 +205,10 @@ internal union UpsertGitProviderConnectionOutcome(
     GitProviderConnectionNameConflict,
     GitProviderConnectionNameMismatch);
 
-internal sealed record GitProviderConnectionNameConflict(
+public sealed record GitProviderConnectionNameConflict(
     string TechnicalName
 );
 
-internal sealed record GitProviderConnectionNameMismatch(
+public sealed record GitProviderConnectionNameMismatch(
     string TechnicalName
 );

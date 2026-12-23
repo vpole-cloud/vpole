@@ -137,6 +137,11 @@ public sealed class GitProviderApiTests(
         Assert.True(oauthStateIndex["sparse"].AsBoolean);
         Assert.Equal("State.OAuthStateHash", oauthStateIndex["key"].AsBsonDocument.Names.Single());
         Assert.Equal(0, ttlIndex["expireAfterSeconds"].ToInt32());
+        var confirmationIndex = setupIndexDocuments.Single(index =>
+            index["name"] == "UX_GitHubSetupAttempts_Confirmation");
+        Assert.True(confirmationIndex["unique"].AsBoolean);
+        Assert.True(confirmationIndex["sparse"].AsBoolean);
+        Assert.Equal("State.ConfirmationTokenHash", confirmationIndex["key"].AsBsonDocument.Names.Single());
     }
 
     [Fact]
@@ -153,8 +158,7 @@ public sealed class GitProviderApiTests(
         AssertRedirect(setupReplay, "reason", "expired-or-invalid-state");
 
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
-        AssertRedirect(callback, "github", "connected");
-        var connectionId = RedirectQuery(callback)["connectionId"].Single();
+        var connectionId = await ConfirmAsync(callback);
         Assert.False(string.IsNullOrWhiteSpace(connectionId));
 
         Assert.NotNull(GitHubClient.LastCodeVerifier);
@@ -176,6 +180,7 @@ public sealed class GitProviderApiTests(
         Assert.False(persistedState.Contains("InstallStateHash"));
         Assert.False(persistedState.Contains("OAuthStateHash"));
         Assert.False(persistedState.Contains("ProtectedCodeVerifier"));
+        Assert.False(persistedState.Contains("ConfirmationTokenHash"));
 
         var connection = await Fixture.DbContext.GitProviderConnections.Find(_ => true).SingleAsync();
         Assert.Equal(connectionId, connection.Id);
@@ -183,11 +188,11 @@ public sealed class GitProviderApiTests(
         Assert.Equal("42", connection.ExternalInstallationId);
         Assert.Equal("lsbV", connection.AccountLogin);
 
-        // The setup attempt keeps no email, and the spent OAuth state records nothing more.
+        // The spent OAuth state records nothing more.
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, connectionId));
         Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
         Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
-        Assert.Equal(new UserAuditActorRecord(Data.UserId, null), record.Actor);
+        Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(
             [new AuditSubjectRecord("pole/git-provider-connection", connectionId, connection.TechnicalName, null, null)],
             record.Subjects);
@@ -256,7 +261,7 @@ public sealed class GitProviderApiTests(
 
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
 
-        AssertRedirect(callback, "connectionId", existing.Id);
+        Assert.Equal(existing.Id, await ConfirmAsync(callback));
         var connections = await Fixture.DbContext.GitProviderConnections.Find(_ => true).ToListAsync();
         var updated = Assert.Single(connections);
         Assert.Equal(existing.Id, updated.Id);
@@ -264,7 +269,7 @@ public sealed class GitProviderApiTests(
 
         // Repeating setup with unchanged account metadata only refreshes the connection timestamp.
         var repeated = await BeginOAuthAsync();
-        AssertRedirect(await Client.GetAsync(OAuthCallbackUrl(repeated.OAuthState)), "connectionId", existing.Id);
+        Assert.Equal(existing.Id, await ConfirmAsync(await Client.GetAsync(OAuthCallbackUrl(repeated.OAuthState))));
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, existing.Id));
         Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
         Assert.Contains(new AuditChangeRecord("account", new AuditChangeValuesRecord("old-login", "lsbV")), record.Changes);
@@ -279,7 +284,7 @@ public sealed class GitProviderApiTests(
 
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
 
-        AssertRedirect(callback, "reason", "installation-already-linked");
+        await AssertConfirmationConflictAsync(callback, "git-providers.github.installation-already-linked");
         var retained = await Fixture.DbContext
             .GitProviderConnections
             .Find(item => item.ExternalInstallationId == "42")
@@ -500,18 +505,18 @@ public sealed class GitProviderApiTests(
     }
 
     [Theory]
-    [InlineData("42", "different-name", "connection-name-mismatch")]
-    [InlineData("43", "github-test", "connection-name-conflict")]
+    [InlineData("42", "different-name", "git-providers.connections.name-mismatch")]
+    [InlineData("43", "github-test", "git-providers.connections.name-conflict")]
     public async Task SetupReportsNameConflictsWithoutMutation(
         string installation,
         string name,
-        string reason)
+        string code)
     {
         var existing = CreateConnection(Data.TenantId, installation) with { TechnicalName = name };
         await Fixture.DbContext.GitProviderConnections.InsertOneAsync(existing);
         var setup = await BeginOAuthAsync();
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
-        AssertRedirect(callback, "reason", reason);
+        await AssertConfirmationConflictAsync(callback, code);
         Assert.Equal(
             name,
             (await Fixture.DbContext.GitProviderConnections.Find(item => item.Id == existing.Id).SingleAsync())
@@ -541,6 +546,30 @@ public sealed class GitProviderApiTests(
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var query = RedirectQuery(response);
         return new OAuthStart(installation.State, QueryValue(query, "state"), QueryValue(query, "code_challenge"));
+    }
+
+    private async Task<string> ConfirmAsync(HttpResponseMessage callback)
+    {
+        using var response = await SendConfirmationAsync(callback);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<CompleteGitHubInstallationResponse>())!.ConnectionId;
+    }
+
+    private async Task AssertConfirmationConflictAsync(HttpResponseMessage callback, string code)
+    {
+        using var response = await SendConfirmationAsync(callback);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(code, problem.RootElement.GetProperty("code").GetString());
+    }
+
+    private Task<HttpResponseMessage> SendConfirmationAsync(HttpResponseMessage callback)
+    {
+        AssertRedirect(callback, "github", "confirm");
+        var fragment = QueryHelpers.ParseQuery(callback.Headers.Location!.Fragment.TrimStart('#'));
+        return Client.PostAsJsonAsync(
+            "/api/v1/git-provider-connections/github/complete",
+            new { ConfirmationToken = QueryValue(fragment, "github-confirmation") });
     }
 
     private static string SetupCallbackUrl(string state) =>
