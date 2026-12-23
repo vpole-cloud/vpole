@@ -68,6 +68,7 @@ public sealed class GitHubAppClientTests
     [InlineData(0, 0, GitHubInstallationAccess.None)]
     [InlineData(0, 2, GitHubInstallationAccess.None)]
     [InlineData(1, 2, GitHubInstallationAccess.SomeRepositories)]
+    [InlineData(2, 1, GitHubInstallationAccess.SomeRepositories)]
     [InlineData(2, 2, GitHubInstallationAccess.AllRepositories)]
     public async Task UserInstallationAccess_ComparesTheUsersRepositoriesWithTheInstallation(
         int readable,
@@ -111,6 +112,20 @@ public sealed class GitHubAppClientTests
         var access = await client.GetUserInstallationAccessAsync("short-lived-user-token", "42");
 
         Assert.Equal(GitHubInstallationAccess.None, access);
+    }
+
+    [Fact]
+    public async Task UserInstallationAccess_DoesNotReportARateLimitAsMissingAccess()
+    {
+        var client = CreateClient(
+            new DelegateHandler(_ => Json(
+                HttpStatusCode.Forbidden,
+                """{ "message": "You have exceeded a secondary rate limit." }""")));
+
+        var exception = await Assert.ThrowsAsync<GitHubApiException>(() =>
+            client.GetUserInstallationAccessAsync("short-lived-user-token", "42"));
+
+        Assert.True(exception.IsRateLimited);
     }
 
     [Fact]

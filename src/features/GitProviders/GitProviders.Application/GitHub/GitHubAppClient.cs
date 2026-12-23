@@ -93,9 +93,9 @@ public sealed class GitHubAppClient(
 
         // The user's repositories are a subset of the installation's, so equal counts mean the same repositories.
         var installation = await GetRepositoryPageAsync(installationId, 1, 1, cancellationToken);
-        return readable < installation.TotalCount
-            ? GitHubInstallationAccess.SomeRepositories
-            : GitHubInstallationAccess.AllRepositories;
+        return readable == installation.TotalCount
+            ? GitHubInstallationAccess.AllRepositories
+            : GitHubInstallationAccess.SomeRepositories;
     }
 
     public async Task<ProviderPage<ProviderRepository>> GetRepositoriesAsync(
