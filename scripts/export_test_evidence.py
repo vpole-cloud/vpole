@@ -23,9 +23,10 @@ PHASES = {
     "Started", "Discovery", "Selection", "Action", "RequestStarted", "ResponseReceived",
     "RequestCancelled", "RequestFailed", "SnapshotAccepted", "StreamOpening", "StreamReading",
     "StreamEnded", "StreamFailed", "Cleanup", "Completed", "Failed", "Truncated",
+    "BodyCompleted", "ProblemReceived",
 }
 HASH_FIELDS = ("scenario", "resource", "instance", "container")
-INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion")
+INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion", "omitted")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -58,6 +59,18 @@ def source_locations():
         return locations
     except (OSError, ValueError, UnicodeError, subprocess.SubprocessError):
         return {}
+
+
+@lru_cache(maxsize=1)
+def error_codes():
+    """Only codes written as literals in tracked API source can enter an artifact, never other response text."""
+    try:
+        found = subprocess.check_output(
+            ["git", "grep", "-hoE", r'"[a-z][a-z0-9-]*(\.[a-z0-9-]+)+"', "--", "src/*.cs", "src/*.fs"],
+            cwd=REPOSITORY_ROOT, stderr=subprocess.DEVNULL, timeout=30).decode().split()
+        return frozenset(literal.strip('"') for literal in found)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return frozenset()
 
 
 def safe_failure(message, stack):
@@ -162,6 +175,9 @@ def safe_phase(value):
     status = value.get("status")
     if type(status) is int and 100 <= status <= 599:
         result["status"] = status
+    code = value.get("code")
+    if isinstance(code, str) and code in error_codes():
+        result["code"] = code
     return result
 
 

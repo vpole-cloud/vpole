@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Playwright;
 using Pole.Testing;
@@ -142,6 +143,73 @@ public sealed class AutomaticPhaseEvidenceTests
             Assert.Equal(2, end.RootElement.GetProperty("request").GetInt64());
             Assert.Equal(403, end.RootElement.GetProperty("status").GetInt32());
             Assert.Equal(7, start.RootElement.GetProperty("revision").GetInt64());
+        }
+        finally
+        {
+            foreach (var record in records)
+                record.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Rejected_api_request_records_only_its_error_code_and_leaves_the_body_readable()
+    {
+        using var directory = new EvidenceDirectory();
+        var journal = new TestPhaseJournal("rejected request", directory.Path);
+        using var activation = journal.Activate();
+        const string problem = """{"title":"title-canary","detail":"detail-canary","code":"domains.hostname.changed"}""";
+        using var api = Client((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent(problem, Encoding.UTF8, "application/problem+json"),
+            }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/web-services/owned");
+        using var response = await api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(problem, await response.Content.ReadAsStringAsync());
+        AssertProblem(journal, "domains.hostname.changed");
+    }
+
+    [Fact]
+    public async Task Rejected_browser_request_records_only_its_error_code()
+    {
+        using var directory = new EvidenceDirectory();
+        var journal = new TestPhaseJournal("rejected browser request", directory.Path);
+        using var activation = journal.Activate();
+        var page = DispatchProxy.Create<IPage, EventProxy>();
+        var context = DispatchProxy.Create<IBrowserContext, EventProxy>();
+        ((EventProxy)context).Results["NewPageAsync"] = Task.FromResult(page);
+        await BrowserEvidence.NewPageAsync(context);
+        var request = DispatchProxy.Create<IRequest, EventProxy>();
+        ((EventProxy)request).Results["get_Url"] = "https://localhost/api/v1/web-services/owned";
+        ((EventProxy)request).Results["get_Method"] = "GET";
+        var response = DispatchProxy.Create<IResponse, EventProxy>();
+        var results = ((EventProxy)response).Results;
+        results["get_Request"] = request;
+        results["get_Status"] = 409;
+        results["get_Headers"] = new Dictionary<string, string> { ["content-type"] = "application/problem+json" };
+        results["TextAsync"] = Task.FromResult("""{"detail":"detail-canary","code":"domains.hostname.changed"}""");
+        ((EventProxy)page).Raise("Request", page, request);
+        ((EventProxy)page).Raise("Response", page, response);
+        AssertProblem(journal, "domains.hostname.changed");
+
+        // A page that closes before the body arrives loses the code, never the scenario.
+        results["TextAsync"] = Task.FromException<string>(new PlaywrightException("closed-canary"));
+        ((EventProxy)page).Raise("Response", page, response);
+        AssertProblem(journal, "domains.hostname.changed");
+    }
+
+    private static void AssertProblem(TestPhaseJournal journal, string code)
+    {
+        Assert.DoesNotContain("canary", File.ReadAllText(journal.Path), StringComparison.Ordinal);
+        var records = Read(journal);
+        try
+        {
+            var problem = Assert.Single(
+                records,
+                record => record.RootElement.GetProperty("phase").GetString() == "ProblemReceived").RootElement;
+            Assert.Equal(code, problem.GetProperty("code").GetString());
+            Assert.Equal(409, problem.GetProperty("status").GetInt32());
+            Assert.Equal(1, problem.GetProperty("request").GetInt64());
         }
         finally
         {

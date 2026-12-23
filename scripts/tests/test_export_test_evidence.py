@@ -4,6 +4,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -87,6 +88,24 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
                                      "resource": "private-canary", "elapsedMs": True, "body": "private-canary"})
         self.assertEqual({"phase": "Failed"}, value)
         self.assertIsNone(evidence.safe_phase({"phase": "private-canary"}))
+
+    def test_exports_only_error_codes_that_the_source_defines(self):
+        problem = {"phase": "ProblemReceived", "status": 409, "code": "redis-services.update.concurrent-change"}
+        self.assertEqual(problem, evidence.safe_phase(problem))
+        for code in ("private.tenant-canary", "Bearer canary", ["redis-services.update.concurrent-change"], None):
+            with self.subTest(code=code):
+                self.assertEqual({"phase": "ProblemReceived"},
+                                 evidence.safe_phase({"phase": "ProblemReceived", "code": code}))
+
+    def test_exports_the_size_of_a_gap_in_a_long_journal(self):
+        self.assertEqual({"phase": "Truncated", "omitted": 4232},
+                         evidence.safe_phase({"phase": "Truncated", "omitted": 4232, "scenario": "canary"}))
+
+    def test_accepts_every_phase_that_the_journal_records(self):
+        source = (evidence.REPOSITORY_ROOT / "src/api/Pole.Testing/TestPhaseJournal.cs").read_text()
+        phases = set(re.findall(r"\w+", re.search(r"enum TestPhase\s*{([^}]*)}", source)[1]))
+        self.assertIn("Started", phases)
+        self.assertEqual(phases, evidence.PHASES)
 
     def test_malformed_and_oversized_reports_are_counted_without_echoing_input(self):
         (self.raw / "broken.trx").write_text("private-canary")

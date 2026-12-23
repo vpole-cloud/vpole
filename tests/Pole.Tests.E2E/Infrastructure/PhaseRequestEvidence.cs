@@ -2,19 +2,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
 using Pole.Testing;
 
 namespace Pole.Tests.E2E.Infrastructure;
 
-internal static class PhaseRequestEvidence
+internal static partial class PhaseRequestEvidence
 {
+    [GeneratedRegex(@"\A[a-z][a-z0-9-]{0,63}(?:\.[a-z0-9-]{1,64}){1,4}\z")]
+    private static partial Regex StableCode { get; }
+
+    /// <summary>Problem responses carry a fixed code next to free text; only the code may leave the body.</summary>
+    internal static bool IsProblem(int status, string? mediaType) => status >= 400 &&
+        mediaType?.StartsWith("application/problem+json", StringComparison.OrdinalIgnoreCase) == true;
+
+    internal static string? ProblemCode(string problem)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(problem);
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String &&
+                code.GetString() is { } value && StableCode.IsMatch(value)
+                    ? value
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     internal static void Record(
         TestPhaseJournal? journal,
         TestPhase phase,
         Uri? uri,
         long request,
-        int? status = null)
+        int? status = null,
+        string? code = null)
     {
         if (journal is null || uri is null)
             return;
@@ -38,6 +65,7 @@ internal static class PhaseRequestEvidence
                 CultureInfo.InvariantCulture,
                 out var number) && number > 0
                 ? number
-                : null);
+                : null,
+            code: code);
     }
 }

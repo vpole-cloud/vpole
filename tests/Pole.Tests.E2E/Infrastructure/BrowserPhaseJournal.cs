@@ -56,12 +56,37 @@ internal sealed class BrowserPhaseJournal : IDisposable
         if (_requests.TryGetValue(response.Request, out var id))
         {
             Record(TestPhase.ResponseReceived, response.Request, id, response.Status);
+            if (response.Status >= 400)
+                _ = RecordProblemAsync(response, id);
             if (IsRuntimeLogs(response.Request))
                 Record(
                     response.Status is >= 200 and < 300 ? TestPhase.StreamOpening : TestPhase.StreamFailed,
                     response.Request,
                     id,
                     response.Status);
+        }
+    }
+
+    private async Task RecordProblemAsync(IResponse response, long id)
+    {
+        try
+        {
+            if (!PhaseRequestEvidence.IsProblem(
+                    response.Status,
+                    response.Headers.GetValueOrDefault("content-type")))
+                return;
+            var code = PhaseRequestEvidence.ProblemCode(await response.TextAsync());
+            PhaseRequestEvidence.Record(
+                _journal,
+                TestPhase.ProblemReceived,
+                new Uri(response.Request.Url),
+                id,
+                response.Status,
+                code);
+        }
+        catch (PlaywrightException)
+        {
+            // The page can close before the body arrives. The status is already recorded.
         }
     }
 
