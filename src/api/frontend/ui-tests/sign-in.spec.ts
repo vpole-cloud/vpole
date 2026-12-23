@@ -21,10 +21,12 @@ test('a link opened without a session returns to the same page after sign-in', a
   await identityProvider.signIn(ada)
 
   await expect(page.getByLabel('Tenant')).toHaveValue(beta.id)
-  await expect(page.getByRole('button', { name: 'Resource groups' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
+  await expect(page.getByRole('button', { name: 'Refresh resource groups' })).toBeVisible()
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('button', { name: 'Resource groups' }),
+  ).toHaveAttribute('aria-current', 'page')
   expect(new URL(page.url()).hash).toBe('#details')
   expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: link }])
 })
