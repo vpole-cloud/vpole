@@ -101,7 +101,8 @@ Use one session per task. When its context grows long, update the handoff and co
 ## Bugs found during other work
 
 First reproduce the bug and check the existing issues. Report a suspicion that you could not reproduce in the
-handoff, without an issue. A possible vulnerability never becomes a public issue: follow [SECURITY.md](../SECURITY.md).
+handoff, without an issue. A possible vulnerability, however small, never becomes a public issue or a fix in the
+current pull request: tell the maintainer and follow [SECURITY.md](../SECURITY.md).
 
 - **Small:** the cause is clear, and the fix is local, changes no contract and is easy to review with the current
   pull request. Fix it there, in its own commit with a regression test, and name it in the PR description.
