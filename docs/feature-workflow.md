@@ -151,6 +151,8 @@ and list the notable choices in the plan comment as "Decided without the maintai
 
 These stay with the maintainer: the epic's plan and scope, [mockups](#mockup-first), a review finding that
 stays disputed, and everything about an unfixed vulnerability. An epic's plan can delegate more or less.
+An issue session sends such a question to its epic session, which passes it on, because nobody may be watching
+a background session.
 
 Ask in the epic session, with the options, their consequences and a recommendation. Collect questions that
 do not block work and ask them together. Continue the work that does not depend on the answer.
@@ -184,7 +186,8 @@ epic session, which also performs the merges, so the maintainer rarely needs to 
 
 Before it merges a child pull request, the epic session reads the plan comment, the PR's "Changed versus the
 plan" and "Verification changes", and the bot review with its plan line. It merges only the head commit that
-the bot approved and that has a green `Required verification`. After each merge it reports to the maintainer in
+the bot approved and that has a green `Required verification`, with
+`gh pr merge <n> --squash --match-head-commit <sha>` and never with `--admin`, which bypasses the `master` rules. After each merge it reports to the maintainer in
 three to five lines: the resulting behavior, the components and data flow that changed, and any departure
 from the plan.
 
@@ -197,7 +200,8 @@ verification, drifts from `master` and ends in a pull request too large to revie
 - Every pull request leaves `master` working, with unfinished behavior unreachable: for example the model
   first, then the API, then the console.
 - The epic's plan names the pull request that makes the feature available to users.
-- Split a breaking change into adding the new path, moving its callers and removing the old path.
+- Split a breaking change into adding the new path, moving its callers and removing the old path. The old path is
+  temporary and goes away within the epic.
 
 A separate long-lived branch is reasonable for an experiment that may be discarded. A dependent pull
 request may target its parent's branch while the parent waits for merge; see
