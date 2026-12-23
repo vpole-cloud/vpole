@@ -90,7 +90,6 @@ public sealed class GetResourceGroupResourcesRequestValidator : AbstractValidato
     public GetResourceGroupResourcesRequestValidator()
     {
         RuleFor(request => request.ResourceGroupId).MongoObjectId("Resource group ID");
-        RuleFor(request => request.PageNumber).GreaterThan(0);
-        RuleFor(request => request.PageSize).InclusiveBetween(1, 200);
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize);
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +14,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Mediator;
+using Pole.Validation;
 
 namespace Pole.Features.WebServices.Application.Endpoints;
 
@@ -41,6 +43,14 @@ public static class GetWebServices
 
             return app;
         }
+    }
+}
+
+public sealed class GetWebServicesRequestValidator : AbstractValidator<GetWebServicesRequest>
+{
+    public GetWebServicesRequestValidator()
+    {
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize);
     }
 }
 

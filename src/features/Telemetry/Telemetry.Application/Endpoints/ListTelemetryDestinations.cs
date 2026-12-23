@@ -13,6 +13,7 @@ using Pole.Features.Request;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Mediator;
+using Pole.Validation;
 
 namespace Pole.Features.Telemetry.Application.Endpoints;
 
@@ -29,12 +30,7 @@ public sealed class ListTelemetryDestinationsValidator : AbstractValidator<ListT
 {
     public ListTelemetryDestinationsValidator()
     {
-        RuleFor(request => request.PageNumber).GreaterThan(0);
-        RuleFor(request => request.PageSize).InclusiveBetween(1, 100);
-        RuleFor(request => request)
-            .Must(request => request.PageNumber <= 0 || request.PageSize <= 0 ||
-                (long)(request.PageNumber - 1) * request.PageSize <= int.MaxValue)
-            .WithMessage("The requested page offset is too large.");
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize, 100);
     }
 }
 

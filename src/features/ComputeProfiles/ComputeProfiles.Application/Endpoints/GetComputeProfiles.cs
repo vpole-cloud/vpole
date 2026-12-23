@@ -11,6 +11,7 @@ using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
+using Pole.Validation;
 
 namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 
@@ -44,8 +45,7 @@ public sealed class GetComputeProfilesRequestValidator : AbstractValidator<GetCo
 {
     public GetComputeProfilesRequestValidator()
     {
-        RuleFor(request => request.PageNumber).GreaterThan(0);
-        RuleFor(request => request.PageSize).InclusiveBetween(1, 200);
+        this.ValidatePage(request => request.PageNumber, request => request.PageSize);
     }
 }
 

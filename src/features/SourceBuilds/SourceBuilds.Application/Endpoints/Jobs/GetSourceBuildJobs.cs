@@ -54,8 +54,7 @@ public sealed class GetSourceBuildJobsRequestValidator : AbstractValidator<GetSo
     {
         RuleFor(item => item.ConfigurationId).OptionalMongoObjectId("Source build configuration ID");
         RuleFor(item => item.WebServiceId).OptionalMongoObjectId("Web service ID");
-        RuleFor(item => item.PageNumber).GreaterThanOrEqualTo(1);
-        RuleFor(item => item.PageSize).InclusiveBetween(1, 100);
+        this.ValidatePage(item => item.PageNumber, item => item.PageSize, 100);
     }
 }
 

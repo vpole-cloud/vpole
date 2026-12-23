@@ -12,6 +12,7 @@ open Pole.Features.Search.Application
 open Pole.Features.Search.Contracts
 open Pole.Features.Search.Domain
 open Pole.Mediator
+open Pole.Validation
 
 type SearchOperationalStatusDto =
     { Status: string
@@ -90,7 +91,7 @@ type GetSearchRequest() =
     [<FromQuery>]
     member val PageSize = 10 with get, set
 
-type GetSearchRequestValidator(sourceTypes: SearchSourceTypeRegistry) =
+type GetSearchRequestValidator(sourceTypes: SearchSourceTypeRegistry) as this =
     inherit AbstractValidator<GetSearchRequest>()
 
     do
@@ -109,17 +110,7 @@ type GetSearchRequestValidator(sourceTypes: SearchSourceTypeRegistry) =
             .WithMessage("Types contains an invalid value.")
         |> ignore
 
-        base.RuleFor(_.PageNumber).GreaterThan(0) |> ignore
-        base.RuleFor(_.PageSize).InclusiveBetween(1, 100) |> ignore
-
-        base
-            .RuleFor(fun request -> request)
-            .Must(fun request ->
-                request.PageNumber <= 0
-                || request.PageSize <= 0
-                || int64 (request.PageNumber - 1) * int64 request.PageSize <= int64 Int32.MaxValue)
-            .WithMessage("The requested page offset is too large.")
-        |> ignore
+        PageValidationExtensions.ValidatePage(this, _.PageNumber, _.PageSize, 100)
 
 [<RequireQualifiedAccess>]
 module SearchQuery =
