@@ -88,6 +88,14 @@ public sealed class ManifestCompilerTests
     }
 
     [Fact]
+    public void Self_referencing_mapping_key_is_rejected_without_stopping_the_process()
+    {
+        var result = Compiler().Compile([new ManifestFile("recursive.yaml", "? &key [*key]\n: value\n")]);
+        Assert.False(result.Valid);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.File == "recursive.yaml");
+    }
+
+    [Fact]
     public void Unordered_files_and_mapping_entries_have_the_same_normalized_hash()
     {
         var compiler = Compiler();
