@@ -380,6 +380,7 @@ public sealed class WebServicePlacementQuotaTests(
                             new MembershipResourceGroupAccessResolver()),
                         Services.GetRequiredService<TenantPermissionCatalog>(),
                         Services.GetRequiredService<ResourceGroupLocators>(),
+                        new AuthorizedNames(),
                         Services));
                 var updated = await handler.HandleAsync(
                     new UpdateWebServiceImageTagRequest(

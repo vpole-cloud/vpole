@@ -28,6 +28,12 @@ internal static class RedisFilters
             Builders<Redis>.Filter.ForReadScope(scope),
             Builders<Redis>.Filter.Eq(redis => redis.Id, redisId));
 
+    /// <summary>The same visibility for a service that the caller names.</summary>
+    public static FilterDefinition<Redis> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<Redis>.Filter.And(
+            Builders<Redis>.Filter.ForReadScope(scope),
+            Builders<Redis>.Filter.Eq(redis => redis.Name, name));
+
     public static FilterDefinition<Redis> ById(string tenantId, string redisId) => Builders<Redis>.Filter.And(
         VisibleToTenant(tenantId),
         Builders<Redis>.Filter.Eq(redis => redis.Id, redisId));

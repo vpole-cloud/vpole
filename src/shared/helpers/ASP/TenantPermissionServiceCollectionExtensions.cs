@@ -28,11 +28,14 @@ public static class TenantPermissionServiceCollectionExtensions
         ///     Registers how the Mediator finds the group of a <typeparamref name="TResource" /> that operations
         ///     target, and the feature's 404 for a missing or hidden one. Register it with the permission set.
         ///     <paramref name="named" /> also registers the type under a stable name with its read and write
-        ///     permissions, for additional targets whose type the request names (such as a secret consumer).
+        ///     permissions, for additional targets whose type the request names (such as a secret consumer). A locator that
+        ///     implements <see cref="IResourceNameLocator{TResource}" /> also serves operations that name the resource.
+        ///     <paramref name="isResourceGroup" /> marks the resource group itself, for creations that name their group.
         /// </summary>
         public IServiceCollection AddResourceGroupLocator<TResource, TLocator>(
             ResourceNotFoundProblem notFound,
-            NamedResourceType? named = null)
+            NamedResourceType? named = null,
+            bool isResourceGroup = false)
             where TResource : ITenantOwned
             where TLocator : class, IResourceGroupLocator<TResource>
         {
@@ -45,7 +48,14 @@ public static class TenantPermissionServiceCollectionExtensions
                     static (provider, scope, resourceId, cancellationToken) => provider
                         .GetRequiredService<IResourceGroupLocator<TResource>>()
                         .LocateAsync(scope, resourceId, cancellationToken),
-                    named));
+                    named,
+                    LocateByName: typeof(IResourceNameLocator<TResource>).IsAssignableFrom(typeof(TLocator))
+                        ? static (provider, scope, name, cancellationToken) =>
+                            ((IResourceNameLocator<TResource>)provider
+                                .GetRequiredService<IResourceGroupLocator<TResource>>())
+                            .LocateByNameAsync(scope, name, cancellationToken)
+                        : null,
+                    IsResourceGroup: isResourceGroup));
             return services.AddTenantPermissionCatalog();
         }
 
@@ -127,6 +137,7 @@ public static class TenantPermissionServiceCollectionExtensions
                 provider.GetServices<ResourceGroupLocatorRegistration>(),
                 provider.GetServices<StoredResourceTargetsRegistration>()));
             services.TryAddScoped<ResourceGroupAuthorizer>();
+            services.TryAddScoped<AuthorizedNames>();
             services.TryAddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
             services.TryAddSingleton<TenantPermissionEvaluatorFactory>();
             if (services.All(descriptor => descriptor.ImplementationType != typeof(TenantPermissionStartupValidation)))

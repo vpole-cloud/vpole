@@ -24,12 +24,15 @@ internal static class TenantAuthorizationPipeline
         IHttpContextAccessor httpContextAccessor,
         IResourceGroupAccessResolver? resolver = null,
         IReadOnlyDictionary<string, string>? thingGroups = null,
-        IEnumerable<Action<IServiceCollection>>? registrations = null)
+        IEnumerable<Action<IServiceCollection>>? registrations = null,
+        AuthorizedNames? authorizedNames = null,
+        Actor? actor = null)
         where TRequest : IMediatorRequest<string>
     {
         var services = new ServiceCollection();
         services.AddSingleton(tenantContextAccessor);
         services.AddSingleton(catalog);
+        services.AddSingleton(authorizedNames ?? new AuthorizedNames());
         services.AddSingleton<IResourceGroupAccessResolver>(resolver ?? new MembershipResourceGroupAccessResolver());
         services.AddScoped<ITenantPermissionEvaluator, TenantPermissionEvaluator>();
         services.AddResourceGroupLocator<Thing, ThingLocator>(ThingLocator.NotFound);
@@ -37,6 +40,7 @@ internal static class TenantAuthorizationPipeline
             GadgetLocator.NotFound,
             new NamedResourceType(GadgetLocator.TypeName, GadgetLocator.Read, GadgetLocator.Write));
         services.AddMultiGroupResourceLocator<Link, LinkLocator>(LinkLocator.NotFound);
+        services.AddResourceGroupLocator<ThingGroup, ThingGroupLocator>(ThingGroupLocator.NotFound, isResourceGroup: true);
         services.AddSingleton(new ThingGroups(thingGroups ?? new Dictionary<string, string>()));
         foreach (var register in registrations ?? [])
             register(services);
@@ -46,7 +50,14 @@ internal static class TenantAuthorizationPipeline
             provider.GetRequiredService<ITenantPermissionEvaluator>(),
             catalog,
             provider.GetRequiredService<ResourceGroupAuthorizer>(),
-            ActorOf(httpContextAccessor.HttpContext?.User));
+            actor is null ? ActorOf(httpContextAccessor.HttpContext?.User) : Established(actor));
+    }
+
+    private static ActorContext Established(Actor actor)
+    {
+        var actors = new ActorContext();
+        actors.Establish(actor);
+        return actors;
     }
 
     /// <summary>The actor the production middleware derives from the caller, who always has a user ID here.</summary>
@@ -76,13 +87,43 @@ internal static class TenantAuthorizationPipeline
         string> GroupById
     );
 
-    public sealed class ThingLocator(ThingGroups things) : IResourceGroupLocator<Thing>
+    /// <summary>A thing's name is its ID without the "thing-" prefix.</summary>
+    public sealed class ThingLocator(ThingGroups things) : IResourceNameLocator<Thing>
     {
         public static ResourceNotFoundProblem NotFound { get; } = new("things.not-found", "Thing not found", "thingId");
 
         public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
             Task.FromResult(
                 things.GroupById.TryGetValue(resourceId, out var group) && scope.Includes(group) ? group : null);
+
+        public async Task<LocatedResource?> LocateByNameAsync(
+            TenantReadScope scope,
+            string name,
+            CancellationToken cancellationToken) =>
+            await LocateAsync(scope, "thing-" + name, cancellationToken) is { } group
+                ? new LocatedResource("thing-" + name, group)
+                : null;
+    }
+
+    /// <summary>The resource group itself, as creations name it.</summary>
+    public sealed record ThingGroup(
+        string Id,
+        string TenantId
+    ) : ITenantOwned;
+
+    /// <summary>A group's name is its ID without the "group-" prefix.</summary>
+    public sealed class ThingGroupLocator(ThingGroups things) : IResourceNameLocator<ThingGroup>
+    {
+        public static ResourceNotFoundProblem NotFound { get; } = new("groups.not-found", "Group not found", "groupId");
+
+        public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
+            Task.FromResult(things.GroupById.Values.Contains(resourceId) && scope.Includes(resourceId) ? resourceId : null);
+
+        public async Task<LocatedResource?> LocateByNameAsync(
+            TenantReadScope scope,
+            string name,
+            CancellationToken cancellationToken) =>
+            await LocateAsync(scope, "group-" + name, cancellationToken) is { } id ? new LocatedResource(id, id) : null;
     }
 
     /// <summary>A second resource type, also registered under a stable name like a secret consumer.</summary>

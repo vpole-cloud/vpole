@@ -45,7 +45,9 @@ public static class ResourceGroupApplicationRegistration
     /// <summary>The feature's permissions and how the Mediator finds a targeted resource group.</summary>
     public static IServiceCollection AddResourceGroupsAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(ResourceGroupsPermissions.Set)
-        .AddResourceGroupLocator<ResourceGroup, ResourceGroupLocator>(ResourceGroupLocator.NotFound);
+        .AddResourceGroupLocator<ResourceGroup, ResourceGroupLocator>(
+            ResourceGroupLocator.NotFound,
+            isResourceGroup: true);
 
     public static IServiceCollection AddResourceGroupsFeature(
         this IServiceCollection services,

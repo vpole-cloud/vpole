@@ -339,6 +339,7 @@ public sealed class TenantAuthorizationBehaviorTests
                 permissions,
                 Catalog,
                 new ResourceGroupLocators([]),
+                new AuthorizedNames(),
                 new ServiceCollection().BuildServiceProvider()),
             actors);
     }
