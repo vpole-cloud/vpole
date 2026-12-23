@@ -34,7 +34,9 @@ Follow the [epic rules](../../../docs/feature-workflow.md#epics) for ownership, 
 2. Agree with the maintainer on the order, dependencies, shared contracts and the pull request that makes the
    feature available. Mark each child issue `mockup first` or `no mockup`, and name anything the epic session
    should decide differently from [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions).
-   Record all of it in a comment on the epic issue, with a data-flow diagram of the whole feature.
+   Publish all of it as a draft [plan](../../../docs/feature-workflow.md#plan-page) in a comment on the epic issue,
+   with a data-flow diagram of the whole feature. Wait for the maintainer's explicit approval, then mark the
+   comment `(approved <date>)`. Start no implementation before that.
 3. For each child issue ready to start, start its session in the background, within the shared
    [capacity](../../../docs/feature-workflow.md#parallel-sessions). Its first prompt names the issue, the epic
    notes path, this session's name, the settled decisions, the dependencies and whether a mockup comes first.

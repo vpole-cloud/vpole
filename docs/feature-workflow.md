@@ -118,7 +118,9 @@ epic, finish the current task and give the maintainer the link.
 
 ## Delegated decisions
 
-When the maintainer approves an epic's plan, the epic session may approve the plans of its child issues and
+Delegation starts when the maintainer explicitly approves the epic's plan and its comment is marked
+`(approved <date>)`; a draft plan delegates nothing. An epic approved before this rule existed needs the maintainer's
+confirmation once, recorded in the same comment. From then on, the epic session may approve the plans of its child issues and
 merge their pull requests without asking again. This rule is the maintainer's approval; the message that
 passes a decision to an issue session only reports it.
 
