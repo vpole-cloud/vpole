@@ -499,6 +499,7 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
           {catalog.status === 'success' && catalog.resource?.length === 0 && (
             <p>No completed backups in this archive.</p>
           )}
+          {restorable && <RequiredFieldsNote />}
           {can('restore', archive.resourceGroupId) && (
             <Field label="New cluster name">
               <input
@@ -580,7 +581,6 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
                 if (targetTime) restore(archive, { targetTime: new Date(targetTime).toISOString() })
               }}
             >
-              <RequiredFieldsNote />
               <Field label="Recovery time (local)">
                 <input
                   className="field__control"

@@ -5,7 +5,7 @@ import type { Route } from '@playwright/test'
 import { uiTestIdentityProviderUrl } from '../src/test/uiTestKeycloak'
 import { expect, test } from './support/fixtures'
 import { expectFitsViewport, mobile } from './support/layout'
-import { ada, alpha, beta, emptyOverview, memberOf } from './support/world'
+import { ada, alpha, beta, emptyOverview, memberOf, noResourceGroups } from './support/world'
 
 test('a link opened without a session returns to the same page after sign-in', async ({
   page,
@@ -27,6 +27,30 @@ test('a link opened without a session returns to the same page after sign-in', a
   )
   expect(new URL(page.url()).hash).toBe('#details')
   expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: link }])
+})
+
+test('a GitHub setup waits for sign-in, and the identity provider never sees its token', async ({
+  page,
+  api,
+  baseURL,
+  identityProvider,
+}) => {
+  const connections = '/api/v1/git-provider-connections'
+  const confirmationToken = 'a'.repeat(43)
+  const returned = `${baseURL}?view=integrations&github=confirm&tenant=${beta.id}`
+  memberOf(api, alpha, { ...beta, role: 'Admin' })
+  noResourceGroups(api)
+  api.json('GET', connections, [])
+  api.json('GET', '/api/v1/source-repositories', [])
+  api.json('POST', `${connections}/github/complete`, { connectionId: 'connection-1' })
+
+  await page.goto(`${returned}#github-confirmation=${confirmationToken}`)
+  await identityProvider.signIn(ada)
+
+  await expect(page.getByText('GitHub installation connected.')).toBeVisible()
+  expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: returned }])
+  const requests = api.requestsTo('POST', `${connections}/github/complete`)
+  expect(requests.map((request) => request.body)).toEqual([{ confirmationToken }])
 })
 
 test('a visitor who is still on the console can open sign-in again', async ({
