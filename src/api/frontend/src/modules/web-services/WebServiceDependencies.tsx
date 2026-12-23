@@ -46,6 +46,7 @@ import {
   Field,
   Notice,
   StatusBadge,
+  RequiredFieldsNote,
 } from '../../ui/components'
 import { postgresPermissions } from '../postgres/permissions'
 import { redisPermissions } from '../redis/permissions'
@@ -467,6 +468,7 @@ export function WebServiceDependencies({
                 .catch(() => {})
             }}
           >
+            <RequiredFieldsNote />
             <h3>Declare network access</h3>
             <fieldset disabled={network.busy}>
               <Field label="Destination resource group">
@@ -1233,6 +1235,7 @@ function DependencyConfiguration({
             setConfirming(true)
           }}
         >
+          {rows.length > 0 && <RequiredFieldsNote />}
           <fieldset disabled={mutation.busy}>
             {rows.map((row) => (
               <div className="dependency-reference" key={row.id}>

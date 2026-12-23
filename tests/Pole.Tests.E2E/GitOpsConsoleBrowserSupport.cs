@@ -31,12 +31,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         string tenant)
     {
         var page = await BrowserEvidence.NewPageAsync(context);
-        await page.GotoAsync(fixture.FrontendBaseAddress.ToString());
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in", Exact = true }).ClickAsync();
-        await page.GetByLabel("Username or email").FillAsync(user.Email);
-        await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Password", Exact = true })
-            .FillAsync(user.Password);
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign In", Exact = true }).ClickAsync();
+        await fixture.SignInAsync(page, user);
         await page.GetByLabel("Tenant").SelectOptionAsync(tenant);
         return page;
     }

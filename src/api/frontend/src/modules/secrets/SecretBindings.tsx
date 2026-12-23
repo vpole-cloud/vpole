@@ -27,6 +27,7 @@ import {
   Field,
   Notice,
   StatusBadge,
+  RequiredFieldsNote,
 } from '../../ui/components'
 
 function useGroupInventory(secret: SecretMetadata) {
@@ -373,6 +374,7 @@ function BindingForm({
           .catch(() => {})
       }}
     >
+      <RequiredFieldsNote />
       <h3>Add resource binding</h3>
       <fieldset disabled={mutation.busy}>
         <Field label="Consuming resource">

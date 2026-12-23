@@ -230,11 +230,8 @@ async function render(tenantId = 'active', role: 'Owner' | 'Viewer' = 'Owner') {
         initialViewId="releases"
         api={{ baseUrl: 'http://localhost', token: 'token' }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

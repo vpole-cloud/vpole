@@ -84,11 +84,8 @@ async function render(isPlatformAdmin: boolean) {
         initialViewId="platform-activity"
         api={{ baseUrl: 'http://localhost', token: 'token', tenantId: 'active' }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

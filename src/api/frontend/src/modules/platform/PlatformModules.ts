@@ -28,7 +28,7 @@ const ResourceGroupsView = lazy(() =>
 
 export const overviewModule: AppModule = {
   id: 'overview',
-  views: [{ id: 'overview', label: 'Overview', component: OverviewView, access: 'public' }],
+  views: [{ id: 'overview', label: 'Overview', component: OverviewView, access: 'tenant' }],
 }
 export const resourceGroupsModule: AppModule = {
   id: 'resource-groups',

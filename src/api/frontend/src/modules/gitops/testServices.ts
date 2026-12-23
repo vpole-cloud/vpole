@@ -6,12 +6,9 @@ import { canFor } from '../../test/permissionCatalog'
 export function gitOpsTestServices(overrides: Partial<AppServices> = {}): AppServices {
   return {
     auth: {
-      initialized: true,
-      authenticated: true,
       userId: 'user',
       userName: 'User',
       isPlatformAdmin: false,
-      login: () => {},
       logout: () => {},
     },
     api: { baseUrl: 'https://api.test', tenantId: 'tenant', token: 'token' },

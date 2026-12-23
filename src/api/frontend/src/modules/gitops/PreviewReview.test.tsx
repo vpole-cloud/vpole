@@ -88,11 +88,8 @@ beforeEach(() => {
   requests.reset()
   services = {
     auth: {
-      initialized: true,
-      authenticated: true,
       userId: 'user',
       isPlatformAdmin: false,
-      login: vi.fn(),
       logout: vi.fn(),
     },
     tenant: {

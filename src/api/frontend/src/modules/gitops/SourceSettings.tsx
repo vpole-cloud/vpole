@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import type { GitOpsSource, PrunePolicy } from './types'
 import { sourceLabel, type GitOpsSection } from './model'
@@ -124,6 +124,7 @@ export function SourceSettings({
           void save()
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={!canManageSources || !editable || mutation.busy || uncertain !== null}>
           <legend>{sourceLabel(source)}</legend>
           <Field label="Polling interval (seconds)">
@@ -142,7 +143,10 @@ export function SourceSettings({
               }
             />
           </Field>
-          <Field label="Prune policy">
+          <Field
+            label="Prune policy"
+            hint="What happens to a resource when its declaration is removed from Git."
+          >
             <select
               className="field__control"
               value={state.draft.prune}

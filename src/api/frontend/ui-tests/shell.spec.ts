@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Canonical UI test: the test states what the API answers, then checks what the console shows and sends.
-import { authCalls, expect, test } from './support/fixtures'
+import { expect, test } from './support/fixtures'
 import { expectFitsViewport, mobile } from './support/layout'
 import { ada, alpha, beta, emptyOverview, memberOf } from './support/world'
 
@@ -36,21 +36,6 @@ test('switching tenant scopes every following request to the selected tenant', a
   })
 })
 
-test('a signed-out visitor previews the overview and must sign in for tenant views', async ({
-  page,
-  api,
-}) => {
-  await page.goto('/')
-  await expect(page.getByText('Guest mode')).toBeVisible()
-
-  await page.goto('/?view=gitops')
-  await expect(page.getByText('Sign in to continue.')).toBeVisible()
-  await page.getByRole('main').getByRole('button', { name: 'Log in' }).click()
-
-  expect(await authCalls(page)).toEqual(['login'])
-  expect(api.requests).toEqual([])
-})
-
 test('a user without tenants is told how to get access', async ({ page, api, signIn }) => {
   await signIn(ada)
   memberOf(api)
@@ -69,7 +54,7 @@ test('a failed tenant list shows the reason the API gave', async ({ page, api, s
 
   await page.goto('/')
 
-  await expect(page.getByText('Tenant directory is unavailable.')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('Tenant directory is unavailable.')
 })
 
 test('a link to a tenant the user cannot access asks for another tenant', async ({

@@ -66,14 +66,7 @@ public sealed class RealtimeProviderBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             var journal = new StorageJournal(page, targetId, connectionVersion, canary);
-            await page.GotoAsync(fixture.FrontendBaseAddress.ToString());
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in", Exact = true })
-                .ClickAsync();
-            await page.GetByLabel("Username or email").FillAsync(fixture.PlatformAdminUser.Email);
-            await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Password", Exact = true })
-                .FillAsync(fixture.PlatformAdminUser.Password);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign In", Exact = true })
-                .ClickAsync();
+            await fixture.SignInAsync(page, fixture.PlatformAdminUser);
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Storage", Exact = true })
                 .ClickAsync();
             var displayName = page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true });

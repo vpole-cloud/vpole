@@ -102,7 +102,6 @@ export type {
   SourceBuildJob,
 } from './modules/web-services/buildTypes'
 export type {
-  AuthViewState,
   LoadStatus,
   TenantRole,
   Tenant,

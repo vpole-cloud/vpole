@@ -4,6 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
@@ -207,7 +208,6 @@ afterEach(async () => {
 function render(
   active = 'alpha',
   userId = 'user',
-  authenticated = true,
   role = 'Owner' as 'Owner' | 'Viewer',
   token = 'token',
 ) {
@@ -218,11 +218,8 @@ function render(
       initialViewId="resource-groups"
       api={{ baseUrl: 'http://localhost', token }}
       auth={{
-        initialized: true,
-        authenticated,
         userId,
         isPlatformAdmin: false,
-        login: () => {},
         logout: () => {},
       }}
       tenants={{
@@ -379,6 +376,7 @@ it('shows group activity, including its isolation scopes, from the group timelin
 it('creates a group in its own guarded draft tab and keeps validation failures editable', async () => {
   await act(async () => render())
   await click('New group')
+  expect(requiredLabels(container)).toEqual(['Name'])
   await fill(field('prod-apps'), 'New environment')
   await click('Close New group')
   expect(container.querySelector('dialog')).toBeTruthy()
@@ -543,10 +541,6 @@ it('aborts and ignores old tenant detail and tree results, then clears reads on 
     complete(new Response(JSON.stringify({ ...group, name: 'Stale private group' }))),
   )
   expect(container.textContent).not.toContain('Stale private group')
-  const count = fetchMock.mock.calls.length
-  await act(async () => render('beta', 'user', false))
-  expect(container.querySelector('[aria-label="Resource tree"]')).toBeNull()
-  expect(fetchMock.mock.calls).toHaveLength(count)
 })
 
 it('blocks unknown tenant links before group or tree requests and keeps viewer access read-only', async () => {
@@ -555,7 +549,7 @@ it('blocks unknown tenant links before group or tree requests and keeps viewer a
   expect(fetchMock).not.toHaveBeenCalled()
   expect(main().textContent).toContain('This tenant is unavailable')
   await route('?view=resource-groups&resource=group&section=configuration&tenant=alpha')
-  await act(async () => render('alpha', 'user', true, 'Viewer'))
+  await act(async () => render('alpha', 'user', 'Viewer'))
   expect(main().textContent).toContain('Your access does not allow changing this.')
   expect(main().querySelector('textarea')).toBeNull()
 })
@@ -568,7 +562,7 @@ it('preserves a group metadata draft across token renewal', async () => {
   )
   await act(async () => render())
   await fill(field('Boundary for production workloads and shared services.'), 'Private draft')
-  await act(async () => render('alpha', 'user', true, 'Owner', 'renewed-token'))
+  await act(async () => render('alpha', 'user', 'Owner', 'renewed-token'))
   expect(field('Boundary for production workloads and shared services.').value).toBe(
     'Private draft',
   )

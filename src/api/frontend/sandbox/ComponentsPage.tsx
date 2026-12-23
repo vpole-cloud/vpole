@@ -16,7 +16,9 @@ import {
   DataTable,
   EmptyState,
   Field,
+  FieldAction,
   Notice,
+  RequiredFieldsNote,
   StatusBadge,
 } from '../src/ui/components'
 import { GitOwnershipNotice } from '../src/ui/GitOwnershipNotice'
@@ -48,11 +50,8 @@ const ignore = () => {}
 /** What the shell gives a view; `state` decides how the fake API answers the components inside. */
 const services = (theme: Theme, state: Partial<SandboxState>, can: boolean): AppServices => ({
   auth: {
-    initialized: true,
-    authenticated: true,
     userId: 'user-ada',
     isPlatformAdmin: false,
-    login: ignore,
     logout: ignore,
   },
   tenant: { active: alpha, can: () => can },
@@ -155,9 +154,20 @@ export function Components({ theme }: { theme: Theme }) {
         </EmptyState>
       </Group>
       <Group title="Field">
-        <Field label="Name" hint="Lowercase letters, digits and hyphens.">
+        <RequiredFieldsNote />
+        <Field label="Name" required hint="Lowercase letters, digits and hyphens.">
           <input className="field__control" defaultValue="checkout" />
         </Field>
+        <State name="row with a button">
+          <div className="form-grid">
+            <Field label="Domain" hint="A hint does not move the other controls.">
+              <input className="field__control" defaultValue="example.test" />
+            </Field>
+            <FieldAction>
+              <Button variant="primary">Add</Button>
+            </FieldAction>
+          </div>
+        </State>
         <Field label="Disabled">
           <input className="field__control" defaultValue="checkout" disabled />
         </Field>

@@ -543,12 +543,7 @@ public sealed class TenantAccessRealtimeJourney(
     private async Task LoginAsync(IPage page, TestUser? owner = null)
     {
         owner ??= fixture.Alpha;
-        await page.GotoAsync(fixture.FrontendBaseAddress.ToString());
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in", Exact = true }).ClickAsync();
-        await page.GetByLabel("Username or email").FillAsync(owner.Email);
-        await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Password", Exact = true })
-            .FillAsync(owner.Password);
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign In", Exact = true }).ClickAsync();
+        await fixture.SignInAsync(page, owner);
         await page.GetByLabel("Tenant").SelectOptionAsync(owner.DefaultTenantId);
     }
 

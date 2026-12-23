@@ -72,7 +72,6 @@ export const scenario = (
       problem(403, 'Forbidden', 'This operation needs a platform administrator.'),
     )
   api.on('DELETE', realtimeSession, () => ({ status: 204 }))
-  api.json('GET', '/test-keycloak', 'Hello from the sandbox.')
   memberOf(api, ...memberships[state.user])
   if (state.api === 'failing' && !isSession(request))
     api.onlyFor(

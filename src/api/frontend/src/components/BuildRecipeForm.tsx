@@ -5,7 +5,7 @@ import { fieldsFor } from '../modules/web-services/recipeDraft'
 import { useEffect, useState } from 'react'
 import { validationMessage } from '../api'
 import type { SourceBuildConfiguration, SourceBuildRecipe } from '../types'
-import { Button, ConfirmationDialog, Notice } from '../ui/components'
+import { Button, ConfirmationDialog, Notice, Field, RequiredFieldsNote } from '../ui/components'
 
 export function BuildRecipeForm({
   configuration,
@@ -70,9 +70,9 @@ export function BuildRecipeForm({
             .catch(setFailure)
         }}
       >
+        <RequiredFieldsNote />
         <fieldset className="web-service-form__fields" disabled={busy}>
-          <label className="field">
-            <span className="field__label">Dockerfile</span>
+          <Field label="Dockerfile" required>
             <textarea
               className="field__control field__control--textarea build-recipe__dockerfile"
               value={fields.dockerfile}
@@ -82,7 +82,7 @@ export function BuildRecipeForm({
             {validationMessage(failure, 'recipe.dockerfile') && (
               <span className="field-error">{validationMessage(failure, 'recipe.dockerfile')}</span>
             )}
-          </label>
+          </Field>
           {failure !== null && (
             <Notice tone="error">
               {failure instanceof Error ? failure.message : 'Unable to save the build recipe.'}

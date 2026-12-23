@@ -5,8 +5,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Plugin } from 'vite'
 import { problemHeader } from './state.ts'
 
-const isApi = (url: string) =>
-  /^\/(sandbox\/with\/[^/]*\/)?api\//.test(url) || /^\/test-keycloak(\?|$)/.test(url)
+const isApi = (url: string) => /^\/(sandbox\/with\/[^/]*\/)?api\//.test(url)
 
 const readBody = async (request: IncomingMessage) => {
   const chunks: Buffer[] = []

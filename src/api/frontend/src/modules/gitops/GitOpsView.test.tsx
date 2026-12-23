@@ -95,11 +95,8 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner') {
         initialViewId="gitops"
         api={{ baseUrl: 'https://api.test', token: 'token' }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

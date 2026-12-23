@@ -138,11 +138,8 @@ function Frame({ query }: { query?: { text: string; pageNumber: number } }) {
   }, [realtime, queries])
   const services: AppServices = {
     auth: {
-      initialized: true,
-      authenticated: true,
       userId: 'user',
       isPlatformAdmin: false,
-      login: () => {},
       logout: () => {},
     },
     api: { baseUrl: '/api', token: 'test-credential', tenantId: 'alpha' },

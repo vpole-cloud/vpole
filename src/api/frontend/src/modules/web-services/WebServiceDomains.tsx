@@ -31,6 +31,7 @@ import {
   Field,
   Notice,
   StatusBadge,
+  RequiredFieldsNote,
 } from '../../ui/components'
 import { domainZoneHref } from '../domains/navigation'
 import { domainInterests } from '../domains/realtime'
@@ -459,6 +460,7 @@ function DeploymentDomains({
             save()
           }}
         >
+          <RequiredFieldsNote />
           <h4>{editing ? `Replace ${editing.hostname}` : 'Attach a custom hostname'}</h4>
           <fieldset disabled={mutation.busy}>
             <div className="form-grid">

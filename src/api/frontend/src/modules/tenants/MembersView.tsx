@@ -16,6 +16,7 @@ import {
   Field,
   Notice,
   StatusBadge,
+  RequiredFieldsNote,
 } from '../../ui/components'
 import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import {
@@ -482,6 +483,7 @@ function MembersContent({
               submit()
             }}
           >
+            <RequiredFieldsNote />
             <Field label="Email address">
               <input
                 type="email"
@@ -606,6 +608,7 @@ function MembersContent({
           <p>
             Roles add up: in each group the higher of the tenant-wide role and its role applies.
           </p>
+          {editing.draft.resourceGroupRoles.length > 0 && <RequiredFieldsNote />}
           <AccessEditor
             value={editing.draft}
             groups={groups.items}

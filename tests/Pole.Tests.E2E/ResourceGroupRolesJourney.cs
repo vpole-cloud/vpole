@@ -79,7 +79,7 @@ public sealed class ResourceGroupRolesJourney(
             // Console: the member sees their two groups, with editing only where they are a Member.
             await using var memberContext = await browser.NewContextAsync();
             var page = await BrowserEvidence.NewPageAsync(memberContext);
-            await SignInAsync(page, fixture.Beta);
+            await fixture.SignInAsync(page, fixture.Beta);
             var tenant = page.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true });
             await tenant.SelectOptionAsync(tenantId);
             // The top band names the tenant and, without a tenant-wide role, "Selected groups".
@@ -95,7 +95,7 @@ public sealed class ResourceGroupRolesJourney(
             // The owner lowers the Member role in the console while the member's page stays open.
             await using var ownerContext = await browser.NewContextAsync();
             var owner = await BrowserEvidence.NewPageAsync(ownerContext);
-            await SignInAsync(owner, fixture.Alpha);
+            await fixture.SignInAsync(owner, fixture.Alpha);
             await Assertions.Expect(owner.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
                 .ToHaveValueAsync(tenantId);
             await Button(owner, "Members").ClickAsync();
@@ -127,15 +127,6 @@ public sealed class ResourceGroupRolesJourney(
 
     private static ILocator Button(ILocator scope, string name) =>
         scope.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
-
-    private async Task SignInAsync(IPage page, TestUser user)
-    {
-        await page.GotoAsync(fixture.FrontendBaseAddress.AbsoluteUri);
-        await Button(page, "Log in").ClickAsync();
-        await page.GetByLabel("Username or email").FillAsync(user.Email);
-        await page.GetByLabel("Password", new() { Exact = true }).FillAsync(user.Password);
-        await Button(page, "Sign In").ClickAsync();
-    }
 
     /// <summary>The 1-based row of the access editor that holds the group.</summary>
     private static async Task<int> RowOfAsync(ILocator dialog, string resourceGroupId)

@@ -216,11 +216,8 @@ async function render(tenantId = 'active', role: 'Owner' | 'Viewer' = 'Owner', t
         initialViewId="operations"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

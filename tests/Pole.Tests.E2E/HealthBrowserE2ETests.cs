@@ -80,14 +80,7 @@ public sealed class HealthBrowserE2ETests(
                     { ViewportSize = new ViewportSize { Width = 1440, Height = 900 }, IgnoreHTTPSErrors = true });
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
-            await page.GotoAsync(fixture.FrontendBaseAddress.ToString());
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in", Exact = true })
-                .ClickAsync();
-            await page.GetByLabel("Username or email").FillAsync(fixture.Alpha.Email);
-            await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Password", Exact = true })
-                .FillAsync(fixture.Alpha.Password);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign In", Exact = true })
-                .ClickAsync();
+            await fixture.SignInAsync(page, fixture.Alpha);
             await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
             await page.GotoAsync(Url("web-services", id, "operations"));
             var content = page.Locator("#app-content");

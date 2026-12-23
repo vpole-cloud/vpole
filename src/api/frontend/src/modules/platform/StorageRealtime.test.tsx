@@ -267,11 +267,8 @@ function Frame({
         api={{ baseUrl: '/api', token }}
         tenants={tenants}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: platformAdminClaim && realtime.platformAllowed('/api'),
-          login: () => {},
           logout: () => {},
         }}
       />

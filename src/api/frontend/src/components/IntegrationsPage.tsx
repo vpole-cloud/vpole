@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { Field, FieldAction, RequiredFieldsNote } from '../ui/components'
 import { useState } from 'react'
 import type { GitHubConnectionNotice } from '../modules/platform/integrationsState'
 import type { GitIntegrationsManager } from '../modules/platform/useGitIntegrationsManager'
@@ -93,33 +94,38 @@ export function IntegrationsPage({
           <button className="button" onClick={() => void manager.refresh()} type="button">
             Refresh
           </button>
-          <label>
-            Connection technical name
+          <Field
+            label="Connection technical name"
+            required
+            hint="Immutable, tenant-unique lowercase name."
+          >
             <input
+              className="field__control"
               value={manager.technicalName}
               onChange={(event) => manager.setTechnicalName(event.target.value)}
               disabled={!canManageProviders || manager.actionStatus === 'loading'}
               maxLength={63}
               pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
               placeholder="production-git"
-              aria-describedby="connection-name-help"
             />
-            <small id="connection-name-help">Immutable, tenant-unique lowercase name.</small>
-          </label>
-          <button
-            className="button button--primary"
-            disabled={
-              !canManageProviders ||
-              !manager.connectionNameValid ||
-              manager.actionStatus === 'loading'
-            }
-            onClick={() => void manager.connectGitHub()}
-            type="button"
-          >
-            Connect GitHub
-          </button>
+          </Field>
+          <FieldAction>
+            <button
+              className="button button--primary"
+              disabled={
+                !canManageProviders ||
+                !manager.connectionNameValid ||
+                manager.actionStatus === 'loading'
+              }
+              onClick={() => void manager.connectGitHub()}
+              type="button"
+            >
+              Connect GitHub
+            </button>
+          </FieldAction>
         </div>
       </header>
+      <RequiredFieldsNote />
 
       {notice && (
         <div
@@ -306,31 +312,37 @@ export function IntegrationsPage({
             <h2 className="panel__title">Build-plan preview</h2>
           </div>
           <div className="repository-controls">
-            <label className="field">
-              <span>Repository technical name</span>
+            <Field
+              label="Repository technical name"
+              required
+              hint="Lowercase letters, digits and hyphens, starting with a letter."
+            >
               <input
+                className="field__control"
                 value={manager.sourceTechnicalName}
                 onChange={(event) => manager.setSourceTechnicalName(event.target.value)}
                 maxLength={63}
                 disabled={!canManageProviders || manager.actionStatus === 'loading'}
                 placeholder="application-source"
               />
-            </label>
-            <button
-              className="button button--primary"
-              type="button"
-              disabled={
-                !canManageProviders ||
-                !manager.selection.repositoryId ||
-                !manager.selection.branch ||
-                !manager.sourceNameValid ||
-                isLinked ||
-                manager.actionStatus === 'loading'
-              }
-              onClick={() => void manager.link()}
-            >
-              {isLinked ? 'Already linked' : 'Link repository'}
-            </button>
+            </Field>
+            <FieldAction>
+              <button
+                className="button button--primary"
+                type="button"
+                disabled={
+                  !canManageProviders ||
+                  !manager.selection.repositoryId ||
+                  !manager.selection.branch ||
+                  !manager.sourceNameValid ||
+                  isLinked ||
+                  manager.actionStatus === 'loading'
+                }
+                onClick={() => void manager.link()}
+              >
+                {isLinked ? 'Already linked' : 'Link repository'}
+              </button>
+            </FieldAction>
           </div>
 
           {manager.selection.analysis && (
@@ -342,8 +354,7 @@ export function IntegrationsPage({
         </div>
 
         <div className="repository-controls">
-          <label className="field">
-            <span className="field__label">Account</span>
+          <Field label="Account" required>
             <select
               className="field__control"
               disabled={manager.connections.length === 0}
@@ -357,10 +368,9 @@ export function IntegrationsPage({
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
 
-          <label className="field">
-            <span className="field__label">Repository</span>
+          <Field label="Repository" required>
             <select
               className="field__control"
               disabled={!manager.selection.connectionId || manager.repositoryStatus === 'loading'}
@@ -378,10 +388,9 @@ export function IntegrationsPage({
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
 
-          <label className="field">
-            <span className="field__label">Branch</span>
+          <Field label="Branch" required>
             <select
               className="field__control"
               disabled={!selectedRepository || manager.branchStatus === 'loading'}
@@ -400,21 +409,22 @@ export function IntegrationsPage({
                 </option>
               ))}
             </select>
-          </label>
-
-          <button
-            className="button button--primary repository-controls__action"
-            disabled={
-              !canAnalyze ||
-              !manager.selection.repositoryId ||
-              !manager.selection.branch ||
-              manager.actionStatus === 'loading'
-            }
-            onClick={() => void manager.analyze()}
-            type="button"
-          >
-            {manager.actionStatus === 'loading' ? 'Analyzing...' : 'Analyze'}
-          </button>
+          </Field>
+          <FieldAction>
+            <button
+              className="button button--primary repository-controls__action"
+              disabled={
+                !canAnalyze ||
+                !manager.selection.repositoryId ||
+                !manager.selection.branch ||
+                manager.actionStatus === 'loading'
+              }
+              onClick={() => void manager.analyze()}
+              type="button"
+            >
+              {manager.actionStatus === 'loading' ? 'Analyzing...' : 'Analyze'}
+            </button>
+          </FieldAction>
         </div>
 
         {manager.repositoryStatus === 'success' &&
@@ -426,31 +436,37 @@ export function IntegrationsPage({
           )}
 
         <div className="repository-controls">
-          <label className="field">
-            <span>Repository technical name</span>
+          <Field
+            label="Repository technical name"
+            required
+            hint="Lowercase letters, digits and hyphens, starting with a letter."
+          >
             <input
+              className="field__control"
               value={manager.sourceTechnicalName}
               onChange={(event) => manager.setSourceTechnicalName(event.target.value)}
               maxLength={63}
               disabled={!canManageProviders || manager.actionStatus === 'loading'}
               placeholder="application-source"
             />
-          </label>
-          <button
-            className="button button--primary"
-            type="button"
-            disabled={
-              !canManageProviders ||
-              !manager.selection.repositoryId ||
-              !manager.selection.branch ||
-              !manager.sourceNameValid ||
-              isLinked ||
-              manager.actionStatus === 'loading'
-            }
-            onClick={() => void manager.link()}
-          >
-            {isLinked ? 'Already linked' : 'Link repository'}
-          </button>
+          </Field>
+          <FieldAction>
+            <button
+              className="button button--primary"
+              type="button"
+              disabled={
+                !canManageProviders ||
+                !manager.selection.repositoryId ||
+                !manager.selection.branch ||
+                !manager.sourceNameValid ||
+                isLinked ||
+                manager.actionStatus === 'loading'
+              }
+              onClick={() => void manager.link()}
+            >
+              {isLinked ? 'Already linked' : 'Link repository'}
+            </button>
+          </FieldAction>
         </div>
 
         {manager.selection.analysis && (

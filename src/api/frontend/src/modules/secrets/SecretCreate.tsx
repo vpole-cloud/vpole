@@ -10,7 +10,7 @@ import { useSecretQuery, useSecretScope } from './queries'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { secretPermissions } from './permissions'
 import { SecretValues } from './SecretValues'
@@ -120,6 +120,7 @@ function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection
             .catch(() => {})
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
             <Field label="Name">
@@ -161,7 +162,10 @@ function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection
                 ))}
               </select>
             </Field>
-            <Field label="Isolation scope">
+            <Field
+              label="Isolation scope"
+              hint="Resources in the same scope share a runtime boundary."
+            >
               <select
                 className="field__control"
                 required

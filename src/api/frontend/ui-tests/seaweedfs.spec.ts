@@ -308,6 +308,17 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   running(api, 'pole/seaweedfs', created, group.id, [])
 
   await page.goto(`/?view=seaweedfs&resource=create&tenant=${alpha.id}`)
+  await expect(
+    page.locator('label.field', { has: page.locator('.field__required') }).locator('.field__label'),
+  ).toHaveText([
+    'Name',
+    'Resource group',
+    'Isolation scope',
+    'Deployment target',
+    'Data disk per volume server (GiB)',
+    'Storage profile',
+    'Compute profile',
+  ])
   await page.getByLabel('Name', { exact: true }).fill('objects')
   await page.getByLabel('Deployment mode').selectOption('Replicated')
   await page.getByLabel('Filer metadata storage').selectOption('existing')

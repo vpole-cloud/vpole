@@ -34,7 +34,7 @@ export {
   reanalyzeSourceRepository,
   unlinkSourceRepository,
 } from './modules/platform/gitApi'
-export { fetchProtectedGreeting, searchResources } from './modules/platform/discoveryApi'
+export { searchResources } from './modules/platform/discoveryApi'
 export {
   SecretApiError,
   fetchSecrets,

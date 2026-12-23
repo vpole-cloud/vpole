@@ -217,7 +217,7 @@ test('switching to the empty second tenant shows its own content', async ({ page
 test('signing out and in again works', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Log out' }).click()
-  await page.getByRole('button', { name: 'Log in' }).first().click()
+  await page.getByRole('link', { name: 'Sign in' }).click()
   await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
 })
 

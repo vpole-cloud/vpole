@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from 'react'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, EmptyState, Field } from '../../ui/components'
+import { Button, EmptyState, Field, FieldAction } from '../../ui/components'
 import { auditApi } from './api'
 import { AuditRecordList } from './AuditRecordList'
 import type { AuditActorKind, TenantAuditFilter } from './types'
@@ -86,16 +86,23 @@ export function ActivityFilters({
     <form className="activity-filters" aria-label="Activity filters" onSubmit={submit}>
       <Field label="From">
         <input
+          className="field__control"
           type="datetime-local"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
         />
       </Field>
       <Field label="To" hint={invalidRange ? 'Choose a time after From.' : undefined}>
-        <input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} />
+        <input
+          className="field__control"
+          type="datetime-local"
+          value={to}
+          onChange={(event) => setTo(event.target.value)}
+        />
       </Field>
       <Field label="Actor type">
         <select
+          className="field__control"
           value={actorType}
           onChange={(event) => setActorType(event.target.value as AuditActorKind | '')}
         >
@@ -109,13 +116,18 @@ export function ActivityFilters({
       </Field>
       <Field label="Actor ID" hint="User, credential, source or component ID.">
         <input
+          className="field__control"
           value={actorId}
           disabled={!actorType}
           onChange={(event) => setActorId(event.target.value)}
         />
       </Field>
       <Field label="Resource type">
-        <select value={subjectType} onChange={(event) => setSubjectType(event.target.value)}>
+        <select
+          className="field__control"
+          value={subjectType}
+          onChange={(event) => setSubjectType(event.target.value)}
+        >
           <option value="">Any resource</option>
           {subjectTypes.map((type) => (
             <option key={type.id} value={type.id}>
@@ -124,9 +136,11 @@ export function ActivityFilters({
           ))}
         </select>
       </Field>
-      <Button type="submit" variant="primary" disabled={invalidRange}>
-        Apply filters
-      </Button>
+      <FieldAction>
+        <Button type="submit" variant="primary" disabled={invalidRange}>
+          Apply filters
+        </Button>
+      </FieldAction>
     </form>
   )
 }

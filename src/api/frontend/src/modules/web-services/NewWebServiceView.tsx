@@ -14,7 +14,7 @@ import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { useWebServicesManager } from './useWebServiceManager'
 import type { LoadStatus, ResourceGroup, SourceRepository } from '../../types'
-import { Button, EmptyState, Notice } from '../../ui/components'
+import { Button, EmptyState, Notice, Field } from '../../ui/components'
 import { GitSourcePicker } from './GitSourcePicker'
 import { createId } from './workspaceState'
 import type { ServiceSection } from './workspaceState'
@@ -162,8 +162,11 @@ export function NewWebServiceView({
           />
           <section className="panel">
             <h2 className="panel__title">Build configuration</h2>
-            <label className="field">
-              <span className="field__label">Build configuration technical name</span>
+            <Field
+              label="Build configuration technical name"
+              required
+              hint="Lowercase letters, digits and hyphens, starting with a letter."
+            >
               <input
                 className="field__control"
                 value={technicalName}
@@ -171,9 +174,12 @@ export function NewWebServiceView({
                 disabled={creation.locked || creation.busy}
                 onChange={(event) => setTechnicalName(event.target.value)}
               />
-            </label>
-            <label className="field">
-              <span className="field__label">Dockerfile</span>
+            </Field>
+            <Field
+              label="Dockerfile"
+              required
+              hint="The build context is the repository root. Analysis can help author this recipe."
+            >
               <textarea
                 className="field__control"
                 value={dockerfile}
@@ -182,10 +188,7 @@ export function NewWebServiceView({
                 disabled={creation.locked || creation.busy}
                 onChange={(event) => setDockerfile(event.target.value)}
               />
-            </label>
-            <p className="field__hint">
-              The build context is the repository root. Analysis can help author this recipe.
-            </p>
+            </Field>
           </section>
         </div>
       )}

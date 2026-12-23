@@ -52,11 +52,8 @@ const page = (
 function services(id = 'alpha', canWrite = true, token = 'token'): AppServices {
   return {
     auth: {
-      initialized: true,
-      authenticated: true,
       userId: 'user',
       isPlatformAdmin: false,
-      login: vi.fn(),
       logout: vi.fn(),
     },
     api: { baseUrl: '/api', token, tenantId: id },

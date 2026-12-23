@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
-import { Button, DataTable, Field, Notice } from '../../ui/components'
+import { Button, DataTable, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { fetchCandidates } from './api'
 import { safeCode } from './model'
 import { PageControls } from './PageControls'
@@ -73,6 +73,7 @@ export function AdoptionPicker({
         Search identifies existing resources. The server preview checks declaration compatibility
         and ownership again.
       </p>
+      <RequiredFieldsNote />
       <Field label="Resource kind">
         <select
           className="field__control"
@@ -91,7 +92,7 @@ export function AdoptionPicker({
       </Field>
       {binding ? (
         <>
-          <Field label="Secret technical name">
+          <Field label="Secret technical name" required>
             <input
               className="field__control"
               value={secret}
@@ -111,7 +112,7 @@ export function AdoptionPicker({
               ))}
             </select>
           </Field>
-          <Field label="Consumer technical name">
+          <Field label="Consumer technical name" required>
             <input
               className="field__control"
               value={consumer}
@@ -119,7 +120,7 @@ export function AdoptionPicker({
               onChange={(event) => setConsumer(event.target.value)}
             />
           </Field>
-          <Field label="Binding declaration name in Git">
+          <Field label="Binding declaration name in Git" required>
             <input
               className="field__control"
               value={declarationName}
@@ -129,7 +130,7 @@ export function AdoptionPicker({
           </Field>
         </>
       ) : (
-        <Field label="Existing technical name">
+        <Field label="Existing technical name" required>
           <input
             className="field__control"
             value={name}

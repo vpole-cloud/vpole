@@ -18,7 +18,14 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { SecretMetadata } from '../../types'
-import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from '../../ui/components'
+import {
+  Button,
+  ConfirmationDialog,
+  EmptyState,
+  Notice,
+  StatusBadge,
+  RequiredFieldsNote,
+} from '../../ui/components'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { Tabs, TabPanel } from '../../ui/Tabs'
 import { SecretBindings, SecretProjections } from './SecretBindings'
@@ -354,6 +361,7 @@ function SecretRotation({
           }
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <SecretValues rows={values.rows} onChange={values.setRows} cleared={values.cleared} />
         </fieldset>

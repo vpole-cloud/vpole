@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createTestApp } from '../../test/TestApp'
 import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
@@ -185,7 +186,7 @@ afterEach(async () => {
 function render(
   tenantId = 'alpha',
   role: 'Owner' | 'Viewer' = 'Owner',
-  authenticated = true,
+  userId = 'user',
   token = 'test-token',
 ) {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
@@ -195,11 +196,8 @@ function render(
       initialViewId="web-services"
       api={{ baseUrl: 'http://localhost', token }}
       auth={{
-        initialized: true,
-        authenticated,
-        userId: 'user',
+        userId,
         isPlatformAdmin: false,
-        login: () => {},
         logout: () => {},
       }}
       tenants={{
@@ -264,6 +262,17 @@ async function fill(input: HTMLInputElement | HTMLTextAreaElement, value: string
 }
 async function fillCreateForm() {
   await click('New service')
+  expect(requiredLabels(container)).toEqual([
+    'Name',
+    'Resource group',
+    'Image registry',
+    'Image name',
+    'Tag',
+    'Service port',
+    'Container port',
+    'Probe path',
+    'Probe port',
+  ])
   for (const [placeholder, value] of [
     ['pole-api', 'sample'],
     ['docker.io', 'docker.io'],
@@ -958,7 +967,7 @@ it('drops a pending navigation confirmation when an external session change remo
   await click('Resource groups')
   expect(container.querySelector('dialog')).not.toBeNull()
   await act(async () => {
-    render('alpha', 'Owner', false)
+    render('alpha', 'Owner', 'other-user')
   })
   await act(async () => {
     render()
@@ -1435,7 +1444,7 @@ it('preserves a dirty configuration and selected tab across token rotation, then
   await click('Configuration')
   await fill(textInput('latest'), 'token-refresh-draft')
   const url = window.location.href
-  await act(async () => render('alpha', 'Owner', true, 'refreshed-token'))
+  await act(async () => render('alpha', 'Owner', 'user', 'refreshed-token'))
   expect(textInput('latest').value).toBe('token-refresh-draft')
   expect(workspaceTab('sample').getAttribute('aria-selected')).toBe('true')
   expect(window.location.href).toBe(url)

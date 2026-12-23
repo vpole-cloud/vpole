@@ -44,11 +44,8 @@ let availableStorage: unknown[] | null = [disk, bulk]
 const services = (tenantId: string, role: 'Owner' | 'Admin' | 'Member' = 'Owner'): AppServices => ({
   api: { baseUrl: 'https://api.test', tenantId, token: 'current' },
   auth: {
-    initialized: true,
-    authenticated: true,
     userId: 'user',
     isPlatformAdmin: false,
-    login: () => {},
     logout: () => {},
   },
   tenant: {

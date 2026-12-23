@@ -1,24 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { buildHeaders, fetchJson, request, responseError } from '../../api/transport'
+import { buildHeaders, fetchJson } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
 import type { SearchHit } from './overviewTypes'
-
-export async function fetchProtectedGreeting(
-  apiBaseUrl: string,
-  token?: string,
-  signal?: AbortSignal,
-) {
-  const response = await request(`${apiBaseUrl}/test-keycloak`, {
-    headers: buildHeaders(token),
-    signal,
-  })
-
-  if (!response.ok) throw await responseError(response)
-
-  return response.text()
-}
 
 export async function searchResources(
   apiBaseUrl: string,

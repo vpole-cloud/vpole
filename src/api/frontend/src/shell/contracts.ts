@@ -14,13 +14,11 @@ export interface ResourceIdentity {
 }
 
 export interface AppServices {
+  /** The signed-in user; the shell renders only while there is a session. */
   auth: {
-    initialized: boolean
-    authenticated: boolean
     userId: string
     userName?: string
     isPlatformAdmin: boolean
-    login: () => void
     logout: () => void
   }
   tenant: {
@@ -53,7 +51,7 @@ export interface AppView {
   id: string
   label: string
   component: ComponentType
-  access: 'public' | 'authenticated' | 'tenant'
+  access: 'authenticated' | 'tenant'
   /** Hides a view from navigation when the reader cannot use it; the view and server still check access. */
   available?: (context: Pick<AppServices, 'auth' | 'tenant'>) => boolean
 }

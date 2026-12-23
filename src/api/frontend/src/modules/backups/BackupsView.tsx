@@ -13,7 +13,14 @@ import { useAppServices } from '../../shell/AppContext'
 import { inAnyGroup } from '../../shell/permissions'
 import { secretPermissions } from '../secrets/permissions'
 import { backupPermissions } from './permissions'
-import { Button, DataTable, Field, Notice, ConfirmationDialog } from '../../ui/components'
+import {
+  Button,
+  DataTable,
+  Field,
+  Notice,
+  ConfirmationDialog,
+  RequiredFieldsNote,
+} from '../../ui/components'
 import { backupApi, fetchBackupCredentialChoices, fetchBackupClusterChoices } from './api'
 import {
   backupPolicyConfiguration,
@@ -492,6 +499,7 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
           {catalog.status === 'success' && catalog.resource?.length === 0 && (
             <p>No completed backups in this archive.</p>
           )}
+          {restorable && <RequiredFieldsNote />}
           {can('restore', archive.resourceGroupId) && (
             <Field label="New cluster name">
               <input
@@ -747,6 +755,7 @@ function DestinationForm({
         onSave(input)
       }}
     >
+      <RequiredFieldsNote />
       <fieldset disabled={busy} className="form-grid">
         {credentials.error && <Notice tone="error">{credentials.error}</Notice>}
         <Field label="Storage credentials">
@@ -840,6 +849,7 @@ function PolicyForm({
         if (!changedOnServer && !policyUnavailable) onSave(input, state.version)
       }}
     >
+      <RequiredFieldsNote />
       {policyUnavailable && (
         <Notice tone="error">
           This policy is no longer available. The draft has been kept for review.
@@ -916,7 +926,7 @@ function PolicyForm({
             onChange={(event) => setInput({ ...input, schedule: event.target.value })}
           />
         </Field>
-        <Field label="Recovery window (days)">
+        <Field label="Recovery window (days)" hint="How far back you can restore the cluster.">
           <input
             className="field__control"
             type="number"

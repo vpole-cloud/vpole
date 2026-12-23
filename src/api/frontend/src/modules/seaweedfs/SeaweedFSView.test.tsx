@@ -150,11 +150,8 @@ async function render(role: 'Owner' | 'Admin' | 'Member') {
         initialViewId="seaweedfs"
         api={{ baseUrl: 'http://localhost', token: 'test-token' }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{

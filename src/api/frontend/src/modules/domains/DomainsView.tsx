@@ -26,6 +26,7 @@ import {
   Field,
   Notice,
   StatusBadge,
+  RequiredFieldsNote,
 } from '../../ui/components'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { TenantAccessGate } from '../../ui/TenantAccessGate'
@@ -260,6 +261,7 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
             .catch(() => {})
         }}
       >
+        <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
             <Field label="Deployment target">

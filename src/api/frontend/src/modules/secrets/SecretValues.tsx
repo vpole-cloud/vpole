@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Button, Field, Notice } from '../../ui/components'
+import { Button, Field, FieldAction, Notice } from '../../ui/components'
 import type { ValueRow } from './useWriteOnlyValues'
 
 export function SecretValues({
@@ -43,7 +43,7 @@ export function SecretValues({
               }
             />
           </Field>
-          <Field label={`Value ${index + 1}`}>
+          <Field label={`Value ${index + 1}`} required>
             <input
               className="field__control"
               type="password"
@@ -69,13 +69,15 @@ export function SecretValues({
               {row.confirmed && !row.value ? 'Empty value selected' : 'Use empty value'}
             </Button>
           </Field>
-          <Button
-            aria-label={`Remove key ${index + 1}`}
-            disabled={rows.length === 1}
-            onClick={() => onChange(rows.filter((_, i) => i !== index))}
-          >
-            Remove
-          </Button>
+          <FieldAction>
+            <Button
+              aria-label={`Remove key ${index + 1}`}
+              disabled={rows.length === 1}
+              onClick={() => onChange(rows.filter((_, i) => i !== index))}
+            >
+              Remove
+            </Button>
+          </FieldAction>
         </div>
       ))}
       <Button

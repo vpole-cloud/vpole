@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { webService } from '../test/fixtures'
 import type { WebService } from '../types'
+import { requiredLabels } from '../test/requiredLabels'
 import { WebServiceForm } from './WebServiceForm'
 
 it('selects an asynchronously loaded default target but preserves an explicit deselection', async () => {
@@ -180,35 +181,48 @@ it('blocks creation without eligible compute profiles and recovers once an eligi
     )
     expect(container.textContent).toContain('No eligible compute profile is available.')
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+    const profile = {
+      id: 'default',
+      technicalName: 'default',
+      displayName: 'Default',
+      description: '',
+      isDefault: true,
+      architecture: 'amd64',
+      extendedResources: [],
+      revision: 1,
+      resources: {
+        requests: { cpuMillis: 100, memoryMi: 128 },
+        limits: { cpuMillis: 200, memoryMi: 256 },
+      },
+    }
+    await act(async () =>
+      root.render(<WebServiceForm {...props} computeProfilesByTarget={{ target: [profile] }} />),
+    )
+    expect(container.textContent).not.toContain('No eligible compute profile is available.')
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+      false,
+    )
+    await act(async () =>
+      [...container.querySelectorAll('button')]
+        .find((item) => item.textContent === 'Placement options')!
+        .click(),
+    )
+    expect(requiredLabels(container)).not.toContain('Compute profile')
     await act(async () =>
       root.render(
         <WebServiceForm
           {...props}
           computeProfilesByTarget={{
             target: [
-              {
-                id: 'default',
-                technicalName: 'default',
-                displayName: 'Default',
-                description: '',
-                isDefault: true,
-                architecture: 'amd64',
-                extendedResources: [],
-                revision: 1,
-                resources: {
-                  requests: { cpuMillis: 100, memoryMi: 128 },
-                  limits: { cpuMillis: 200, memoryMi: 256 },
-                },
-              },
+              { ...profile, isDefault: false },
+              { ...profile, id: 'large', isDefault: false },
             ],
           }}
         />,
       ),
     )
-    expect(container.textContent).not.toContain('No eligible compute profile is available.')
-    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
-      false,
-    )
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+    expect(requiredLabels(container)).toContain('Compute profile')
   } finally {
     await act(async () => root.unmount())
   }

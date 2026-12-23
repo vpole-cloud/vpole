@@ -6,6 +6,7 @@ import { strictFetch } from '../../test/http'
 import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
+import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
@@ -249,11 +250,8 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
         initialViewId="secrets"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
-          initialized: true,
-          authenticated: true,
           userId: 'user',
           isPlatformAdmin: false,
-          login: () => {},
           logout: () => {},
         }}
         tenants={{
@@ -321,6 +319,13 @@ async function open(section = 'Overview') {
 it('creates write-only values, persists only navigation and clears a hidden form', async () => {
   await render()
   await click('New Secret')
+  expect(requiredLabels(container)).toEqual([
+    'Name',
+    'Resource group',
+    'Isolation scope',
+    'Key 1',
+    'Value 1',
+  ])
   await fill('Name', 'new-key')
   await fill('Key 1', 'password')
   await fill('Value 1', 'private-canary')

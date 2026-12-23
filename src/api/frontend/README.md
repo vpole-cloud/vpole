@@ -293,14 +293,25 @@ appear when their backend projections exist. No separate index or cross-tenant s
 This does not complete #96's web UI release. GitOps
 ownership and source management belong to #88; runtime diagnostics and readiness belong to #8/#95.
 
+`src/auth` owns the session. Every page needs one: Keycloak starts with `login-required`, so a link
+opened without a session leads to sign-in and back to the same URL. Two paths differ: `/invitations`
+is readable before sign-in, and `/signed-out` does not start Keycloak, so a session that still exists
+does not sign the user in again. The shell renders only with a session. A failed start and a session
+that ends while the console is open show a page with a button; neither redirects by itself.
+`keycloak.ts` turns off the client's own redirect after the start, because `login-required` would
+otherwise open sign-in as soon as a session is lost.
+
 The `src/shell` directory owns AppShell, AppContext, module contracts and navigation guards.
 Shared components in `src/ui/components.tsx` cover buttons, fields, tables, status, notices,
 empty/error states and accessible confirmation dialogs. Semantic tokens in `src/index.css` provide
 light/dark themes, with responsive layout in `src/App.css`.
 
-Use `Field` for a native control with a hint: it names the control from the label alone and links
-the hint as a description while preserving existing validation descriptions. Hand-written fields
-need the same separation; including hints in a wrapping label changes its accessible name.
+Use `Field` for every native control: it names the control from the label alone and links the hint as a
+description while preserving existing validation descriptions. It also marks a required control. Set
+`required` on the control for native validation, or on `Field` when the form shows its own message.
+Mark a control that the user can leave empty and the form or the API then rejects; leave a list that
+always has a value unmarked. Put one `RequiredFieldsNote` in a form that has a mark, and wrap a button
+that stands beside fields in `FieldAction`, which keeps it on the line of their controls.
 
 ## Verification
 

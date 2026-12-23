@@ -36,8 +36,7 @@ public sealed class TenantInvitationBrowserTests(
         await using var ownerContext = await browser.NewContextAsync();
         var ownerPage = await BrowserEvidence.NewPageAsync(ownerContext);
         await ownerPage.GotoAsync(fixture.FrontendBaseAddress.AbsoluteUri);
-        await Button(ownerPage, "Log in").ClickAsync();
-        await SignInAsync(ownerPage, fixture.Alpha.Email, fixture.Alpha.Password);
+        await ownerPage.SubmitKeycloakLoginAsync(fixture.Alpha.Email, fixture.Alpha.Password);
         await Assertions.Expect(ownerPage.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
             .ToHaveValueAsync(tenant);
         await ownerPage.GetByRole(AriaRole.Button, new() { Name = "Members", Exact = true }).ClickAsync();
@@ -70,7 +69,7 @@ public sealed class TenantInvitationBrowserTests(
             await Assertions.Expect(page.GetByText(email, new() { Exact = false }).First).ToBeVisibleAsync();
             await AssertNoMemberAsync(email, ct);
             await Button(page, "Sign in").ClickAsync();
-            await SignInAsync(page, email, fixture.Beta.Password);
+            await page.SubmitKeycloakLoginAsync(email, fixture.Beta.Password);
             await Button(page, "Accept invitation").ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
                 .ToHaveValueAsync(tenant);
@@ -149,7 +148,7 @@ public sealed class TenantInvitationBrowserTests(
             }
 
             await Button(join, "Sign in").ClickAsync();
-            await SignInAsync(join, email, password);
+            await join.SubmitKeycloakLoginAsync(email, password);
             // Keycloak's Verify Profile action requires a name for newly enrolled accounts.
             var firstName = join.Locator("#firstName");
             var accept = Button(join, "Accept invitation");
@@ -222,8 +221,7 @@ public sealed class TenantInvitationBrowserTests(
         await using var consoleContext = await browser.NewContextAsync();
         var console = await BrowserEvidence.NewPageAsync(consoleContext);
         await console.GotoAsync(fixture.FrontendBaseAddress.AbsoluteUri);
-        await Button(console, "Log in").ClickAsync();
-        await SignInAsync(console, email, password);
+        await console.SubmitKeycloakLoginAsync(email, password);
         await Assertions.Expect(
                 console.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true })
                     .Locator("option[value]:not([value=''])"))
@@ -243,16 +241,6 @@ public sealed class TenantInvitationBrowserTests(
         {
             throw new InvalidOperationException("Browser navigation to the invitation or identity provider failed.");
         }
-    }
-
-    private static async Task SignInAsync(
-        IPage page,
-        string email,
-        string password)
-    {
-        await page.GetByLabel("Username or email").FillAsync(email);
-        await page.GetByLabel("Password", new() { Exact = true }).FillAsync(password);
-        await Button(page, "Sign In").ClickAsync();
     }
 
     private async Task<string> CreateInvitationAsync(string email, CancellationToken ct)
