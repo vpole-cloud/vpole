@@ -150,9 +150,9 @@ access-key fields, belongs to the consumer feature. Secret values never enter ev
    archive credentials. GitOps planning uses that capability rather than assuming every consumer has
    a workload. Provider-managed creation joins the caller transaction after registration and pending
    placement are staged, so it needs no running workload. A `ControlPlaneOnly` capability, as
-   Telemetry has, is never projected into a workload cluster. A consumer whose key set changes calls
-   `ReleaseConsumerSecretAccess` and then `GrantConsumerSecretAccess` in its own transaction; a
-   release is idempotent and refuses a binding that Git owns.
+   Telemetry has, is never projected into a workload cluster; a GitOps plan can still
+   verify its grant. A consumer whose key set changes calls `ReleaseConsumerSecretAccess` and then
+   `GrantConsumerSecretAccess` in its own transaction; a release is idempotent and refuses a binding that Git owns.
 3. Rotation checks the expected current version, preserves explicitly mapped keys, and increments
    the version. An aggregate write conflict serializes rotation with binding and deletion. Every
    version has its own encrypted envelope; a rotation never overwrites an earlier version.

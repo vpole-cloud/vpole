@@ -196,16 +196,10 @@ internal sealed class SecretBindingPlanning(
                 secret.IsolationScopeId),
             session,
             ct);
-        var placements = await loadPlanningPlacements(
+        var placements = await LoadPlacementsAsync(
             new ResourceDeploymentPlanningRequest(operation.Context.TenantId, ConsumerType(spec), consumerId),
             session,
             ct);
-        if (placements is ResourceDeploymentPlanningUnavailable && consumers.AllowsBeforePlacement(ConsumerType(spec)))
-            placements = new ResourceDeploymentPlanningSnapshot(
-                operation.Context.TenantId,
-                ConsumerType(spec),
-                consumerId,
-                []);
         if (scope is not IsolationScopePlanningSnapshot owned ||
             placements is not ResourceDeploymentPlanningSnapshot placed || placed.Items.Any(item =>
                 item.ResourceGroupId != secret.ResourceGroupId || item.IsolationScopeId != secret.IsolationScopeId ||
@@ -213,6 +207,23 @@ internal sealed class SecretBindingPlanning(
             return BindingPlanningBlocked(SecretBindingDeclarationError.BindingScopeUnavailable);
 
         return new BindingPlanningDependencies(secret, consumerId, owned, placed);
+    }
+
+    /// <summary>A consumer that may be granted keys before its placement can have none: its placement set is empty.</summary>
+    public async Task<LoadResourceDeploymentPlanningSnapshotOutcome> LoadPlacementsAsync(
+        ResourceDeploymentPlanningRequest request,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var placements = await loadPlanningPlacements(request, session, ct);
+        return placements is ResourceDeploymentPlanningUnavailable &&
+            consumers.AllowsBeforePlacement(request.ResourceType)
+                ? new ResourceDeploymentPlanningSnapshot(
+                    request.TenantId,
+                    request.ResourceType,
+                    request.ResourceId,
+                    [])
+                : placements;
     }
 
     internal static DeclarationReadBlocked BindingPlanningBlocked(SecretBindingDeclarationError reason) =>

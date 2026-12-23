@@ -8,7 +8,9 @@ namespace Pole.Features.Telemetry.Contracts;
 /// <summary>
 ///     A resource type whose telemetry can be sent to a destination. The feature that owns the type registers one
 ///     instance as a singleton, and registers a named resource-group locator for the type.
+///     <see cref="DeclarationKind" /> is the type's name in a GitOps manifest.
 /// </summary>
 public sealed record BindableTelemetryResource(
-    ResourceTypeId ResourceType
+    ResourceTypeId ResourceType,
+    string DeclarationKind
 );

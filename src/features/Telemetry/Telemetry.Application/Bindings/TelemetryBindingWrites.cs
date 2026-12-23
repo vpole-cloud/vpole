@@ -5,9 +5,11 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Database;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Application.Auditing;
+using Pole.Features.Telemetry.Application.Declarations;
 using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Application.Mongo;
 using Pole.Features.Telemetry.Domain;
@@ -15,13 +17,23 @@ using Pole.Workloads;
 
 namespace Pole.Features.Telemetry.Application.Bindings;
 
-/// <summary><see cref="ExpectedRevision" /> is 0 for a resource that has no binding yet.</summary>
+/// <summary>The ID and manifest name that a GitOps source gave its binding.</summary>
+public sealed record TelemetryBindingDeclarationIdentity(
+    string Id,
+    string Name
+);
+
+/// <summary>
+///     <see cref="ExpectedRevision" /> is 0 for a resource that has no binding yet. <see cref="Declared" /> names a new
+///     binding of a GitOps source.
+/// </summary>
 public sealed record SetTelemetryBindingCommand(
     string TenantId,
     string ResourceType,
     string ResourceId,
     long ExpectedRevision,
-    TelemetryDelivery Delivery
+    TelemetryDelivery Delivery,
+    TelemetryBindingDeclarationIdentity? Declared = null
 );
 
 public sealed record RemoveTelemetryBindingCommand(
@@ -37,6 +49,9 @@ public sealed record TelemetryBindingMissing;
 
 public sealed record TelemetryBindingRevisionConflict;
 
+/// <summary>A GitOps source manages the binding, so it changes only through Git.</summary>
+public sealed record TelemetryBindingGitOwned;
+
 /// <summary>The resource's type is not registered as <c>BindableTelemetryResource</c>.</summary>
 public sealed record TelemetryResourceUnsupported;
 
@@ -48,6 +63,7 @@ public union SetTelemetryBindingWriteOutcome(
     TelemetryResourceUnsupported,
     TelemetryResourceUnavailable,
     TelemetryBindingRevisionConflict,
+    TelemetryBindingGitOwned,
     TelemetryDestinationMissing,
     ActorDeclined);
 
@@ -55,6 +71,7 @@ public union RemoveTelemetryBindingWriteOutcome(
     TelemetryBindingRemoved,
     TelemetryBindingMissing,
     TelemetryBindingRevisionConflict,
+    TelemetryBindingGitOwned,
     ActorDeclined);
 
 /// <summary>
@@ -64,9 +81,10 @@ public union RemoveTelemetryBindingWriteOutcome(
 public sealed class TelemetryBindingWrites(
     IMongoCollection<TelemetryBinding> bindings,
     BindableTelemetryResources bindable,
-    MongoRunTransaction transactions,
+    CommandTransactions transactions,
     FenceRegisteredResource fenceResource,
     TelemetryDestinationReferences references,
+    TelemetryGitOwnership ownership,
     StoreOutboxWrites outbox,
     IActorTransaction actor,
     TimeProvider clock
@@ -97,6 +115,8 @@ public sealed class TelemetryBindingWrites(
                     command.ResourceId,
                     session,
                     token);
+                if (current is not null && !await AllowsChangeAsync(current, session, token))
+                    return transaction.Abort(new TelemetryBindingGitOwned());
                 if ((current?.Revision ?? 0) != command.ExpectedRevision)
                     return transaction.Abort(new TelemetryBindingRevisionConflict());
 
@@ -116,7 +136,10 @@ public sealed class TelemetryBindingWrites(
                         command.ResourceType,
                         command.ResourceId),
                     command.Delivery,
-                    new TelemetryBindingFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
+                    command.Declared?.Name,
+                    new TelemetryBindingFactory.CreateOptions(
+                        command.Declared?.Id ?? ObjectId.GenerateNewId().ToString(),
+                        now));
                 var unchanged = ReferenceEquals(changed, current);
                 if (!unchanged)
                 {
@@ -156,6 +179,8 @@ public sealed class TelemetryBindingWrites(
                 await LoadAsync(command.TenantId, command.ResourceType, command.ResourceId, session, token) is not
                     { } current)
                 return transaction.Abort(new TelemetryBindingMissing());
+            if (!await AllowsChangeAsync(current, session, token))
+                return transaction.Abort(new TelemetryBindingGitOwned());
             if (current.Revision != command.ExpectedRevision ||
                 (await bindings.DeleteOneAsync(
                     session,
@@ -169,6 +194,14 @@ public sealed class TelemetryBindingWrites(
                 ? transaction.Abort(notCompleted)
                 : transaction.Commit(new TelemetryBindingRemoved());
         },
+        ct);
+
+    private Task<bool> AllowsChangeAsync(
+        TelemetryBinding binding,
+        IClientSessionHandle session,
+        CancellationToken ct) => ownership.AllowsChangeAsync(
+        new AuthorizeGitResourceMutationRequest(binding.TenantId, TelemetryDeclarationKinds.Binding, binding.Id),
+        session,
         ct);
 
     private Task<RegisteredResource?> FenceAsync(

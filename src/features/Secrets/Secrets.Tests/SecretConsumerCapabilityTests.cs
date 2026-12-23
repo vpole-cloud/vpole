@@ -84,6 +84,7 @@ public sealed class SecretConsumerCapabilityTests
             SecretBindingUsage.Bootstrap);
         Assert.True(catalog.AcceptsBindingPurpose(binding));
         Assert.False(catalog.GrantsProjection(binding));
+        Assert.False(catalog.GrantsReferences(binding));
     }
 
     [Fact]
@@ -109,6 +110,8 @@ public sealed class SecretConsumerCapabilityTests
             SecretBindingUsage.TelemetryExport);
         Assert.True(catalog.AcceptsBindingPurpose(grant));
         Assert.False(catalog.GrantsProjection(grant));
+        Assert.True(catalog.GrantsReferences(grant));
+        Assert.False(catalog.GrantsReferences(grant with { Usage = SecretBindingUsage.Runtime }));
         Assert.False(catalog.AcceptsBindingPurpose(grant with { Usage = SecretBindingUsage.Runtime }));
         Assert.False(catalog.GrantsProjection(grant with { Usage = SecretBindingUsage.Runtime }));
     }

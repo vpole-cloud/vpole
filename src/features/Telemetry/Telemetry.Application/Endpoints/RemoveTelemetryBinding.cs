@@ -35,6 +35,7 @@ public union RemoveTelemetryBindingOutcome(
     TelemetryBindingRemoved,
     TelemetryBindingMissing,
     TelemetryBindingRevisionConflict,
+    TelemetryBindingGitOwned,
     ActorDeclined);
 
 public sealed class RemoveTelemetryBindingValidator : AbstractValidator<RemoveTelemetryBindingRequest>
@@ -66,6 +67,7 @@ public sealed class RemoveTelemetryBindingHandler(
             TelemetryBindingRemoved removed => removed,
             TelemetryBindingMissing error => error,
             TelemetryBindingRevisionConflict error => error,
+            TelemetryBindingGitOwned error => error,
             ActorDeclined declined => declined,
         };
 }
@@ -83,6 +85,7 @@ public static class RemoveTelemetryBindingEndpoint
                     TelemetryBindingRemoved => Results.NoContent(),
                     TelemetryBindingMissing error => MapBindingMissing(error),
                     TelemetryBindingRevisionConflict error => MapBindingRevisionConflict(error),
+                    TelemetryBindingGitOwned error => MapBindingGitOwned(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))
             .WithName("Telemetry.RemoveBinding")

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
@@ -17,6 +18,7 @@ namespace Pole.Features.Telemetry.Application.Bindings;
 public sealed class TelemetryBindingViews(
     EffectiveTelemetryReads effective,
     TelemetryDestinationReads destinations,
+    IGitOpsMutations git,
     ITenantPermissionEvaluator permissions
 )
 {
@@ -59,7 +61,10 @@ public sealed class TelemetryBindingViews(
         },
         binding.Revision,
         binding.Timestamps.CreatedAtUtc,
-        binding.Timestamps.UpdatedAtUtc);
+        binding.Timestamps.UpdatedAtUtc,
+        await git.StatusAsync(
+            new LoadGitResourceStatusRequest(binding.TenantId, TelemetryDeclarationKinds.Binding, binding.Id),
+            ct));
 
     private async Task<EffectiveTelemetryDto> EffectiveAsync(
         string tenantId,

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Domain;
@@ -31,13 +32,21 @@ public sealed class GetTelemetryDestinationValidator : AbstractValidator<GetTele
 }
 
 public sealed class GetTelemetryDestinationHandler(
-    TelemetryDestinationReads reads
+    TelemetryDestinationReads reads,
+    IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetTelemetryDestinationRequest, GetTelemetryDestinationOutcome>
 {
     public async Task<GetTelemetryDestinationOutcome> HandleAsync(
         GetTelemetryDestinationRequest request,
         CancellationToken ct = default) => await reads.LoadAsync(request.TenantId, request.Id, ct) is { } destination
-        ? TelemetryDestinationDto.From(destination)
+        ? TelemetryDestinationDto.From(
+            destination,
+            await git.StatusAsync(
+                new LoadGitResourceStatusRequest(
+                    request.TenantId,
+                    TelemetryDeclarationKinds.Destination,
+                    destination.Id),
+                ct))
         : new TelemetryDestinationMissing();
 }
 

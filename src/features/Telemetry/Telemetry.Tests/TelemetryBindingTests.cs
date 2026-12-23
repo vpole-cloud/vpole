@@ -103,5 +103,6 @@ public sealed class TelemetryBindingTests
     private static TelemetryBinding Binding(TelemetryDelivery delivery) => TelemetryBindingFactory.Create(
         new TelemetryBindingFactory.Resource(TenantId, GroupId, "pole/web-service", "507f1f77bcf86cd799439041"),
         delivery,
+        null,
         new TelemetryBindingFactory.CreateOptions("507f1f77bcf86cd799439030", CreatedAt));
 }

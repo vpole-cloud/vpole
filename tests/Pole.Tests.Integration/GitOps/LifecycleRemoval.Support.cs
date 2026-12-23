@@ -19,18 +19,28 @@ public abstract partial class DeclarativePipelineTestBase
     ///     Publishes <paramref name="remaining" />, confirms the removal of every other declaration of the
     ///     source and processes the scheduled lifecycle run.
     /// </summary>
-    private protected async Task<GitReconciliationRun> ConfirmRemovalAsync(ManifestFile[] remaining, string commit)
+    private protected Task<GitReconciliationRun> ConfirmRemovalAsync(ManifestFile[] remaining, string commit) =>
+        ConfirmLifecycleAsync(remaining, commit, new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove));
+
+    /// <summary>
+    ///     Publishes <paramref name="files" />, confirms the preview of <paramref name="intent" /> and processes the
+    ///     scheduled lifecycle run.
+    /// </summary>
+    private protected async Task<GitReconciliationRun> ConfirmLifecycleAsync(
+        ManifestFile[] files,
+        string commit,
+        GitPreviewIntent intent)
     {
         var sources = Services.GetRequiredService<GitRepositorySources>();
         var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
-        repository.Publish(owner.Repository.ExternalRepositoryId, remaining, commit);
+        repository.Publish(owner.Repository.ExternalRepositoryId, files, commit);
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
         var preview = Assert.IsType<GitOperationPreview>(
             (await previews.CreateAsync(
                 new CreateLifecyclePreview(
                     new GitSourceIdentity(owner.TenantId, owner.Id),
                     owner.Revision,
-                    new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
+                    intent),
                 default)).Value);
         var scheduled = Assert.IsType<GitLifecycleScheduled>(
             (await previews.ConfirmAsync(

@@ -19711,7 +19711,7 @@
         "additionalProperties": false
       },
       "TelemetryBindingDto": {
-        "required": ["delivery", "revision", "createdAtUtc", "updatedAtUtc"],
+        "required": ["delivery", "revision", "createdAtUtc", "updatedAtUtc", "gitOps"],
         "type": "object",
         "properties": {
           "delivery": {
@@ -19729,6 +19729,16 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
           }
         }
       },
@@ -19863,6 +19873,16 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
           }
         }
       },

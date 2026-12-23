@@ -4,20 +4,33 @@
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Database;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Application.Auditing;
+using Pole.Features.Telemetry.Application.Declarations;
 using Pole.Features.Telemetry.Application.Mongo;
 using Pole.Features.Telemetry.Domain;
 using Pole.Features.Telemetry.Events;
 
 namespace Pole.Features.Telemetry.Application.Destinations;
 
+/// <summary>Who gives a destination access to the Secret keys that its settings name.</summary>
+public enum TelemetrySecretGrants
+{
+    /// <summary>The write that creates or changes the destination.</summary>
+    WithDestination,
+
+    /// <summary><c>SecretBinding</c> declarations of the same GitOps source.</summary>
+    DeclaredSeparately,
+}
+
 public sealed record ChangeTelemetryDestinationCommand(
     string TenantId,
     string Id,
     long ExpectedRevision,
-    TelemetryDestinationSettings Settings
+    TelemetryDestinationSettings Settings,
+    TelemetrySecretGrants SecretGrants
 );
 
 public sealed record DeleteTelemetryDestinationCommand(
@@ -34,6 +47,9 @@ public sealed record TelemetryDestinationRevisionConflict;
 
 /// <summary>A binding or a group default sends telemetry to the destination.</summary>
 public sealed record TelemetryDestinationInUse;
+
+/// <summary>A GitOps source manages the destination, so it changes only through Git.</summary>
+public sealed record TelemetryDestinationGitOwned;
 
 public sealed record TelemetryDestinationNameAlreadyExists;
 
@@ -55,6 +71,7 @@ public union ChangeTelemetryDestinationWriteOutcome(
     TelemetryDestination,
     TelemetryDestinationMissing,
     TelemetryDestinationRevisionConflict,
+    TelemetryDestinationGitOwned,
     TelemetryDestinationSecretAccessDenied,
     ActorDeclined);
 
@@ -62,6 +79,7 @@ public union DeleteTelemetryDestinationWriteOutcome(
     TelemetryDestinationDeleted,
     TelemetryDestinationMissing,
     TelemetryDestinationRevisionConflict,
+    TelemetryDestinationGitOwned,
     TelemetryDestinationInUse,
     TelemetryDestinationRegistrationConflict,
     ActorDeclined);
@@ -71,11 +89,12 @@ public union DeleteTelemetryDestinationWriteOutcome(
 /// </summary>
 public sealed class TelemetryDestinationWrites(
     IMongoCollection<TelemetryDestination> destinations,
-    MongoRunTransaction transactions,
+    CommandTransactions transactions,
     AdmitResourceScopeReference admitScope,
     IResourceRegistrar registrar,
     TelemetryDestinationSecretAccess secretAccess,
     TelemetryDestinationReferences references,
+    TelemetryGitOwnership ownership,
     StoreOutboxWrites outbox,
     IActorTransaction actor,
     TimeProvider clock
@@ -83,6 +102,7 @@ public sealed class TelemetryDestinationWrites(
 {
     public Task<CreateTelemetryDestinationWriteOutcome> CreateAsync(
         TelemetryDestination destination,
+        TelemetrySecretGrants secretGrants,
         CancellationToken ct) => transactions.InvokeOutcomeAsync<CreateTelemetryDestinationWriteOutcome>(
         async (transaction, token) =>
         {
@@ -110,8 +130,9 @@ public sealed class TelemetryDestinationWrites(
                     session,
                     token) is not RegisteredResource)
                 return transaction.Abort(new TelemetryDestinationRegistrationConflict());
-            if (await secretAccess.ApplyAsync(null, destination, session, token) is
-                TelemetryDestinationSecretAccessDenied denied)
+            if (secretGrants == TelemetrySecretGrants.WithDestination &&
+                await secretAccess.ApplyAsync(null, destination, session, token) is
+                    TelemetryDestinationSecretAccessDenied denied)
                 return transaction.Abort(denied);
 
             try
@@ -151,12 +172,15 @@ public sealed class TelemetryDestinationWrites(
                 .FirstOrDefaultAsync(token);
             if (current is null)
                 return transaction.Abort(new TelemetryDestinationMissing());
+            if (!await AllowsChangeAsync(command.TenantId, command.Id, session, token))
+                return transaction.Abort(new TelemetryDestinationGitOwned());
             if (current.Revision != command.ExpectedRevision)
                 return transaction.Abort(new TelemetryDestinationRevisionConflict());
 
             var changed = current.ChangeSettings(command.Settings, clock.GetUtcNow().UtcDateTime);
-            if (await secretAccess.ApplyAsync(current, changed, session, token) is
-                TelemetryDestinationSecretAccessDenied denied)
+            if (command.SecretGrants == TelemetrySecretGrants.WithDestination &&
+                await secretAccess.ApplyAsync(current, changed, session, token) is
+                    TelemetryDestinationSecretAccessDenied denied)
                 return transaction.Abort(denied);
 
             var unchanged = ReferenceEquals(changed, current);
@@ -202,6 +226,8 @@ public sealed class TelemetryDestinationWrites(
                 .FirstOrDefaultAsync(token);
             if (current is null)
                 return transaction.Abort(new TelemetryDestinationMissing());
+            if (!await AllowsChangeAsync(command.TenantId, command.Id, session, token))
+                return transaction.Abort(new TelemetryDestinationGitOwned());
             if (current.Revision != command.ExpectedRevision)
                 return transaction.Abort(new TelemetryDestinationRevisionConflict());
 
@@ -235,5 +261,14 @@ public sealed class TelemetryDestinationWrites(
                 ? transaction.Abort(notCompleted)
                 : transaction.Commit(new TelemetryDestinationDeleted());
         },
+        ct);
+
+    private Task<bool> AllowsChangeAsync(
+        string tenantId,
+        string id,
+        IClientSessionHandle session,
+        CancellationToken ct) => ownership.AllowsChangeAsync(
+        new AuthorizeGitResourceMutationRequest(tenantId, TelemetryDeclarationKinds.Destination, id),
+        session,
         ct);
 }

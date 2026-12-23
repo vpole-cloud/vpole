@@ -87,7 +87,7 @@ public sealed class CreateTelemetryDestinationHandler(
             new TelemetryDestinationFactory.CreateOptions(
                 ObjectId.GenerateNewId().ToString(),
                 clock.GetUtcNow().UtcDateTime));
-        return await writes.CreateAsync(destination, ct) switch
+        return await writes.CreateAsync(destination, TelemetrySecretGrants.WithDestination, ct) switch
         {
             TelemetryDestination created => TelemetryDestinationDto.From(created),
             TelemetryDestinationNameAlreadyExists error => error,

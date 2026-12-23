@@ -56,7 +56,7 @@ internal sealed class TelemetryTestSetup(
 
     internal async Task<FeatureTestHost> StartAsync(
         Func<TelemetryDestinationChange, bool>? failOutbox = null,
-        bool gitOwnsBindings = false,
+        Func<string, bool>? gitOwns = null,
         bool failEffectiveChanges = false)
     {
         var host = await FeatureTestHost.StartAsync(
@@ -81,12 +81,12 @@ internal sealed class TelemetryTestSetup(
                         TelemetryPermissions.BindingsRead,
                         TelemetryPermissions.BindingsWrite));
                 services.AddSingleton(
-                    new BindableTelemetryResource(ResourceTypeId.Create(TestTelemetryService.Bindable)));
+                    new BindableTelemetryResource(ResourceTypeId.Create(TestTelemetryService.Bindable), "TestService"));
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);
-                if (gitOwnsBindings)
-                    GitOwnedSecretBindings.ReplaceIn(services);
+                if (gitOwns is not null)
+                    GitOwnedResources.ReplaceIn(services, gitOwns);
                 if (failOutbox is null && !failEffectiveChanges)
                     return;
                 services.RemoveAll<StoreOutboxWrites>();

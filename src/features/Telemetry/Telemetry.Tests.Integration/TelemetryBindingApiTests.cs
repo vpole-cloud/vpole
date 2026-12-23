@@ -121,6 +121,24 @@ public sealed class TelemetryBindingApiTests(
     }
 
     [Fact]
+    public async Task A_binding_that_Git_manages_cannot_be_changed_or_removed()
+    {
+        await using var host = await setup.StartAsync(gitOwns: kind => kind == "TelemetryBinding");
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        await SetAsync(client, service, 0, OptedOut);
+        var destination = await DestinationAsync(client, placement, "traces");
+
+        using var changed = await client.PutAsJsonAsync(Bindings, Binding(service, 1, To(destination)));
+        await AssertProblemAsync(changed, HttpStatusCode.Conflict, "telemetry.git-owned");
+        using var removed = await client.DeleteAsync($"{Query(service)}&expectedRevision=1");
+        await AssertProblemAsync(removed, HttpStatusCode.Conflict, "telemetry.git-owned");
+
+        Assert.Equal("OptedOut", await EffectiveKindAsync(client, service));
+    }
+
+    [Fact]
     public async Task Concurrent_first_bindings_of_a_resource_have_one_winner()
     {
         await using var host = await setup.StartAsync();

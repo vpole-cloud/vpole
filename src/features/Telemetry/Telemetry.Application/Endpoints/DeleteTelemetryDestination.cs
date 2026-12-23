@@ -30,6 +30,7 @@ public union DeleteTelemetryDestinationOutcome(
     TelemetryDestinationDeleted,
     TelemetryDestinationMissing,
     TelemetryDestinationRevisionConflict,
+    TelemetryDestinationGitOwned,
     TelemetryDestinationInUse,
     TelemetryDestinationRegistrationConflict,
     ActorDeclined);
@@ -56,6 +57,7 @@ public sealed class DeleteTelemetryDestinationHandler(
             TelemetryDestinationDeleted deleted => deleted,
             TelemetryDestinationMissing error => error,
             TelemetryDestinationRevisionConflict error => error,
+            TelemetryDestinationGitOwned error => error,
             TelemetryDestinationInUse error => error,
             TelemetryDestinationRegistrationConflict error => error,
             ActorDeclined declined => declined,
@@ -75,6 +77,7 @@ public static class DeleteTelemetryDestinationEndpoint
                     TelemetryDestinationDeleted => Results.NoContent(),
                     TelemetryDestinationMissing error => MapDestinationMissing(error),
                     TelemetryDestinationRevisionConflict error => MapDestinationRevisionConflict(error),
+                    TelemetryDestinationGitOwned error => MapDestinationGitOwned(error),
                     TelemetryDestinationInUse error => MapDestinationInUse(error),
                     TelemetryDestinationRegistrationConflict error => MapDestinationRegistrationConflict(error),
                     ActorDeclined declined => MapActorDeclined(declined),

@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Telemetry.Domain;
 
 namespace Pole.Features.Telemetry.Application.Common;
 
+/// <summary><see cref="GitOps" /> is set when a GitOps source manages the destination.</summary>
 public sealed record TelemetryDestinationDto(
     string Id,
     string Name,
@@ -13,10 +15,13 @@ public sealed record TelemetryDestinationDto(
     TelemetryDestinationSettingsDto Settings,
     long Revision,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
+    DateTime UpdatedAtUtc,
+    GitResourceStatus? GitOps = null
 )
 {
-    public static TelemetryDestinationDto From(TelemetryDestination destination) => new(
+    public static TelemetryDestinationDto From(
+        TelemetryDestination destination,
+        GitResourceStatus? gitOps = null) => new(
         destination.Id,
         destination.Name,
         destination.ResourceGroupId,
@@ -24,5 +29,6 @@ public sealed record TelemetryDestinationDto(
         destination.Settings.ToDto(),
         destination.Revision,
         destination.Timestamps.CreatedAtUtc,
-        destination.Timestamps.UpdatedAtUtc);
+        destination.Timestamps.UpdatedAtUtc,
+        gitOps);
 }

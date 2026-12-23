@@ -22,7 +22,6 @@ internal sealed class SecretBindingAdoption(
     SecretBindingConsumerCatalog consumers,
     IGitOpsMutations git,
     LoadIsolationScopePlanningSnapshot loadPlanningScope,
-    LoadResourceDeploymentPlanningSnapshot loadPlanningPlacements,
     SecretBindingPlanning planning,
     StoreSecretChange publish,
     TimeProvider clock
@@ -71,7 +70,7 @@ internal sealed class SecretBindingAdoption(
             new IsolationScopePlanningRequest(request.TenantId, secret.ResourceGroupId, secret.IsolationScopeId),
             session,
             ct);
-        var placements = await loadPlanningPlacements(
+        var placements = await planning.LoadPlacementsAsync(
             new ResourceDeploymentPlanningRequest(request.TenantId, ConsumerType(spec), consumerId),
             session,
             ct);

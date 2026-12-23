@@ -14,4 +14,5 @@ public static class TelemetryResourceTypes
 public static class TelemetryDeclarationKinds
 {
     public const string Destination = "TelemetryDestination";
+    public const string Binding = "TelemetryBinding";
 }

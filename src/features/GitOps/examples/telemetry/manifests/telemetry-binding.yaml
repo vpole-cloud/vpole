@@ -1,0 +1,8 @@
+apiVersion: pole.io/v1alpha1
+kind: TelemetryBinding
+metadata:
+  name: demo-api-telemetry
+spec:
+  service: { kind: WebService, name: demo-api }
+  destination: vendor
+  signals: { logs: true, metrics: true, traces: true }

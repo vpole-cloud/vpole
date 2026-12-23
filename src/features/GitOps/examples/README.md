@@ -4,16 +4,17 @@ Each `manifests` directory is a complete desired snapshot. Copy one selected sna
 repository and select that exact directory when creating a GitOps source. Pole reads `.yaml` and
 `.yml` recursively; pointing a source at this examples directory would combine incompatible snapshots.
 
-| Snapshot                            | Content                                                      | Purpose                                                                                |
-| ----------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `minimal/manifests`                 | ResourceGroup and Private WebService                         | First repository apply and same-commit no-op                                           |
-| `full/manifests`                    | Fifteen declarations across thirteen core kinds              | Scopes, bootstrap/runtime grants, workloads, connectivity, domains and source delivery |
-| `backups/manifests`                 | Secret metadata, BackupStorage grant, destination and policy | Backups for a separately managed PostgreSQL service                                    |
-| `seaweedfs/manifests`               | ResourceGroup and two SeaweedFS instances                    | Single-node S3 and replicated S3 on a separately managed PostgreSQL cluster            |
-| `lifecycle/before/manifests`        | Group, Private WebService and Secret metadata                | Adoption and reviewed lifecycle starting point                                         |
-| `lifecycle/after-rename/manifests`  | Same group/Secret, renamed WebService                        | Explicit replacement/rename                                                            |
-| `lifecycle/after-removal/manifests` | Group only                                                   | Retain versus protected removal                                                        |
-| `lifecycle/empty/manifests`         | Existing directory containing only `.keep`                   | Explicit confirmation for an empty desired set                                         |
+| Snapshot                            | Content                                                                        | Purpose                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `minimal/manifests`                 | ResourceGroup and Private WebService                                           | First repository apply and same-commit no-op                                           |
+| `full/manifests`                    | Fifteen declarations across thirteen core kinds                                | Scopes, bootstrap/runtime grants, workloads, connectivity, domains and source delivery |
+| `backups/manifests`                 | Secret metadata, BackupStorage grant, destination and policy                   | Backups for a separately managed PostgreSQL service                                    |
+| `seaweedfs/manifests`               | ResourceGroup and two SeaweedFS instances                                      | Single-node S3 and replicated S3 on a separately managed PostgreSQL cluster            |
+| `telemetry/manifests`               | ResourceGroup, Secret metadata, TelemetryExport grant, destination and binding | Telemetry of a separately managed WebService                                           |
+| `lifecycle/before/manifests`        | Group, Private WebService and Secret metadata                                  | Adoption and reviewed lifecycle starting point                                         |
+| `lifecycle/after-rename/manifests`  | Same group/Secret, renamed WebService                                          | Explicit replacement/rename                                                            |
+| `lifecycle/after-removal/manifests` | Group only                                                                     | Retain versus protected removal                                                        |
+| `lifecycle/empty/manifests`         | Existing directory containing only `.keep`                                     | Explicit confirmation for an empty desired set                                         |
 
 The current schemas, identity rules and lifecycle guarantees are in the
 [canonical repository contract](../docs/repository-contracts.md). These files are loaded directly by
