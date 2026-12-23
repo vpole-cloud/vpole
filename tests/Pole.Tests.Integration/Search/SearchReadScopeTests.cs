@@ -75,6 +75,21 @@ public sealed class SearchReadScopeTests(
         await ProjectAsync(otherTenant, WebServiceSearchProjection.SourceType, NewId(), "orders-web-x", null, track: false);
     }
 
+    [Theory]
+    [InlineData(1, 1, HttpStatusCode.OK)]
+    [InlineData(1, 100, HttpStatusCode.OK)]
+    [InlineData(1, 0, HttpStatusCode.BadRequest)]
+    [InlineData(1, 101, HttpStatusCode.BadRequest)]
+    [InlineData(0, 10, HttpStatusCode.BadRequest)]
+    [InlineData(int.MaxValue, 100, HttpStatusCode.BadRequest)]
+    public async Task Search_AcceptsOnlyBoundedPages(int pageNumber, int pageSize, HttpStatusCode expected)
+    {
+        using var response = await Client.GetAsync(
+            $"/api/v1/search?query={Query}&pageNumber={pageNumber}&pageSize={pageSize}");
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     [Fact]
     public async Task Items_and_totals_agree_on_every_page_for_the_visible_groups()
     {

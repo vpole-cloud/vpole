@@ -398,8 +398,8 @@ type internal SearchProjectionStore
             let sourceIdField =
                 MongoFields.Field<SearchSourceDocument, _>(fun document -> document.SourceId)
 
-            let skip = (max query.PageNumber 1 - 1) * max query.PageSize 1
-            let limit = max query.PageSize 1
+            let skip = (query.PageNumber - 1) * query.PageSize
+            let limit = query.PageSize
 
             let regex =
                 BsonRegularExpression($"^{Regex.Escape(SearchDocumentFactory.normalize query.Query)}")

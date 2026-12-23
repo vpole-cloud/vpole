@@ -79,7 +79,8 @@ The search service:
     - `Title desc`
     - `SourceSortOrder asc`
     - `SourceId asc`
-5. Applies pagination with `$facet`.
+5. Applies pagination with `$facet`. `PageSize` must be between 1 and 100 and `PageNumber` at least 1; other
+   values return 400.
 
 The read scope is part of the first `$match`, before sorting and `$facet`, so every page and `TotalCount` agree.
 
