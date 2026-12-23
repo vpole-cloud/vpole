@@ -223,6 +223,43 @@
   min-width: 0;
 }
 
+.utility-card {
+  width: 100%;
+  padding: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-surface-muted);
+  display: grid;
+  gap: 18px;
+}
+
+.utility-card__label,
+.utility-card__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.utility-card__value {
+  margin: 6px 0 4px;
+  color: var(--color-text-strong);
+  font-size: 0.98rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.utility-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.utility-card__note {
+  color: var(--color-text-soft);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
 .button {
   padding: 10px 14px;
   border: 1px solid var(--color-border-strong);

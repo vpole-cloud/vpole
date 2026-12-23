@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
 import { Field, FieldAction, RequiredFieldsNote } from '../ui/components'
 import { retryOperationForStatus } from './webServiceDeploymentStatus'
 import { useEffect, useMemo, useState } from 'react'
@@ -164,7 +165,7 @@ export function WebServiceDeploymentsPanel({
                     }}
                   />
                 </Field>
-                <Field label="Compute profile">
+                <Field label="Compute profile" required={needsComputeProfile(profiles)}>
                   <select
                     className="field__control"
                     disabled={!canWrite}
@@ -261,7 +262,7 @@ export function WebServiceDeploymentsPanel({
               onChange={(event) => setAddReplicas(event.target.value)}
             />
           </Field>
-          <Field label="Compute profile">
+          <Field label="Compute profile" required={needsComputeProfile(addProfiles)}>
             <select
               className="field__control"
               value={addComputeProfileId}

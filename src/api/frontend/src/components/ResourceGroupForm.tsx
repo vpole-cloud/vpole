@@ -79,7 +79,7 @@ export function ResourceGroupForm({
           }
         }}
       >
-        <RequiredFieldsNote />
+        {mode === 'create' && <RequiredFieldsNote />}
         <Field
           label="Name"
           required={mode === 'create'}

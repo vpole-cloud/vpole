@@ -7,7 +7,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const session = vi.hoisted(() => ({
-  initialized: false,
   keycloak: {
     authenticated: false,
     token: undefined as string | undefined,
@@ -37,7 +36,6 @@ let root: Root
 let container: HTMLDivElement
 const render = () => act(async () => root.render(<App />))
 const setSession = (authenticated: boolean) => {
-  session.initialized = true
   Object.assign(session.keycloak, {
     authenticated,
     token: authenticated ? 'token' : undefined,
@@ -59,13 +57,11 @@ afterEach(async () => {
 })
 
 it('shows the console only with a session', async () => {
-  session.initialized = false
   await render()
-  expect(container.textContent).toContain('Starting the console')
-  setSession(false)
-  await render()
-  expect(container.textContent).toContain('Opening sign-in')
+  expect(container.textContent).toContain('Opening the console')
   expect(container.textContent).not.toContain('Log out')
+  await act(async () => container.querySelector('button')!.click())
+  expect(restartSignIn).toHaveBeenCalledTimes(1)
   setSession(true)
   await render()
   expect(container.textContent).toBe('Log out')

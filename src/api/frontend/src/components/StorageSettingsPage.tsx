@@ -201,12 +201,12 @@ export function StorageSettingsPage({
         </div>
 
         <aside className="hero-panel__utility">
-          <div className="session-card">
+          <div className="utility-card">
             <div>
-              <p className="session-card__label">Platform tools</p>
-              <p className="session-card__value">Storage inventory</p>
+              <p className="utility-card__label">Platform tools</p>
+              <p className="utility-card__value">Storage inventory</p>
             </div>
-            <div className="session-card__actions">
+            <div className="utility-card__actions">
               <button
                 className="button"
                 disabled={!canManage || submitStatus === 'loading'}
@@ -228,7 +228,7 @@ export function StorageSettingsPage({
                 New profile
               </button>
             </div>
-            <p className="session-card__note">
+            <p className="utility-card__note">
               Profiles marked as default are the first choice resource forms can preselect for new
               volumes.
             </p>

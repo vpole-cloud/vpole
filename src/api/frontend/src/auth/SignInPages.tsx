@@ -25,16 +25,13 @@ function SignInPage({
   )
 }
 
+/**
+ * Shown until there is a session. The client never reports that it opened sign-in, so this page always
+ * offers the button: the browser can come back here with its Back button or block the redirect.
+ */
 export const StartingPage = () => (
-  <SignInPage title="Starting the console…">
-    <p role="status">Checking your session.</p>
-  </SignInPage>
-)
-
-/** Stays visible only when the browser returns here with its Back button or blocks the redirect. */
-export const RedirectingPage = () => (
-  <SignInPage title="Opening sign-in…">
-    <p>If the sign-in page does not open, select Sign in.</p>
+  <SignInPage title="Opening the console…">
+    <p role="status">Checking your session. If nothing happens, select Sign in.</p>
     <Button variant="primary" onClick={restartSignIn}>
       Sign in
     </Button>

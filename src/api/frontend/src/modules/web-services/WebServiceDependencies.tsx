@@ -1235,7 +1235,7 @@ function DependencyConfiguration({
             setConfirming(true)
           }}
         >
-          <RequiredFieldsNote />
+          {rows.length > 0 && <RequiredFieldsNote />}
           <fieldset disabled={mutation.busy}>
             {rows.map((row) => (
               <div className="dependency-reference" key={row.id}>

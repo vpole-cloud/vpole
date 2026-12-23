@@ -74,7 +74,7 @@ class UiTestKeycloak {
       this.token = unsignedToken(claims)
       this.idToken = unsignedToken({ sub: identity.subject })
       this.refreshToken = unsignedToken({ sub: identity.subject, typ: 'Refresh' })
-    } else if (options?.onLoad === 'login-required') openIdentityProvider('login')
+    } else if (options?.onLoad === 'login-required') return this.login()
     this.onReady?.(this.authenticated)
     if (this.authenticated) this.onAuthSuccess?.()
     return Promise.resolve(this.authenticated)
@@ -84,9 +84,10 @@ class UiTestKeycloak {
     return Promise.resolve(false)
   }
 
-  login(options?: KeycloakLoginOptions): Promise<void> {
+  /** Never settles, like the real client: the browser is leaving the page. */
+  login(options?: KeycloakLoginOptions): Promise<never> {
     openIdentityProvider('login', options?.redirectUri)
-    return Promise.resolve()
+    return new Promise(() => {})
   }
 
   logout(options?: KeycloakLogoutOptions): Promise<void> {

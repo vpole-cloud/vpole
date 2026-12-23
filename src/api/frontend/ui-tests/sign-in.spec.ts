@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Route } from '@playwright/test'
+import { uiTestIdentityProviderUrl } from '../src/test/uiTestKeycloak'
 import { expect, test } from './support/fixtures'
 import { expectFitsViewport, mobile } from './support/layout'
 import { ada, alpha, beta, emptyOverview, memberOf } from './support/world'
@@ -25,6 +27,28 @@ test('a link opened without a session returns to the same page after sign-in', a
   )
   expect(new URL(page.url()).hash).toBe('#details')
   expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: link }])
+})
+
+test('a visitor who is still on the console can open sign-in again', async ({
+  page,
+  api,
+  identityProvider,
+}) => {
+  memberOf(api, alpha)
+  emptyOverview(api)
+  // An empty answer keeps the browser on the console, as a blocked redirect or its Back button does.
+  const provider = `${uiTestIdentityProviderUrl}/**`
+  const stay = (route: Route) => route.fulfill({ status: 204 })
+  await page.route(provider, stay)
+  await page.goto('/')
+  const signInButton = page.getByRole('button', { name: 'Sign in' })
+  await expect(signInButton).toBeVisible()
+
+  await page.unroute(provider, stay)
+  await signInButton.click()
+  await identityProvider.signIn(ada)
+
+  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
 })
 
 test('nothing is requested from the API before sign-in', async ({

@@ -16,7 +16,7 @@ import { RealtimeProvider } from './realtime/RealtimeProvider'
 import { consoleConfig } from './config/consoleConfig'
 import { realtimeEnabled } from './realtime/enabled'
 import { useRealtime } from './realtime/context'
-import { RedirectingPage, SessionEndedPage, StartingPage } from './auth/SignInPages'
+import { SessionEndedPage, StartingPage } from './auth/SignInPages'
 import { signedOutPath } from './auth/signInNavigation'
 
 type RoleClaims = {
@@ -38,7 +38,7 @@ const initialViewId = readIntegrationNavigation(
 
 function App() {
   useContext(CredentialVersionContext)
-  const { keycloak, initialized } = useKeycloak()
+  const { keycloak } = useKeycloak()
   const authenticated = Boolean(keycloak.authenticated)
   // Kept here because a session change replaces everything below SessionQueries.
   const [hadSession, setHadSession] = useState(authenticated)
@@ -62,8 +62,6 @@ function App() {
           <AuthenticatedWorkspace />
         ) : hadSession ? (
           <SessionEndedPage />
-        ) : initialized ? (
-          <RedirectingPage />
         ) : (
           <StartingPage />
         )}

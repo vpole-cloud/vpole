@@ -9,6 +9,7 @@ import {
 } from '../modules/web-services/formModel'
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
+import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
 import { Button, Notice, Field, RequiredFieldsNote } from '../ui/components'
 import type {
   AvailableComputeProfile,
@@ -567,7 +568,12 @@ export function WebServiceForm({
                               }
                             />
                           </Field>
-                          <Field label="Compute profile" hint="CPU and memory for each replica.">
+                          <Field
+                            label="Compute profile"
+                            // The form selects the only profile itself.
+                            required={profiles.length > 1 && needsComputeProfile(profiles)}
+                            hint="CPU and memory for each replica."
+                          >
                             <select
                               className="field__control"
                               value={selected.computeProfileId ?? ''}

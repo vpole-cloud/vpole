@@ -608,7 +608,7 @@ function MembersContent({
           <p>
             Roles add up: in each group the higher of the tenant-wide role and its role applies.
           </p>
-          <RequiredFieldsNote />
+          {editing.draft.resourceGroupRoles.length > 0 && <RequiredFieldsNote />}
           <AccessEditor
             value={editing.draft}
             groups={groups.items}

@@ -298,6 +298,8 @@ opened without a session leads to sign-in and back to the same URL. Two paths di
 is readable before sign-in, and `/signed-out` does not start Keycloak, so a session that still exists
 does not sign the user in again. The shell renders only with a session. A failed start and a session
 that ends while the console is open show a page with a button; neither redirects by itself.
+`keycloak.ts` turns off the client's own redirect after the start, because `login-required` would
+otherwise open sign-in as soon as a session is lost.
 
 The `src/shell` directory owns AppShell, AppContext, module contracts and navigation guards.
 Shared components in `src/ui/components.tsx` cover buttons, fields, tables, status, notices,
