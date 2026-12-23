@@ -51,6 +51,9 @@ internal sealed class PrepareRedisHandler(
 {
     public async Task<RedisCommandOutcome> HandleAsync(PrepareRedis command, CancellationToken cancellationToken)
     {
+        // Which group gets the service? For a user, the one their role was just checked for, whatever ID the command
+        // carries. Git has no role in a group, so for it the one that its plan accepted. Only Git sends this command
+        // today; YAML apply (#194) will send it as a user.
         var groupId = authorizedNames.IdOf(command, actors.Current) ?? command.Accepted.ResourceGroupId;
         var resolved = await references.ResolveAcceptedAsync(
             command.TenantId,
