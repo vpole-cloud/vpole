@@ -46,6 +46,7 @@ Follow the [epic rules](../../../docs/feature-workflow.md#epics) for ownership, 
    only the sessions it affects.
 6. Merge approved child pull requests one at a time, as the
    [epic rules](../../../docs/feature-workflow.md#epics) describe, and report each merge to the maintainer briefly.
+   Then [clean up](../../../docs/feature-workflow.md#parallel-sessions) the issue session and its worktree.
 7. When an issue session stops without a message, read its state. If it waits for a permission prompt, tell the
    maintainer which session to open; do not perform the blocked action for it.
 8. Keep the epic notes to the current handoff, a table of issues (state, session, branch, pull request) and the

@@ -11,7 +11,7 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 ## Diagnose Before Editing Production Code
 
 1. Read the ticket when supplied and trace the affected flow through the `pole-flow-docs` skill without writing documentation unless requested.
-2. Reproduce the failure at the cheapest boundary that still proves the bug.
+2. Reproduce the failure at the cheapest boundary that still proves the bug. When the issue contains a failing test, start from it.
 3. State the root cause with file and symbol references, the proposed regression-test seam, the minimal fix, affected contracts, and focused validation.
 4. If a deterministic regression test is not feasible, explain the limiting boundary and propose the strongest available evidence instead.
 5. If the bug is or may be a vulnerability, publish nothing: show the diagnosis to the user and follow [SECURITY.md](../../../SECURITY.md). Otherwise, for an issue, publish this diagnosis as its [plan page](../../../docs/feature-workflow.md#plan-page); add a data-flow diagram only when the failure crosses features.
@@ -23,7 +23,7 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 - Use the [first-slice checkpoint](../../../docs/agent-delivery.md#review-the-first-slice-before-repeating-it)
   when introducing a new or repeated pattern; isolated fixes retain its documented exemption.
 - Add a focused regression test and run it to demonstrate the expected failure before changing production code.
-- Make the smallest change that addresses the demonstrated cause, not adjacent cleanup.
+- Make the smallest change that addresses the demonstrated cause, not adjacent cleanup. Handle another bug as [bugs found during other work](../../../docs/feature-workflow.md#bugs-found-during-other-work) describes.
 - Make the regression test pass and run the focused owning suite selected through the `pole-test-runner` skill.
 - Broaden intermediate validation when the changed boundary or risk requires it; the selected publication verification below is mandatory.
 - Use the `pole-post-task-review` skill on the complete diff and correct clear in-scope defects.

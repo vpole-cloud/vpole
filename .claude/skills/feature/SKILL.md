@@ -29,6 +29,7 @@ Only the work affected by an unanswered question needs to wait for that decision
 - Follow the `pole-add-feature-slice` skill when the work crosses feature layers, plus focused tenancy, outbox, Kubernetes, or frontend skills when applicable.
 - Keep one primary writer. Delegate implementation only when ownership is disjoint and the coordination benefit is clear.
 - End each stage with the smallest meaningful verification chosen through the `pole-test-runner` skill, then rewrite the handoff in the task notes.
+- Handle an unrelated bug as [bugs found during other work](../../../docs/feature-workflow.md#bugs-found-during-other-work) describes.
 - If evidence invalidates the approved plan or expands scope materially, stop that part and return with the new facts to the user or, for a child issue, to the epic session. Continue through small departures and record them.
 
 ## Complete

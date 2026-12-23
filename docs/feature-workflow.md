@@ -92,9 +92,29 @@ Use one session per task. When its context grows long, update the handoff and co
 - **Merging:** merge one pull request at a time. Afterwards, rebase only the pull request that merges next, or
   one that now conflicts. A rebase needs fresh gate evidence, a force-push of the task branch with
   `--force-with-lease`, a follow-up bot review and a new CI run, so do not rebase every open branch.
-- **Cleanup:** after the merge, copy any unique notes to the primary checkout, then, as the last
-  step and from the primary checkout, remove the session's own worktree with `git worktree remove`, without
-  `--force`. Leave other worktrees alone.
+- **Cleanup:** a task is finished when its worktree is gone; each one takes several gigabytes. After the merge,
+  copy any unique notes to the primary checkout. Then, as the last step and from the primary checkout, remove the
+  worktree with `git worktree remove`, without `--force`, and delete its merged local branch. For a child issue the
+  epic session does this, after the issue session has stopped. When the worktree has uncommitted or unpushed work,
+  keep it and report what it holds. Leave the worktrees of other tasks alone.
+
+## Bugs found during other work
+
+First reproduce the bug and check the existing issues. Report a suspicion that you could not reproduce in the
+handoff, without an issue. A possible vulnerability never becomes a public issue: follow [SECURITY.md](../SECURITY.md).
+
+- **Small:** the cause is clear, and the fix is local, changes no contract and is easy to review with the current
+  pull request. Fix it there, in its own commit with a regression test, and name it in the PR description.
+- **Anything else:** create an issue with the `type:bug` label without asking, and continue the current task.
+  Give the symptom, the cause if known, the affected files, and a test that fails because of the bug, as code in
+  the issue. When a test is not practical, give the exact steps and the evidence.
+
+Do not commit the test with `Skip`: the quality gate rejects skipped tests. The agent that fixes the issue adds
+the test first and sees it fail.
+
+The epic session decides whether its epic needs the fix. If so, it adds the issue to the epic, starts a session
+for it like for any child issue, and reports that. Otherwise the maintainer decides when to fix it. Outside an
+epic, finish the current task and give the maintainer the link.
 
 ## Delegated decisions
 
@@ -146,7 +166,7 @@ Record a decision in the epic issue or its notes first; a message to another ses
 Messages start a turn with the receiver's whole context, so send them only for these events:
 
 - **Issue to epic:** its plan or mockup is ready, its pull request is approved with green CI, a decision blocks it,
-  a shared contract changed, or the epic's plan proved wrong.
+  a shared contract changed, it created an issue for a bug, or the epic's plan proved wrong.
 - **Epic to issue:** its plan is approved or needs changes, its pull request merged, a dependency merged, or a
   decision that affects the issue changed.
 - **Between any sessions:** a Kubernetes-backed run is about to start, or the lab is about to stop.

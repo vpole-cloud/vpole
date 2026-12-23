@@ -7,7 +7,7 @@ description: Draft, deduplicate, prioritize, or publish well-scoped GitHub issue
 
 Use this skill to turn repo knowledge into useful GitHub issues without creating noisy or duplicate backlog items.
 
-Work in draft/review mode unless the user explicitly asks to create issues or approves a concrete list. Publishing is an external write and requires that authorization even when the drafts are complete.
+Work in draft/review mode unless the user explicitly asks to create issues or approves a concrete list. Publishing is an external write and requires that authorization even when the drafts are complete. The one standing exception is a reproduced bug [found during other work](../../../docs/feature-workflow.md#bugs-found-during-other-work).
 
 ## Discovery Workflow
 
