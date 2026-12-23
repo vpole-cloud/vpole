@@ -26,7 +26,7 @@ public sealed class RedisAuditTests(
             DisplayName = "Large",
         };
         await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(large);
-        var created = (await Mediator.Send(RedisTestData.CreateRedisServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess();
 
         var resize = await Mediator.Send(Update(created.RedisId, new StorageDto(10, RedisTestData.DefaultStorageProfileId)));
         Assert.IsType<RedisStorageResizeUnsupported>(resize.AssertSuccess<UpdateRedisServiceOutcome>().Value);

@@ -203,6 +203,9 @@ convention inspects mapped handler parameter types, applies the access-classific
 and rejects an `ITenantOperation` request whose effective context requirement is missing, optional
 or disabled. It covers C# lambdas and F#
 `MapMethod` handlers, including nested group overrides. New API roots must install the default too.
+An endpoint that builds its command from the HTTP request declares it with `.Sends<TCommand>()`, and the convention checks
+that command in the same way. An endpoint that binds the active tenant without any Mediator request, bound or declared,
+fails at startup.
 
 ### One tenant per operation
 
@@ -365,8 +368,10 @@ creation in a group: by ID, a group outside the caller's scope is a 403.
 
 A name can move to another resource, even in another group, between the check and the write. The pipeline therefore
 records the ID it authorized for that command instance in the scoped `AuthorizedNames`. The handler must refuse to
-change a resource, or create one in a group, whose ID differs from `AuthorizedNames.IdOf(command)`. For an automation
-actor the value is null: its authority covers the name, and its own preconditions pin the ID.
+change a resource, or create one in a group, whose ID differs from `AuthorizedNames.IdOf(command, actor)`. For an
+automation actor the value is null: its authority covers the name, and its own preconditions pin the ID. For any other
+actor a missing record throws, because the pipeline did not authorize that command instance: a handler must pass on
+the instance it received, not a copy.
 
 ##### Documents of two groups
 

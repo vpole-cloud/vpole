@@ -15,6 +15,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.Realtime.Application;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.Search.Application.Common;
 using Pole.Features.Tenants.Application;
@@ -50,6 +51,8 @@ public sealed class TenantContextHttpTests
         app.MapApiEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
         var tenantEndpoints = endpoints.Where(endpoint =>
+                endpoint.Metadata.OfType<SentRequestMetadata>()
+                    .Any(sent => typeof(ITenantOperation).IsAssignableFrom(sent.RequestType)) ||
                 endpoint.Metadata
                     .GetMetadata<MethodInfo>()
                     ?.GetParameters()
@@ -298,6 +301,34 @@ public sealed class TenantContextHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/unlisted/plain")).StatusCode);
         client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, TenantId);
         Assert.Equal(TenantId, await client.GetStringAsync("/unlisted/plain"));
+    }
+
+    /// <summary>An endpoint that builds its command from an HTTP request gets the same startup checks.</summary>
+    [Theory]
+    [InlineData(false, true, "declare the command it sends")]
+    [InlineData(true, false, "must declare required active tenant context")]
+    [InlineData(true, true, null)]
+    public async Task ACommandThatAnEndpointBuildsIsDeclaredAndChecked(bool declares, bool tenant, string? error)
+    {
+        var builder = WebApplication.CreateBuilder();
+        ProductionFeatures.AddTenantAuthorization(builder.Services);
+        await using var app = builder.Build();
+        var group = app.MapGroup("");
+        if (tenant)
+            group.RequireTenantContext();
+        else
+            group.ValidateTenantContextDeclarations();
+        var endpoint = group.MapPost("/", ([AsParameters] CreateRedisServiceRequest request) => request.TenantId);
+        if (declares)
+            endpoint.Sends<CreateRedis>();
+
+        var failure = Record.Exception(() =>
+            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray());
+
+        if (error is null)
+            Assert.Null(failure);
+        else
+            Assert.Contains(error, Assert.IsType<InvalidOperationException>(failure).Message);
     }
 
     [Fact]

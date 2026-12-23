@@ -9,8 +9,20 @@ using Pole.Mediator;
 
 namespace Pole.ASP.Helpers;
 
+/// <summary>The Mediator request that an endpoint sends when it is not one of the endpoint's parameters.</summary>
+public sealed record SentRequestMetadata(
+    Type RequestType
+);
+
 public static class TenantEndpointConventionExtensions
 {
+    /// <summary>
+    ///     Declares the command that an endpoint builds from its HTTP request. Startup checks the command's access
+    ///     declarations as if the endpoint bound it directly.
+    /// </summary>
+    public static RouteHandlerBuilder Sends<TRequest>(this RouteHandlerBuilder builder)
+        where TRequest : class => builder.WithMetadata(new SentRequestMetadata(typeof(TRequest)));
+
     /// <summary>Requires tenant context for a group and validates its endpoint overrides.</summary>
     public static TBuilder RequireTenantContext<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
@@ -37,18 +49,23 @@ public static class TenantEndpointConventionExtensions
 
             var catalog = endpoint.ApplicationServices.GetService<TenantPermissionCatalog>();
             var locators = endpoint.ApplicationServices.GetService<ResourceGroupLocators>();
-            foreach (var operation in method.GetParameters()
-                         .Select(parameter => parameter.ParameterType)
-                         .Where(IsMediatorRequest))
+            var parameters = method.GetParameters().Select(parameter => parameter.ParameterType).ToArray();
+            var operations = parameters.Where(IsMediatorRequest)
+                .Concat(endpoint.Metadata.OfType<SentRequestMetadata>().Select(metadata => metadata.RequestType))
+                .ToArray();
+            if (operations.Length == 0 && parameters.Any(BindsTenant))
+                throw new InvalidOperationException(
+                    $"Endpoint '{endpoint.DisplayName}' binds the active tenant but no Mediator request; " +
+                    $"declare the command it sends with {nameof(Sends)}.");
+
+            foreach (var operation in operations)
             {
                 var error = OperationAccess.Validate(operation, catalog, locators);
                 if (error is not null)
                     throw new InvalidOperationException($"Endpoint '{endpoint.DisplayName}': {error}");
             }
 
-            var requiresTenant = method.GetParameters()
-                .Any(parameter => typeof(ITenantOperation).IsAssignableFrom(parameter.ParameterType));
-            if (!requiresTenant)
+            if (!operations.Concat(parameters).Any(IsTenantOperation))
                 return;
 
             var metadata = endpoint.Metadata.OfType<TenantEndpointMetadata>().LastOrDefault();
@@ -58,6 +75,12 @@ public static class TenantEndpointConventionExtensions
         });
         return builder;
     }
+
+    private static bool IsTenantOperation(Type type) => typeof(ITenantOperation).IsAssignableFrom(type);
+
+    private static bool BindsTenant(Type type) => type.GetConstructors()
+        .SelectMany(constructor => constructor.GetParameters())
+        .Any(parameter => parameter.IsDefined(typeof(FromTenantHeaderAttribute), inherit: false));
 
     private static bool IsMediatorRequest(Type type) => type.GetInterfaces()
         .Any(candidate => candidate.IsGenericType &&

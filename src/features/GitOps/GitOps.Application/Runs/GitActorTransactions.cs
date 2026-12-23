@@ -48,7 +48,7 @@ internal sealed class GitActorTransactions(
             var completed = await git.CompleteAsync(
                 new CompleteGitOperationRequest(
                     operation,
-                    new GitOperationResult(operation.ResourceId, Changed: mutation.Entries.Count > 0)),
+                    new GitOperationResult(operation.ResourceId, Changed: mutation.Changed)),
                 session,
                 cancellationToken);
             return completed.Applied ? new ActorCompleted() : new GitActorDeclined(completed);

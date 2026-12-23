@@ -84,7 +84,7 @@ Do not substitute `Pole Full Cleanup` in the gate; it performs semantic changes.
 ## Engineering rules
 
 - Preserve feature ownership: synchronous cross-feature access uses provider-owned Contracts; asynchronous integration uses provider-owned Events.
-- Keep one Minimal API endpoint, its request/response types, validator, and Mediator handler together per endpoint file.
+- Keep one Minimal API endpoint, its request/response types, validator, and Mediator handler together per endpoint file. A command that GitOps also sends lives in the feature's `Commands` folder instead; its endpoint only maps HTTP to the command and back.
 - Use typed outcomes for expected failures. Let unexpected infrastructure exceptions reach the standard exception path.
 - Tenant-owned behavior must preserve tenant IDs in request markers, filters, events, projections, and frontend headers. Use the `pole-tenant-scoping` skill.
 - Persist mutations and outbox records atomically. Keep external side effects in consumers. Use the `pole-events-outbox` skill.

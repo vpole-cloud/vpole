@@ -184,7 +184,7 @@ public sealed class UpdateRedisServiceHandler(
                 {
                     var updatedRedis = redis.UpdateDesiredState(nextSpec, request.Body.Tags);
                     var persistenceResult = await persistUpdatedRedis(
-                        new RedisUpdate(redis, updatedRedis, null),
+                        new RedisUpdate(redis, updatedRedis),
                         transaction.Session,
                         transactionCancellationToken);
                     if (persistenceResult is RedisGitOwnedConfiguration ownershipError)

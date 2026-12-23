@@ -61,12 +61,12 @@ public sealed class RedisNameRuleTests(
 
         foreach (var (name, valid) in Names)
         {
-            var result = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(group.Id, name));
+            var result = await Mediator.Send(RedisTestData.CreateRedis(group.Name, name));
 
             if (valid)
                 result.AssertSuccess();
             else
-                Assert.Equal("Body.Name", Assert.Single(result.AssertValidationRejected().Errors).Key);
+                Assert.Equal("Name", Assert.Single(result.AssertValidationRejected().Errors).Key);
         }
     }
 

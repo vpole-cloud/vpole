@@ -36,15 +36,7 @@ internal static class NamedCatalogTestData
                      .ToArray())
             services.Remove(descriptor);
 
-        services.RemoveAll<LookupDeploymentTarget>();
-        services.AddSingleton<LookupDeploymentTarget>(provider =>
-            provider.GetRequiredService<MongoLookupDeploymentTarget>().InvokeAsync);
-        services.RemoveAll<AdmitDeploymentTargetForWorkload>();
-        services.AddScoped<AdmitDeploymentTargetForWorkload>(provider =>
-            provider.GetRequiredService<MongoAdmitDeploymentTargetForWorkload>().InvokeAsync);
-        services.RemoveAll<AdmitDeploymentTargetForNewWorkload>();
-        services.AddScoped<AdmitDeploymentTargetForNewWorkload>(provider =>
-            provider.GetRequiredService<MongoAdmitDeploymentTargetForNewWorkload>().InvokeAsync);
+        UseStoredDeploymentTargets(services);
 
         services.RemoveAll<ListEligibleDeploymentTargetsForNewWorkload>();
         services.AddScoped<ListEligibleDeploymentTargetsForNewWorkload>(provider =>
@@ -55,6 +47,20 @@ internal static class NamedCatalogTestData
             Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid()));
         services.RemoveAll<IKubernetesClientProvider>();
         services.AddSingleton<IKubernetesClientProvider, NoExternalClients>();
+    }
+
+    /// <summary>Commands read the seeded target, as planning does, so both see the same configuration revision.</summary>
+    public static void UseStoredDeploymentTargets(IServiceCollection services)
+    {
+        services.RemoveAll<LookupDeploymentTarget>();
+        services.AddSingleton<LookupDeploymentTarget>(provider =>
+            provider.GetRequiredService<MongoLookupDeploymentTarget>().InvokeAsync);
+        services.RemoveAll<AdmitDeploymentTargetForWorkload>();
+        services.AddScoped<AdmitDeploymentTargetForWorkload>(provider =>
+            provider.GetRequiredService<MongoAdmitDeploymentTargetForWorkload>().InvokeAsync);
+        services.RemoveAll<AdmitDeploymentTargetForNewWorkload>();
+        services.AddScoped<AdmitDeploymentTargetForNewWorkload>(provider =>
+            provider.GetRequiredService<MongoAdmitDeploymentTargetForNewWorkload>().InvokeAsync);
     }
 
     public static async Task SeedAsync(TestDatabaseScope fixture)

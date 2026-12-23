@@ -33,9 +33,9 @@ public sealed class RedisQuotaAdmissionTests(
         await SeedPolicyAsync(RedisTestData.TenantId, [new QuotaValue(RedisServiceCountQuota.QuotaKey, 1)]);
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
 
-        _ = (await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "redis-a"))).AssertSuccess();
-        var second = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "redis-b"));
-        Assert.IsType<QuotaExecutionError>(second.AssertSuccess<CreateRedisServiceOutcome>().Value);
+        _ = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "redis-a"))).AssertSuccess();
+        var second = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "redis-b"));
+        _ = second.AssertRefused<QuotaExecutionError>();
 
         Assert.Equal(
             1L,
@@ -62,7 +62,7 @@ public sealed class RedisQuotaAdmissionTests(
                 new QuotaValue(RedisServiceCountQuota.QuotaKey, 1),
             ]);
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var created = (await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id))).AssertSuccess();
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
 
         var replacementComputeId = ObjectId.GenerateNewId().ToString();
         await Fixture.Database
@@ -110,8 +110,8 @@ public sealed class RedisQuotaAdmissionTests(
         var secondGroup = await DbContext.InsertResourceGroupAsync(
             RedisTestData.SeedResourceGroup("other", otherTenantId));
 
-        _ = (await Mediator.Send(RedisTestData.CreateRedisServiceRequest(firstGroup.Id, "redis-a"))).AssertSuccess();
-        _ = (await Mediator.Send(RedisTestData.CreateRedisServiceRequest(secondGroup.Id, "redis-b", otherTenantId)))
+        _ = (await Mediator.Send(RedisTestData.CreateRedis(firstGroup.Name, "redis-a"))).AssertSuccess();
+        _ = (await Mediator.Send(RedisTestData.CreateRedis(secondGroup.Name, "redis-b", otherTenantId)))
             .AssertSuccess();
 
         Assert.Equal(

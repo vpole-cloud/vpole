@@ -71,6 +71,9 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     /// <summary>A valid creation request in the group.</summary>
     protected abstract GuardedAction Create(string resourceGroupId);
 
+    /// <summary>A creation that names its group answers "not found" for a hidden one, as for a missing one.</summary>
+    protected virtual bool CreatesByGroupName => false;
+
     /// <summary>Whether the list accepts a <c>resourceGroupId</c> filter that narrows the scope.</summary>
     protected virtual bool ListFiltersByResourceGroup => true;
 
@@ -202,7 +205,11 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         var before = await CountResourcesAsync(Data.TenantId);
 
         await AssertForbiddenAsync(Create(VisibleA.Id));
-        await AssertForbiddenAsync(Create(Hidden.Id));
+        var hidden = Create(Hidden.Id);
+        if (CreatesByGroupName)
+            await AssertNotFoundAsync(new HttpMethod(hidden.Method), hidden.Route, hidden.Body);
+        else
+            await AssertForbiddenAsync(hidden);
 
         Assert.Equal(before, await CountResourcesAsync(Data.TenantId));
     }

@@ -84,6 +84,7 @@ public static class TestServiceProviderFactory
         typeof(TenantEndpoints).Assembly,
         typeof(UserEndpoints).Assembly,
         typeof(SeaweedFSFeatureRegistration).Assembly,
+        typeof(RedisServicesFeatureRegistration).Assembly,
     ];
 
     public static ServiceProvider Create(

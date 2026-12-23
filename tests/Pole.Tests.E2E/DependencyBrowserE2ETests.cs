@@ -66,7 +66,8 @@ public sealed class DependencyBrowserE2ETests(
                 ct);
             var groupId = Text(group, "id");
             resources.Defer("delete dependency group", cleanup => DeleteGroupAsync(groupId, cleanup));
-            var profileId = await PrepareStorageAsync(ct);
+            var profile = await PrepareStorageAsync(ct);
+            var profileId = Text(profile, "id");
             resources.Defer(
                 "disable dependency storage profile",
                 cleanup => PlatformTestProfiles.DisableStorageAsync(fixture, profileId, cleanup));
@@ -94,8 +95,8 @@ public sealed class DependencyBrowserE2ETests(
                 new
                 {
                     name = redisName,
-                    resourceGroupId = groupId,
-                    spec = new { storage = new { sizeGb = 1, storageProfileId = profileId } },
+                    resourceGroup = groupName,
+                    storage = new { sizeGb = 1, profile = Text(profile, "technicalName") },
                     tags = new[] { "e2e" },
                 },
                 ct);
@@ -528,7 +529,7 @@ public sealed class DependencyBrowserE2ETests(
             pollInterval: TimeSpan.FromSeconds(2));
     }
 
-    private async Task<string> PrepareStorageAsync(CancellationToken ct)
+    private async Task<JsonElement> PrepareStorageAsync(CancellationToken ct)
     {
         async Task<JsonElement> Admin(
             HttpMethod method,
@@ -550,7 +551,7 @@ public sealed class DependencyBrowserE2ETests(
         var classes = await Admin(
             HttpMethod.Get,
             $"/api/v1/platform/storage/storage-classes?deploymentTargetId={targetId}");
-        var profile = await Admin(
+        return await Admin(
             HttpMethod.Post,
             "/api/v1/platform/storage/profiles",
             new
@@ -573,7 +574,6 @@ public sealed class DependencyBrowserE2ETests(
                 allowedResourceTypes = new[] { "pole/postgresql", "pole/redis" },
                 tenantAccess = new { mode = "SelectedTenants", tenantIds = new[] { fixture.Alpha.DefaultTenantId } },
             });
-        return Text(profile, "id");
     }
 
     private async Task<string> EnsureGitHubAsync(CancellationToken ct)

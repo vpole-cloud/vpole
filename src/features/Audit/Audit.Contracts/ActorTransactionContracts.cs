@@ -43,12 +43,18 @@ public sealed record ActorCompleted;
 
 public union CompleteActorOutcome(ActorCompleted, ActorDeclined);
 
-/// <summary>The audit entries of a command's transaction. A command that changed no recorded field has none.</summary>
+/// <summary>
+///     The audit entries of a command's transaction. A command that changed no recorded field has none; it sets
+///     <paramref name="ChangedWithoutEntry" /> when it still changed its resource, as the activation of a prepared one.
+/// </summary>
 public sealed record ActorMutation(
     string TenantId,
-    IReadOnlyList<ActorAuditEntry> Entries
+    IReadOnlyList<ActorAuditEntry> Entries,
+    bool ChangedWithoutEntry = false
 )
 {
+    public bool Changed => ChangedWithoutEntry || Entries.Count > 0;
+
     /// <summary>The audit records of these entries, all made by <paramref name="actor" />.</summary>
     public IReadOnlyList<AppendTenantAuditRecordRequest> RecordsOf(AuditActor actor) => Entries
         .Select(entry => new AppendTenantAuditRecordRequest(

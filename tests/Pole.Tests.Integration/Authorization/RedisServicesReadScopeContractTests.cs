@@ -72,9 +72,10 @@ public sealed class RedisServicesReadScopeContractTests(
         new
         {
             name = "scoped-create",
-            resourceGroupId,
-            spec = new { storage = new { sizeGb = 1, storageProfileId = StorageProfileId } },
+            resourceGroup = new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
+            storage = new { sizeGb = 1, profile = "standard" },
             tags = Array.Empty<string>(),
-            placement = new { deploymentTargetId = TestData.DefaultDeploymentTargetId },
         });
+
+    protected override bool CreatesByGroupName => true;
 }

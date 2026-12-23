@@ -9,6 +9,7 @@ using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Quotas.Application.Common;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Kubernetes;
@@ -17,6 +18,7 @@ using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.StorageProfiles.Domain;
 using Pole.ResultType;
 using Xunit;
 
@@ -69,7 +71,7 @@ public sealed class RedisIntegrationTests(
             DbContext.RunOutcomeInTransactionAsync<Unit>(async (transaction, cancellationToken) =>
             {
                 await persistUpdatedRedis(
-                    new RedisUpdate(current, replacement, null),
+                    new RedisUpdate(current, replacement),
                     transaction.Session,
                     cancellationToken);
                 return transaction.Commit(Unit.Value);
@@ -87,7 +89,7 @@ public sealed class RedisIntegrationTests(
             DbContext.RunOutcomeInTransactionAsync<Unit>(async (transaction, cancellationToken) =>
             {
                 await persistUpdatedRedis(
-                    new RedisUpdate(current, replacement, null),
+                    new RedisUpdate(current, replacement),
                     transaction.Session,
                     cancellationToken);
                 return transaction.Commit(Unit.Value);
@@ -99,7 +101,7 @@ public sealed class RedisIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
 
-        var result = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
+        var result = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
 
         var response = result.AssertSuccess();
 
@@ -130,12 +132,12 @@ public sealed class RedisIntegrationTests(
     public async Task Create_RejectsDuplicateNameWithinTenant()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var request = RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "orders-cache");
+        var request = RedisTestData.CreateRedis(resourceGroup.Name, "orders-cache");
 
         _ = (await Mediator.Send(request)).AssertSuccess();
         var duplicate = await Mediator.Send(request);
 
-        Assert.IsType<RedisServiceNameAlreadyExists>(duplicate.AssertSuccess<CreateRedisServiceOutcome>().Value);
+        Assert.Equal("orders-cache", duplicate.AssertRefused<RedisServiceNameAlreadyExists>().Name);
     }
 
     [Fact]
@@ -183,31 +185,107 @@ public sealed class RedisIntegrationTests(
     public async Task Create_ReturnsValidationFailure_ForInvalidName()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var request = RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "Bad Name");
+        var request = RedisTestData.CreateRedis(resourceGroup.Name, "Bad Name");
 
         var result = await Mediator.Send(request);
 
         var validation = result.AssertValidationRejected();
-        Assert.Contains("Body.Name", validation.Errors.Keys);
+        Assert.Contains("Name", validation.Errors.Keys);
     }
 
     [Fact]
-    public async Task Create_ReturnsValidationFailure_ForInvalidComputeProfileId()
+    public async Task Create_ReturnsValidationFailure_ForIncompleteStorage()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var validRequest = RedisTestData.CreateRedisServiceRequest(resourceGroup.Id);
-        var request = validRequest with
-        {
-            Body = validRequest.Body with
+        var command = RedisTestData.CreateRedis(resourceGroup.Name);
+
+        var invalid = await Mediator.Send(command with { Storage = new RedisStorageSpec(0, "") });
+        var missing = await Mediator.Send(command with { Storage = null!, Tags = null! });
+
+        Assert.Equal(["Storage.Profile", "Storage.SizeGb"], invalid.AssertValidationRejected().Errors.Keys.Order());
+        Assert.Equal(["Storage", "Tags"], missing.AssertValidationRejected().Errors.Keys.Order());
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("Not a name")]
+    [InlineData("")]
+    public async Task Create_NamesTheReferenceThatDoesNotExist(string name)
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var command = RedisTestData.CreateRedis(resourceGroup.Name);
+        foreach (var (reference, refused) in new[]
+                 {
+                     (RedisReference.IsolationScope,
+                         command with { Placement = new RedisPlacementSpec(IsolationScope: name) }),
+                     (RedisReference.DeploymentTarget,
+                         command with { Placement = new RedisPlacementSpec(DeploymentTarget: name) }),
+                     (RedisReference.ComputeProfile,
+                         command with { Placement = new RedisPlacementSpec(ComputeProfile: name) }),
+                     (RedisReference.StorageProfile,
+                         command with { Storage = new RedisStorageSpec(5, name.Length == 0 ? "-" : name) }),
+                 })
+            Assert.Equal(
+                new RedisReferenceUnavailable(
+                    reference,
+                    reference == RedisReference.StorageProfile && name.Length == 0 ? "-" : name),
+                (await Mediator.Send(refused)).AssertRefused<RedisReferenceUnavailable>());
+
+        Assert.Equal(0L, await DbContext.RedisServices.CountDocumentsAsync(FilterDefinition<Redis>.Empty));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Create_AnswersForAnotherTenantsProfileAsForAMissingOne(bool enabled)
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var otherTenant = ObjectId.GenerateNewId().ToString();
+        await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+            .InsertOneAsync(
+                RedisTestData.SeedComputeProfile(ObjectId.GenerateNewId().ToString(), isDefault: false) with
+                {
+                    TechnicalName = "private-compute",
+                    TenantAccess = SelectedTenantsComputeProfileAccess.Create([otherTenant]),
+                    IsEnabled = enabled,
+                });
+        await DbContext.StorageProfiles.InsertOneAsync(
+            RedisTestData.SeedStorageProfile(id: ObjectId.GenerateNewId().ToString(), isDefault: false) with
             {
-                ComputeProfileId = "not-an-object-id",
-            },
-        };
+                TechnicalName = "private-storage",
+                TenantAccess = StorageProfileTenantAccess.Create(
+                    StorageProfileTenantAccessMode.SelectedTenants,
+                    [otherTenant]),
+                IsEnabled = enabled,
+            });
+        var command = RedisTestData.CreateRedis(resourceGroup.Name);
 
-        var result = await Mediator.Send(request);
+        var compute = await Mediator.Send(
+            command with { Placement = new RedisPlacementSpec(ComputeProfile: "private-compute") });
+        var storage = await Mediator.Send(command with { Storage = new RedisStorageSpec(5, "private-storage") });
 
-        var validation = result.AssertValidationRejected();
-        Assert.Contains("Body.ComputeProfileId", validation.Errors.Keys);
+        Assert.Equal(
+            new RedisReferenceUnavailable(RedisReference.ComputeProfile, "private-compute"),
+            compute.AssertRefused<RedisReferenceUnavailable>());
+        Assert.Equal(
+            new RedisReferenceUnavailable(RedisReference.StorageProfile, "private-storage"),
+            storage.AssertRefused<RedisReferenceUnavailable>());
+    }
+
+    /// <summary>A new service is prepared and activated in one transaction, as a declaration is in two.</summary>
+    [Fact]
+    public async Task Create_LeavesAnActiveServiceThatWasPreparedFirst()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+
+        var redis = await DbContext.RedisServices.Find(item => item.Id == created.RedisId).SingleAsync();
+        Assert.IsType<ActiveRedisLifecycle>(redis.Lifecycle);
+        Assert.Equal(2, redis.Revision);
+        Assert.Equal(redis.Revision, (await LoadDeploymentAsync(redis.Id)).ResourceRevision);
+        Assert.Equal(1L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-created"));
+        Assert.Equal(1L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-updated"));
     }
 
     [Fact]
@@ -232,7 +310,7 @@ public sealed class RedisIntegrationTests(
     public async Task Update_ChangesTagsWithoutResizingStorage()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
+        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
 
         var updateRequest = new UpdateRedisServiceRequest(
@@ -252,18 +330,19 @@ public sealed class RedisIntegrationTests(
         Assert.Equal(5, updated.Spec.Storage.SizeGb);
         Assert.Equal(RedisTestData.DefaultStorageProfileId, updated.Spec.Storage.StorageProfileId);
         Assert.Equal(["cache", "prod"], updated.Tags.Order());
-        Assert.Equal(1L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-updated"));
+        // The creation published the first one when it activated the service.
         var outbox = await DbContext.OutboxMessages
             .Find(message => message.EventType == "pole.redis/v1/redis-service-updated")
-            .SingleAsync();
-        Assert.Equal(RedisTestData.TenantId, outbox.TenantId);
+            .ToListAsync();
+        Assert.Equal(2, outbox.Count);
+        Assert.All(outbox, message => Assert.Equal(RedisTestData.TenantId, message.TenantId));
     }
 
     [Fact]
     public async Task Update_WithoutComputeProfileId_PreservesExistingSnapshot()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
+        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
         await RenameDefaultComputeProfileAsync("Renamed compute");
@@ -287,7 +366,7 @@ public sealed class RedisIntegrationTests(
     public async Task Update_WithCurrentComputeProfileId_KeepsPlacementValues()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
+        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
         var updatedProfile = await RenameDefaultComputeProfileAsync("Renamed compute");
@@ -319,10 +398,10 @@ public sealed class RedisIntegrationTests(
             isDefault: false);
         var profiles = DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles");
         await profiles.InsertOneAsync(profile);
-        var defaultRequest = RedisTestData.CreateRedisServiceRequest(resourceGroup.Id);
+        var defaultRequest = RedisTestData.CreateRedis(resourceGroup.Name);
         var createRequest = defaultRequest with
         {
-            Body = defaultRequest.Body with { ComputeProfileId = profile.Id },
+            Placement = new RedisPlacementSpec(ComputeProfile: profile.TechnicalName),
         };
         var created = (await Mediator.Send(createRequest)).AssertSuccess();
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
@@ -352,7 +431,7 @@ public sealed class RedisIntegrationTests(
             (await LoadDeploymentAsync(created.RedisId)).ResolvedPlacement.Compute.ToBsonDocument());
 
         var otherService = (await Mediator.Send(
-            defaultRequest with { Body = defaultRequest.Body with { Name = "other-redis" } })).AssertSuccess();
+            defaultRequest with { Name = "other-redis" })).AssertSuccess();
         var selection = UpdateRequest(otherService.RedisId, RedisTestData.TenantId);
         var rejected = await Mediator.Send(
             selection with { Body = selection.Body with { ComputeProfileId = profile.Id } });
@@ -363,7 +442,7 @@ public sealed class RedisIntegrationTests(
     public async Task Update_ReturnsTypedError_WhenStorageProfileChanges()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
+        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
         var otherProfileId = ObjectId.GenerateNewId().ToString();
         await DbContext.StorageProfiles.InsertOneAsync(
@@ -388,8 +467,8 @@ public sealed class RedisIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
 
-        await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "redis-alpha"));
-        await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "redis-beta"));
+        await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "redis-alpha"));
+        await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "redis-beta"));
 
         var result = await Mediator.Send(
             new GetRedisServicesRequest
@@ -464,7 +543,7 @@ public sealed class RedisIntegrationTests(
             transaction, cancellationToken) =>
         {
             var outcome = await persistUpdatedRedis(
-                new RedisUpdate(current, intended, null),
+                new RedisUpdate(current, intended),
                 transaction.Session,
                 cancellationToken);
             return outcome switch
@@ -516,7 +595,7 @@ public sealed class RedisIntegrationTests(
     public async Task Delete_MarksRedisDeleting_AndRequestsDeploymentDeletion()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(RedisTestData.CreateRedisServiceRequest(resourceGroup.Id));
+        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
 
         var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
@@ -563,7 +642,7 @@ public sealed class RedisIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(
-            RedisTestData.CreateRedisServiceRequest(resourceGroup.Id, "finalize-redis"));
+            RedisTestData.CreateRedis(resourceGroup.Name, "finalize-redis"));
         var created = createResult.AssertSuccess();
         var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
         _ = deleteResult.AssertSuccess();

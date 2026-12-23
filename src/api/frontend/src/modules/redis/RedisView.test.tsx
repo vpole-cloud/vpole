@@ -181,13 +181,16 @@ beforeEach(() => {
         },
       ])
     if (url.pathname.endsWith('/deployment-targets/available'))
-      return json([{ id: 'target', displayName: 'Local cluster' }])
+      return json([{ id: 'target', technicalName: 'local', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/compute-profiles/available'))
-      return json([{ id: 'small', displayName: 'Small', isDefault: true }])
+      return json([
+        { id: 'small', technicalName: 'small-name', displayName: 'Small', isDefault: true },
+      ])
     if (url.pathname.endsWith('/storage-profiles'))
       return json([
         {
           id: 'disk',
+          technicalName: 'disk-name',
           displayName: 'Standard disk',
           isDefault: true,
         },
@@ -340,11 +343,14 @@ it('creates the backend Redis shape with one eligible target, profiles and norma
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(JSON.parse(post[1]!.body as string)).toEqual({
     name: 'new-cache',
-    resourceGroupId: 'group',
+    resourceGroup: 'Applications',
+    placement: {
+      isolationScope: 'Production',
+      deploymentTarget: 'local',
+      computeProfile: 'small-name',
+    },
+    storage: { sizeGb: 1, profile: 'disk-name' },
     tags: ['cache', 'app'],
-    spec: { storage: { sizeGb: 1, storageProfileId: 'disk' } },
-    computeProfileId: 'small',
-    placement: { isolationScopeId: 'scope', deploymentTargetId: 'target' },
   })
   expect(window.location.search).toContain('resource=database')
   for (const call of fetchMock.mock.calls.filter(([url]) =>

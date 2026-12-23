@@ -35,6 +35,8 @@ public static class RedisPersistenceRegistration
         services.AddScoped<IDeclarativeLifecycleDependencyProvider>(sp =>
             sp.GetRequiredService<DeclarativeRedisProvider>());
         services.AddScoped<MongoLoadRedisById>();
+        services.AddScoped<MongoLoadRedisByName>();
+        services.AddScoped<MongoReloadRedis>();
         services.AddScoped<MongoLoadRedisPage>();
         services.AddScoped<MongoPersistCreatedRedis>();
         services.AddScoped<MongoPersistUpdatedRedis>();
@@ -43,6 +45,10 @@ public static class RedisPersistenceRegistration
 
         services.AddScoped<LoadRedisById>(serviceProvider =>
             serviceProvider.GetRequiredService<MongoLoadRedisById>().InvokeAsync);
+        services.AddScoped<LoadRedisByName>(serviceProvider =>
+            serviceProvider.GetRequiredService<MongoLoadRedisByName>().InvokeAsync);
+        services.AddScoped<ReloadRedis>(serviceProvider =>
+            serviceProvider.GetRequiredService<MongoReloadRedis>().InvokeAsync);
         services.AddScoped<LoadRedisPage>(serviceProvider =>
             serviceProvider.GetRequiredService<MongoLoadRedisPage>().InvokeAsync);
         services.AddScoped<PersistCreatedRedis>(serviceProvider =>

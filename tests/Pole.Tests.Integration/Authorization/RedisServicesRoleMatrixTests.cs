@@ -21,6 +21,20 @@ public sealed class RedisServicesRoleMatrixTests(
             "/api/v1/redis-services?pageNumber=1&pageSize=10",
             RedisServicesPermissions.Read,
             TenantRole.Viewer),
+        // The group exists and the storage profile does not, so a permitted creation still changes nothing.
+        new GuardedAction(
+            "create Redis service",
+            "POST",
+            "/api/v1/redis-services",
+            RedisServicesPermissions.Write,
+            TenantRole.Member,
+            new
+            {
+                name = "created",
+                resourceGroup = "role-matrix",
+                storage = new { sizeGb = 1, profile = "missing" },
+                tags = Array.Empty<string>(),
+            }),
         new GuardedAction(
             "delete Redis service",
             "DELETE",

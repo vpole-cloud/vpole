@@ -83,14 +83,23 @@ public sealed class RedisFeatureHostTests(
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(RedisTestData.SeedComputeProfile());
         var group = await store.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        using var created = await client.PostAsJsonAsync(route, RedisTestData.CreateRedisServiceRequest(group.Id).Body);
+        object Creation(string resourceGroup) => new
+        {
+            name = "redis-main",
+            resourceGroup,
+            storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
+            tags = Array.Empty<string>(),
+        };
+        using var hiddenGroup = await client.PostAsJsonAsync(route, Creation("missing"));
+        Assert.Equal(HttpStatusCode.NotFound, hiddenGroup.StatusCode);
+        using var created = await client.PostAsJsonAsync(route, Creation(group.Name));
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         var creation = await created.Content.ReadFromJsonAsync<JsonElement>();
         using var details = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
         Assert.Equal(HttpStatusCode.OK, details.StatusCode);
         var metadata = await details.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Active", metadata.GetProperty("lifecycle").GetString());
-        Assert.Equal(1, metadata.GetProperty("revision").GetInt64());
+        Assert.Equal(2, metadata.GetProperty("revision").GetInt64());
         using var resize = await client.PutAsJsonAsync(
             route + creation.GetProperty("redisId").GetString(),
             new
@@ -130,7 +139,7 @@ public sealed class RedisFeatureHostTests(
         Assert.Equal(HttpStatusCode.UnprocessableEntity, grow.StatusCode);
         using var unchanged = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
         var unchangedMetadata = await unchanged.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(1, unchangedMetadata.GetProperty("revision").GetInt64());
+        Assert.Equal(2, unchangedMetadata.GetProperty("revision").GetInt64());
         Assert.Equal(5, unchangedMetadata.GetProperty("spec").GetProperty("storage").GetProperty("sizeGb").GetInt32());
         const string eventName = "pole.redis/v1/redis-service-created";
         var outbox = await fixture.Database

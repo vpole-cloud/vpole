@@ -110,6 +110,27 @@ public union ComputeProfileResolutionError(
     ComputeProfileNotFound,
     ComputeProfileUnavailable);
 
+public static class ComputeProfileResolutionErrorExtensions
+{
+    /// <summary>
+    ///     Whether the refused profile may be closed to the tenant. A caller that chose it by name, which can be guessed,
+    ///     must then get the answer for a missing profile.
+    /// </summary>
+    public static bool ConcernsHiddenProfile(this ComputeProfileResolutionError error) => error switch
+    {
+        ComputeProfileNotFound => true,
+        ComputeProfileUnavailable unavailable => unavailable.Reason switch
+        {
+            ComputeProfileUnavailableReason.Disabled
+                or ComputeProfileUnavailableReason.ResourceTypeNotAllowed
+                or ComputeProfileUnavailableReason.TenantNotAllowed => true,
+            ComputeProfileUnavailableReason.DeploymentTargetNotConfigured => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(error)),
+        },
+        DefaultComputeProfileNotConfigured => false,
+    };
+}
+
 public delegate Task<ResolveComputeProfilesOutcome> ResolveComputeProfiles(
     ComputeProfileBatchResolutionRequest request,
     CancellationToken cancellationToken = default);

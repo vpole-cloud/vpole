@@ -27,6 +27,8 @@ public sealed class AuthorizationByNameTests
             [new TenantPermission(Write, TenantPermissionScope.ResourceGroup, TenantRole.Member)]),
     ]);
 
+    private static readonly UserActor User = new("user", "user@example.test", IsPlatformAdministrator: false);
+
     private readonly AuthorizedNames authorized = new();
 
     [Theory]
@@ -49,7 +51,10 @@ public sealed class AuthorizationByNameTests
                 Assert.Null(rejection);
             else
                 Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
-            Assert.Equal(allowed ? id : null, authorized.IdOf(command));
+            if (allowed)
+                Assert.Equal(id, authorized.IdOf(command, User));
+            else
+                AssertNotAuthorized(command);
         }
     }
 
@@ -67,7 +72,7 @@ public sealed class AuthorizationByNameTests
         Assert.Equal(
             TenantAuthorizationPipeline.ThingLocator.NotFound with { ResourceIdName = "resourceName" },
             thing.Problem);
-        Assert.Null(authorized.IdOf(change));
+        AssertNotAuthorized(change);
 
         var create = new CreateThing(Tenant, name);
         var group = Assert.IsType<TenantResourceNotFound>(await SendAsync(create, access));
@@ -75,7 +80,7 @@ public sealed class AuthorizationByNameTests
         Assert.Equal(
             TenantAuthorizationPipeline.ThingGroupLocator.NotFound with { ResourceIdName = "resourceGroupName" },
             group.Problem);
-        Assert.Null(authorized.IdOf(create));
+        AssertNotAuthorized(create);
     }
 
     /// <summary>A second command with an equal name is authorized again and never reuses the first one's ID.</summary>
@@ -85,8 +90,15 @@ public sealed class AuthorizationByNameTests
         var command = new ChangeThing(Tenant, "a");
         Assert.Null(await SendAsync(command, Roles((GroupA, TenantRole.Member))));
 
-        Assert.Equal("thing-a", authorized.IdOf(command));
-        Assert.Null(authorized.IdOf(command with { }));
+        Assert.Equal("thing-a", authorized.IdOf(command, User));
+        AssertNotAuthorized(command with { });
+    }
+
+    /// <summary>A handler must not take a command that nobody authorized for one of an automation actor.</summary>
+    private void AssertNotAuthorized(ITenantOperation command)
+    {
+        Assert.Throws<InvalidOperationException>(() => authorized.IdOf(command, User));
+        Assert.Throws<InvalidOperationException>(() => authorized.IdOf(command, new AnonymousActor()));
     }
 
     [Fact]
@@ -97,7 +109,7 @@ public sealed class AuthorizationByNameTests
         var other = new ThingAutomation(new ResourceCommandTarget(Tenant, "Thing", "a", ResourceCommandEffect.Apply));
 
         Assert.Null(await SendAsync(command, Roles(), covered));
-        Assert.Null(authorized.IdOf(command));
+        Assert.Null(authorized.IdOf(command, covered));
         Assert.IsType<AutomationCommandNotCovered>(await SendAsync(command, Roles(), other));
     }
 

@@ -74,6 +74,37 @@ public sealed class QuotaUsageReservationTests(
         Assert.IsType<CancelledQuotaReservationState>((await ReservationAsync()).State);
     }
 
+    [Theory]
+    [InlineData(typeof(QuotaReservationNotFound))]
+    [InlineData(typeof(QuotaReservationCancelled))]
+    [InlineData(typeof(QuotaReservationExpired))]
+    public async Task A_lost_reservation_charges_nothing(Type error)
+    {
+        await using (var usage = await ReserveAsync(Services, new CreateQuotaMutation<RedisQuotaInput>(Small)))
+        {
+            var past = DateTime.UtcNow.AddMinutes(-1);
+            if (error == typeof(QuotaReservationNotFound))
+                await Reservations.DeleteOneAsync(item => item.TenantId == Data.TenantId);
+            else
+                await Reservations.UpdateOneAsync(
+                    item => item.TenantId == Data.TenantId,
+                    Builders<QuotaReservation>.Update.Set(
+                        item => item.State,
+                        error == typeof(QuotaReservationExpired)
+                            ? new ActiveQuotaReservationState(past, past.AddDays(1))
+                            : new CancelledQuotaReservationState(past, past.AddDays(1))));
+
+            await Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
+            {
+                var applied = await usage.ApplyAsync(tx.Session, ct);
+                Assert.IsType(error, Assert.IsType<QuotaReservationCommitError>(applied.Value).Value);
+                return tx.Commit(true);
+            });
+        }
+
+        Assert.Equal((0, 0), await UsageAsync());
+    }
+
     [Fact]
     public async Task An_update_reserves_growth_and_releases_the_rest_in_the_same_transaction()
     {
