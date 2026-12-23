@@ -137,6 +137,10 @@ public sealed record ComputeProfileReferencedByResourceDeployment(
     string ComputeProfileId
 );
 
+public sealed record StorageProfileReferencedByResourceDeployment(
+    string StorageProfileId
+);
+
 public sealed record EnsureComputeProfileTargetsUnreferencedRequest(
     string ComputeProfileId,
     IReadOnlyCollection<string> DeploymentTargetIds
@@ -193,6 +197,12 @@ public union EnsureComputeProfileUnreferencedOutcome(
     ComputeProfileUnreferenced,
     ComputeProfileReferencedByResourceDeployment);
 
+public sealed record StorageProfileUnreferenced;
+
+public union EnsureStorageProfileUnreferencedOutcome(
+    StorageProfileUnreferenced,
+    StorageProfileReferencedByResourceDeployment);
+
 public sealed record ComputeProfileTargetsUnreferenced;
 
 public union EnsureComputeProfileTargetsUnreferencedOutcome(
@@ -215,8 +225,18 @@ public delegate Task<EnsureIsolationScopeDeploymentsSettledOutcome> EnsureNoUnfi
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
+/// <summary>
+///     Checks that no placement uses the compute profile. The caller's transaction must also delete the profile
+///     document: a placement that newly selects the profile fences it, so the two conflict.
+/// </summary>
 public delegate Task<EnsureComputeProfileUnreferencedOutcome> EnsureComputeProfileUnreferenced(
     string computeProfileId,
+    IClientSessionHandle session,
+    CancellationToken cancellationToken = default);
+
+/// <summary>The storage counterpart of <see cref="EnsureComputeProfileUnreferenced" />.</summary>
+public delegate Task<EnsureStorageProfileUnreferencedOutcome> EnsureStorageProfileUnreferenced(
+    string storageProfileId,
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 

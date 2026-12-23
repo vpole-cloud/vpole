@@ -21,6 +21,7 @@ internal static class StorageProfileAudit
     public const string Namespace = "pole/storage-profile";
     public const string Created = Namespace + ".created";
     public const string Updated = Namespace + ".updated";
+    public const string Deleted = Namespace + ".deleted";
 
     private static readonly string[] PolicyValueFields =
         ["displayName", "isEnabled", "isDefault", "sizeLimits.minSizeGb", "sizeLimits.maxSizeGb"];
@@ -32,6 +33,7 @@ internal static class StorageProfileAudit
         [
             new PlatformAuditAction(Created, [.. PolicyValueFields, .. FixedValueFields]),
             new PlatformAuditAction(Updated, PolicyValueFields),
+            new PlatformAuditAction(Deleted, []),
         ]);
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
@@ -48,6 +50,9 @@ internal static class StorageProfileAudit
         var changes = Changes(current, replacement);
         return changes.Count == 0 ? null : new(Updated, actor, [Subject(replacement)], changes);
     }
+
+    public static AppendPlatformAuditRecordRequest DeletedRecord(StorageProfile profile, AuditActor actor) =>
+        new(Deleted, actor, [Subject(profile)], []);
 
     /// <summary>One <see cref="Updated" /> record per profile that stopped being the default.</summary>
     public static async Task AppendDemotionsAsync(

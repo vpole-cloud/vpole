@@ -40,6 +40,13 @@ public static class ResourceDeploymentContractHttpMappings
             "Compute profile is referenced by a resource deployment",
             ("computeProfileId", error.ComputeProfileId));
 
+    public static HttpProblem MapStorageProfileReferenced(StorageProfileReferencedByResourceDeployment error) =>
+        Problem(
+            HttpStatusCode.Conflict,
+            "resource-deployments.storage-profile-referenced",
+            "Resources still use the storage profile",
+            ("storageProfileId", error.StorageProfileId));
+
     public static HttpProblem MapComputeProfileTargetsReferenced(ComputeProfileTargetsReferenced error) => Problem(
         HttpStatusCode.Conflict,
         "resource-deployments.compute-profile-targets-referenced",

@@ -82,9 +82,22 @@ public sealed class BackupSchemaTests(
             "policy",
             "archive",
             new BackupCopySelection("copy"),
-            new(Id(), "restored", null),
+            new(Id(), "restored", null, null, null),
             Now,
             Origin);
+        await PersistAsync(
+            "BackupOperations",
+            BackupOperation.RequestRestore(
+                Id(),
+                TestPlatformDefaults.TenantId,
+                Id(),
+                "restore-with-profiles",
+                "policy",
+                "archive",
+                new BackupCopySelection("copy"),
+                new(Id(), "restored", 20, Id(), Id()),
+                Now,
+                Origin));
         var target = restore.RecordRestoreTarget(((RestoreBackupWork)restore.Work).Resource.Id, Now);
         foreach (var operation in new[]
                  {
@@ -167,7 +180,7 @@ public sealed class BackupSchemaTests(
                 "policy",
                 "archive",
                 new BackupCopySelection("copy"),
-                new(Id(), "restored", null),
+                new(Id(), "restored", null, null, null),
                 Now,
                 Origin)
             : Copy();
@@ -210,7 +223,7 @@ public sealed class BackupSchemaTests(
             "policy",
             "archive",
             new BackupTimeSelection(time),
-            new(Id(), "precise", 10),
+            new(Id(), "precise", 10, null, null),
             Now,
             Origin);
         await PersistAsync("BackupOperations", operation);
@@ -283,7 +296,7 @@ public sealed class BackupSchemaTests(
         "destination",
         new("pole/test-backup-database", "source", "Source", 1, "17", 10, 1),
         Storage(),
-        new(Id(), Id(), "target", Id(), "namespace", Id(), Id(), Id(), Id()),
+        BackupTestSetup.Placement(),
         new("scan", Origin),
         Now);
 

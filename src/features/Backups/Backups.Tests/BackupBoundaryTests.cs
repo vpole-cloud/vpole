@@ -88,7 +88,7 @@ public sealed class BackupBoundaryTests
             "p",
             "a",
             new BackupTimeSelection(time),
-            new BackupRestoreResource("new", "restore", null),
+            new BackupRestoreResource("new", "restore", null, null, null),
             time,
             new BackupExecutionOrigin("trace", "correlation"));
         Assert.Equal(

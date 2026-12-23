@@ -5,6 +5,7 @@ import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { backupArchive, backupDestination, backupOperation, backupPolicy } from './support/backups'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { availableComputeProfile, availableStorageProfile } from './support/resources'
 import { ada, alpha, beta, memberOf, noResourceGroups } from './support/world'
 
 const root = '/api/v1/backups'
@@ -77,6 +78,44 @@ test('a platform administrator who is a viewer cannot restore or forget archives
   await expect(page.getByRole('button', { name: 'Refresh backup list' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Forget retired archive' })).toHaveCount(0)
   await expect(page.getByLabel('New cluster name')).toHaveCount(0)
+})
+
+test('restoring asks for another profile when the original one is gone', async ({ page, api }) => {
+  memberOf(api, alpha)
+  inventory(api)
+  const archive = backupArchive('archive-orders', {
+    computeProfile: { id: 'retired', name: 'Retired', cpuMillis: 500, memoryMi: 1024 },
+  })
+  const restores = `${root}/archives/${archive.id}/restores`
+  api.json('GET', `${root}/archives`, [archive])
+  api.json('GET', `${root}/archives/${archive.id}/backups`, [
+    { backupId: 'backup-1', completedAt: at },
+  ])
+  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+  api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+  api.json('POST', restores, backupOperation('restore', { kind: 'Restore' }), 202)
+
+  await page.goto(view)
+  await page.getByLabel('Source archive').selectOption(archive.id)
+  await page.getByLabel('New cluster name').fill('orders-copy')
+
+  await expect(
+    page.getByText('The original compute profile, Retired · 500 mCPU · 1024 MiB,'),
+  ).toBeVisible()
+  await expect(page.getByLabel('Storage profile')).toHaveValue(availableStorageProfile.id)
+  const restore = page.getByTestId('backup-copy-backup-1').getByRole('button', { name: 'Restore' })
+  await expect(restore).toBeDisabled()
+  await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+  await restore.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+
+  await expect.poll(() => api.requestsTo('POST', restores).length).toBe(1)
+  const [request] = api.requestsTo('POST', restores)
+  expect(request.body).toMatchObject({
+    name: 'orders-copy',
+    computeProfileId: availableComputeProfile.id,
+  })
+  expect(request.body).not.toHaveProperty('storageProfileId')
 })
 
 test('one failed list is reported while the others remain usable', async ({ page, api }) => {

@@ -60,6 +60,7 @@ public sealed class ResourceDeploymentCreationContractTests(
         _ = Services.GetRequiredService<EnsureNoUnfinishedResourceGroupDeployments>();
         _ = Services.GetRequiredService<EnsureNoUnfinishedIsolationScopeDeployments>();
         _ = Services.GetRequiredService<EnsureComputeProfileUnreferenced>();
+        _ = Services.GetRequiredService<EnsureStorageProfileUnreferenced>();
         _ = Services.GetRequiredService<EnsureComputeProfileTargetsUnreferenced>();
         _ = Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>();
         _ = Services.GetRequiredService<GetResourceDeploymentFinalizationReadiness>();
@@ -83,6 +84,7 @@ public sealed class ResourceDeploymentCreationContractTests(
     {
         var resourceGroupGuard = Services.GetRequiredService<EnsureNoUnfinishedResourceGroupDeployments>();
         var computeProfileGuard = Services.GetRequiredService<EnsureComputeProfileUnreferenced>();
+        var storageProfileGuard = Services.GetRequiredService<EnsureStorageProfileUnreferenced>();
         var computeTargetsGuard = Services.GetRequiredService<EnsureComputeProfileTargetsUnreferenced>();
         var storageTargetsGuard = Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>();
         using var session = await DbContext.Client.StartSessionAsync();
@@ -91,6 +93,9 @@ public sealed class ResourceDeploymentCreationContractTests(
             new EnsureNoUnfinishedResourceGroupDeploymentsRequest(TenantId: TenantId, ResourceGroupId: ResourceGroupId),
             session: session));
         await Assert.ThrowsAsync<InvalidOperationException>(() => computeProfileGuard(
+            "507f1f77bcf86cd799439019",
+            session));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storageProfileGuard(
             "507f1f77bcf86cd799439019",
             session));
         await Assert.ThrowsAsync<InvalidOperationException>(() => computeTargetsGuard(

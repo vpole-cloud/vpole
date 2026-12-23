@@ -111,7 +111,7 @@ public sealed class BackupOperationTests
         "policy",
         "archive",
         new BackupTimeSelection(Now.AddTicks(10)),
-        new BackupRestoreResource("new-resource", "restored", 20),
+        new BackupRestoreResource("new-resource", "restored", 20, null, null),
         Now,
         Origin);
 

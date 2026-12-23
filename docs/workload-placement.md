@@ -74,7 +74,9 @@ selected target. Omitting a profile on create selects the default. An update tha
 or names the one the placement already uses, preserves the existing snapshot even when the profile is
 no longer available. Another profile, or a placement on another target, is a new selection and is
 checked. Storage profiles follow the same rule; growth of a PostgreSQL volume is checked only against
-the current size limits.
+the current size limits. A [restore from a backup](../src/features/Backups/README.md#restore-profiles)
+creates a new placement, so it also selects its profiles anew. A profile that a placement uses cannot be
+deleted.
 
 Resource mutation compares the expected deployment snapshot and fences a newly selected profile in
 the same Mongo transaction as quota usage, logical resource persistence, deployment persistence,

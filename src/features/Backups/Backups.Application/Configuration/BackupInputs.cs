@@ -94,6 +94,24 @@ public sealed record BackupPolicyDto(
     GitResourceStatus? GitOps = null
 );
 
+public sealed record ArchiveComputeProfileDto(
+    string Id,
+    string Name,
+    long CpuMillis,
+    long MemoryMi
+);
+
+public sealed record ArchiveStorageProfileDto(
+    string Id,
+    string Name,
+    string MediaType,
+    string PerformanceTier
+);
+
+/// <summary>
+///     A restore stays on <see cref="DeploymentTargetId" />. The profiles describe the source when the archive was
+///     created, so either of them can be deleted or unavailable now.
+/// </summary>
 public sealed record BackupArchiveDto(
     string Id,
     string ResourceGroupId,
@@ -105,7 +123,10 @@ public sealed record BackupArchiveDto(
     bool Active,
     DateTime CreatedAt,
     bool SupportsPointInTimeRecovery,
-    int StorageGiB
+    int StorageGiB,
+    string DeploymentTargetId,
+    ArchiveComputeProfileDto ComputeProfile,
+    ArchiveStorageProfileDto StorageProfile
 );
 
 public sealed record BackupOperationDto(
@@ -155,7 +176,18 @@ public static class BackupViews
         a.Active,
         a.CreatedAt,
         pitr,
-        a.StorageGiB);
+        a.StorageGiB,
+        a.Placement.DeploymentTargetId,
+        new(
+            a.Placement.ComputeProfile.Id,
+            a.Placement.ComputeProfile.Name,
+            a.Placement.ComputeProfile.CpuMillis,
+            a.Placement.ComputeProfile.MemoryMi),
+        new(
+            a.Placement.StorageProfile.Id,
+            a.Placement.StorageProfile.Name,
+            a.Placement.StorageProfile.MediaType,
+            a.Placement.StorageProfile.PerformanceTier));
 
     public static BackupOperationDto From(BackupOperation o) => new(
         o.Id,

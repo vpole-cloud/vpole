@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   createStorageProfile,
+  deleteStorageProfile,
   fetchStorageObservation,
   fetchStorageProfiles,
   fetchPlatformDeploymentTargets,
@@ -228,9 +229,7 @@ export function useStorageSettingsManager({
     if (!enabled) return
     await Promise.all([inventory.refresh(), discovery.refresh()])
   }
-  const saved = async (profile: StorageProfile) => {
-    if (!current()) return
-    setAccepted(identity)
+  const accept = async (change: (profiles: StorageProfile[]) => StorageProfile[]) => {
     await client.cancelQueries({ queryKey: inventory.queryKey, exact: true })
     if (!current()) return
     // The accepted response is authoritative even if the following read fails.
@@ -241,12 +240,7 @@ export function useStorageSettingsManager({
       (cached) =>
         cached && {
           ...cached,
-          value: {
-            ...cached.value,
-            profiles: cached.value.profiles.some((item) => item.id === profile.id)
-              ? cached.value.profiles.map((item) => (item.id === profile.id ? profile : item))
-              : [...cached.value.profiles, profile],
-          },
+          value: { ...cached.value, profiles: change(cached.value.profiles) },
         },
     )
     await inventory.refresh()
@@ -259,6 +253,15 @@ export function useStorageSettingsManager({
         query.queryKey[1] === origin.session.identity && query.queryKey.includes('eligibility'),
       refetchType: 'active',
     })
+  }
+  const saved = async (profile: StorageProfile) => {
+    if (!current()) return
+    setAccepted(identity)
+    await accept((profiles) =>
+      profiles.some((item) => item.id === profile.id)
+        ? profiles.map((item) => (item.id === profile.id ? profile : item))
+        : [...profiles, profile],
+    )
   }
   const create = async (input: CreateStorageProfileInput) => {
     if (!canWrite()) return
@@ -277,6 +280,17 @@ export function useStorageSettingsManager({
       await confirmDiscovery(signal)
       return updateStorageProfile(apiBaseUrl, id, command, origin.credential(), signal)
     }, saved)
+  }
+  // Its outcome belongs to the confirmation dialog, so it does not share the form's status.
+  const removal = useScopedMutation(identity)
+  const remove = async (id: string, revision: number) => {
+    if (!canWrite()) return
+    await removal.run(
+      (signal) => deleteStorageProfile(apiBaseUrl, id, revision, origin.credential(), signal),
+      async () => {
+        if (current()) await accept((profiles) => profiles.filter((item) => item.id !== id))
+      },
+    )
   }
   return {
     profiles: inventory.resource?.profiles ?? [],
@@ -309,5 +323,9 @@ export function useStorageSettingsManager({
     refresh,
     create,
     update,
+    remove,
+    removing: removal.busy,
+    removeError: enabled && removal.error instanceof Error ? removal.error.message : '',
+    clearRemoveError: removal.clearError,
   }
 }

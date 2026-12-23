@@ -24,7 +24,7 @@ public sealed class PostgresBackupReconciliationTests
         new("archive-a", "server", new("https://s3.invalid", "bucket", "p")),
         new("tenant", "pole/postgresql", "service"),
         new("17", 10, 1, 1),
-        new("group", "scope", "target", "cell", "ns", "deployment", "storage", "compute"));
+        new("group", "scope", "target", "cell", "ns", "deployment"));
 
     private static readonly BackupCredentialProjection Projection = new("projection", "access", "secret");
 
@@ -506,7 +506,7 @@ public sealed class PostgresBackupReconciliationTests
                 "operation",
                 archive,
                 Projection,
-                new("new-resource", "restored", fault == "storage" ? 1 : null),
+                new("new-resource", "restored", fault == "storage" ? 1 : null, "compute", "storage"),
                 target),
             default);
         Assert.IsType(expected, result.Value);
@@ -637,7 +637,7 @@ public sealed class PostgresBackupReconciliationTests
                 "restore-operation",
                 archive,
                 Projection,
-                new RestoreBackupResource(cluster.Id, cluster.Name, null),
+                new RestoreBackupResource(cluster.Id, cluster.Name, null, "compute", "storage"),
                 selected));
     }
 

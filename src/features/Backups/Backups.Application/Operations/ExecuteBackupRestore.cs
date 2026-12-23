@@ -89,7 +89,12 @@ public sealed class ExecuteBackupRestore(
                     operation.Id,
                     context,
                     projection,
-                    new RestoreBackupResource(work.Resource.Id, work.Resource.Name, work.Resource.StorageGiB),
+                    new RestoreBackupResource(
+                        work.Resource.Id,
+                        work.Resource.Name,
+                        work.Resource.StorageGiB,
+                        work.Resource.ComputeProfileId ?? archive.Placement.ComputeProfile.Id,
+                        work.Resource.StorageProfileId ?? archive.Placement.StorageProfile.Id),
                     target),
                 ct);
             return result switch

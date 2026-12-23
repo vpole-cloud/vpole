@@ -31,6 +31,20 @@ public static class BackupOperationHttpMappings
         "backups.insufficient-restore-storage",
         "Restore storage is smaller than the source data volume");
 
+    public static HttpProblem MapRestoreProfileChoiceRequired(BackupRestoreProfileChoiceRequired error) => Problem(
+        422,
+        "backups.restore-profile-required",
+        "An original profile of this archive is unavailable; choose another",
+        ("computeProfile", error.Compute),
+        ("storageProfile", error.Storage));
+
+    public static HttpProblem MapRestoreRuntimeClassUnsupported(BackupRestoreComputeRuntimeClassUnsupported error) =>
+        Problem(
+            422,
+            "backups.restore-runtime-class-unsupported",
+            "This service cannot use a compute profile with a runtime class",
+            ("computeProfileId", error.ComputeProfileId));
+
     public static HttpProblem MapRestoreCopyUnavailable(BackupRestoreCopyUnavailable _) => Problem(
         422,
         "backups.target-unavailable",
@@ -54,5 +68,11 @@ public static class BackupOperationHttpMappings
     private static HttpProblem Problem(
         int status,
         string code,
-        string title) => new(status, PoleProblemTypeId.FromCode(code), title, code);
+        string title,
+        params (string Name, object Value)[] extensions) => new(
+        status,
+        PoleProblemTypeId.FromCode(code),
+        title,
+        code,
+        extensions: extensions.ToDictionary(extension => extension.Name, extension => extension.Value));
 }

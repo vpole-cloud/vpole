@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Pole.ASP.Helpers;
+using Pole.Features.Backups.Application.Operations;
 using Pole.Features.Backups.Domain;
 
 namespace Pole.Features.Backups.Application.Auditing;
@@ -41,6 +42,8 @@ internal static class BackupAudit
 
     public const string TargetNameField = "targetName";
     public const string StorageGiBField = "storageGiB";
+    public const string ComputeProfileField = "computeProfile";
+    public const string StorageProfileField = "storageProfile";
     public const string BackupIdField = "backupId";
     public const string TargetTimeField = "targetTime";
 
@@ -67,7 +70,14 @@ internal static class BackupAudit
             new TenantAuditAction(
                 RestoreRequested,
                 AuditVisibility.ResourceReaders,
-                [TargetNameField, StorageGiBField, BackupIdField, TargetTimeField]),
+                [
+                    TargetNameField,
+                    StorageGiBField,
+                    ComputeProfileField,
+                    StorageProfileField,
+                    BackupIdField,
+                    TargetTimeField,
+                ]),
             new TenantAuditAction(ArchiveForgotten, AuditVisibility.ResourceReaders, []),
         ]);
 
@@ -162,13 +172,14 @@ internal static class BackupAudit
         []);
 
     /// <summary>
-    ///     A restore into a new resource of the source's type and group. A policy that no longer exists is
-    ///     named by its ID.
+    ///     A restore into a new resource of the source's type and group, with the profiles it gets by name. A policy
+    ///     that no longer exists is named by its ID.
     /// </summary>
     public static AppendTenantAuditRecordRequest RestoreRequestedRecord(
         BackupArchive archive,
         BackupRestoreSelection selection,
         BackupRestoreResource target,
+        BackupRestoreProfiles profiles,
         BackupPolicy? policy,
         AuditActor actor) => new(
         archive.TenantId,
@@ -188,6 +199,8 @@ internal static class BackupAudit
             .. target.StorageGiB is { } storage
                 ? new[] { AuditChange.WithValues(StorageGiBField, null, Text(storage)) }
                 : [],
+            AuditChange.WithValues(ComputeProfileField, null, profiles.Compute.DisplayName),
+            AuditChange.WithValues(StorageProfileField, null, profiles.Storage.DisplayName),
             selection switch
             {
                 BackupCopySelection copy => AuditChange.WithValues(BackupIdField, null, copy.BackupId),

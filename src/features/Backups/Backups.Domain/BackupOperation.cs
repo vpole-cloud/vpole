@@ -24,10 +24,15 @@ public sealed record BackupTimeSelection(
     DateTime TargetTimeUtc
 ) : BackupRestoreSelection;
 
+/// <summary>
+///     The resource that a restore creates. Without a size or a profile, it gets the one of its archive.
+/// </summary>
 public sealed record BackupRestoreResource(
     string Id,
     string Name,
-    int? StorageGiB
+    int? StorageGiB,
+    string? ComputeProfileId,
+    string? StorageProfileId
 );
 
 [BsonDiscriminator(RootClass = true)]

@@ -19,6 +19,10 @@
         <ProjectReference Include="../../../shared/helpers/ASP/ASP.csproj"/>
         <ProjectReference Include="../../../shared/Validation/Validation.csproj"/>
         <ProjectReference Include="../../Outbox/Outbox.Contracts/Outbox.Contracts.csproj"/>
+        <ProjectReference Include="../../ComputeProfiles/ComputeProfiles.Contracts/ComputeProfiles.Contracts.csproj"/>
+        <ProjectReference Include="../../ComputeProfiles/ComputeProfiles.Contracts.HttpMapping/ComputeProfiles.Contracts.HttpMapping.csproj"/>
+        <ProjectReference Include="../../StorageProfiles/StorageProfiles.Contracts/StorageProfiles.Contracts.csproj"/>
+        <ProjectReference Include="../../StorageProfiles/StorageProfiles.Contracts.HttpMapping/StorageProfiles.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>
         <ProjectReference Include="../../ResourceDeployments/ResourceDeployments.Contracts/ResourceDeployments.Contracts.csproj"/>
         <ProjectReference Include="../../Secrets/Secrets.Contracts/Secrets.Contracts.csproj"/>

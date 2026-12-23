@@ -228,8 +228,8 @@ public static class ResourceGroupScopeTestPersistence
                 "namespace",
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString()),
+                new ArchiveStorageProfile(ObjectId.GenerateNewId().ToString(), "Disk", "SSD", "Standard"),
+                new ArchiveComputeProfile(ObjectId.GenerateNewId().ToString(), "Small", 250, 256)),
             new BackupHistoryStart(archiveId, origin),
             createdAtUtc);
         var policy = BackupPolicyFactory.Create(

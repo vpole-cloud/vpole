@@ -9,6 +9,11 @@ import type {
   BackupRestoreInput,
 } from './types'
 
+interface RestoreProfileNames {
+  compute: string
+  storage: string
+}
+
 export type BackupConfirmation =
   | { kind: 'disconnect'; destination: BackupDestination }
   | { kind: 'deletePolicy'; policy: BackupPolicy }
@@ -18,11 +23,13 @@ export type BackupConfirmation =
       archive: BackupArchive
       command: Extract<BackupRestoreInput, { backupId: string }>
       copy: BackupCatalogEntry
+      profiles: RestoreProfileNames
     }
   | {
       kind: 'restoreTime'
       archive: BackupArchive
       command: Extract<BackupRestoreInput, { targetTime: string }>
+      profiles: RestoreProfileNames
     }
 
 export interface BackupConfirmationContext {
@@ -47,6 +54,9 @@ function archiveIdentity(archive: BackupArchive) {
     archive.active,
     archive.storageGiB,
     archive.supportsPointInTimeRecovery,
+    archive.deploymentTargetId,
+    archive.computeProfile.id,
+    archive.storageProfile.id,
   ]
 }
 
@@ -137,7 +147,7 @@ export function backupConfirmationText(selection: BackupConfirmation): {
     case 'restoreTime':
       return {
         title: `Restore ${selection.archive.resourceName}?`,
-        description: `Create ${selection.command.name} from ${selection.command.backupId ?? selection.command.targetTime} on the source deployment target.`,
+        description: `Create ${selection.command.name} from ${selection.command.backupId ?? selection.command.targetTime} on the source deployment target. Compute profile: ${selection.profiles.compute}. Storage profile: ${selection.profiles.storage}.`,
       }
   }
 }

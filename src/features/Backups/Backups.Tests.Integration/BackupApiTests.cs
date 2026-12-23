@@ -522,16 +522,7 @@ public sealed class BackupApiTests(
             ObjectId.GenerateNewId().ToString(),
             new(TestBackupSource.Type, ObjectId.GenerateNewId().ToString(), "Source", 1, "17", 10, 1),
             new("https://s3.example", "bucket", "", ObjectId.GenerateNewId().ToString(), "id", "key"),
-            new(
-                ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString(),
-                "target",
-                ObjectId.GenerateNewId().ToString(),
-                "namespace",
-                ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString()),
+            BackupTestSetup.Placement(),
             new("scan", new BackupExecutionOrigin("trace", "correlation")),
             DateTime.UtcNow);
         await mongo.Database.GetCollection<BackupArchive>("BackupArchives").InsertOneAsync(stored);
@@ -739,7 +730,7 @@ public sealed class BackupApiTests(
             await scope.ServiceProvider
                 .GetRequiredService<ExecuteBackupOperation>()
                 .ExecuteAsync(TestPlatformDefaults.TenantId, first.Id, default));
-        Assert.Equal(14, provider.RestoreStorageGiB);
+        Assert.Equal(14, provider.RestoreResource?.StorageGiB);
         var done = await client.GetFromJsonAsync<BackupOperationDto>(Route + "/operations/" + first.Id);
         Assert.Equal("Succeeded", done!.State);
         provider.Catalog = [];

@@ -130,9 +130,12 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoAdmitResourceDeploymentReferences, AdmitResourceDeploymentReferences>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoEnsureComputeProfileUnreferenced, EnsureComputeProfileUnreferenced>(
+        AddCapability<MongoEnsureProfileUnreferenced, EnsureComputeProfileUnreferenced>(
             services,
-            implementation => implementation.InvokeAsync);
+            implementation => implementation.ComputeAsync);
+        AddCapability<MongoEnsureProfileUnreferenced, EnsureStorageProfileUnreferenced>(
+            services,
+            implementation => implementation.StorageAsync);
         AddCapability<MongoEnsureProfileTargetsUnreferenced, EnsureComputeProfileTargetsUnreferenced>(
             services,
             implementation => implementation.ComputeAsync);

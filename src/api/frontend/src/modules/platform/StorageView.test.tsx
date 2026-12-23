@@ -391,3 +391,62 @@ it('removes platform evidence when its owning view closes before a later permiss
       .filter((query) => query.queryKey.includes('platform-storage')),
   ).toHaveLength(0)
 })
+
+const deletions = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+function respondToDelete(respond: () => Response, remaining: () => unknown[]) {
+  const others = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) => {
+    if (init?.method === 'DELETE') return Promise.resolve(respond())
+    if (String(input).endsWith('/platform/storage/profiles'))
+      return Promise.resolve(Response.json(remaining()))
+    return others(input, init)
+  })
+}
+
+it('deletes a profile after confirmation with its reviewed revision', async () => {
+  let deleted = false
+  respondToDelete(
+    () => {
+      deleted = true
+      return new Response(null, { status: 204 })
+    },
+    () => (deleted ? [] : [profile]),
+  )
+  await render()
+  await act(async () => button('Edit').click())
+  await act(async () => button('Delete').click())
+  expect(deletions()).toHaveLength(0)
+  await act(async () => button('Delete profile').click())
+  expect(deletions().map(([url]) => url)).toEqual([
+    '/api/api/v1/platform/storage/profiles/disk?revision=7',
+  ])
+  expect(container.querySelector('dialog')).toBeNull()
+  expect(container.querySelector('[data-testid="storage-profile-row-disk"]')).toBeNull()
+  expect(field('Display name').value).toBe('')
+})
+
+it('keeps a used profile and explains the refusal in the dialog', async () => {
+  respondToDelete(
+    () => Response.json({ title: 'Resources still use the storage profile' }, { status: 409 }),
+    () => [profile],
+  )
+  await render()
+  await act(async () => button('Delete').click())
+  await act(async () => button('Delete profile').click())
+  expect(container.querySelector('dialog')!.textContent).toContain(
+    'Resources still use the storage profile',
+  )
+  await act(async () => button('Cancel').click())
+  expect(container.querySelector('dialog')).toBeNull()
+  expect(container.textContent).not.toContain('Resources still use the storage profile')
+  expect(container.querySelector('[data-testid="storage-profile-row-disk"]')).not.toBeNull()
+})
+
+it('does not offer to delete the default profile', async () => {
+  respondToDelete(
+    () => new Response(null, { status: 500 }),
+    () => [{ ...profile, isDefault: true }],
+  )
+  await render()
+  expect(button('Delete').disabled).toBe(true)
+})

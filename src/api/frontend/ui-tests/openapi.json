@@ -5433,6 +5433,55 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": ["PlatformStorage"],
+        "operationId": "DeleteStorageProfile",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/platform/storage/storage-classes": {
@@ -10373,6 +10422,46 @@
           }
         }
       },
+      "ArchiveComputeProfileDto": {
+        "required": ["id", "name", "cpuMillis", "memoryMi"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cpuMillis": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "memoryMi": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "ArchiveStorageProfileDto": {
+        "required": ["id", "name", "mediaType", "performanceTier"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "performanceTier": {
+            "type": "string"
+          }
+        }
+      },
       "AuditActorDto": {
         "required": ["kind"],
         "type": "object",
@@ -10875,7 +10964,10 @@
           "active",
           "createdAt",
           "supportsPointInTimeRecovery",
-          "storageGiB"
+          "storageGiB",
+          "deploymentTargetId",
+          "computeProfile",
+          "storageProfile"
         ],
         "type": "object",
         "properties": {
@@ -10914,6 +11006,15 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          },
+          "deploymentTargetId": {
+            "type": "string"
+          },
+          "computeProfile": {
+            "$ref": "#/components/schemas/ArchiveComputeProfileDto"
+          },
+          "storageProfile": {
+            "$ref": "#/components/schemas/ArchiveStorageProfileDto"
           }
         }
       },
@@ -18238,7 +18339,7 @@
         }
       },
       "RestoreBackupBody": {
-        "required": ["idempotencyKey", "name", "backupId", "targetTime", "confirmed", "storageGiB"],
+        "required": ["idempotencyKey", "name", "confirmed"],
         "type": "object",
         "properties": {
           "idempotencyKey": {
@@ -18247,19 +18348,25 @@
           "name": {
             "type": "string"
           },
+          "confirmed": {
+            "type": "boolean"
+          },
           "backupId": {
             "type": ["null", "string"]
           },
           "targetTime": {
             "type": ["null", "string"]
           },
-          "confirmed": {
-            "type": "boolean"
-          },
           "storageGiB": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["null", "integer", "string"],
             "format": "int32"
+          },
+          "computeProfileId": {
+            "type": ["null", "string"]
+          },
+          "storageProfileId": {
+            "type": ["null", "string"]
           }
         }
       },

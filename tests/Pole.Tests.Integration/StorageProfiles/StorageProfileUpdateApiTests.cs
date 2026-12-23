@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Pole.Tests.Integration.StorageProfiles;
 
-/// <summary>What a platform administrator can and cannot change on an existing profile over HTTP.</summary>
+/// <summary>What a platform administrator can and cannot change or delete on an existing profile over HTTP.</summary>
 [Collection(IntegrationTestCollection.Global3)]
 public sealed class StorageProfileUpdateApiTests(
     MongoReplicaSetFixture fixture
@@ -56,17 +56,7 @@ public sealed class StorageProfileUpdateApiTests(
                 profile => profile.TargetMappings,
                 StorageProfileTargetMapping.Create(SecondTargetId, "fast")));
         await Fixture.Database.GetCollection<BsonDocument>("ResourceDeployments").InsertOneAsync(
-            new BsonDocument
-            {
-                ["ResolvedPlacement"] = new BsonDocument
-                {
-                    ["DeploymentTargetId"] = ObjectId.Parse(SecondTargetId),
-                    ["Storage"] = new BsonDocument
-                    {
-                        ["StorageProfileId"] = ObjectId.Parse(TestData.DefaultStorageProfileId),
-                    },
-                },
-            },
+            Placement(SecondTargetId),
             new InsertOneOptions { BypassDocumentValidation = true });
 
         using var response = await Client.PutAsJsonAsync(Profile, UpdateBody("Standard"));
@@ -79,6 +69,33 @@ public sealed class StorageProfileUpdateApiTests(
         Assert.Equal(
             SecondTargetId,
             Assert.Single(problem.GetProperty("deploymentTargetIds").EnumerateArray()).GetString());
+    }
+
+    [Fact]
+    public async Task Deletion_reports_the_default_a_used_profile_and_success()
+    {
+        var profiles = Fixture.Database.GetCollection<StorageProfile>("StorageProfiles");
+        using var isDefault = await Client.DeleteAsync(Profile + "?revision=1");
+        await profiles.UpdateOneAsync(
+            profile => profile.Id == TestData.DefaultStorageProfileId,
+            Builders<StorageProfile>.Update.Set(profile => profile.IsDefault, false));
+        var deployments = Fixture.Database.GetCollection<BsonDocument>("ResourceDeployments");
+        await deployments.InsertOneAsync(
+            Placement(TestData.DefaultDeploymentTargetId),
+            new InsertOneOptions { BypassDocumentValidation = true });
+        using var used = await Client.DeleteAsync(Profile + "?revision=1");
+        await deployments.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty);
+        using var deleted = await Client.DeleteAsync(Profile + "?revision=1");
+
+        Assert.Equal(HttpStatusCode.Conflict, isDefault.StatusCode);
+        Assert.Equal("storage-profiles.default-delete-forbidden", await CodeAsync(isDefault));
+        Assert.Equal(HttpStatusCode.Conflict, used.StatusCode);
+        Assert.Equal("resource-deployments.storage-profile-referenced", await CodeAsync(used));
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.False(await profiles.Find(profile => profile.Id == TestData.DefaultStorageProfileId).AnyAsync());
+
+        static async Task<string?> CodeAsync(HttpResponseMessage response) =>
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString();
     }
 
     [Fact]
@@ -96,6 +113,19 @@ public sealed class StorageProfileUpdateApiTests(
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    /// <summary>The part of a placement that the reference checks read.</summary>
+    private static BsonDocument Placement(string deploymentTargetId) => new()
+    {
+        ["ResolvedPlacement"] = new BsonDocument
+        {
+            ["DeploymentTargetId"] = ObjectId.Parse(deploymentTargetId),
+            ["Storage"] = new BsonDocument
+            {
+                ["StorageProfileId"] = ObjectId.Parse(TestData.DefaultStorageProfileId),
+            },
+        },
+    };
 
     private static JsonObject UpdateBody(string displayName) => new()
     {

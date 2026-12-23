@@ -9,8 +9,10 @@ using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Application.Reconciliation;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
+using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
 
 namespace Pole.Features.Backups.Application.Operations;
 
@@ -21,6 +23,7 @@ public sealed record RestoreArchiveCommand(
     BackupRestoreSelection Selection,
     string Name,
     int? StorageGiB,
+    BackupRestoreProfileChoice Profiles,
     AuditActor Actor
 );
 
@@ -29,6 +32,10 @@ public union RequestBackupRestoreOutcome(
     BackupArchiveMissing,
     BackupCommandIdempotencyConflict,
     BackupRestoreStorageTooSmall,
+    BackupRestoreProfileChoiceRequired,
+    BackupRestoreComputeRuntimeClassUnsupported,
+    ComputeProfileResolutionError,
+    StorageProfileResolutionError,
     BackupRestoreCopyUnavailable,
     BackupRestoreTimeUnavailable,
     BackupRestoreTimeUnsupported,
@@ -42,6 +49,7 @@ public union RequestBackupRestoreOutcome(
 public sealed class RequestBackupRestore(
     IMongoCollection<BackupArchive> archives,
     IMongoCollection<BackupOperation> operations,
+    CheckBackupRestoreProfiles checkProfiles,
     VerifyBackupRestoreTarget verify,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
@@ -62,10 +70,20 @@ public sealed class RequestBackupRestore(
         if (command.StorageGiB is { } storage && storage < archive.StorageGiB)
             return new BackupRestoreStorageTooSmall();
 
-        var target = await verify.ExecuteAsync(archive, command.Selection, ct);
-        return target switch
+        var available = await checkProfiles.ExecuteAsync(archive, command.Profiles, command.StorageGiB, ct);
+        return available switch
         {
-            BackupRestoreTargetAvailable => await PersistAsync(),
+            BackupRestoreProfiles profiles => await VerifyTargetAsync(profiles),
+            BackupRestoreProfileChoiceRequired error => error,
+            BackupRestoreComputeRuntimeClassUnsupported error => error,
+            ComputeProfileResolutionError error => error,
+            StorageProfileResolutionError error => error,
+        };
+
+        async Task<RequestBackupRestoreOutcome> VerifyTargetAsync(BackupRestoreProfiles profiles) =>
+            await verify.ExecuteAsync(archive, command.Selection, ct) switch
+        {
+            BackupRestoreTargetAvailable => await PersistAsync(profiles),
             BackupRestoreCopyUnavailable error => error,
             BackupRestoreTimeUnavailable error => error,
             BackupRestoreTimeUnsupported error => error,
@@ -77,13 +95,15 @@ public sealed class RequestBackupRestore(
             BackupCatalogTimeout error => error,
         };
 
-        async Task<RequestBackupRestoreOutcome> PersistAsync()
+        async Task<RequestBackupRestoreOutcome> PersistAsync(BackupRestoreProfiles profiles)
         {
             var core = EventCore.Create(command.TenantId);
             var target = new BackupRestoreResource(
                 ObjectId.GenerateNewId().ToString(),
                 command.Name,
-                command.StorageGiB);
+                command.StorageGiB,
+                command.Profiles.ComputeProfileId,
+                command.Profiles.StorageProfileId);
             var operation = BackupOperation.RequestRestore(
                 ObjectId.GenerateNewId().ToString(),
                 command.TenantId,
@@ -117,6 +137,7 @@ public sealed class RequestBackupRestore(
                             archive,
                             command.Selection,
                             target,
+                            profiles,
                             command.Actor,
                             transaction.Session,
                             token);

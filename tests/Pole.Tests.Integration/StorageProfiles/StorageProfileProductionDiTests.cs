@@ -44,6 +44,9 @@ public sealed class StorageProfileProductionDiTests
             _, _,
             _) => Task.FromResult<FenceDeploymentTargetObservationOutcome>(new DeploymentTargetObservationFenced()));
         services.AddSingleton<IObservationReadBudget, ObservationReadBudget>();
+        services.AddSingleton<EnsureStorageProfileUnreferenced>((
+            _, _,
+            _) => Task.FromResult<EnsureStorageProfileUnreferencedOutcome>(new StorageProfileUnreferenced()));
         services.AddSingleton<EnsureStorageProfileTargetsUnreferenced>((
             _, _,
             _) => Task.FromResult<EnsureStorageProfileTargetsUnreferencedOutcome>(
@@ -66,6 +69,8 @@ public sealed class StorageProfileProductionDiTests
         AssertResolved<LoadAvailableStorageProfiles>(scope.ServiceProvider);
         AssertResolved<PersistCreatedStorageProfile>(scope.ServiceProvider);
         AssertResolved<PersistUpdatedStorageProfile>(scope.ServiceProvider);
+        AssertResolved<DeleteStorageProfile>(scope.ServiceProvider);
+        AssertResolved<DescribeStorageProfile>(scope.ServiceProvider);
         AssertResolved<ResolveStorageProfile>(scope.ServiceProvider);
         AssertResolved<FenceStorageProfileResolution>(scope.ServiceProvider);
         AssertResolved<DiscoverKubernetesStorageClasses>(scope.ServiceProvider);

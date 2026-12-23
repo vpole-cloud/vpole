@@ -13,7 +13,11 @@ using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Operations;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.ComputeProfiles.Contracts.HttpMapping;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.StorageProfiles.Contracts;
+using Pole.Features.StorageProfiles.Contracts.HttpMapping;
 using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.Backups.Application.Common.BackupArchiveHttpMappings;
@@ -25,10 +29,12 @@ namespace Pole.Features.Backups.Application.Endpoints.Operations;
 public sealed record RestoreBackupBody(
     string IdempotencyKey,
     string Name,
-    string? BackupId,
-    string? TargetTime,
     bool Confirmed,
-    int? StorageGiB
+    string? BackupId = null,
+    string? TargetTime = null,
+    int? StorageGiB = null,
+    string? ComputeProfileId = null,
+    string? StorageProfileId = null
 );
 
 /// <summary>
@@ -48,6 +54,10 @@ public union RestoreBackupOutcome(
     BackupArchiveMissing,
     BackupCommandIdempotencyConflict,
     BackupRestoreStorageTooSmall,
+    BackupRestoreProfileChoiceRequired,
+    BackupRestoreComputeRuntimeClassUnsupported,
+    ComputeProfileResolutionError,
+    StorageProfileResolutionError,
     BackupRestoreCopyUnavailable,
     BackupRestoreTimeUnavailable,
     BackupRestoreTimeUnsupported,
@@ -75,6 +85,12 @@ public sealed class RestoreBackupValidator : AbstractValidator<RestoreBackupRequ
                 RuleFor(r => r.Body.Name).NotEmpty().MaximumLength(63);
                 RuleFor(r => r.Body.Confirmed).Equal(true);
                 RuleFor(r => r.Body.StorageGiB).GreaterThan(0);
+                RuleFor(r => r.Body.ComputeProfileId!)
+                    .MongoObjectId("Compute profile ID")
+                    .When(r => r.Body.ComputeProfileId is not null);
+                RuleFor(r => r.Body.StorageProfileId!)
+                    .MongoObjectId("Storage profile ID")
+                    .When(r => r.Body.StorageProfileId is not null);
                 RuleFor(r => r.Body.BackupId)
                     .Must(value => value is null || !string.IsNullOrWhiteSpace(value) && value.Length <= 128)
                     .WithMessage("Use a nonempty backup ID of at most 128 characters.");
@@ -120,6 +136,7 @@ public sealed class RestoreBackupHandler(
                 selection,
                 request.Body.Name,
                 request.Body.StorageGiB,
+                new(request.Body.ComputeProfileId, request.Body.StorageProfileId),
                 BackupAudit.User(request.User)),
             ct);
         return answer switch
@@ -128,6 +145,10 @@ public sealed class RestoreBackupHandler(
             BackupArchiveMissing error => error,
             BackupCommandIdempotencyConflict error => error,
             BackupRestoreStorageTooSmall error => error,
+            BackupRestoreProfileChoiceRequired error => error,
+            BackupRestoreComputeRuntimeClassUnsupported error => error,
+            ComputeProfileResolutionError error => error,
+            StorageProfileResolutionError error => error,
             BackupRestoreCopyUnavailable error => error,
             BackupRestoreTimeUnavailable error => error,
             BackupRestoreTimeUnsupported error => error,
@@ -155,6 +176,10 @@ public static class RestoreBackupEndpoint
                     BackupArchiveMissing error => MapArchiveMissing(error),
                     BackupCommandIdempotencyConflict error => MapCommandIdempotencyConflict(error),
                     BackupRestoreStorageTooSmall error => MapRestoreStorageTooSmall(error),
+                    BackupRestoreProfileChoiceRequired error => MapRestoreProfileChoiceRequired(error),
+                    BackupRestoreComputeRuntimeClassUnsupported error => MapRestoreRuntimeClassUnsupported(error),
+                    ComputeProfileResolutionError error => ComputeProfileContractHttpMappings.MapResolutionError(error),
+                    StorageProfileResolutionError error => StorageProfileContractHttpMappings.MapResolutionError(error),
                     BackupRestoreCopyUnavailable error => MapRestoreCopyUnavailable(error),
                     BackupRestoreTimeUnavailable error => MapRestoreTimeUnavailable(error),
                     BackupRestoreTimeUnsupported error => MapRestoreTimeUnsupported(error),

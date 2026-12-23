@@ -45,6 +45,25 @@ public sealed record BackupDestination(
         BackupStorage storage) => new(id, tenantId, name, resourceGroupId, isolationScopeId, storage, 1, 0);
 }
 
+/// <summary>
+///     The compute profile of the source, with its requested CPU and memory. The description stays readable after the
+///     profile is deleted, so whoever restores the archive can choose another one.
+/// </summary>
+public sealed record ArchiveComputeProfile(
+    string Id,
+    string Name,
+    long CpuMillis,
+    long MemoryMi
+);
+
+/// <summary>The storage profile of the source, described for the same reason.</summary>
+public sealed record ArchiveStorageProfile(
+    string Id,
+    string Name,
+    string MediaType,
+    string PerformanceTier
+);
+
 public sealed record ArchivePlacement(
     string ResourceGroupId,
     string IsolationScopeId,
@@ -53,8 +72,8 @@ public sealed record ArchivePlacement(
     string NamespaceName,
     string SourceDeploymentId,
     string CredentialDeploymentId,
-    string StorageProfileId,
-    string ComputeProfileId
+    ArchiveStorageProfile StorageProfile,
+    ArchiveComputeProfile ComputeProfile
 );
 
 public sealed record BackupArchive(

@@ -23,6 +23,7 @@ type PostgresBackupProvider
         member _.ResourceType = resourceType.Value
         member _.DeclarationKind = "PostgresCluster"
         member _.SupportsPointInTimeRecovery = true
+        member _.SupportsComputeRuntimeClass = false
         member _.ValidateSchedule(schedule) =
             if schedule.RetentionDays > 0 then ValidateBackupScheduleOutcome(BackupScheduleAccepted())
             else ValidateBackupScheduleOutcome(BackupRetentionInvalid())

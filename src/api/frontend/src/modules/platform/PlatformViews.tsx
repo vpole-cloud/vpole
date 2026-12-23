@@ -111,6 +111,8 @@ export function StorageView() {
       onRefresh={storage.refresh}
       onCreate={storage.create}
       onUpdate={storage.update}
+      onDelete={storage.remove}
+      onDeleteDismissed={storage.clearRemoveError}
       onSelectTarget={storage.selectTarget}
       canManage={auth.isPlatformAdmin}
     />

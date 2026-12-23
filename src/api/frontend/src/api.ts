@@ -19,6 +19,7 @@ export {
   fetchKubernetesPersistentVolumeClaims,
   createStorageProfile,
   updateStorageProfile,
+  deleteStorageProfile,
 } from './modules/platform/storageApi'
 export {
   fetchGitProviderConnections,

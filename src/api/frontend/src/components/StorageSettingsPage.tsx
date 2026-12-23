@@ -20,7 +20,7 @@ import {
   createStorageProfileCommand,
   updateStorageProfileCommand,
 } from '../modules/platform/storageModel'
-import { ConfirmationDialog, Field } from '../ui/components'
+import { ConfirmationDialog, Field, Notice } from '../ui/components'
 import { useUnsavedChanges } from '../shell/useUnsavedChanges'
 
 interface StorageSettingsPageProps {
@@ -40,6 +40,10 @@ interface StorageSettingsPageProps {
   onRefresh: () => Promise<void>
   onCreate: (input: CreateStorageProfileInput) => Promise<void>
   onUpdate: (id: string, input: UpdateStorageProfileInput) => Promise<void>
+  onDelete: (id: string, revision: number) => Promise<void>
+  onDeleteDismissed: () => void
+  removing: boolean
+  removeError: string
   canManage?: boolean
 }
 
@@ -91,6 +95,10 @@ export function StorageSettingsPage({
   onRefresh,
   onCreate,
   onUpdate,
+  onDelete,
+  onDeleteDismissed,
+  removing,
+  removeError,
   canManage = false,
 }: StorageSettingsPageProps) {
   const mounted = useRef(false)
@@ -106,6 +114,7 @@ export function StorageSettingsPage({
   const [dirty, setDirty] = useState(false)
   const [formGeneration, setFormGeneration] = useState(0)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
+  const [deleting, setDeleting] = useState<StorageProfile | null>(null)
   useUnsavedChanges(dirty, 'Storage profile')
   const change = (run: () => void) => {
     const transition = () => {
@@ -126,6 +135,24 @@ export function StorageSettingsPage({
       setSelectedId(null)
       setCopySource(profile)
     })
+  const closeDeletion = () => {
+    onDeleteDismissed()
+    setDeleting(null)
+  }
+  const confirmDeletion = async (profile: StorageProfile) => {
+    try {
+      await onDelete(profile.id, profile.revision)
+    } catch {
+      // The dialog stays open and shows removeError.
+      return
+    }
+    if (!mounted.current) return
+    setDeleting(null)
+    if (selectedId === profile.id) {
+      setDirty(false)
+      setSelectedId(null)
+    }
+  }
   const targetName = (id: string) =>
     targets.find((target) => target.id === id)?.displayName ?? 'Unavailable target'
   const classLabel = (profile: StorageProfile) =>
@@ -356,6 +383,19 @@ export function StorageSettingsPage({
                     >
                       Create a copy
                     </button>
+                    <button
+                      className="button"
+                      disabled={!canManage || profile.isDefault || submitStatus === 'loading'}
+                      onClick={() => setDeleting(profile)}
+                      title={
+                        profile.isDefault
+                          ? 'Make another profile the default before deleting this one.'
+                          : undefined
+                      }
+                      type="button"
+                    >
+                      Delete
+                    </button>
                   </div>
                 </article>
               ))}
@@ -411,6 +451,19 @@ export function StorageSettingsPage({
           }}
         >
           The unsaved storage profile will be discarded.
+        </ConfirmationDialog>
+      )}
+      {canManage && deleting && (
+        <ConfirmationDialog
+          title={`Delete ${deleting.displayName}?`}
+          confirmLabel="Delete profile"
+          busy={removing}
+          onCancel={closeDeletion}
+          onConfirm={() => void confirmDeletion(deleting)}
+        >
+          Only a profile that no resource uses can be deleted. Restoring a backup of a resource that
+          used it will require another profile.
+          {removeError && <Notice tone="error">{removeError}</Notice>}
         </ConfirmationDialog>
       )}
       {canManage && hasDiscovery && !discoveryCurrent && (

@@ -393,6 +393,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       200,
       (r) => ({ ...updated(storageProfile), ...echo(r, 'displayName') }),
     ],
+    ['DELETE', '/platform/storage/profiles/*', 204],
     [
       'POST',
       '/platform/tenants/*/owner-recovery',

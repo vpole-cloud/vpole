@@ -60,6 +60,7 @@ public static class BackupsFeature
         services.AddScoped<BackupArchiveAccess>();
         services.AddScoped<RequestManualBackup>();
         services.AddScoped<RequestBackupRestore>();
+        services.AddScoped<CheckBackupRestoreProfiles>();
         services.AddScoped<VerifyBackupRestoreTarget>();
         services.AddScoped<ScheduledBackupHistory>();
         services.AddScoped<LoadArchiveBackupCatalog>();

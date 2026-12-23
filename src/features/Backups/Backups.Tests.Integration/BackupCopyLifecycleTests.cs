@@ -187,7 +187,7 @@ public sealed class BackupCopyLifecycleTests(
         Id(),
         new(resourceType, Id(), "source", 1, "17", 10, 1),
         new("https://storage.example", "bucket", "", Id(), "id", "key"),
-        new(Id(), Id(), TestPlatformDefaults.DeploymentTargetId, Id(), "namespace", Id(), Id(), Id(), Id()),
+        BackupTestSetup.Placement(),
         new BackupHistoryStart(Id(), new("trace", "correlation")),
         DateTime.UtcNow);
 

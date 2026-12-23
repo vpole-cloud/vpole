@@ -87,11 +87,7 @@ public sealed class BackupResourceGroupSchemaValidationMigration : IMigration
                             "BackupOperationWork",
                             "RestoreBackupWork",
                             ("Selection", Selection()),
-                            ("Resource",
-                                Object(
-                                    ("_id", Text()),
-                                    ("Name", Text()),
-                                    ("StorageGiB", Nullable(Number("int", 1))))),
+                            ("Resource", RestoreResource()),
                             ("Execution", RestoreExecution())))),
                 ("Origin", Origin()),
                 ("CreatedAt", Type("date")),

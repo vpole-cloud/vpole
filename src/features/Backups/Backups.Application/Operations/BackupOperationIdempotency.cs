@@ -19,7 +19,9 @@ internal static class BackupOperationIdempotency
     internal static MatchBackupCommandOutcome Match(BackupOperation operation, RestoreArchiveCommand command) =>
         operation.Work is RestoreBackupWork restore && operation.ArchiveId == command.ArchiveId &&
         restore.Selection == command.Selection && restore.Resource.Name == command.Name &&
-        restore.Resource.StorageGiB == command.StorageGiB
+        restore.Resource.StorageGiB == command.StorageGiB &&
+        restore.Resource.ComputeProfileId == command.Profiles.ComputeProfileId &&
+        restore.Resource.StorageProfileId == command.Profiles.StorageProfileId
             ? operation
             : new BackupCommandIdempotencyConflict();
 }

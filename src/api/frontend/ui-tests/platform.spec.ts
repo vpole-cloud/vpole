@@ -182,6 +182,34 @@ test.describe('editing and copying a storage profile', () => {
     })
   })
 
+  test('deletes a profile that is not the default and explains a refusal', async ({
+    page,
+    api,
+  }) => {
+    const spare = { ...profile, id: 'spare', displayName: 'Spare SSD', isDefault: false }
+    api.json('GET', path, [profile, spare])
+    await page.reload()
+    await expect(
+      page.getByTestId('storage-profile-row-standard').getByRole('button', { name: 'Delete' }),
+    ).toBeDisabled()
+    api.problem('DELETE', `${path}/spare`, 409, { detail: 'Resources still use the profile' })
+    await page
+      .getByTestId('storage-profile-row-spare')
+      .getByRole('button', { name: 'Delete' })
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'Delete Spare SSD?' })
+    await dialog.getByRole('button', { name: 'Delete profile' }).click()
+    await expect(dialog).toContainText('Resources still use the profile')
+
+    api.on('DELETE', `${path}/spare`, () => ({ status: 204 }))
+    api.json('GET', path, [profile])
+    await dialog.getByRole('button', { name: 'Delete profile' }).click()
+    await expect(page.getByTestId('storage-profile-row-spare')).toHaveCount(0)
+    await expect(dialog).toHaveCount(0)
+    const requests = api.requestsTo('DELETE', `${path}/spare`)
+    expect(requests.map((request) => request.query.get('revision'))).toEqual(['1', '1'])
+  })
+
   test('creates a copy with another class and its own name', async ({ page, api }) => {
     const created = { ...profile, id: 'premium', technicalName: 'premium', isDefault: false }
     api.json('POST', path, created, 201)

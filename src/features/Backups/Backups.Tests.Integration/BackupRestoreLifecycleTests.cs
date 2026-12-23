@@ -42,7 +42,7 @@ public sealed class BackupRestoreLifecycleTests(
         var updated = apply(operation, DateTime.UtcNow);
         Assert.Equal(completed ? BackupOperationState.Succeeded : BackupOperationState.Running, updated.State);
         Assert.Equal(0, provider.CatalogCount);
-        Assert.Null(provider.RestoreStorageGiB);
+        Assert.Null(provider.RestoreResource);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class BackupRestoreLifecycleTests(
         Id(),
         new(resourceType, Id(), "source", 1, "17", 10, 1),
         new("https://storage.example", "bucket", "", Id(), "id", "key"),
-        new(Id(), Id(), TestPlatformDefaults.DeploymentTargetId, Id(), "namespace", Id(), Id(), Id(), Id()),
+        BackupTestSetup.Placement(),
         new BackupHistoryStart(Id(), new("trace", "correlation")),
         DateTime.UtcNow);
 
@@ -112,7 +112,7 @@ public sealed class BackupRestoreLifecycleTests(
         archive.PolicyId,
         archive.Id,
         new BackupCopySelection("copy"),
-        new(Id(), "restored", null),
+        new(Id(), "restored", null, null, null),
         DateTime.UtcNow,
         new("trace", "correlation"));
 

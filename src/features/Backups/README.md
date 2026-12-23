@@ -134,9 +134,27 @@ Activity timeline; credential references are recorded by field name only (see th
 A caller with `pole/backups.restore` in the selected tenant confirms the archive, target and new resource name. Supply exactly one of `backupId` and `targetTime`. A backup ID restores the consistent state at the end of that specific copy. A timestamp includes an explicit UTC offset and supports microsecond precision. The provider checks for a suitable base backup before requesting WAL replay to the selected time. An absent WAL segment or an unreachable target is a failed restore. Recovery succeeds after the new primary reaches the target and is ready.
 
 Restore creates a separate PostgreSQL resource on the source DeploymentTarget, subject to placement, storage and quota admission. Its single owner connection string uses the SQL superuser `postgres` and database `postgres`, with a fresh managed password. It also recovers customer databases and roles. The recovered resource starts under manual ownership and can be explicitly adopted by GitOps later
-through preview → adopt without replacing its managed password or recovery origin. A restore creates
-a new placement, so it selects the same compute and storage profiles again on the retained target. A changed
-display name is allowed; an unavailable profile, or capacity and quota restrictions, reject the request.
+through preview → adopt without replacing its managed password or recovery origin.
+
+### Restore profiles
+
+A restore creates a new placement on the retained target, so its compute and storage profiles must be available
+now. An archive keeps a short description of the source's profiles from the time the archive was created: ID and
+name, requested CPU and memory, media type and performance tier. `GET /archives` returns it, also after a profile
+is deleted.
+
+- Without `computeProfileId` or `storageProfileId`, the new resource gets the original profile.
+- When an original profile is deleted, disabled, closed to the tenant or otherwise not selectable, the request
+  returns `422` (`backups.restore-profile-required`). Its `computeProfile` and `storageProfile` flags name the
+  profiles to choose. Pole never picks a replacement.
+- A chosen profile can be smaller than the original one. It must pass the same checks as for a new resource. A
+  service that cannot run with a runtime class, such as PostgreSQL, rejects such a compute profile
+  (`backups.restore-runtime-class-unsupported`).
+- The volume size, the profile's size limits and quotas apply as usual.
+
+The request is checked before it is accepted. Creating the resource repeats the check and locks the profiles, so
+a profile that is deleted in between fails the operation. Replaying an `idempotencyKey` with other profiles is a
+conflict.
 
 Retained archive access uses its destination registration, deployment placement and authorized storage credentials. With this metadata intact, the original PostgreSQL workload and its administrator Secret can be deleted before listing copies or restoring. Deleting a policy preserves the archive and its customer-owned files. The backup list reads metadata on demand and has no persisted duplicate in Pole.
 
@@ -149,7 +167,7 @@ no other archive uses it. S3 objects remain at the original endpoint under the o
 
 Restore requests can set `storageGiB` to provision a larger volume. The archive response includes the
 last observed source volume size, which is the minimum allowed size. This is useful when the source
-grew between Pole observations. The selected storage profile's limits and quotas apply.
+grew between Pole observations.
 
 CloudNativePG 1.30 evaluates `ScheduledBackup` in the operator's local time zone. Run the operator
 in UTC (the stock image default) to execute Pole's UTC schedules.
@@ -170,6 +188,7 @@ For an archive ID returned by `GET /api/v1/backups/archives`, send one of these 
     "idempotencyKey": "restore-reviewed-copy",
     "name": "orders-copy",
     "backupId": "20261113T020000",
+    "computeProfileId": "6745d2f0c1a4b8e3f0a1b2c3",
     "confirmed": true
 }
 ```

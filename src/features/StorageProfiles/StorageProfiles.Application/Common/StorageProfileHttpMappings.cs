@@ -3,6 +3,7 @@
 
 using System.Net;
 using Pole.ASP.Helpers;
+using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Contracts.HttpMapping;
@@ -36,6 +37,12 @@ public static class StorageProfileHttpMappings
         "storage-profiles.revision-conflict",
         "Storage profile changed",
         ("storageProfileId", conflict.StorageProfileId));
+
+    public static HttpProblem MapDefaultDeletionRejected(DefaultStorageProfileCannotBeDeleted rejected) => Problem(
+        HttpStatusCode.Conflict,
+        "storage-profiles.default-delete-forbidden",
+        "The default storage profile cannot be deleted",
+        ("storageProfileId", rejected.StorageProfileId));
 
     public static HttpProblem MapDiscoveryUnavailable(KubernetesStorageDiscoveryUnavailable unavailable) => Problem(
         HttpStatusCode.ServiceUnavailable,
