@@ -415,7 +415,7 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
         var result = await manager.ScaleProvisioningAsync(subject, replicas: 1);
 
         var error = Assert.IsAssignableFrom<FunctionRevisionKubernetesOperationError>(result.Value);
-        Assert.IsType<FunctionRevisionKubernetesOperationRejected>(error.Value);
+        Assert.IsType<FunctionRevisionKubernetesUnavailable>(error.Value);
         Assert.Equal(2, handler.GetRequests);
         Assert.Single(handler.PutRequests);
         Assert.Equal(2, targetChecks);
@@ -436,7 +436,7 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
         var result = await manager.ScaleProvisioningAsync(subject, replicas: 1);
 
         var error = Assert.IsAssignableFrom<FunctionRevisionKubernetesOperationError>(result.Value);
-        Assert.IsType<FunctionRevisionKubernetesOperationRejected>(error.Value);
+        Assert.IsType<FunctionRevisionKubernetesUnavailable>(error.Value);
         Assert.Equal(5, handler.GetRequests);
         Assert.Equal(5, handler.PutRequests.Count);
     }
@@ -468,9 +468,9 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task Provisioning_scale_does_not_retry_other_http_failures(HttpStatusCode status)
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    public async Task Provisioning_scale_does_not_retry_other_http_failures(HttpStatusCode status, bool temporary)
     {
         var subject = CreateSubject();
         using var handler = new DeploymentHandler(Deployment(subject, replicas: 0, generation: 0))
@@ -483,9 +483,131 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
         var result = await manager.ScaleProvisioningAsync(subject, replicas: 1);
 
         var error = Assert.IsAssignableFrom<FunctionRevisionKubernetesOperationError>(result.Value);
-        Assert.IsType<FunctionRevisionKubernetesUnavailable>(error.Value);
+        Assert.Equal(temporary, error.IsTemporary());
         Assert.Single(handler.PutRequests);
         Assert.Equal(1, handler.GetRequests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.Unauthorized, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.RequestTimeout, true)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, false)]
+    [InlineData(HttpStatusCode.UnprocessableEntity, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.GatewayTimeout, true)]
+    public async Task Apply_tells_temporary_answers_from_a_rejected_object(HttpStatusCode status, bool temporary)
+    {
+        var subject = CreateSubject();
+        using var handler = new DeploymentHandler(Deployment(subject, replicas: 0, generation: 0))
+        {
+            PostFailure = request => new HttpResponseMessage(status)
+            {
+                Content = new StringContent("secret-value on private-host"),
+                RequestMessage = request,
+            },
+        };
+        using var kubernetes = CreateKubernetes(handler);
+
+        var result = await CreateManager(kubernetes).ApplyAsync(subject);
+
+        var error = Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value);
+        Assert.Equal(temporary, error.IsTemporary());
+        Assert.Equal(
+            temporary
+                ? $"Unable to apply the Function revision: Kubernetes answered HTTP {(int)status}."
+                : $"Unable to apply the Function revision: Kubernetes rejected the request with HTTP {(int)status}.",
+            error.Message());
+    }
+
+    [Fact]
+    public async Task Apply_treats_a_conflict_after_the_replacement_as_temporary()
+    {
+        var subject = CreateSubject();
+        using var handler = new DeploymentHandler(Deployment(subject, replicas: 0, generation: 0))
+        {
+            PostFailure = request => new HttpResponseMessage(HttpStatusCode.Conflict) { RequestMessage = request },
+            ConflictsRemaining = 1,
+        };
+        using var kubernetes = CreateKubernetes(handler);
+
+        var result = await CreateManager(kubernetes).ApplyAsync(subject);
+
+        Assert.Single(handler.PutRequests);
+        Assert.True(Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value).IsTemporary());
+    }
+
+    public static TheoryData<Exception, string> TransportFailures => new()
+    {
+        { new HttpRequestException("private-host:6443 refused"), "the connection to Kubernetes failed." },
+        { new IOException("private-host closed the connection"), "the connection to Kubernetes failed." },
+        { new TaskCanceledException("private-host timed out"), "Kubernetes did not answer in time." },
+        { new TimeoutException("private-host timed out"), "Kubernetes did not answer in time." },
+        { new JsonException("private-host sent <html>"), "Kubernetes gave an unusable answer." },
+    };
+
+    [Theory]
+    [MemberData(nameof(TransportFailures))]
+    public async Task Failures_without_an_answer_are_temporary_and_name_no_host(Exception failure, string reason)
+    {
+        var subject = CreateSubject();
+        using var handler = new DeploymentHandler(Deployment(subject, replicas: 0, generation: 0))
+        {
+            PostFailure = _ => throw failure,
+        };
+        using var kubernetes = CreateKubernetes(handler);
+
+        var apply = await CreateManager(kubernetes).ApplyAsync(subject);
+        var baseline = await CreateManager(kubernetes, baseline: (_, _) => throw failure).ApplyAsync(subject);
+
+        foreach (var (result, operation) in new[]
+                 {
+                     (apply, "Unable to apply the Function revision"),
+                     (baseline, "Unable to check the network baseline"),
+                 })
+        {
+            var error = Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value);
+            Assert.True(error.IsTemporary());
+            Assert.Equal($"{operation}: {reason}", error.Message());
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Unavailable_baseline_is_temporary_but_a_foreign_one_is_not(bool foreign, bool temporary)
+    {
+        var subject = CreateSubject();
+        using var handler = new DeploymentHandler(Deployment(subject, replicas: 0, generation: 0));
+        using var kubernetes = CreateKubernetes(handler);
+        var manager = CreateManager(
+            kubernetes,
+            baseline: (request, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
+                foreign
+                    ? new RuntimeCellIngressBaselinePlacementMismatch(request.RuntimeCellId)
+                    : new RuntimeCellIngressBaselineNamespaceUnavailable(request.RuntimeCellId)));
+
+        var result = await manager.ApplyAsync(subject);
+
+        Assert.Equal(
+            temporary,
+            Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value).IsTemporary());
+        Assert.Empty(handler.PostRequests);
+    }
+
+    [Fact]
+    public async Task Baseline_errors_outside_Kubernetes_reach_the_caller()
+    {
+        var subject = CreateSubject();
+        using var handler = new DeploymentHandler(Deployment(subject, replicas: 0, generation: 0));
+        using var kubernetes = CreateKubernetes(handler);
+        var manager = CreateManager(kubernetes, baseline: (_, _) => throw new InvalidOperationException("Bug."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ApplyAsync(subject));
     }
 
     private static FunctionRevisionKubernetesManager CreateManager(
@@ -632,6 +754,7 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
         public int ConflictsRemaining { get; set; }
         public Action? OnConflict { get; set; }
         public HttpStatusCode? PutFailureStatus { get; set; }
+        public Func<HttpRequestMessage, HttpResponseMessage>? PostFailure { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -647,7 +770,7 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
             {
                 var body = await request.Content!.ReadAsStringAsync(cancellationToken);
                 PostRequests.Add(body);
-                return JsonResponse(request, body);
+                return PostFailure?.Invoke(request) ?? JsonResponse(request, body);
             }
 
             if (request.Method == HttpMethod.Delete)

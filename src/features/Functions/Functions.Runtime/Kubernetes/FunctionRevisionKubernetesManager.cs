@@ -76,16 +76,17 @@ public sealed class FunctionRevisionKubernetesManager(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default)
     {
-        var admission = await TargetWorkloadReadinessAsync(revision.Placement.DeploymentTargetId, cancellationToken);
-        if (admission is not TargetWorkloadReadiness.Ready)
-            return AdmissionFailure(admission);
+        var target = await TargetAdmissionAsync(revision.Placement.DeploymentTargetId, cancellationToken);
+        if (target is FunctionRevisionKubernetesOperationError targetFailure)
+            return targetFailure;
 
         var clientResult = await ResolveKubernetesAsync(revision.Placement.DeploymentTargetId, cancellationToken);
         if (clientResult is FunctionRevisionKubernetesOperationError clientFailure)
             return clientFailure;
         var kubernetes = (IKubernetes)clientResult.Value;
-        if (!await BaselineReadyAsync(revision, cancellationToken))
-            return EnforcementRequired();
+        var baseline = await BaselineAdmissionAsync(revision, cancellationToken);
+        if (baseline is FunctionRevisionKubernetesOperationError baselineFailure)
+            return baselineFailure;
 
         var projections = await ResolveSecretsAsync(revision, cancellationToken);
         if (projections is FunctionRevisionSecretsUnavailable unavailable)
@@ -141,9 +142,9 @@ public sealed class FunctionRevisionKubernetesManager(
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            return Unavailable("Unable to apply Function revision in Kubernetes.");
+            return FunctionRevisionKubernetesFailures.Classify("Unable to apply the Function revision", exception);
         }
     }
 
@@ -209,9 +210,9 @@ public sealed class FunctionRevisionKubernetesManager(
 
                 if (replicas > currentReplicas)
                 {
-                    var admission = await WorkloadReadinessAsync(revision, cancellationToken);
-                    if (admission is not TargetWorkloadReadiness.Ready)
-                        return AdmissionFailure(admission);
+                    var admission = await WorkloadAdmissionAsync(revision, cancellationToken);
+                    if (admission is FunctionRevisionKubernetesOperationError admissionFailure)
+                        return admissionFailure;
                 }
 
                 scale.Spec.Replicas = replicas;
@@ -233,15 +234,15 @@ public sealed class FunctionRevisionKubernetesManager(
                 }
             }
 
-            return Rejected("The Function revision changed repeatedly while applying its provisioning scale.");
+            return Unavailable("The Function revision changed repeatedly while applying its provisioning scale.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            return Unavailable("Unable to scale Function revision in Kubernetes.");
+            return FunctionRevisionKubernetesFailures.Classify("Unable to scale the Function revision", exception);
         }
     }
 
@@ -281,9 +282,9 @@ public sealed class FunctionRevisionKubernetesManager(
 
                 if (replicas > (deployment.Spec.Replicas ?? 0))
                 {
-                    var admission = await WorkloadReadinessAsync(revision, cancellationToken);
-                    if (admission is not TargetWorkloadReadiness.Ready)
-                        return AdmissionFailure(admission);
+                    var admission = await WorkloadAdmissionAsync(revision, cancellationToken);
+                    if (admission is FunctionRevisionKubernetesOperationError admissionFailure)
+                        return admissionFailure;
                 }
 
                 deployment.Spec.Replicas = replicas;
@@ -307,15 +308,15 @@ public sealed class FunctionRevisionKubernetesManager(
                 }
             }
 
-            return Rejected("The Function revision changed repeatedly while applying its scale decision.");
+            return Unavailable("The Function revision changed repeatedly while applying its scale decision.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            return Unavailable("Unable to scale Function revision in Kubernetes.");
+            return FunctionRevisionKubernetesFailures.Classify("Unable to scale the Function revision", exception);
         }
     }
 
@@ -390,58 +391,60 @@ public sealed class FunctionRevisionKubernetesManager(
 
     // Function provisioning/activation/scaling also run outside ResourceDeployment reconciliation.
     // Guard the shared mutation boundary, not placement lookup or diagnostics. Never cache evidence.
-    private async Task<TargetWorkloadReadiness> WorkloadReadinessAsync(
+    private async Task<WorkloadAdmission> WorkloadAdmissionAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken)
     {
-        var targetReadiness = await TargetWorkloadReadinessAsync(
-            revision.Placement.DeploymentTargetId,
-            cancellationToken);
-        if (targetReadiness is not TargetWorkloadReadiness.Ready)
-            return targetReadiness;
-        return await BaselineReadyAsync(revision, cancellationToken)
-            ? TargetWorkloadReadiness.Ready
-            : TargetWorkloadReadiness.BaselineUnavailable;
+        var target = await TargetAdmissionAsync(revision.Placement.DeploymentTargetId, cancellationToken);
+        return target is FunctionRevisionKubernetesOperationError
+            ? target
+            : await BaselineAdmissionAsync(revision, cancellationToken);
     }
 
-    private async Task<TargetWorkloadReadiness> TargetWorkloadReadinessAsync(
+    // The deployment reconciler retries the same target and baseline problems, so they are temporary here too.
+    private async Task<WorkloadAdmission> TargetAdmissionAsync(
         string deploymentTargetId,
         CancellationToken cancellationToken)
     {
         var result = await lookupDeploymentTarget(deploymentTargetId, cancellationToken);
         if (result is not DeploymentTargetLookupDto target || !target.NetworkPolicy.AllowsWorkloads)
-            return TargetWorkloadReadiness.EnforcementRequired;
-        return target.WorkloadConfiguration.NetworkSources.Get(FunctionResourceDeployment.GatewaySourceName) is null
-            ? TargetWorkloadReadiness.GatewaySourceUnavailable
-            : TargetWorkloadReadiness.Ready;
+            return Unavailable("NetworkPolicy enforcement has not been established for this target.");
+        if (target.WorkloadConfiguration.NetworkSources.Get(FunctionResourceDeployment.GatewaySourceName) is null)
+            return new FunctionRevisionKubernetesOperationError(
+                new FunctionRevisionGatewaySourceUnavailable(
+                    "The Function gateway source is not configured for this target."));
+        return new WorkloadAdmitted();
     }
 
-    private async Task<bool> BaselineReadyAsync(
+    private async Task<WorkloadAdmission> BaselineAdmissionAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken)
     {
-        var baseline = await ensureRuntimeCellIngressBaseline(
-            new EnsureRuntimeCellIngressBaselineRequest(
-                TenantId: revision.App.TenantId,
-                RuntimeCellId: revision.Placement.RuntimeCellId,
-                DeploymentTargetId: revision.Placement.DeploymentTargetId,
-                KubernetesNamespace: revision.Namespace),
-            cancellationToken: cancellationToken);
-        return baseline is RuntimeCellIngressBaselineReady;
-    }
-
-    private static FunctionRevisionKubernetesOperationError EnforcementRequired() =>
-        Rejected("NetworkPolicy enforcement has not been established for this target.");
-
-    private static FunctionRevisionKubernetesOperationError AdmissionFailure(TargetWorkloadReadiness readiness) =>
-        readiness switch
+        EnsureRuntimeCellIngressBaselineOutcome baseline;
+        try
         {
-            TargetWorkloadReadiness.GatewaySourceUnavailable => new FunctionRevisionGatewaySourceUnavailable(
-                "The Function gateway source is not configured for this target."),
-            TargetWorkloadReadiness.EnforcementRequired or TargetWorkloadReadiness.BaselineUnavailable =>
-                EnforcementRequired(),
-            _ => throw new ArgumentOutOfRangeException(nameof(readiness)),
+            baseline = await ensureRuntimeCellIngressBaseline(
+                new EnsureRuntimeCellIngressBaselineRequest(
+                    TenantId: revision.App.TenantId,
+                    RuntimeCellId: revision.Placement.RuntimeCellId,
+                    DeploymentTargetId: revision.Placement.DeploymentTargetId,
+                    KubernetesNamespace: revision.Namespace),
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+                                          FunctionRevisionKubernetesFailures.IsKubernetesFailure(exception))
+        {
+            return FunctionRevisionKubernetesFailures.Classify("Unable to check the network baseline", exception);
+        }
+
+        return baseline switch
+        {
+            RuntimeCellIngressBaselineReady => new WorkloadAdmitted(),
+            RuntimeCellIngressBaselinePlacementMismatch => Rejected(
+                "The network baseline belongs to another placement."),
+            _ => Unavailable("The network baseline of the runtime cell is not available."),
         };
+    }
 
     private async Task<ResolveKubernetesOutcome> ResolveKubernetesAsync(
         string deploymentTargetId,
@@ -509,13 +512,9 @@ public sealed class FunctionRevisionKubernetesManager(
             (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out generation) && generation >= 0);
     }
 
-    private enum TargetWorkloadReadiness
-    {
-        Ready,
-        EnforcementRequired,
-        GatewaySourceUnavailable,
-        BaselineUnavailable,
-    }
+    private sealed record WorkloadAdmitted;
+
+    private union WorkloadAdmission(WorkloadAdmitted, FunctionRevisionKubernetesOperationError);
 
     private union ResolveKubernetesOutcome(IKubernetes, FunctionRevisionKubernetesOperationError);
 }

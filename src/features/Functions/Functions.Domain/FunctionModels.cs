@@ -79,6 +79,17 @@ public sealed record FunctionRevision(
     DateTimeOffset CreatedAtUtc
 ) : ITenantOwned
 {
+    /// <summary>How many failed checks in a row end the start of a revision.</summary>
+    public const int StartChecks = 3;
+
+    public const string StartRetriesExhausted = "start-retries-exhausted";
+
+    /// <summary>
+    ///     The created and the applied event can fail for the same reason at the same time. Checks come about five
+    ///     minutes apart, so failures closer than this belong to one check.
+    /// </summary>
+    public static readonly TimeSpan SameStartCheck = TimeSpan.FromMinutes(2);
+
     public static FunctionRevision CreateProvisioning(
         string id,
         string tenantId,
@@ -127,6 +138,35 @@ public sealed record FunctionRevision(
         return this with { Status = new RetiredFunctionRevisionStatus(draining.ReadyAtUtc) };
     }
 
+    /// <summary>
+    ///     Counts a check that a temporary error stopped. The revision keeps waiting for the next check, but the last
+    ///     one of <see cref="StartChecks" /> fails it: while it waits, the app accepts no other update.
+    /// </summary>
+    public FunctionRevision RecordStartFailure(FunctionRevisionFailure failure, DateTimeOffset failedAtUtc)
+    {
+        if (Status is not ProvisioningFunctionRevisionStatus provisioning)
+            throw new InvalidOperationException(
+                $"Cannot record a failed start of a Function revision in status '{Status.GetType().Name}'.");
+
+        var previous = provisioning.StartFailures;
+        if (previous is not null && failedAtUtc - previous.LastFailedAtUtc < SameStartCheck)
+            return this;
+
+        var count = checked((previous?.Count ?? 0) + 1);
+        return count >= StartChecks
+            ? Fail(
+                new FunctionRevisionFailure(
+                    StartRetriesExhausted,
+                    $"The revision could not start in {count} checks in a row. Last error: {failure.Message}"))
+            : this with
+            {
+                Status = new ProvisioningFunctionRevisionStatus
+                {
+                    StartFailures = new FunctionRevisionStartFailures(count, failedAtUtc, failure),
+                },
+            };
+    }
+
     public FunctionRevision Fail(FunctionRevisionFailure failure)
     {
         if (Status is not (ProvisioningFunctionRevisionStatus or ReadyFunctionRevisionStatus))
@@ -154,7 +194,17 @@ public sealed record FunctionRevision(
 public abstract record FunctionRevisionStatus;
 
 [BsonDiscriminator("provisioning")]
-public sealed record ProvisioningFunctionRevisionStatus : FunctionRevisionStatus;
+public sealed record ProvisioningFunctionRevisionStatus : FunctionRevisionStatus
+{
+    /// <summary>Set while the revision waits for another check after a temporary error.</summary>
+    public FunctionRevisionStartFailures? StartFailures { get; init; }
+}
+
+public sealed record FunctionRevisionStartFailures(
+    int Count,
+    DateTimeOffset LastFailedAtUtc,
+    FunctionRevisionFailure LastFailure
+);
 
 [BsonDiscriminator("ready")]
 public sealed record ReadyFunctionRevisionStatus(

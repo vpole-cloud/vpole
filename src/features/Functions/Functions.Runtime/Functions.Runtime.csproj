@@ -8,7 +8,7 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="KubernetesClient"/>
-        <PackageReference Include="MassTransit.Abstractions"/>
+        <PackageReference Include="MassTransit"/>
         <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens"/>
         <PackageReference Include="Microsoft.Orleans.Server"/>
         <PackageReference Include="Pole.Functions.Protocol"/>

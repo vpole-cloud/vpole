@@ -14571,6 +14571,24 @@
           }
         }
       },
+      "FunctionRevisionStartFailures": {
+        "required": ["count", "lastFailedAtUtc", "lastFailure"],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "lastFailedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastFailure": {
+            "$ref": "#/components/schemas/FunctionRevisionFailure"
+          }
+        }
+      },
       "FunctionRevisionStatus": {
         "required": ["type"],
         "type": "object",
@@ -14653,6 +14671,16 @@
           "type": {
             "enum": ["provisioning"],
             "type": "string"
+          },
+          "startFailures": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FunctionRevisionStartFailures"
+              }
+            ]
           }
         }
       },

@@ -17,7 +17,7 @@ App status summarizes the user-visible operation (`Provisioning`, `Ready`, `Upda
 
 | Status         | Required data            | Meaning                                                   |
 | -------------- | ------------------------ | --------------------------------------------------------- |
-| `provisioning` | none                     | Kubernetes and Agent contract are not yet validated       |
+| `provisioning` | optional failed checks   | Kubernetes and Agent contract are not yet validated       |
 | `ready`        | `readyAtUtc`             | Agent metadata is valid; revision may be promoted         |
 | `active`       | `readyAtUtc`             | New traffic is pinned to this revision                    |
 | `draining`     | `readyAtUtc`             | No new traffic is assigned; durable work may still finish |
@@ -87,11 +87,36 @@ If provisioning fails, Pole first attempts to return a provisioning or ready rev
 stores `failed` and updates the app. A failed revision is never routable.
 A permanent failure of the resource deployment, or a placement mismatch, only stores `failed`: Pole does not
 scale that revision down, because the deployment gives it no valid placement to act on.
-When the target's configured Function gateway source is temporarily absent, manifest apply or
-positive scaling defers the pending revision without marking it failed. The resource deployment's
-retry or periodic verification emits an applied event after the source is restored; the Function
-consumer then resumes only the app's current pending revision at its current applied deployment
-generation. Deleting apps and stale applied events do not restart provisioning.
+
+### Temporary errors
+
+A temporary error while Pole applies or scales the revision does not fail it.
+`FunctionRevisionKubernetesFailures` decides which errors are temporary:
+
+| Temporary                                                                    | Final                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------- |
+| No connection, no answer in time, unusable answer                            | HTTP 400, 403, 422, any other status  |
+| HTTP 401, 404, 408, 429, 5xx, and 409 after the normal conflict handling     | Network baseline of another placement |
+| Target or its NetworkPolicy enforcement, or the network baseline unavailable | Invalid replica count                 |
+| Function gateway source missing, Secret projections not ready                | Unexpected exceptions                 |
+
+The consumer first handles the same event again after 2, 10 and 30 seconds, only for these errors. If the last
+attempt fails too, the revision stays `provisioning` and stores one failed check in `startFailures`: how many checks failed in a
+row, when the last one failed and why. The app's active revision keeps serving. The deployment stays applied, so
+its periodic verification sends another applied event about every five minutes, and that event starts the next
+check. It resumes only the app's current pending revision at its current applied deployment generation. Deleting
+apps and stale applied events do not restart provisioning.
+
+The third failed check in a row, usually 11 to 13 minutes after the first error, fails the revision with
+`start-retries-exhausted`, because the app accepts no other update while a revision is pending. The created and the
+applied event of one start can fail together, so failures less than two minutes apart count once. A failed check is
+stored only while the revision is still pending, `provisioning` and has the count that the handler read: a late
+handler cannot fail or stop a revision that another one started. Here Pole stores `failed` first and scales to zero
+afterwards.
+
+The stored reason has only Pole's own text and the HTTP status, never a server answer or an exception message.
+While the deployment itself fails and is retried, it sends no applied event: the revision waits for it without a
+limit, and the deployment shows the error.
 
 ## Promotion
 

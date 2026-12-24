@@ -15,7 +15,9 @@ namespace Pole.Features.Functions.Runtime.Provisioning;
 
 public sealed record FunctionRevisionProvisioningCompleted;
 
+/// <summary>A temporary error stopped the attempt. Another attempt can succeed.</summary>
 public sealed record FunctionRevisionProvisioningDeferred(
+    string Code,
     string Reason
 );
 
@@ -63,11 +65,8 @@ public sealed class FunctionRevisionProvisioner(
         var activation = await activator.EnsureActiveAsync(subject, cancellationToken);
         if (activation is FunctionRevisionActivationError activationFailure)
         {
-            if (activationFailure.Value is FunctionActivationScaleRejected
-                {
-                    Error.Value: FunctionRevisionGatewaySourceUnavailable sourceFailure,
-                })
-                return new FunctionRevisionProvisioningDeferred(sourceFailure.Message);
+            if (activationFailure.Value is FunctionActivationScaleRejected { Error: var error } && error.IsTemporary())
+                return new FunctionRevisionProvisioningDeferred("activation", error.Message());
             return await FailAndStopAsync(subject, "activation", activationFailure.Message(), cancellationToken);
         }
 
@@ -96,8 +95,8 @@ public sealed class FunctionRevisionProvisioner(
                         cancellationToken);
                     if (scaled is FunctionRevisionKubernetesOperationError scaleFailure)
                     {
-                        if (scaleFailure.Value is FunctionRevisionGatewaySourceUnavailable sourceFailure)
-                            return new FunctionRevisionProvisioningDeferred(sourceFailure.Message);
+                        if (scaleFailure.IsTemporary())
+                            return new FunctionRevisionProvisioningDeferred("minimum-scale", scaleFailure.Message());
                         return await FailAndStopAsync(
                             subject,
                             "minimum-scale",

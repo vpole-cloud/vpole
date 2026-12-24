@@ -253,6 +253,19 @@ internal static class FunctionRevisionLifecycleFilters
         RevisionByOwner(tenantId, functionAppId, revisionId),
         Status<TStatus>());
 
+    /// <summary>The revision still waits for its start, and no other check has failed since it was read.</summary>
+    public static FilterDefinition<FunctionRevision> ProvisioningAfterStartFailures(
+        FunctionRevision revision,
+        FunctionRevisionStartFailures? failures) => Builders<FunctionRevision>.Filter.And(
+        RevisionInStatus<ProvisioningFunctionRevisionStatus>(revision.TenantId, revision.FunctionAppId, revision.Id),
+        failures is null
+            ? Builders<FunctionRevision>.Filter.Eq(
+                item => ((ProvisioningFunctionRevisionStatus)item.Status).StartFailures,
+                null)
+            : Builders<FunctionRevision>.Filter.Eq(
+                item => ((ProvisioningFunctionRevisionStatus)item.Status).StartFailures!.Count,
+                failures.Count));
+
     public static FilterDefinition<FunctionRevision> RevisionInOneOfStatuses(
         string tenantId,
         string functionAppId,
