@@ -414,10 +414,10 @@ public sealed class CreateSeaweedFSServiceRequestBodyValidator : AbstractValidat
     public CreateSeaweedFSServiceRequestBodyValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty()
-            .MaximumLength(30)
-            .Matches("^[a-z0-9-]+$")
-            .WithMessage("Name must contain only lowercase letters, numbers, and hyphens.");
+            .Must(SeaweedFSName.IsValid)
+            .WithMessage(
+                "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
+                $"letters, digits and hyphens (maximum {SeaweedFSName.MaximumLength} characters).");
         RuleFor(x => x.ResourceGroupId).NotEmpty().MongoObjectId("Resource group ID");
         RuleFor(x => x.Spec)
             .NotNull()

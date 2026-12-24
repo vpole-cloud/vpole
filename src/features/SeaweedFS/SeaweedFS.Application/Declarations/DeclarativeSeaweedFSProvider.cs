@@ -67,7 +67,7 @@ internal sealed class DeclarativeSeaweedFSProvider(
         CancellationToken ct) => lifecycle.RemoveAsync(request, session, ct);
 
     public string Kind => ResourceKind;
-    public int MaximumNameLength => 30;
+    public int MaximumNameLength => SeaweedFSName.MaximumLength;
 
     public string DescribeFailure(IDeclarationFailure failure) => SeaweedFSDeclarations.DescribeFailure(failure);
     public JsonElement NormalizeAndValidate(JsonElement spec) => SeaweedFSDeclarations.NormalizeAndValidate(spec);

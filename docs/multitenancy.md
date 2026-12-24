@@ -373,6 +373,12 @@ automation actor the value is null: its authority covers the name, and its own p
 actor a missing record throws, because the pipeline did not authorize that command instance: a handler must pass on
 the instance it received, not a copy.
 
+A command can also name another resource that it uses, such as the existing PostgreSQL cluster for a new instance's
+metadata. It declares `ResourceTarget.KnownByName(type, name, access)` as an
+[additional target](#multi-resource-operations). The check is the same as by ID: the permission of that type, in the
+group of the resource that has the name. The handler reads the authorized ID from
+`AuthorizedNames.TargetIdOf(command, target, actor)` and uses that ID, never the name, when it writes.
+
 ##### Documents of two groups
 
 A resource connection belongs to its source's and its destination's groups. It stores
@@ -434,7 +440,9 @@ handlers do no authorization:
 access | permission, field)` when the request names the type at runtime (a Secret binding's
   `consumerType`; an unregistered name is a 400 keyed by `field`), or `ResourceTarget.KnownNamed(type,
 id, access | permission)` when the server chooses a named type: another feature's type from its
-  contracts, or a stored consumer type. An unregistered known type is a server error, never a 400 that
+  contracts, or a stored consumer type. `ResourceTarget.KnownByName(type, name, access)` is the same for a command that
+  gives the resource's name; the type's locator must find resources by name, otherwise the request fails with a server
+  error. An unregistered known type is a server error, never a 400 that
   blames a request field. A named type resolves through the registry of named locators, keyed by the stable
   resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
   `pole/backup-destination`, `pole/secret`, `pole/resource-connection`, `pole/telemetry-destination`); `ResourceAccess.Read`/`Write` maps

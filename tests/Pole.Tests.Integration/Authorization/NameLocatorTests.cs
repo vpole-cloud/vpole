@@ -5,7 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.RedisServices.Domain;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -55,6 +57,56 @@ public sealed class NameLocatorTests(
     }
 
     [Fact]
+    public async Task A_postgres_cluster_is_found_by_name_within_the_read_scope()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var cluster = await DbContext.InsertPostgresClusterAsync(Data.TenantId, group, "metadata");
+        await DbContext.InsertPostgresClusterAsync(OtherTenant, group, "foreign");
+        var located = new LocatedResource(cluster.Id, group);
+
+        Assert.Equal(located, await FindPostgresAsync(TenantReadScope.AllGroups(Data.TenantId), "metadata"));
+        Assert.Equal(located, await FindPostgresAsync(Selected(group), "metadata"));
+        Assert.Null(await FindPostgresAsync(Selected(otherGroup), "metadata"));
+        Assert.Null(await FindPostgresAsync(Selected(), "metadata"));
+        Assert.Null(await FindPostgresAsync(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+        Assert.Null(await FindPostgresAsync(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+    }
+
+    [Fact]
+    public async Task A_seaweedfs_instance_is_found_by_name_until_its_purge_releases_the_name()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var (service, _) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, group, "media");
+        await Fixture.Database.InsertSeaweedFSAsync(OtherTenant, group, "foreign");
+        var located = new LocatedResource(service.Id, group);
+
+        Assert.Equal(located, await FindSeaweedFSAsync(TenantReadScope.AllGroups(Data.TenantId), "media"));
+        Assert.Equal(located, await FindSeaweedFSAsync(Selected(group), "media"));
+        Assert.Null(await FindSeaweedFSAsync(Selected(otherGroup), "media"));
+        Assert.Null(await FindSeaweedFSAsync(Selected(), "media"));
+        Assert.Null(await FindSeaweedFSAsync(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+        Assert.Null(await FindSeaweedFSAsync(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+
+        var now = DateTime.UtcNow;
+        var deleting = service.BeginDeletion(now, TimeSpan.FromDays(7));
+        await StoreAsync(deleting);
+        Assert.Equal(located, await FindSeaweedFSAsync(Selected(group), "media"));
+
+        await StoreAsync(deleting.BeginPurge().Tombstone(now));
+        Assert.Null(await FindSeaweedFSAsync(Selected(group), "media"));
+        var (successor, _) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, otherGroup, "media");
+        Assert.Null(await FindSeaweedFSAsync(Selected(group), "media"));
+        Assert.Equal(
+            new LocatedResource(successor.Id, otherGroup),
+            await FindSeaweedFSAsync(Selected(group, otherGroup), "media"));
+    }
+
+    private Task StoreAsync(SeaweedFSService service) => Fixture.Database.SeaweedFSServices()
+        .ReplaceOneAsync(item => item.Id == service.Id, service);
+
+    [Fact]
     public async Task A_group_is_found_by_name_like_in_a_declaration()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("Shop.EU"));
@@ -73,6 +125,12 @@ public sealed class NameLocatorTests(
 
     private Task<LocatedResource?> FindRedisAsync(TenantReadScope scope, string name) =>
         FindAsync(ProductionFeatures.Locators.Find(typeof(Redis)), scope, name);
+
+    private Task<LocatedResource?> FindPostgresAsync(TenantReadScope scope, string name) =>
+        FindAsync(ProductionFeatures.Locators.Find(typeof(PostgresCluster)), scope, name);
+
+    private Task<LocatedResource?> FindSeaweedFSAsync(TenantReadScope scope, string name) =>
+        FindAsync(ProductionFeatures.Locators.Find(typeof(SeaweedFSService)), scope, name);
 
     private Task<LocatedResource?> FindGroupAsync(TenantReadScope scope, string name) =>
         FindAsync(ProductionFeatures.Locators.ResourceGroup, scope, name);

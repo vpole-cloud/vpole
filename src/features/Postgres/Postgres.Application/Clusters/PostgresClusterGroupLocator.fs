@@ -31,3 +31,10 @@ type PostgresClusterGroupLocator(clusters: IMongoCollection<PostgresCluster>) =
                 .Find(PostgresFilters.visibleById scope resourceId)
                 .Project(fun cluster -> cluster.ResourceGroupId)
                 .FirstOrDefaultAsync(cancellationToken)
+
+    interface IResourceNameLocator<PostgresCluster> with
+        member _.LocateByNameAsync(scope: TenantReadScope, name: string, cancellationToken: CancellationToken) =
+            clusters
+                .Find(PostgresFilters.visibleByName scope name)
+                .Project(fun cluster -> LocatedResource(cluster.Id, cluster.ResourceGroupId))
+                .FirstOrDefaultAsync(cancellationToken)

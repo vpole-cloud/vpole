@@ -91,7 +91,7 @@ public sealed class SeaweedFSSchemaMigration : IMigration
         var common = new List<(string Name, BsonDocument Schema)>
         {
             ("_id", Type("objectId")), ("TenantId", Identity()),
-            ("Name", new BsonDocument { ["bsonType"] = "string", ["minLength"] = 1 }),
+            ("Name", collection == "SeaweedFS" ? ServiceName() : BucketName()),
             ("Revision", Positive("long")), ("Lifecycle", lifecycle), ("ReservesName", Type("bool"))
         };
         if (collection == "SeaweedFS")
@@ -128,6 +128,13 @@ public sealed class SeaweedFSSchemaMigration : IMigration
 
         return new BsonDocument("$jsonSchema", Object(common.ToArray()));
     }
+
+    private static BsonDocument ServiceName() => new()
+    {
+        ["bsonType"] = "string", ["minLength"] = 1, ["maxLength"] = 30, ["pattern"] = "^[a-z](?:[a-z0-9-]*[a-z0-9])?$",
+    };
+
+    private static BsonDocument BucketName() => new() { ["bsonType"] = "string", ["minLength"] = 1 };
 
     private static BsonDocument Variant(
         string root,

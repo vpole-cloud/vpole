@@ -12,7 +12,9 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
-/// <summary>The pipeline's check for a command that names its resource, or the group of a new one.</summary>
+/// <summary>
+///     The pipeline's check for a command that names its resource, the group of a new one, or another resource it uses.
+/// </summary>
 public sealed class AuthorizationByNameTests
 {
     private const string Tenant = "tenant-1";
@@ -25,6 +27,18 @@ public sealed class AuthorizationByNameTests
         new TenantPermissionSet(
             "test/things",
             [new TenantPermission(Write, TenantPermissionScope.ResourceGroup, TenantRole.Member)]),
+        new TenantPermissionSet(
+            "test/gadgets",
+            [
+                new TenantPermission(
+                    TenantAuthorizationPipeline.GadgetLocator.Read,
+                    TenantPermissionScope.ResourceGroup,
+                    TenantRole.Viewer),
+                new TenantPermission(
+                    TenantAuthorizationPipeline.GadgetLocator.Write,
+                    TenantPermissionScope.ResourceGroup,
+                    TenantRole.Admin),
+            ]),
     ]);
 
     private static readonly UserActor User = new("user", "user@example.test", IsPlatformAdministrator: false);
@@ -113,6 +127,101 @@ public sealed class AuthorizationByNameTests
         Assert.IsType<AutomationCommandNotCovered>(await SendAsync(command, Roles(), other));
     }
 
+    /// <summary>The caller may create in group A, but the named gadget is in group B: only the role there counts.</summary>
+    [Theory]
+    [InlineData(TenantRole.Viewer, false)]
+    [InlineData(TenantRole.Member, false)]
+    [InlineData(TenantRole.Admin, true)]
+    [InlineData(TenantRole.Owner, true)]
+    public async Task The_role_in_the_group_of_another_named_resource_decides(TenantRole role, bool allowed)
+    {
+        var command = new CreateWithGadget(Tenant, "a", "b");
+
+        var rejection = await SendAsync(command, Roles((GroupA, TenantRole.Owner), (GroupB, role)));
+
+        if (allowed)
+        {
+            Assert.Null(rejection);
+            Assert.Equal(GroupA, authorized.IdOf(command, User));
+            Assert.Equal("gadget-b", authorized.TargetIdOf(command, command.Target, User));
+        }
+        else
+        {
+            Assert.Equal(
+                TenantAuthorizationPipeline.GadgetLocator.Write,
+                Assert.IsType<TenantPermissionRequired>(rejection).Permission);
+            AssertTargetNotAuthorized(command, command.Target);
+        }
+    }
+
+    [Theory]
+    [InlineData("b")]
+    [InlineData("missing")]
+    [InlineData("")]
+    public async Task Another_resource_with_a_hidden_or_missing_name_gets_the_same_not_found(string name)
+    {
+        var command = new CreateWithGadget(Tenant, "a", name);
+
+        var rejection = Assert.IsType<TenantResourceNotFound>(
+            await SendAsync(command, Roles((GroupA, TenantRole.Owner))));
+
+        Assert.Equal(name, rejection.ResourceId);
+        Assert.Equal(
+            TenantAuthorizationPipeline.GadgetLocator.NotFound with { ResourceIdName = "resourceName" },
+            rejection.Problem);
+        AssertTargetNotAuthorized(command, command.Target);
+    }
+
+    [Fact]
+    public async Task The_authorized_ID_of_another_resource_belongs_to_one_command_and_one_name()
+    {
+        var command = new CreateWithGadget(Tenant, "a", "a");
+        Assert.Null(await SendAsync(command, Roles((GroupA, TenantRole.Owner))));
+
+        Assert.Equal("gadget-a", authorized.TargetIdOf(command, command.Target, User));
+        AssertTargetNotAuthorized(command with { }, command.Target);
+        AssertTargetNotAuthorized(command, GadgetNamed("b"));
+        Assert.Throws<ArgumentException>(() => authorized.TargetIdOf(
+            command,
+            ResourceTarget.KnownNamed(
+                TenantAuthorizationPipeline.GadgetLocator.TypeName,
+                "gadget-a",
+                ResourceAccess.Write),
+            User));
+    }
+
+    [Fact]
+    public async Task An_automation_actor_gets_no_authorized_ID_of_another_resource()
+    {
+        var command = new CreateWithGadget(Tenant, "a", "b");
+        var actor = new ThingAutomation(new ResourceCommandTarget(Tenant, "Thing", "a", ResourceCommandEffect.Apply));
+
+        Assert.Null(await SendAsync(command, Roles(), actor));
+        Assert.Null(authorized.TargetIdOf(command, command.Target, actor));
+    }
+
+    /// <summary>Startup cannot see the targets of a request, so a type that no locator finds by name fails the request.</summary>
+    [Fact]
+    public async Task Another_resource_of_a_type_without_a_locator_by_name_is_a_server_error()
+    {
+        var command = new CreateWithGadget(Tenant, "a", "b", UnnamedLocator.TypeName);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SendAsync(command, Roles((GroupA, TenantRole.Owner), (GroupB, TenantRole.Owner))));
+        AssertTargetNotAuthorized(command, command.Target);
+    }
+
+    private void AssertTargetNotAuthorized(ITenantOperation command, ResourceTarget target)
+    {
+        Assert.Throws<InvalidOperationException>(() => authorized.TargetIdOf(command, target, User));
+        Assert.Throws<InvalidOperationException>(() => authorized.TargetIdOf(command, target, new AnonymousActor()));
+    }
+
+    private static ResourceTarget GadgetNamed(string name) => ResourceTarget.KnownByName(
+        TenantAuthorizationPipeline.GadgetLocator.TypeName,
+        name,
+        ResourceAccess.Write);
+
     [Fact]
     public void Startup_requires_a_locator_by_name()
     {
@@ -150,6 +259,7 @@ public sealed class AuthorizationByNameTests
     {
         ChangeThing change => await SendAsync(change, access, actor),
         CreateThing create => await SendAsync(create, access, actor),
+        CreateWithGadget create => await SendAsync(create, access, actor),
         _ => throw new ArgumentOutOfRangeException(nameof(command)),
     };
 
@@ -170,7 +280,18 @@ public sealed class AuthorizationByNameTests
                 HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([], "test")) },
             },
             access,
-            new Dictionary<string, string> { ["thing-a"] = GroupA, ["thing-b"] = GroupB },
+            new Dictionary<string, string>
+            {
+                ["thing-a"] = GroupA, ["thing-b"] = GroupB, ["gadget-a"] = GroupA, ["gadget-b"] = GroupB,
+            },
+            [
+                services => services.AddResourceGroupLocator<Unnamed, UnnamedLocator>(
+                    new ResourceNotFoundProblem("unnamed.not-found", "Not found", "unnamedId"),
+                    new NamedResourceType(
+                        UnnamedLocator.TypeName,
+                        TenantAuthorizationPipeline.GadgetLocator.Read,
+                        TenantAuthorizationPipeline.GadgetLocator.Write)),
+            ],
             authorizedNames: authorized,
             actor: actor);
         var handled = false;
@@ -215,6 +336,40 @@ public sealed class AuthorizationByNameTests
         string ResourceGroupName
     ) : IMediatorRequest<string>, ITenantResourceByNameOperation<TenantAuthorizationPipeline.Thing>,
         ITenantResourceGroupByNameTarget;
+
+    /// <summary>Creates a thing that uses a gadget, like an instance that claims a database on an existing cluster.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record CreateWithGadget(
+        string TenantId,
+        string ResourceGroupName,
+        string Gadget,
+        string GadgetType = TenantAuthorizationPipeline.GadgetLocator.TypeName
+    ) : IMediatorRequest<string>, ITenantResourceCommand, ITenantResourceGroupByNameTarget,
+        ITenantMultiResourceOperation
+    {
+        public string ResourceKind => "Thing";
+        public string ResourceName => "a";
+        public ResourceCommandEffect Effect => ResourceCommandEffect.Apply;
+        public ResourceTarget Target => ResourceTarget.KnownByName(GadgetType, Gadget, ResourceAccess.Write);
+        IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => [Target];
+    }
+
+    /// <summary>A named type whose resources are found by ID only.</summary>
+    private sealed record Unnamed(
+        string Id,
+        string TenantId,
+        string ResourceGroupId
+    ) : IResourceGroupOwned;
+
+    private sealed class UnnamedLocator : IResourceGroupLocator<Unnamed>
+    {
+        public const string TypeName = "test/unnamed";
+
+        public Task<string?> LocateAsync(
+            TenantReadScope scope,
+            string resourceId,
+            CancellationToken cancellationToken) => Task.FromResult<string?>(GroupB);
+    }
 
     private sealed record ThingAutomation(
         ResourceCommandTarget Target
