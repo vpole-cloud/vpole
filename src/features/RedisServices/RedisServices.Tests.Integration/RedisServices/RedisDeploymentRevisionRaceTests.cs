@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Outbox.Domain;
+using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Domain;
@@ -47,36 +50,41 @@ public sealed class RedisDeploymentRevisionRaceTests(
     public async Task A_change_accepts_a_revision_advanced_after_its_read(bool conditional)
     {
         var id = await SeedAsync();
+        var larger = await SeedLargerComputeProfileAsync();
         var before = await ReadWritesAsync();
         _afterRead = read => read == 1 ? AdvanceRevisionAsync() : Task.CompletedTask;
 
         (await Mediator.Send(
             RedisTestData.ConfigureRedis(tags: "mine") with
             {
+                ComputeProfile = larger,
                 ExpectedVersions = conditional ? [new ResourceVersion(id, before.Revision)] : null,
             })).AssertSuccess();
 
         Assert.Equal(2, _reads);
         Assert.Equal(
-            new Writes(before.Revision + 1, before.Events + 1, before.AuditRecords + 1),
+            new Writes(before.Revision + 1, before.Events + 1, before.AuditRecords + 1, CpuMillis: 500),
             await ReadWritesAsync());
-        await AssertNoActiveReservationAsync();
+        // The first attempt gives its quota back; only the creation and the second attempt use theirs.
+        await AssertReservationsAsync(cancelled: 1, committed: 2);
     }
 
     [Fact]
     public async Task A_change_reports_the_conflict_without_writes_after_its_last_attempt()
     {
         await SeedAsync();
+        var larger = await SeedLargerComputeProfileAsync();
         var before = await ReadWritesAsync();
         _afterRead = _ => AdvanceRevisionAsync();
 
-        var error = (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "mine")))
+        var error = (await Mediator.Send(
+                RedisTestData.ConfigureRedis(tags: "mine") with { ComputeProfile = larger }))
             .AssertRefused<ResourceDeploymentMutationError>();
 
         Assert.IsType<ResourceDeploymentChanged>(error.Value);
         Assert.Equal(MaxAttempts, _reads);
         Assert.Equal(before, await ReadWritesAsync());
-        await AssertNoActiveReservationAsync();
+        await AssertReservationsAsync(cancelled: MaxAttempts, committed: 1);
     }
 
     [Fact]
@@ -114,6 +122,18 @@ public sealed class RedisDeploymentRevisionRaceTests(
         return (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess().RedisId;
     }
 
+    /// <summary>A profile that needs twice the resources, so each attempt has to reserve quota.</summary>
+    private async Task<string> SeedLargerComputeProfileAsync()
+    {
+        var profile = RedisTestData.SeedComputeProfile(
+            ObjectId.GenerateNewId().ToString(),
+            requestedCpuMillis: 500,
+            requestedMemoryMi: 512,
+            isDefault: false);
+        await Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(profile);
+        return profile.TechnicalName;
+    }
+
     private async Task AdvanceRevisionAsync()
     {
         var write = await DbContext.ResourceDeployments.UpdateOneAsync(
@@ -126,17 +146,27 @@ public sealed class RedisDeploymentRevisionRaceTests(
         (await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync()).Revision,
         await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty),
         await Fixture.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
-            .CountDocumentsAsync(FilterDefinition<TenantAuditRecord>.Empty));
+            .CountDocumentsAsync(FilterDefinition<TenantAuditRecord>.Empty),
+        QuotaValues.GetValue(
+            (await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
+                .Find(FilterDefinition<TenantQuotaUsage>.Empty)
+                .SingleAsync()).Values,
+            CpuQuota.QuotaKey));
 
-    private async Task AssertNoActiveReservationAsync() => Assert.All(
-        await Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations")
+    private async Task AssertReservationsAsync(int cancelled, int committed)
+    {
+        var reservations = await Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations")
             .Find(FilterDefinition<QuotaReservation>.Empty)
-            .ToListAsync(),
-        reservation => Assert.IsNotType<ActiveQuotaReservationState>(reservation.State));
+            .ToListAsync();
+        Assert.Equal(cancelled + committed, reservations.Count);
+        Assert.Equal(cancelled, reservations.Count(item => item.State is CancelledQuotaReservationState));
+        Assert.Equal(committed, reservations.Count(item => item.State is CommittedQuotaReservationState));
+    }
 
     private sealed record Writes(
         long Revision,
         long Events,
-        long AuditRecords
+        long AuditRecords,
+        long CpuMillis
     );
 }
