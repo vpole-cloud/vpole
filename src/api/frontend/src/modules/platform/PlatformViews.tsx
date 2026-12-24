@@ -28,7 +28,7 @@ export function OverviewView() {
   const { tenant, resourceTypes, navigation } = useAppServices()
   const overview = useOverviewData(useTenantApiOptions())
   return (
-    <>
+    <div className="ui-stack">
       <OverviewPage overview={overview} />
       {tenant.active && <ResourceOperations />}
       {tenant.active && (
@@ -48,7 +48,7 @@ export function OverviewView() {
           </div>
         </section>
       )}
-    </>
+    </div>
   )
 }
 

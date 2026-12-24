@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { releaseTone } from './statusTones'
 import { imageDescription, hasBuildImageAuthority } from './imageModel'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useCallback, useState } from 'react'
@@ -231,16 +232,7 @@ function ReleaseHistory({
                 </p>
               </div>
               <div className="row-actions">
-                <StatusBadge
-                  data-testid="release-status"
-                  tone={
-                    release.outcome.includes('Failed')
-                      ? 'danger'
-                      : release.outcome === 'Succeeded'
-                        ? 'success'
-                        : 'info'
-                  }
-                >
+                <StatusBadge data-testid="release-status" tone={releaseTone(release.outcome)}>
                   {release.outcome}
                 </StatusBadge>
                 {canEditDesiredConfiguration(canWrite, service.gitOps) &&

@@ -43,7 +43,7 @@ export function ResourceGroupList({ items, status, error }: ResourceGroupListPro
                 <p>{item.description || 'No description provided yet.'}</p>
               </div>
               <div className="list-row__secondary">
-                <span className="status-pill">{item.resourceCount} resources</span>
+                <span>{item.resourceCount} resources</span>
                 <span className="list-row__meta">
                   {item.tags.length > 0 ? item.tags.join(', ') : 'No tags'}
                 </span>

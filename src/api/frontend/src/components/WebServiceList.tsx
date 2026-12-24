@@ -56,7 +56,7 @@ export function WebServiceList({ items, groups, status, error }: WebServiceListP
                   </p>
                 </div>
                 <div className="list-row__secondary">
-                  <span className="status-pill status-pill--accent">
+                  <span>
                     {item.deployments.length} target{item.deployments.length === 1 ? '' : 's'}
                   </span>
                   <span className="list-row__meta">

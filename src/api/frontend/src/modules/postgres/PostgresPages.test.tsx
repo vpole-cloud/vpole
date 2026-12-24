@@ -553,7 +553,7 @@ it('polls the actual wire pending state without claiming readiness', async () =>
   const interval = vi.spyOn(window, 'setInterval')
   await open()
   expect(interval).toHaveBeenCalledWith(expect.any(Function), 2500)
-  expect(text()).toContain('Applied reports workload reconciliation.')
+  expect(text()).toContain('Deployed means that the configuration was applied.')
   interval.mockRestore()
 })
 
@@ -725,7 +725,7 @@ it('does not cancel a slow PostgreSQL refresh when polling repeats', async () =>
     resolve(new Response(JSON.stringify(cluster)))
   })
   expect(text()).toContain('Database overview')
-  expect(status()).toBe('ordersApplied')
+  expect(status()).toBe('ordersDeployed')
   interval.mockRestore()
 })
 
@@ -791,19 +791,18 @@ it('keeps an accepted write distinct from a failed refresh and blocks duplicate 
 
 it('shows the deployment status once, and the state of the resource only when it is unusual', async () => {
   await open()
-  expect(status()).toBe('ordersApplied')
+  expect(status()).toBe('ordersDeployed')
   expect(text()).toContain('Database overview')
-  const badges = () =>
-    [...container.querySelectorAll('.status-pill')].map((badge) => badge.textContent)
-  expect(badges().filter((badge) => badge === 'Applied')).toHaveLength(1)
+  const badges = () => [...container.querySelectorAll('.status')].map((badge) => badge.textContent)
+  expect(badges().filter((badge) => badge === 'Deployed')).toHaveLength(1)
   expect(badges()).not.toContain('Active')
   cluster = {
     ...cluster,
     lifecycle: 'Deleting',
-    placement: { ...cluster.placement, status: 'Reconciling', desiredOperation: 'Delete' },
+    placement: { ...cluster.placement, status: 'Deleting', desiredOperation: 'Delete' },
   }
   await click('Refresh database')
-  expect(status()).toBe('ordersDeletingReconciling')
+  expect(status()).toBe('ordersDeleting')
 })
 
 it('replaces the creation page with the page of the new database', async () => {
@@ -820,7 +819,7 @@ it('replaces the creation page with the page of the new database', async () => {
   expect(dialog()).toBeUndefined()
   expect(window.location.pathname).toBe('/postgres/database')
   expect(window.history.length).toBe(entries)
-  expect(status()).toBe('ordersApplied')
+  expect(status()).toBe('ordersDeployed')
 })
 
 it('offers the other tenants for a database that this one does not have', async () => {

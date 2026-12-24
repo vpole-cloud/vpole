@@ -532,7 +532,7 @@ function ZoneDetails({
           </Button>
         </div>
         <p className="field__hint">
-          Applied reports ingress configuration reconciliation. DNS, certificate readiness and
+          Deployed means that the ingress configuration was applied. DNS, certificate readiness and
           application reachability require separate checks.
         </p>
       </TabPanel>

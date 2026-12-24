@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useId, type ReactNode } from 'react'
+import { LogoMark } from '../ui/Logo'
 import { navigationGroups, type AppServices, type AppView } from './contracts'
 
 /** The tenant menu and the grouped links to every view the user can open. */
@@ -20,10 +21,8 @@ export function SideNav({
   return (
     <div className="side-nav">
       <a className="side-nav__brand" href="/">
-        <span className="side-nav__brand-mark" aria-hidden="true">
-          P
-        </span>
-        <span className="side-nav__title">Pole</span>
+        <LogoMark />
+        <span className="side-nav__title">vPole</span>
       </a>
       {tenantMenu}
       <nav className="side-nav__menu" aria-label="Primary">

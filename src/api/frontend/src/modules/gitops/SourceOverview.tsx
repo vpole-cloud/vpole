@@ -61,8 +61,8 @@ export function SourceOverview({
         <dd>{source.prune}</dd>
       </dl>
       <p>
-        Configuration applied describes managed Pole configuration. Runtime readiness is reported by
-        each resource.
+        Configuration applied describes managed vPole configuration. Runtime readiness is reported
+        by each resource.
       </p>
       {source.activity === 'Paused' && (
         <Notice>

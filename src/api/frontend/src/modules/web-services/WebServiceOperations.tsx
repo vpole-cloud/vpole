@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { buildTone, releaseTone } from './statusTones'
 import { fetchSourceBuildJobs, fetchWebServiceReleases, retryWebServiceDeployment } from '../../api'
 import { invalidateWebServiceState } from './invalidate'
 import { useWebServiceQuery } from './useWebServiceQuery'
@@ -112,17 +113,7 @@ export function WebServiceOperations({
               </p>
             </div>
             <div className="row-actions">
-              <StatusBadge
-                tone={
-                  job.state.status === 'failed'
-                    ? 'danger'
-                    : job.state.status === 'succeeded'
-                      ? 'success'
-                      : 'info'
-                }
-              >
-                {job.state.status}
-              </StatusBadge>
+              <StatusBadge tone={buildTone(job.state.status)}>{job.state.status}</StatusBadge>
               <Button
                 onClick={() => setLogJobId(job.id)}
                 aria-label={`View logs for build ${job.id}`}
@@ -177,17 +168,7 @@ export function WebServiceOperations({
                 </p>
               )}
             </div>
-            <StatusBadge
-              tone={
-                release.outcome.includes('Failed')
-                  ? 'danger'
-                  : release.outcome === 'Succeeded'
-                    ? 'success'
-                    : 'info'
-              }
-            >
-              {release.outcome}
-            </StatusBadge>
+            <StatusBadge tone={releaseTone(release.outcome)}>{release.outcome}</StatusBadge>
           </div>
         ))}
         {releases.resource?.releases.items.length === 0 && (

@@ -8,6 +8,7 @@ import { useApiScope } from '../data/useApiScope'
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh'
 import { useAppServices } from '../shell/AppContext'
 import type { SourceBuildJob, SourceBuildLogEntry, SourceBuildLogs } from '../types'
+import { buildTone } from '../modules/web-services/statusTones'
 import { Button, EmptyState, Notice, StatusBadge } from '../ui/components'
 
 export function SourceBuildLogViewer({
@@ -203,9 +204,7 @@ function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose: () =>
           </p>
         </div>
         <div className="row-actions">
-          <StatusBadge tone={job.state.status === 'failed' ? 'danger' : 'info'}>
-            {job.state.status}
-          </StatusBadge>
+          <StatusBadge tone={buildTone(job.state.status)}>{job.state.status}</StatusBadge>
           <Button onClick={onClose}>Close logs</Button>
         </div>
       </div>

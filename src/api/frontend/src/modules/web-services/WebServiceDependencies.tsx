@@ -389,7 +389,7 @@ export function WebServiceDependencies({
                           target.status === 'Failed'
                             ? 'danger'
                             : target.status === 'Applied' || target.status === 'Completed'
-                              ? 'success'
+                              ? 'done'
                               : 'info'
                         }
                       >

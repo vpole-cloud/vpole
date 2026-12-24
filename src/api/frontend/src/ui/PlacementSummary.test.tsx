@@ -74,14 +74,14 @@ it.each([
   ['Apply', 'Change the configuration to start a new attempt.'],
   ['Delete', 'Ask a platform administrator to check the deployment target.'],
 ] as const)(
-  'shows a final failure of %s in red, with the way out and no retry',
+  'shows a final failure of %s as an error, with the way out and no retry',
   async (op, text) => {
     await show(
       failing({ retryable: false, retryNotBeforeUtc: null, desiredOperation: op }),
       () => {},
     )
     expect(notice()?.getAttribute('role')).toBe('alert')
-    expect(notice()?.textContent).toContain('Pole does not retry this failure.')
+    expect(notice()?.textContent).toContain('vPole does not retry this failure.')
     expect(notice()?.textContent).toContain(text)
     expect(button()).toBeNull()
   },
@@ -97,7 +97,7 @@ it('shows the state of the resource only when it says something else', async () 
     await act(async () =>
       app.root.render(<ResourceStatus lifecycle={lifecycle} placement={placement} />),
     )
-    return [...app.container.querySelectorAll('.status-pill')].map((item) => item.textContent)
+    return [...app.container.querySelectorAll('.status')].map((item) => item.textContent)
   }
   expect(await badges('Active', failing({}))).toEqual(['Retrying'])
   expect(await badges('Deleting', failing({ status: 'DeleteFailed' }))).toEqual([

@@ -10,7 +10,7 @@ import { useScopedMutation } from '../hooks/useScopedMutation'
 import { useAppServices } from '../shell/AppContext'
 import type { ResourceDeploymentOperation } from '../types'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from './components'
-import { deploymentStatus } from '../modules/operations/deploymentStatus'
+import { operationPhases, operationStatus } from '../modules/operations/deploymentStatus'
 import { PlacementFailure } from './PlacementSummary'
 import { ResourceHealthTarget } from './ResourceHealth'
 import { ResourceRuntimeDiagnostics } from './ResourceRuntimeDiagnostics'
@@ -130,7 +130,7 @@ function ResourceOperationsContent({
       </div>
       <p className="field__hint">
         Operations come from saved server state. Closing this view stops observations; server work
-        continues. Applied confirms configuration, Ready confirms observed pods.
+        continues. Deployed confirms the configuration, Ready confirms observed pods.
       </p>
       {operations.error && (
         <Notice tone="error">
@@ -139,12 +139,22 @@ function ResourceOperationsContent({
       )}
       {counts && (
         <div className="health-counts" aria-label="Reconciliation totals">
-          <span>Waiting {counts.waiting}</span>
-          <span>Accepted {counts.accepted}</span>
-          <span>Running {counts.running}</span>
-          <span>Applied {counts.applied}</span>
+          <span>
+            {operationPhases.Waiting} {counts.waiting}
+          </span>
+          <span>
+            {operationPhases.Accepted} {counts.accepted}
+          </span>
+          <span>
+            {operationPhases.Running} {counts.running}
+          </span>
+          <span>
+            {operationPhases.Applied} {counts.applied}
+          </span>
           <span>Retrying {counts.retrying}</span>
-          <span>Failed {counts.failed}</span>
+          <span>
+            {operationPhases.Failed} {counts.failed}
+          </span>
         </div>
       )}
       {value && (
@@ -163,7 +173,7 @@ function ResourceOperationsContent({
       {value?.items.map((operation) => {
         const deployment = operation.deployment
         const placement = deployment.placement
-        const status = deploymentStatus(placement)
+        const status = operationStatus(operation)
         const href = resourceHref({
           resourceTypeId: deployment.resourceType,
           resourceId: deployment.resourceId,
@@ -191,15 +201,8 @@ function ResourceOperationsContent({
                 </p>
               </div>
               <div className="row-actions">
-                <StatusBadge
-                  data-testid="operation-status"
-                  tone={
-                    status.kind === 'normal' && operation.phase === 'Applied'
-                      ? 'success'
-                      : status.tone
-                  }
-                >
-                  {status.kind === 'normal' ? operation.phase : status.label}
+                <StatusBadge data-testid="operation-status" tone={status.tone}>
+                  {status.label}
                 </StatusBadge>
                 {onRetry && operation.retryable && operation.phase === 'Failed' && (
                   <Button

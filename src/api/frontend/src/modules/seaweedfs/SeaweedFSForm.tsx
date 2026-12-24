@@ -353,7 +353,7 @@ export function NewSeaweedFSView({
             {usesExistingPostgres && (
               <Field
                 label="PostgreSQL cluster"
-                hint="Pole creates a separate database and role on a synchronously replicated cluster in this target."
+                hint="vPole creates a separate database and role on a synchronously replicated cluster in this target."
                 note={
                   <RequirementMessage
                     state={postgresRequirement}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
-import { ConfirmationDialog, Field } from '../ui/components'
+import { ConfirmationDialog, Field, Notice, StatusBadge } from '../ui/components'
 import { ResourceLink } from '../ui/ResourceLink'
 import { GitSourcePicker } from '../modules/web-services/GitSourcePicker'
 import { useAppServices } from '../shell/AppContext'
@@ -10,6 +10,7 @@ import { BuildRecipeForm } from './BuildRecipeForm'
 import { SourceBuildLogViewer } from './SourceBuildLogViewer'
 import type { SourceBuildsManager } from '../modules/web-services/useSourceBuilds'
 import type { SourceBuildJob, SourceRepository, WebService } from '../types'
+import { buildTone } from '../modules/web-services/statusTones'
 import { sourceBuildPermissions } from '../modules/web-services/permissions'
 import { gitProviderPermissions } from '../modules/platform/permissions'
 import { accessDenied } from '../shell/permissions'
@@ -114,9 +115,7 @@ export function SourceBuildPanel({
       </div>
 
       {(manager.error || manager.actionError || manager.jobsError) && (
-        <div className="form-message form-message--error" role="alert">
-          {manager.actionError || manager.error || manager.jobsError}
-        </div>
+        <Notice tone="error">{manager.actionError || manager.error || manager.jobsError}</Notice>
       )}
 
       {sourcesDenied && (
@@ -276,12 +275,9 @@ export function SourceBuildPanel({
                 <span>{job.branch}</span>
               </div>
               <div className="source-build-row__result">
-                <span
-                  data-testid="build-status"
-                  className={`build-status build-status--${job.state.status}`}
-                >
+                <StatusBadge data-testid="build-status" tone={buildTone(job.state.status)}>
                   {job.state.status}
-                </span>
+                </StatusBadge>
                 <small title={job.state.failureMessage ?? job.state.imageDigest ?? undefined}>
                   {buildDetail(job)}
                 </small>

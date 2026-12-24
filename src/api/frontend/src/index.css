@@ -1,70 +1,20 @@
 /* Copyright (C) 2026 Victor Shnaider and vPole contributors */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
-/* Shared UI tokens also style the existing feature screens during migration. */
+@import './ui/tokens.css';
+@import './ui/components.css';
+
 :root {
-  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-page);
+  font-family: var(--font-text);
+  font-size: 100%;
   font-weight: 400;
-  color: var(--color-text-strong);
-  background: var(--color-app-bg-top);
-  color-scheme: light;
+  line-height: 1.45;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --color-app-bg-top: #f4f5f7;
-  --color-app-bg-bottom: #f4f5f7;
-  --color-surface: #ffffff;
-  --color-surface-raised: #ffffff;
-  --color-surface-muted: #f0f2f5;
-  --color-border: #e0e3e8;
-  --color-border-strong: #c9cfd8;
-  --color-text-strong: #222833;
-  --color-text-soft: #555f70;
-  --color-text-muted: #636d7f;
-  --color-accent: #385dd3;
-  --color-accent-strong: #294bb6;
-  --color-accent-bg: #edf1ff;
-  --color-info: #315d9e;
-  --color-info-bg: #edf3fb;
-  --color-success: #226441;
-  --color-success-bg: #edf7f0;
-  --color-warning: #755516;
-  --color-warning-bg: #fff6df;
-  --color-danger: #9e3040;
-  --color-danger-bg: #fff0f2;
-  --color-inverse: #ffffff;
-  --color-code-bg: #202632;
-  --color-code-text: #e2e8f0;
-  --shadow-soft: 0 1px 2px rgb(20 30 45 / 4%);
-}
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --color-app-bg-top: #14171c;
-  --color-app-bg-bottom: #14171c;
-  --color-surface: #1c2027;
-  --color-surface-raised: #232832;
-  --color-surface-muted: #252b35;
-  --color-border: #343c48;
-  --color-border-strong: #4d586a;
-  --color-text-strong: #e6eaf1;
-  --color-text-soft: #b4bece;
-  --color-text-muted: #a0adc1;
-  --color-accent: #9bb0ff;
-  --color-accent-strong: #b9c7ff;
-  --color-accent-bg: #29365d;
-  --color-info: #a5c7fa;
-  --color-info-bg: #23374d;
-  --color-success: #9cddb1;
-  --color-success-bg: #223b30;
-  --color-warning: #f1d389;
-  --color-warning-bg: #403721;
-  --color-danger: #ffb0b9;
-  --color-danger-bg: #482931;
-  --color-inverse: #17213d;
-  --color-code-bg: #12151b;
-  --color-code-text: #e2e8f0;
 }
 * {
   box-sizing: border-box;
@@ -76,30 +26,83 @@ body {
 body {
   margin: 0;
   min-height: 100vh;
+  font-size: var(--text-body);
 }
 body,
 button,
 input,
 textarea,
 select {
-  font: inherit;
+  font-family: inherit;
+}
+button,
+input,
+textarea,
+select {
+  font-size: inherit;
+  line-height: inherit;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  line-height: 1.3;
+}
+h1 {
+  font-size: var(--text-title);
+}
+h2 {
+  font-size: var(--text-heading);
+}
+h3 {
+  font-size: var(--text-body);
+}
+h1,
+h2,
+h3 {
+  margin: 0 0 var(--space-3);
+}
+p {
+  margin: var(--space-2) 0;
+}
+strong,
+b {
+  font-weight: 600;
+}
+code,
+pre,
+kbd {
+  font-family: var(--font-code);
+}
+code {
+  font-size: var(--text-small);
 }
 button,
 a {
   -webkit-tap-highlight-color: transparent;
 }
+a {
+  color: var(--color-link);
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+}
+summary {
+  cursor: pointer;
+}
 #root {
   min-height: 100vh;
 }
-button:focus-visible,
-a:focus-visible,
-select:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--color-link);
 }
-a {
-  color: var(--color-accent);
+:where(button, a, select, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }

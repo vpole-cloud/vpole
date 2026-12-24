@@ -33,7 +33,7 @@ export function PlacementFailure({
   if (kind === 'failed')
     return (
       <Notice tone="error">
-        Reconciliation failed: {placement.failureCode}. Pole does not retry this failure.{' '}
+        Reconciliation failed: {placement.failureCode}. vPole does not retry this failure.{' '}
         {placement.desiredOperation === 'Delete'
           ? 'The deletion has stopped. Ask a platform administrator to check the deployment target.'
           : 'Change the configuration to start a new attempt.'}
@@ -48,7 +48,7 @@ export function PlacementFailure({
         : 'The next attempt is in progress.'}{' '}
       Failed attempts in a row: {placement.failedAttempts}.
       {persistent &&
-        ' Pole keeps trying, but the problem lasts. Check the configuration and the deployment target.'}
+        ' vPole keeps trying, but the problem lasts. Check the configuration and the deployment target.'}
       {onRetry && placement.retryable && (
         <>
           {' '}
@@ -106,6 +106,10 @@ export function PlacementSummary({
       </div>
       <dl className="web-service-facts">
         <div>
+          <dt>State</dt>
+          <dd>{placement.status}</dd>
+        </div>
+        <div>
           <dt>Target</dt>
           <dd>{targetName ?? placement.deploymentTargetId}</dd>
         </div>
@@ -139,8 +143,8 @@ export function PlacementSummary({
       </dl>
       <PlacementFailure placement={placement} onRetry={onRetry} busy={busy} />
       <p className="field__hint">
-        Applied reports workload reconciliation. It does not confirm that the database accepts
-        application connections.
+        Deployed means that the configuration was applied. It does not confirm that the database
+        accepts application connections.
       </p>
     </section>
   )
