@@ -451,10 +451,10 @@ public sealed class FunctionHttpGateway(
         CancellationToken admissionLifetime,
         CancellationToken cancellationToken)
     {
-        var resolvedPlacement = await placementResolver.ResolveAsync(
+        var resolvedPlacement = await placementResolver.ResolveForServingAsync(
             invocation.Resolved.App,
             cancellationToken: admissionLifetime);
-        if (resolvedPlacement is FunctionResourcePlacementUnavailable)
+        if (resolvedPlacement is not FunctionResourcePlacement placement)
         {
             await WriteErrorAsync(
                 context,
@@ -465,7 +465,6 @@ public sealed class FunctionHttpGateway(
             return null;
         }
 
-        var placement = (FunctionResourcePlacement)resolvedPlacement.Value;
         var subject = new FunctionRevisionInKubernetes(
             invocation.Resolved.App,
             invocation.Resolved.Revision,

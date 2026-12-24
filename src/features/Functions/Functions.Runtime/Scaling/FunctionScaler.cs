@@ -99,11 +99,9 @@ public sealed class FunctionScaler(
                 StringComparison.Ordinal))
             return;
 
-        var resolvedPlacement = await placementResolver.ResolveAsync(target.App, cancellationToken: cancellationToken);
-        if (resolvedPlacement is FunctionResourcePlacementUnavailable)
+        var resolvedPlacement = await placementResolver.ResolveForServingAsync(target.App, cancellationToken);
+        if (resolvedPlacement is not FunctionResourcePlacement placement)
             return;
-
-        var placement = (FunctionResourcePlacement)resolvedPlacement.Value;
 
         var subject = new FunctionRevisionInKubernetes(target.App, target.Revision, placement);
         var service = new FunctionServiceKey(placement.DeploymentTargetId, subject.Namespace, subject.ServiceName);

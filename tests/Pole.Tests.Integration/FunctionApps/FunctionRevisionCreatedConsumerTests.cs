@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Net;
 using k8s;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,12 +18,17 @@ using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Application.Runtime.Provisioning;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Events;
+using Pole.Features.Functions.Runtime.Activation;
+using Pole.Features.Functions.Runtime.Agent;
 using Pole.Features.Functions.Runtime.Consumers;
+using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Provisioning;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Functions.Protocol;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -34,6 +40,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
+    private const string ClaimId = "507f1f77bcf86cd799439055";
+
     [Theory]
     [InlineData(NetworkPolicyEnforcement.Unknown, false)]
     [InlineData(NetworkPolicyEnforcement.Unsupported, false)]
@@ -81,7 +89,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     DeploymentId: request.DeploymentId),
                 cancellationToken: ct);
             Assert.NotNull(placement);
-            return placement with { Status = ResourceDeploymentStatus.Applied };
+            return placement with { Status = ResourceDeploymentStatus.Applied, ServesAppliedGeneration = true };
         });
         var consumer = new FunctionRevisionCreatedConsumer(
             new MongoLoadFunctionRevisionProvisioningSubject(DbContext.FunctionApps, DbContext.FunctionRevisions)
@@ -417,6 +425,291 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         Assert.IsType<ProvisioningFunctionRevisionStatus>(revision.Status);
     }
 
+    [Fact]
+    public async Task Created_event_before_the_deployment_is_applied_waits_for_the_applied_event()
+    {
+        var created = await CreateAsync("early-created");
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+
+        await consumer.HandleAsync(CreatedEvent(created));
+
+        Assert.Equal(0, manager.ApplyCalls);
+        Assert.IsType<ProvisioningFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+
+        await ChangeDeploymentAsync(created, Applied);
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+
+        Assert.Equal(1, manager.ApplyCalls);
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+    }
+
+    [Fact]
+    public async Task Applied_event_before_the_created_event_starts_the_revision_once()
+    {
+        var created = await CreateAsync("late-created");
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+        await consumer.HandleAsync(CreatedEvent(created));
+
+        Assert.Equal(1, manager.ApplyCalls);
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Verification_of_the_applied_generation_does_not_delay_a_revision(bool appliedEvent, bool claimed)
+    {
+        var created = await CreateAsync("verified-start");
+        await ChangeDeploymentAsync(created, Applied);
+        await ChangeDeploymentAsync(
+            created,
+            deployment => claimed
+                ? Claimed(deployment.RequestVerification(DateTime.UtcNow))
+                : deployment.RequestVerification(DateTime.UtcNow));
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+
+        if (appliedEvent)
+            await consumer.HandleAppliedAsync(AppliedEvent(created));
+        else
+            await consumer.HandleAsync(CreatedEvent(created));
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handler_overtaken_by_another_one_leaves_the_revision_running(bool ownAttemptFails)
+    {
+        var created = await CreateAsync(
+            "overtaken",
+            RevisionRequest() with { Scaling = new FunctionScalingPolicy(1, 5, 4, 8, 60, 30) });
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
+        var promote = Services.GetRequiredService<PromoteFunctionRevision>();
+        var provisioner = new FunctionRevisionProvisioner(
+            new SingleEndpointActivator(),
+            new OvertakenAgentClient(
+                async () =>
+                {
+                    (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId))
+                        .RequireLifecycleSuccess();
+                    (await promote(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
+                },
+                ownAttemptFails),
+            manager,
+            markReady,
+            promote,
+            NullLogger<FunctionRevisionProvisioner>.Instance);
+
+        await Consumer(manager, provisioner).HandleAsync(CreatedEvent(created));
+
+        if (!ownAttemptFails)
+            Assert.DoesNotContain(0, manager.BootstrapScaleRequests);
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Equal(FunctionAppStatus.Ready, (await AppAsync(created)).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Placement_that_can_never_match_fails_the_revision(bool deploymentMissing)
+    {
+        var created = await CreateAsync("mismatched");
+        if (deploymentMissing)
+            await DbContext.ResourceDeployments.DeleteOneAsync(item => item.Id == created.Placement.DeploymentId);
+        else
+            await ChangeDeploymentAsync(
+                created,
+                deployment => deployment with { RuntimeCellId = "507f1f77bcf86cd799439077" });
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+
+        await StartingConsumer(manager).HandleAsync(CreatedEvent(created));
+
+        Assert.Equal(0, manager.ApplyCalls);
+        await AssertFailedAsync(created, "placement-mismatch");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Permanent_deployment_failure_fails_the_waiting_revision(bool createdEventFirst)
+    {
+        var created = await CreateAsync("permanently-failed");
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+        if (createdEventFirst)
+            await consumer.HandleAsync(CreatedEvent(created));
+        await ChangeDeploymentAsync(created, deployment => Failed(deployment, retryable: false));
+
+        await consumer.HandleFailedAsync(FailedEvent(created, retryable: false));
+        if (!createdEventFirst)
+            await consumer.HandleAsync(CreatedEvent(created));
+
+        Assert.Equal(0, manager.ApplyCalls);
+        await AssertFailedAsync(created, "resource-deployment");
+        // A pending revision rejects every update, so the app must be free again.
+        (await Mediator.Send(
+            new UpdateFunctionAppRequest(
+                created.FunctionAppId,
+                new UpdateFunctionAppRequestBody(RevisionRequest(), []),
+                Data.TenantId,
+                Data.User))).RequireSuccess();
+    }
+
+    [Fact]
+    public async Task Only_the_current_permanent_apply_failure_fails_the_waiting_revision()
+    {
+        var created = await CreateAsync("still-waiting");
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+        await ChangeDeploymentAsync(created, deployment => Failed(deployment, retryable: true));
+
+        await consumer.HandleFailedAsync(FailedEvent(created, retryable: true));
+        await consumer.HandleFailedAsync(FailedEvent(created, retryable: false) with { Generation = 2 });
+        await consumer.HandleFailedAsync(FailedEvent(created, retryable: false) with { Operation = "Delete" });
+        await consumer.HandleFailedAsync(
+            FailedEvent(created, retryable: false) with { EventCore = EventCore.Create("other-tenant") });
+
+        Assert.IsType<ProvisioningFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+
+        await ChangeDeploymentAsync(created, deployment => Applied(deployment.Retry(DateTime.UtcNow)));
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+    }
+
+    private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionRevisionRequest? spec = null)
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        return (await Mediator.Send(
+            new CreateFunctionAppRequest(
+                new CreateFunctionAppRequestBody(
+                    name,
+                    $"{name}-{Data.TenantId}",
+                    group.Id,
+                    spec ?? RevisionRequest(),
+                    []),
+                Data.TenantId,
+                Data.User))).RequireSuccess();
+    }
+
+    /// <summary>A consumer that reads the stored deployment, with a provisioner that promotes the revision.</summary>
+    private FunctionRevisionCreatedConsumer StartingConsumer(RecordingKubernetesManager manager) => Consumer(
+        manager,
+        new CompletingProvisioner(
+            Services.GetRequiredService<MarkFunctionRevisionReady>(),
+            Services.GetRequiredService<PromoteFunctionRevision>()));
+
+    private FunctionRevisionCreatedConsumer Consumer(
+        RecordingKubernetesManager manager,
+        IFunctionRevisionProvisioner provisioner)
+    {
+        var loadPlacement = Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>();
+        return new FunctionRevisionCreatedConsumer(
+            new MongoLoadFunctionRevisionProvisioningSubject(DbContext.FunctionApps, DbContext.FunctionRevisions)
+                .InvokeAsync,
+            Services.GetRequiredService<LoadFunctionAppById>(),
+            loadPlacement,
+            new FunctionResourcePlacementResolver(loadPlacement),
+            manager,
+            Services.GetRequiredService<FailFunctionRevision>(),
+            [provisioner],
+            NullLogger<FunctionRevisionCreatedConsumer>.Instance);
+    }
+
+    private async Task ChangeDeploymentAsync(
+        CreateFunctionAppResponse created,
+        Func<ResourceDeployment, ResourceDeployment> change)
+    {
+        var current = await DbContext.ResourceDeployments
+            .Find(item => item.Id == created.Placement.DeploymentId)
+            .SingleAsync();
+        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == current.Id, change(current));
+    }
+
+    private static ResourceDeployment Claimed(ResourceDeployment deployment)
+    {
+        var now = DateTime.UtcNow;
+        return deployment.MarkRuntimeCellReady(now)
+            .Start(
+                deployment.DesiredGeneration,
+                ResourceDeploymentOperation.Apply,
+                ClaimId,
+                now,
+                now.AddMinutes(5));
+    }
+
+    private static ResourceDeployment Applied(ResourceDeployment deployment) => Claimed(deployment)
+        .Complete(
+            deployment.DesiredGeneration,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            [],
+            DateTime.UtcNow);
+
+    private static ResourceDeployment Failed(ResourceDeployment deployment, bool retryable)
+    {
+        var claimed = Claimed(deployment);
+        var now = DateTime.UtcNow;
+        return claimed.Fail(
+            deployment.DesiredGeneration,
+            ResourceDeploymentOperation.Apply,
+            ClaimId,
+            "TestFailure",
+            "The test deployment failed.",
+            retryable,
+            now,
+            now);
+    }
+
+    private Task<FunctionApp> AppAsync(CreateFunctionAppResponse created) =>
+        DbContext.FunctionApps.Find(item => item.Id == created.FunctionAppId).SingleAsync();
+
+    private Task<FunctionRevision> RevisionAsync(CreateFunctionAppResponse created) =>
+        DbContext.FunctionRevisions.Find(item => item.Id == created.RevisionId).SingleAsync();
+
+    private async Task AssertFailedAsync(CreateFunctionAppResponse created, string code)
+    {
+        var failed = Assert.IsType<FailedFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Equal(code, failed.Failure.Code);
+        var app = await AppAsync(created);
+        Assert.Null(app.PendingRevisionId);
+        Assert.Equal(FunctionAppStatus.Failed, app.Status);
+    }
+
+    private FunctionRevisionCreatedEvent CreatedEvent(CreateFunctionAppResponse created) => new(
+        created.FunctionAppId,
+        created.RevisionId,
+        created.RevisionNumber,
+        Placement(created),
+        null!)
+    {
+        EventCore = EventCore.Create(Data.TenantId),
+    };
+
+    private ResourceDeploymentFailedEvent FailedEvent(CreateFunctionAppResponse created, bool retryable) => new(
+        created.Placement.DeploymentId,
+        FunctionResourceDeployment.ResourceType.Value,
+        created.FunctionAppId,
+        created.Placement.RuntimeCellId,
+        1,
+        "Apply",
+        "TestFailure",
+        retryable)
+    {
+        EventCore = EventCore.Create(Data.TenantId),
+    };
+
     private static FunctionRevisionRequest RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
         new FunctionConfiguration(
@@ -485,9 +778,12 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
     private sealed class FixedPlacementResolver : IFunctionResourcePlacementResolver
     {
-        public Task<FunctionResourcePlacementOutcome> ResolveAsync(
+        public Task<FunctionResourcePlacementOutcome> ResolveForStartAsync(
             FunctionApp app,
-            bool requireReady = true,
+            CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
+
+        public Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
+            FunctionApp app,
             CancellationToken cancellationToken = default) => Task.FromResult<FunctionResourcePlacementOutcome>(
             new FunctionResourcePlacement(
                 app.Placement.ResourceDeploymentId,
@@ -569,5 +865,73 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 .RequireLifecycleSuccess();
             return new FunctionRevisionProvisioningCompleted();
         }
+    }
+
+    private sealed class SingleEndpointActivator : IFunctionRevisionActivator
+    {
+        public Task<FunctionRevisionActivationOutcome> EnsureActiveAsync(
+            FunctionRevisionInKubernetes subject,
+            CancellationToken cancellationToken = default,
+            bool forceScaleFence = false) => Task.FromResult<FunctionRevisionActivationOutcome>(
+            new FunctionEndpointSnapshot(
+                new FunctionServiceKey(subject.Placement.DeploymentTargetId, subject.Namespace, subject.ServiceName),
+                [new FunctionEndpoint("10.0.0.1", 8080, "pod-1")],
+                DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Another handler finishes the same revision while this one validates the Agent.</summary>
+    private sealed class OvertakenAgentClient(
+        Func<Task> otherHandler,
+        bool ownAttemptFails
+    ) : IFunctionAgentClient
+    {
+        public async Task<FunctionAgentProtocolResponse<FunctionAgentMetadataResponse>> GetMetadataAsync(
+            FunctionEndpoint endpoint,
+            FunctionApp app,
+            FunctionRevision revision,
+            CancellationToken cancellationToken)
+        {
+            await otherHandler();
+            return new FunctionAgentProtocolResponse<FunctionAgentMetadataResponse>(
+                HttpStatusCode.OK,
+                new FunctionAgentMetadataResponse(
+                    PoleFunctionProtocol.Version,
+                    "test-runtime",
+                    ownAttemptFails ? "another-pod" : "pod-1",
+                    app.Id,
+                    revision.Id,
+                    FunctionAgentLifecycleState.Accepting,
+                    [new FunctionHandlerMetadata("webhook", FunctionTriggerKind.Http, 4)]),
+                null);
+        }
+
+        public Task<FunctionAgentProtocolResponse<FunctionAgentStatusResponse>> GetStatusAsync(
+            FunctionEndpoint endpoint,
+            FunctionApp app,
+            FunctionRevision revision,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<FunctionAgentProtocolResponse<ReserveFunctionAttemptResponse>> ReserveAsync(
+            FunctionEndpoint endpoint,
+            FunctionApp app,
+            FunctionRevision revision,
+            ReserveFunctionAttemptRequest request,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<FunctionAgentProtocolResponse<StartFunctionAttemptResponse>> ExecuteAsync(
+            FunctionEndpoint endpoint,
+            FunctionApp app,
+            FunctionRevision revision,
+            string attemptId,
+            ExecuteFunctionAttemptRequest request,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>> ObserveAsync(
+            FunctionEndpoint endpoint,
+            FunctionApp app,
+            FunctionRevision revision,
+            string attemptId,
+            int waitUpToMilliseconds,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

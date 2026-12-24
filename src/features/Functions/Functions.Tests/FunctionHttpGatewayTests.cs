@@ -758,9 +758,12 @@ public sealed class FunctionHttpGatewayTests
 
     private sealed class FixedPlacementResolver : IFunctionResourcePlacementResolver
     {
-        public Task<FunctionResourcePlacementOutcome> ResolveAsync(
+        public Task<FunctionResourcePlacementOutcome> ResolveForStartAsync(
             FunctionApp app,
-            bool requireReady = true,
+            CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
+
+        public Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
+            FunctionApp app,
             CancellationToken cancellationToken = default) => Task.FromResult<FunctionResourcePlacementOutcome>(
             new FunctionResourcePlacement(
                 app.Placement.ResourceDeploymentId,
