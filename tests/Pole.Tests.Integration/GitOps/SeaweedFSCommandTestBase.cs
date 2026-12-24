@@ -1,0 +1,104 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Pole.Features.GitOps.Application.Sources;
+using Pole.Features.GitOps.Compiler;
+using Pole.Features.Postgres.Domain;
+using Pole.Features.SeaweedFS.Application.Commands;
+using Pole.Features.SeaweedFS.Domain;
+using Pole.Mediator;
+using Pole.Tests.Integration.Infrastructure;
+using Xunit;
+
+namespace Pole.Tests.Integration.GitOps;
+
+/// <summary>What the tests of the SeaweedFS commands create, as a user and as a declaration.</summary>
+public abstract class SeaweedFSCommandTestBase(
+    MongoReplicaSetFixture fixture
+) : ResourceCommandParityTestBase(fixture)
+{
+    protected const string Metadata = "shared-ha";
+
+    private protected override ComparedResource Resource { get; } =
+        new("SeaweedFSService", "SeaweedFS", "pole.seaweedfs/", "pole/seaweedfs.");
+
+    private protected Task<SeaweedFSService> InstanceAsync(string name) =>
+        SeaweedFSInstances.Find(item => item.Name == name).SingleAsync();
+
+    private protected async Task<string[]> ClaimedClustersAsync() =>
+    [
+        .. (await Fixture.Database.GetCollection<PostgresManagedDatabase>("PostgresManagedDatabases")
+            .Find(FilterDefinition<PostgresManagedDatabase>.Empty)
+            .ToListAsync()).Select(claim => claim.ClusterId),
+    ];
+
+    /// <summary>The administrator key without its encrypted versions, and the claimed database with its key.</summary>
+    private protected override async Task<IReadOnlyList<OwnedDocument>> OwnedDocumentsAsync(BsonDocument resource)
+    {
+        List<OwnedDocument> owned = [await SecretAsync("admin-key", resource["AdminSecretId"])];
+        if (await Fixture.Database.GetCollection<BsonDocument>("PostgresManagedDatabases")
+                .Find(new BsonDocument("Owner.ResourceId", resource["_id"].ToString()))
+                .SingleOrDefaultAsync() is { } claim)
+        {
+            owned.Add(new OwnedDocument("claim", claim));
+            owned.Add(await SecretAsync("database-key", claim["CredentialId"]));
+        }
+
+        return owned;
+    }
+
+    /// <summary>Features store the ID of a secret as text or as an ObjectId.</summary>
+    private async Task<OwnedDocument> SecretAsync(string label, BsonValue id)
+    {
+        var ids = new BsonArray { id.ToString(), ObjectId.Parse(id.ToString()) };
+        var secret = await Fixture.Database.GetCollection<BsonDocument>("Secrets")
+            .Find(new BsonDocument("_id", new BsonDocument("$in", ids)))
+            .SingleAsync();
+        return new OwnedDocument(label, secret, secret["Management"]["BindingId"].ToString());
+    }
+
+    private protected CreateSeaweedFS Creation(
+        SeaweedFSMode mode = SeaweedFSMode.SingleNode,
+        string? metadata = null,
+        string name = Requested) => new(
+        Data.TenantId,
+        name,
+        "objects",
+        mode,
+        new SeaweedFSStorageSpec(10, "seaweedfs-storage"),
+        ["production", "media"],
+        new SeaweedFSPlacementSpec(NamedCatalogTestData.TargetName, NamedCatalogTestData.ProfileName),
+        metadata);
+
+    private protected static ManifestFile[] Declaration(
+        SeaweedFSMode mode = SeaweedFSMode.SingleNode,
+        string? metadata = null,
+        string? tag = null) => SeaweedFSSnapshot(metadata, mode.ToString())
+        .Select(file => file with
+        {
+            Content = file.Content
+                .Replace("name: media\n", $"name: {Declared}\n", StringComparison.Ordinal)
+                .Replace("[production, media]", tag is null ? "[production, media]" : $"[{tag}]"),
+        })
+        .ToArray();
+
+    /// <summary>The group that both instances use, without the instance.</summary>
+    private protected async Task ApplyGroupsAsync()
+    {
+        var groups = SeaweedFSSnapshot()
+            .Select(file => file with { Content = file.Content[(file.Content.IndexOf("---", StringComparison.Ordinal) + 4)..] })
+            .ToArray();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(groups, commit: "groups")).Status);
+    }
+
+    private protected static void Saved(MediatorResult<SeaweedFSCommandOutcome> result)
+    {
+        if (Assert.IsType<SeaweedFSCommandOutcome>(result.Value).Value is SeaweedFSCommandError error)
+            Assert.Fail($"The command was refused: {error.Value}");
+    }
+
+    private protected static object Refused(MediatorResult<SeaweedFSCommandOutcome> result) =>
+        Assert.IsType<SeaweedFSCommandError>(Assert.IsType<SeaweedFSCommandOutcome>(result.Value).Value).Value!;
+}

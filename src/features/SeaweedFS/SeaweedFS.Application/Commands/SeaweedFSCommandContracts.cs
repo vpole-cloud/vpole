@@ -1,0 +1,107 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using Pole.Actors;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Postgres.Contracts;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.SeaweedFS.Application.Services;
+using Pole.Features.Secrets.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
+
+namespace Pole.Features.SeaweedFS.Application.Commands;
+
+/// <summary>Where a new instance runs. A name that is not given means the default.</summary>
+public sealed record SeaweedFSPlacementSpec(
+    string? DeploymentTarget = null,
+    string? ComputeProfile = null,
+    string? IsolationScope = null
+);
+
+public sealed record SeaweedFSStorageSpec(
+    int SizeGb,
+    string Profile
+);
+
+/// <summary>The command is saved. The reconciler applies it later.</summary>
+public sealed record SeaweedFSSaved(
+    string SeaweedFSId,
+    PlacementSummaryDto Placement
+);
+
+public enum SeaweedFSReference
+{
+    IsolationScope,
+    DeploymentTarget,
+    ComputeProfile,
+    StorageProfile,
+    MetadataPostgres,
+}
+
+/// <summary>Nothing with this name can be used, or the accepted plan has no ID for it.</summary>
+public sealed record SeaweedFSReferenceUnavailable(
+    SeaweedFSReference Reference,
+    string Name
+);
+
+public sealed record SeaweedFSRuntimeClassUnsupported;
+
+public sealed record SeaweedFSNameNotFound(
+    string Name
+);
+
+/// <summary>The instance is not in the version that the client expects.</summary>
+public sealed record SeaweedFSRevisionChanged(
+    string SeaweedFSId
+);
+
+/// <summary>The instance changed while the command ran, and the client gave no version.</summary>
+public sealed record SeaweedFSUpdateConflict(
+    string SeaweedFSId
+);
+
+/// <summary>The instance is being deleted.</summary>
+public sealed record SeaweedFSUpdateUnavailable(
+    string SeaweedFSId
+);
+
+/// <summary>The metadata store is fixed at creation.</summary>
+public sealed record SeaweedFSMetadataChangeNotAllowed(
+    string SeaweedFSId
+);
+
+public sealed record SeaweedFSGitOwnedConfiguration(
+    string SeaweedFSId
+);
+
+public union SeaweedFSCommandError(
+    SeaweedFSNameNotFound,
+    SeaweedFSServiceNameAlreadyExists,
+    SeaweedFSReferenceUnavailable,
+    SeaweedFSRuntimeClassUnsupported,
+    DeploymentTargetNewWorkloadAdmissionError,
+    ComputeProfileResolutionError,
+    StorageProfileResolutionError,
+    ResourceRegistrationMutationError,
+    CreateResourceDeploymentError,
+    ResourceDeploymentMutationError,
+    PostgresManagedDatabaseUnavailable,
+    PostgresManagedDatabaseIneligible,
+    PostgresManagedDatabaseChanged,
+    PostgresManagedDatabaseProtectionUnavailable,
+    ManagedSecretEncryptionUnavailable,
+    ManagedSecretReferenceRejected,
+    ManagedSecretChanged,
+    ManagedSecretUnavailable,
+    SeaweedFSRevisionChanged,
+    SeaweedFSUpdateConflict,
+    SeaweedFSUpdateUnavailable,
+    SeaweedFSMetadataChangeNotAllowed,
+    SeaweedFSGitOwnedConfiguration,
+    QuotaExecutionError,
+    ActorDeclined);
+
+public union SeaweedFSCommandOutcome(SeaweedFSSaved, SeaweedFSCommandError);

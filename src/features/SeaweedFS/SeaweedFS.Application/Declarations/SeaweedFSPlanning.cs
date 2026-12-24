@@ -127,6 +127,4 @@ internal static class SeaweedFSPlanning
 
     internal static string? MetadataPostgresId(SeaweedFSService service) =>
         (service.Spec.Metadata as ExistingPostgresSeaweedFSMetadata)?.PostgresId;
-
-    internal static int Replicas(SeaweedFSMode mode) => mode == SeaweedFSMode.Replicated ? 3 : 1;
 }

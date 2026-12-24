@@ -20,6 +20,31 @@ Single-node mode depends on its worker and disk. Replicated mode spreads each co
 
 Replicated mode defaults to a dedicated CNPG cluster. Choose an existing, eligible PostgreSQL cluster on the same target to reuse capacity. Pole checks tenant ownership, availability and synchronous HA when creating the instance, and the caller needs `pole/postgres.write` in the cluster's resource group, which may differ from the instance's. It provisions a database and login for the filer, grants the filers network access and protects the dependency until final purge. The cluster owner retains responsibility for the PostgreSQL service. The metadata choice is fixed for the lifetime of the SeaweedFS instance.
 
+## Shared commands
+
+`SeaweedFS.Application/Commands` holds what a user and a repository can both ask for, in the
+[layout of Redis](../RedisServices/README.md#shared-commands).
+
+| Command              | Sent by                   | Result                                                                      |
+| -------------------- | ------------------------- | --------------------------------------------------------------------------- |
+| `CreateSeaweedFS`    | No endpoint yet           | An active instance. It takes both steps below in one transaction.           |
+| `PrepareSeaweedFS`   | GitOps, `Prepare` phase   | The instance, its registration, administrator key and an inactive placement |
+| `ConfigureSeaweedFS` | GitOps, `Configure` phase | Tags applied, metadata database claimed, placement active                   |
+
+`POST /seaweedfs` and the other endpoints still use their own handlers and IDs. They move to the commands with #311.
+
+It differs from Redis in these points:
+
+- A command can name an existing PostgreSQL cluster. That name is a second target: a user needs `pole/postgres.write` in the
+  group of the cluster. The handler claims the database by the ID that was authorized, and for GitOps by the ID of the
+  accepted plan. It never looks the name up again, and it refuses a plan without an ID.
+- Postgres accepts only a consumer whose placement is active, so the claim belongs to the activation. An activation must
+  therefore name the cluster. A change of tags does not, and needs no permission on it.
+- The administrator key is encrypted before the transaction starts, and stored in it.
+- Only tags can change after creation, so `ConfigureSeaweedFS` has no compute profile and reserves no quota.
+
+`SeaweedFSCommandParityTests` compares both routes. `SeaweedFSCommandTests` covers the refusals and the choice of the cluster.
+
 ## GitOps
 
 A repository source can own an instance through the `SeaweedFSService` kind. Group, placement, mode, compute, storage and metadata are fixed at creation; tags are the managed configuration. The console and API reject manual tag, delete and restore requests for a Git-owned instance. Buckets, their credentials and rotation remain manual. Removing the declaration starts the same retained deletion as the console. The schema is in the [repository contract](../GitOps/docs/repository-contracts.md#seaweedfs-object-storage).
