@@ -6,6 +6,7 @@ import '../src/App.css'
 import '../src/shell/shell.css'
 import './panel.css'
 import { useState, type ReactNode } from 'react'
+import type { Requirement } from '../src/data/requirements'
 import { appRegistry } from '../src/modules'
 import { postgresPermissions } from '../src/modules/postgres/permissions'
 import { AppContext } from '../src/shell/AppContext'
@@ -27,6 +28,7 @@ import { GroupOptions } from '../src/ui/GroupOptions'
 import { InventorySearch, Pagination } from '../src/ui/InventoryControls'
 import { Menu } from '../src/ui/Menu'
 import { PlacementSummary, ResourceStatus } from '../src/ui/PlacementSummary'
+import { RequirementMessage } from '../src/ui/Requirement'
 import { PageHeader } from '../src/ui/ResourcePage'
 import { ResourceEndpoints } from '../src/ui/ResourceEndpoints'
 import { ResourceHealth } from '../src/ui/ResourceHealth'
@@ -49,6 +51,12 @@ export const Themes = () => (
 )
 
 const ignore = () => {}
+
+const requirementStates: [label: string, state: Requirement][] = [
+  ['Resource group while choices load', { kind: 'loading' }],
+  ['Resource group that could not be loaded', { kind: 'failed', error: 'Try later.' }],
+  ['Resource group that is missing', { kind: 'missing' }],
+]
 
 /** What the shell gives a view; `state` decides how the fake API answers the components inside. */
 const services = (theme: Theme, state: Partial<SandboxState>, can: boolean): AppServices => ({
@@ -184,17 +192,31 @@ export function Components({ theme }: { theme: Theme }) {
         </Field>
         <Field label="Resource group">
           <select className="field__control">
-            <GroupOptions groups={groups} selected="group-apps" />
+            <GroupOptions groups={groups} selected="group-apps" state={{ kind: 'ready' }} />
           </select>
         </Field>
-        <Field label="Resource group without choices">
-          <select className="field__control">
-            <GroupOptions groups={[]} selected="" />
-          </select>
-        </Field>
+        {requirementStates.map(([label, state]) => (
+          <Field
+            key={label}
+            label={label}
+            required
+            note={
+              <RequirementMessage
+                state={state}
+                plural="Resource groups"
+                singular="resource group"
+                missing="This tenant has no resource group yet. A tenant administrator can create one."
+              />
+            }
+          >
+            <select className="field__control">
+              <GroupOptions groups={[]} selected="" state={state} />
+            </select>
+          </Field>
+        ))}
         <Field label="Resource group that is no longer available">
           <select className="field__control" defaultValue="group-gone">
-            <GroupOptions groups={groups} selected="group-gone" />
+            <GroupOptions groups={groups} selected="group-gone" state={{ kind: 'gone' }} />
           </select>
         </Field>
       </Group>

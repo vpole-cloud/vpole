@@ -351,6 +351,11 @@
   resize: vertical;
 }
 
+/* A note without anything to say must not add a gap above the hint. */
+.field__note:empty {
+  display: none;
+}
+
 .field__hint {
   color: var(--color-text-muted);
   font-size: 0.82rem;
@@ -1359,6 +1364,10 @@
 .field-error {
   color: var(--color-danger);
   font-size: 0.8rem;
+}
+.field-missing {
+  color: var(--color-warning);
+  font-size: 0.82rem;
 }
 .group-resource-list {
   list-style: none;

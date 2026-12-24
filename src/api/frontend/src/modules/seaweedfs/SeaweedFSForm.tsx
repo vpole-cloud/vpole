@@ -10,12 +10,21 @@ import {
 } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { isBlocking, requirement, type Requirement } from '../../data/requirements'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
+import { inAnyGroup } from '../../shell/permissions'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
+import {
+  MissingRequirements,
+  RequirementMessage,
+  RequirementNote,
+  RequirementPlaceholder,
+  type RequirementName,
+} from '../../ui/Requirement'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { seaweedFSType, type SeaweedFSMode } from './types'
 import type { SeaweedFSSection } from './SeaweedFSView'
@@ -29,7 +38,7 @@ export function NewSeaweedFSView({
   actions: WorkspaceActions<SeaweedFSSection>
   active: boolean
 }) {
-  const { api, tenant } = useAppServices()
+  const { api, navigation, tenant } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scopeKey = `${origin.identity}:create-seaweedfs`
   const [name, setName] = useState('')
@@ -40,10 +49,13 @@ export function NewSeaweedFSView({
   const [computeId, setComputeId] = useState('')
   const [storageId, setStorageId] = useState('')
   const {
+    requirements,
+    groupsWithoutPermission,
+    blocked,
+    refresh,
     groups,
     scopes,
     targets,
-    storage,
     compute,
     group,
     isolation,
@@ -87,6 +99,11 @@ export function NewSeaweedFSView({
   const postgresClusters = (candidates.resource ?? []).filter((item) =>
     tenant.can(postgresPermissions.write, { resourceGroupId: item.resourceGroupId }),
   )
+  const postgresRequirement: Requirement = !usesExistingPostgres
+    ? { kind: 'ready' }
+    : requirements.target.kind === 'ready' && target
+      ? requirement(candidates, postgresClusters, postgresId)
+      : { kind: 'waiting' }
   const candidateSelected =
     !usesExistingPostgres ||
     (candidates.isCurrent &&
@@ -133,6 +150,15 @@ export function NewSeaweedFSView({
     setComputeId('')
     setStorageId('')
   }
+  const note = (name: RequirementName) => (
+    <RequirementNote
+      name={name}
+      state={requirements[name]}
+      resource="SeaweedFS"
+      target={targets.resource?.find((item) => item.id === target)?.displayName}
+      groupsWithoutPermission={groupsWithoutPermission}
+    />
+  )
   const error = (field: string) => validationMessage(mutation.error, field)
   return (
     <section className="panel">
@@ -219,7 +245,7 @@ export function NewSeaweedFSView({
               />
               {error('Name') && <span className="field-error">{error('Name')}</span>}
             </Field>
-            <Field label="Resource group">
+            <Field label="Resource group" note={note('group')}>
               <select
                 className="field__control"
                 required
@@ -230,7 +256,7 @@ export function NewSeaweedFSView({
                   resetTarget()
                 }}
               >
-                <GroupOptions groups={groups.items} selected={group} />
+                <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
               </select>
               {error('ResourceGroupId') && (
                 <span className="field-error">{error('ResourceGroupId')}</span>
@@ -238,32 +264,37 @@ export function NewSeaweedFSView({
             </Field>
             <Field
               label="Isolation scope"
-              required
+              note={note('isolation')}
               hint="Resources in the same scope share a runtime boundary."
             >
               <select
                 className="field__control"
+                required
                 value={isolation}
                 onChange={(event) => {
                   setScopeId(event.target.value)
                   resetTarget()
                 }}
               >
-                {!scopes.items.length && <option value="">No available scopes</option>}
-                {scopes.items
-                  .filter((item) => item.lifecycle === 'active')
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                      {item.isDefault ? ' (default)' : ''}
-                    </option>
-                  ))}
+                {!scopes.items.some((item) => item.id === isolation) && (
+                  <RequirementPlaceholder
+                    state={requirements.isolation}
+                    choose="Select a scope"
+                    waiting="Select a group first"
+                  />
+                )}
+                {scopes.items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.isDefault ? ' (default)' : ''}
+                  </option>
+                ))}
               </select>
               {error('Placement.IsolationScopeId') && (
                 <span className="field-error">{error('Placement.IsolationScopeId')}</span>
               )}
             </Field>
-            <Field label="Deployment target">
+            <Field label="Deployment target" note={note('target')}>
               <select
                 className="field__control"
                 required
@@ -275,7 +306,11 @@ export function NewSeaweedFSView({
                   setStorageId('')
                 }}
               >
-                <option value="">Select a target</option>
+                <RequirementPlaceholder
+                  state={requirements.target}
+                  choose="Select a target"
+                  waiting="Select a scope first"
+                />
                 {targets.resource?.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -319,6 +354,33 @@ export function NewSeaweedFSView({
               <Field
                 label="PostgreSQL cluster"
                 hint="Pole creates a separate database and role on a synchronously replicated cluster in this target."
+                note={
+                  <RequirementMessage
+                    state={postgresRequirement}
+                    plural="PostgreSQL clusters"
+                    singular="PostgreSQL cluster"
+                    missing={
+                      <>
+                        This target has no synchronously replicated PostgreSQL cluster that you may
+                        change. Use a dedicated cluster
+                        {tenant.can(postgresPermissions.write, inAnyGroup) && (
+                          <>
+                            , or{' '}
+                            <a
+                              href={navigation.resourceHref({
+                                resourceTypeId: 'pole/postgresql',
+                                resourceId: 'create',
+                              })}
+                            >
+                              create a database
+                            </a>
+                          </>
+                        )}
+                        .
+                      </>
+                    }
+                  />
+                }
               >
                 <select
                   className="field__control"
@@ -326,19 +388,13 @@ export function NewSeaweedFSView({
                   value={postgresId}
                   onChange={(event) => setPostgresId(event.target.value)}
                 >
-                  <option value="">Select a cluster</option>
+                  <RequirementPlaceholder state={postgresRequirement} choose="Select a cluster" />
                   {postgresClusters.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
                   ))}
                 </select>
-                {candidates.isCurrent && candidates.resource && !postgresClusters.length && (
-                  <span>No eligible PostgreSQL clusters on this target.</span>
-                )}
-                {candidates.error && (
-                  <span className="field-error">Could not load PostgreSQL clusters.</span>
-                )}
                 {error('Spec.ExistingPostgresId') && (
                   <span className="field-error">{error('Spec.ExistingPostgresId')}</span>
                 )}
@@ -359,14 +415,14 @@ export function NewSeaweedFSView({
                 <span className="field-error">{error('Spec.Storage.SizeGb')}</span>
               )}
             </Field>
-            <Field label="Storage profile">
+            <Field label="Storage profile" note={note('storage')}>
               <select
                 className="field__control"
                 required
                 value={storageProfile}
                 onChange={(event) => setStorageId(event.target.value)}
               >
-                <option value="">Select a profile</option>
+                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
                 {profiles.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -378,14 +434,14 @@ export function NewSeaweedFSView({
                 <span className="field-error">{error('Spec.Storage.StorageProfileId')}</span>
               )}
             </Field>
-            <Field label="Compute profile">
+            <Field label="Compute profile" note={note('compute')}>
               <select
                 className="field__control"
                 required
                 value={computeProfile}
                 onChange={(event) => setComputeId(event.target.value)}
               >
-                <option value="">Select a profile</option>
+                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
                 {compute.resource?.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -406,20 +462,6 @@ export function NewSeaweedFSView({
             </Field>
           </div>
         </fieldset>
-        {[groups.error, scopes.error, targets.error, storage.error, compute.error]
-          .filter(Boolean)
-          .map((error, index) => (
-            <Notice key={index} tone="error">
-              {error}
-            </Notice>
-          ))}
-        {!allowed && (
-          <Notice>
-            Select an available group, isolation scope, deployment target, storage profile and
-            compute profile to continue. If choices are missing, ask a platform administrator to
-            prepare them.
-          </Notice>
-        )}
         {capacity.isCurrent && capacity.resource && (
           <p>
             {capacity.resource.storageGb} GiB of storage and {capacity.resource.workloadInstances}{' '}
@@ -429,21 +471,29 @@ export function NewSeaweedFSView({
         {capacity.error && <Notice tone="error">Unable to calculate required capacity.</Notice>}
         {validation && <Notice tone="error">{validation}</Notice>}
         {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+        <MissingRequirements
+          fields={[
+            ['Resource group', requirements.group],
+            ['Isolation scope', requirements.isolation],
+            ['Deployment target', requirements.target],
+            ['PostgreSQL cluster', postgresRequirement],
+            ['Storage profile', requirements.storage],
+            ['Compute profile', requirements.compute],
+          ]}
+        />
         <div className="row-actions">
           <Button
             type="submit"
             variant="primary"
-            disabled={mutation.busy || !allowed || !capacity.isCurrent || !candidateSelected}
+            disabled={
+              mutation.busy || blocked || isBlocking(postgresRequirement) || !capacity.isCurrent
+            }
           >
             {mutation.busy ? 'Creating…' : 'Create SeaweedFS'}
           </Button>
           <Button
             onClick={() => {
-              void groups.refresh()
-              scopes.retry()
-              void targets.refresh()
-              void storage.refresh()
-              void compute.refresh()
+              refresh()
               if (usesExistingPostgres) void candidates.refresh()
             }}
           >

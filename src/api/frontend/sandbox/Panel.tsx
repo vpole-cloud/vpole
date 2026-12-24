@@ -10,9 +10,15 @@ const labels: Record<SandboxOption, string> = {
   content: 'Content',
   user: 'User',
   deployments: 'Deployments',
+  requirements: 'Requirements',
   api: 'API',
 }
-const valueLabels: Partial<Record<string, string>> = { administrator: 'platform administrator' }
+const valueLabels: Partial<Record<string, string>> = {
+  administrator: 'platform administrator',
+  'no-profile': 'no storage profile',
+  'other-target': 'storage profile on another target',
+  'no-target': 'no deployment target',
+}
 const optionNames = Object.keys(sandboxOptions) as SandboxOption[]
 
 /** Sandbox controls, collapsed in a corner so they do not cover the console. */

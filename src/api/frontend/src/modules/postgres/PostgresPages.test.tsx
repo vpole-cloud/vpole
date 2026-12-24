@@ -347,6 +347,7 @@ it('registers typed resource routing, pages the catalog and discovers PostgreSQL
     'Resource group',
     'Isolation scope',
     'Deployment target',
+    'Version',
     'Instances',
     'Storage per instance (GiB)',
     'Storage profile',

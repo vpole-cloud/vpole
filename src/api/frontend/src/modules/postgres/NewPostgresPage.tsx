@@ -6,12 +6,20 @@ import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryDat
 import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } from '../../api'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
+import { isBlocking, requirement } from '../../data/requirements'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
+import {
+  MissingRequirements,
+  RequirementMessage,
+  RequirementNote,
+  RequirementPlaceholder,
+  type RequirementName,
+} from '../../ui/Requirement'
 import { CreatePage } from '../../ui/ResourcePage'
 import type { PostgresReplicationMode } from './types'
 import { postgresReplicationLabels } from './configurationModel'
@@ -49,10 +57,13 @@ function NewPostgresForm() {
   const [computeId, setComputeId] = useState('')
   const [storageId, setStorageId] = useState('')
   const {
+    requirements,
+    groupsWithoutPermission,
+    blocked,
+    refresh,
     groups,
     scopes,
     targets,
-    storage,
     compute,
     group,
     isolation,
@@ -69,7 +80,12 @@ function NewPostgresForm() {
     storageProfileId: storageId,
   })
   const [version, setVersion] = useState<number | null>(null)
-  const selectedVersion = version ?? capabilities.resource?.to ?? 0
+  const versions = capabilities.resource
+    ? Array.from(
+        { length: Math.max(0, capabilities.resource.to - capabilities.resource.from + 1) },
+        (_, index) => ({ id: String(capabilities.resource!.from + index) }),
+      )
+    : []
   const [instances, setInstances] = useState(1)
   const [replicationMode, setReplicationMode] = useState<PostgresReplicationMode>('Asynchronous')
   const [size, setSize] = useState(1)
@@ -93,14 +109,21 @@ function NewPostgresForm() {
       size !== 1,
     )
   useUnsavedChanges(dirty, 'New PostgreSQL database')
+  const note = (name: RequirementName) => (
+    <RequirementNote
+      name={name}
+      state={requirements[name]}
+      resource="PostgreSQL"
+      target={targets.resource?.find((item) => item.id === target)?.displayName}
+      groupsWithoutPermission={groupsWithoutPermission}
+    />
+  )
+  const versionRequirement = requirement(capabilities, versions, version ? String(version) : '')
+  // A chosen version that is no longer offered must be chosen again; the form never replaces it silently.
+  const selectedVersion =
+    versionRequirement.kind === 'gone' ? undefined : (version ?? capabilities.resource?.to)
   const fieldError = (field: string) => validationMessage(mutation.error, field)
   const allowed = hasHealthyCurrentQueryData(capabilities) && choicesReady
-  const versions = capabilities.resource
-    ? Array.from(
-        { length: Math.max(0, capabilities.resource.to - capabilities.resource.from + 1) },
-        (_, index) => capabilities.resource!.from + index,
-      )
-    : []
   return (
     <section className="panel">
       <form
@@ -110,6 +133,8 @@ function NewPostgresForm() {
           if (mutation.busy) return
           if (
             !allowed ||
+            versionRequirement.kind !== 'ready' ||
+            !selectedVersion ||
             !name.trim() ||
             !password ||
             !Number.isInteger(size) ||
@@ -178,7 +203,7 @@ function NewPostgresForm() {
               />
               {fieldError('Name') && <span className="field-error">{fieldError('Name')}</span>}
             </Field>
-            <Field label="Resource group">
+            <Field label="Resource group" note={note('group')}>
               <select
                 className="field__control"
                 value={group}
@@ -191,7 +216,7 @@ function NewPostgresForm() {
                 }}
                 required
               >
-                <GroupOptions groups={groups.items} selected={group} />
+                <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
               </select>
               {fieldError('GroupId') && (
                 <span className="field-error">{fieldError('GroupId')}</span>
@@ -199,11 +224,12 @@ function NewPostgresForm() {
             </Field>
             <Field
               label="Isolation scope"
-              required
+              note={note('isolation')}
               hint="Resources in the same scope share a runtime boundary."
             >
               <select
                 className="field__control"
+                required
                 value={isolation}
                 onChange={(event) => {
                   setIsolationScopeId(event.target.value)
@@ -212,21 +238,25 @@ function NewPostgresForm() {
                   setStorageId('')
                 }}
               >
-                {!scopes.items.length && <option value="">No available scopes</option>}
-                {scopes.items
-                  .filter((scope) => scope.lifecycle === 'active')
-                  .map((scope) => (
-                    <option key={scope.id} value={scope.id}>
-                      {scope.name}
-                      {scope.isDefault ? ' (default)' : ''}
-                    </option>
-                  ))}
+                {!scopes.items.some((item) => item.id === isolation) && (
+                  <RequirementPlaceholder
+                    state={requirements.isolation}
+                    choose="Select a scope"
+                    waiting="Select a group first"
+                  />
+                )}
+                {scopes.items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.isDefault ? ' (default)' : ''}
+                  </option>
+                ))}
               </select>
               {fieldError('Placement.IsolationScopeId') && (
                 <span className="field-error">{fieldError('Placement.IsolationScopeId')}</span>
               )}
             </Field>
-            <Field label="Deployment target">
+            <Field label="Deployment target" note={note('target')}>
               <select
                 className="field__control"
                 value={target}
@@ -237,7 +267,11 @@ function NewPostgresForm() {
                 }}
                 required
               >
-                <option value="">Select a target</option>
+                <RequirementPlaceholder
+                  state={requirements.target}
+                  choose="Select a target"
+                  waiting="Select a scope first"
+                />
                 {targets.resource?.map((target) => (
                   <option key={target.id} value={target.id}>
                     {target.displayName}
@@ -248,15 +282,29 @@ function NewPostgresForm() {
                 <span className="field-error">{fieldError('Placement.DeploymentTargetId')}</span>
               )}
             </Field>
-            <Field label="Version">
+            <Field
+              label="Version"
+              note={
+                <RequirementMessage
+                  state={versionRequirement}
+                  plural="PostgreSQL versions"
+                  singular="PostgreSQL version"
+                  missing="No PostgreSQL version is available. A platform administrator can enable one."
+                />
+              }
+            >
               <select
                 className="field__control"
-                value={selectedVersion}
+                value={selectedVersion ?? ''}
                 onChange={(event) => setVersion(Number(event.target.value))}
+                required
               >
-                {versions.map((version) => (
-                  <option key={version} value={version}>
-                    PostgreSQL {version}
+                {!selectedVersion && (
+                  <RequirementPlaceholder state={versionRequirement} choose="Select a version" />
+                )}
+                {versions.map(({ id }) => (
+                  <option key={id} value={id}>
+                    PostgreSQL {id}
                   </option>
                 ))}
               </select>
@@ -308,14 +356,14 @@ function NewPostgresForm() {
                 <span className="field-error">{fieldError('Storage')}</span>
               )}
             </Field>
-            <Field label="Storage profile">
+            <Field label="Storage profile" note={note('storage')}>
               <select
                 className="field__control"
                 value={storageProfile}
                 onChange={(event) => setStorageId(event.target.value)}
                 required
               >
-                <option value="">Select a profile</option>
+                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
                 {storageProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.displayName}
@@ -327,14 +375,14 @@ function NewPostgresForm() {
                 <span className="field-error">{fieldError('StorageProfileId')}</span>
               )}
             </Field>
-            <Field label="Compute profile">
+            <Field label="Compute profile" note={note('compute')}>
               <select
                 className="field__control"
                 value={computeProfile}
                 onChange={(event) => setComputeId(event.target.value)}
                 required
               >
-                <option value="">Select a profile</option>
+                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
                 {compute.resource?.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.displayName}
@@ -370,41 +418,30 @@ function NewPostgresForm() {
             </Field>
           </div>
         </fieldset>
-        {[
-          groups.error,
-          capabilities.error,
-          scopes.error,
-          targets.error,
-          storage.error,
-          compute.error,
-        ]
-          .filter(Boolean)
-          .map((error, index) => (
-            <Notice key={index} tone="error">
-              {error}
-            </Notice>
-          ))}
-        {!allowed && (
-          <Notice>
-            Select an available group, isolation scope, deployment target, storage profile and
-            compute profile to continue. If choices are missing, ask a platform administrator to
-            prepare them.
-          </Notice>
-        )}
         {validation && <Notice tone="error">{validation}</Notice>}
         {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+        <MissingRequirements
+          fields={[
+            ['Resource group', requirements.group],
+            ['Isolation scope', requirements.isolation],
+            ['Deployment target', requirements.target],
+            ['Version', versionRequirement],
+            ['Storage profile', requirements.storage],
+            ['Compute profile', requirements.compute],
+          ]}
+        />
         <div className="row-actions">
-          <Button variant="primary" type="submit" disabled={mutation.busy || !allowed}>
+          <Button
+            variant="primary"
+            type="submit"
+            disabled={mutation.busy || blocked || isBlocking(versionRequirement)}
+          >
             {mutation.busy ? 'Creating…' : 'Create PostgreSQL'}
           </Button>
           <Button
             onClick={() => {
-              void groups.refresh()
+              refresh()
               void capabilities.refresh()
-              void storage.refresh()
-              scopes.retry()
-              void targets.refresh()
-              void compute.refresh()
             }}
           >
             Refresh choices

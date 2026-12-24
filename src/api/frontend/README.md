@@ -17,12 +17,13 @@ run the [Aspire graph](../../../docs/aspire-local-development.md).
 
 The **Sandbox** panel in the corner selects what the console meets:
 
-| Option      | Values                                                                                |
-| ----------- | ------------------------------------------------------------------------------------- |
-| Content     | typical, empty, many (lists with several pages)                                       |
-| User        | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator |
-| Deployments | healthy, progressing, failed                                                          |
-| API         | normal, slow (two seconds per answer), failing (only the sign-in reads still work)    |
+| Option       | Values                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Content      | typical, empty, many (lists with several pages)                                                                                                               |
+| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator                                                                         |
+| Deployments  | healthy, progressing, failed                                                                                                                                  |
+| Requirements | what create forms can choose from: complete, no storage profile, storage profile on another target, no deployment target; empty content has no resource group |
+| API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                            |
 
 `/sandbox/components` shows the shared components in their states, side by side in both themes.
 
@@ -186,6 +187,11 @@ at the same place.
 - `ResourceNotFound` answers a 404 (`errorStatus` of `useScopedQuery`, which stays during the next background
   read). It says only that the active tenant
   does not have the resource, and offers to look in the user's other tenants.
+
+**Name what is missing** in a creation form at its field. `useResourceChoices` gives each choice a state,
+and `RequirementNote` from `ui/Requirement.tsx`, passed to `Field` as `note`, says what is missing, who can add it
+and links the page only for a user who can open it. A failed load has its own message and is never shown as something
+missing. Disable the submit button only for `blocked`; an open choice is left to the validation of the browser.
 
 **Link to a page** with an ordinary `<a href>` and `navigation.href(viewId, id, section)`, or
 `navigation.resourceHref` when only the resource type is known. The shell opens a plain click without a

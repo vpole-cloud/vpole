@@ -107,6 +107,31 @@ for (const content of sandboxOptions.content)
         })
     })
 
+it.each(sandboxOptions.requirements)(
+  'answers the choices of create forms as the server could: %s',
+  async (requirements) => {
+    const state = { ...defaults, requirements }
+    const items = async (path: string) => {
+      const { answer, problems } = await get(state, path, 'tenant-a')
+      expect(problems, path).toEqual([])
+      return (JSON.parse(answer.body) as { id: string }[]).map(({ id }) => id)
+    }
+    const targets = await items(
+      '/deployment-targets/available?resourceType=pole/redis&requiresPublicIngress=false',
+    )
+    const profiles = async (target: string) =>
+      (await items(`/storage-profiles?resourceType=pole/redis&deploymentTargetId=${target}`)).length
+    expect([targets.length, await profiles('target-1'), await profiles('target-2')]).toEqual(
+      {
+        complete: [1, 1, 1],
+        'no-profile': [1, 0, 0],
+        'other-target': [2, 0, 1],
+        'no-target': [0, 1, 1],
+      }[requirements],
+    )
+  },
+)
+
 it('answers every write as the server could', () => {
   for (const [method, path, status, body] of sandboxWrites(sandboxResources(defaults))) {
     const concrete = `/api/v1${path.replaceAll('*', 'x')}`
@@ -152,6 +177,7 @@ test('the state survives its cookie, and unknown values fall back to the default
     content: 'many',
     user: 'viewer',
     deployments: 'failed',
+    requirements: 'no-profile',
     api: 'slow',
   }
   const [cookie] = formatStateCookie(state).split(';')
