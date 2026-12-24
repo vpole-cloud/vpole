@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using MongoDB.Bson;
 using Pole.Features.SeaweedFS.Domain;
 using Xunit;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -136,10 +137,10 @@ public sealed class SeaweedFSServiceTests
             id,
             new(SeaweedFSMode.SingleNode, new(10, id)),
             tags);
-        var update = new UpdateSeaweedFSServiceRequest(id, new(1, tags), id, TestUser);
+        var change = new ConfigureSeaweedFS(id, "test", tags);
 
         Assert.False(new CreateSeaweedFSServiceRequestBodyValidator().Validate(create).IsValid);
-        Assert.False(new UpdateSeaweedFSServiceValidator().Validate(update).IsValid);
+        Assert.False(new ConfigureSeaweedFSValidator().Validate(change).IsValid);
     }
 
     [Fact]
@@ -195,9 +196,9 @@ public sealed class SeaweedFSServiceTests
         var bucket = SeaweedFSBucket.Create(service.TenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
 
         Assert.Equal(2, bucket.RotateCredentials().Revision);
-        Assert.Equal(["blue"], service.ReplaceTags(["blue"]).Tags);
+        Assert.Equal(["blue"], service.ActivatePrepared(["blue"]).Tags);
         Assert.Throws<InvalidOperationException>(() =>
-            service.BeginDeletion(now, TimeSpan.FromHours(1)).ReplaceTags(["blue"]));
+            service.BeginDeletion(now, TimeSpan.FromHours(1)).ActivatePrepared(["blue"]));
         Assert.Throws<InvalidOperationException>(() =>
             bucket.BeginDeletion(now, TimeSpan.FromHours(1)).RotateCredentials());
     }

@@ -3,13 +3,16 @@
 
 import { useEffect, useState } from 'react'
 import {
+  ApiError,
   createSeaweedFSBucket,
+  deleteSeaweedFS,
   getSeaweedFS,
   listSeaweedFSBuckets,
+  restoreSeaweedFS,
   revealSeaweedFSCredential,
   retryResourceDeployment,
   rotateSeaweedFSBucketKey,
-  updateSeaweedFSLifecycle,
+  updateSeaweedFSBucketLifecycle,
   updateSeaweedFSTags,
 } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
@@ -34,6 +37,8 @@ import { seaweedFSType, type SeaweedFSBucket } from './types'
 type PendingAction =
   | { operation: 'delete' | 'restore'; name: string; bucketId: string | null; revision: number }
   | { operation: 'rotate'; name: string; bucketId: string; revision: number }
+
+const isOutdated = (error: unknown) => error instanceof ApiError && error.status === 412
 
 function Credentials({ id, bucketId }: { id: string; bucketId: string | null }) {
   const { api } = useAppServices()
@@ -187,7 +192,22 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         accepted()
         void refresh()
       })
-      .catch(() => {})
+      .catch(async (failure: unknown) => {
+        // Somebody else changed the instance: load their version, so the user decides against it.
+        if (!isOutdated(failure)) return
+        setPending(null)
+        await detail.refresh()
+      })
+  }
+  const confirm = (action: PendingAction, signal: AbortSignal) => {
+    const { operation, name, bucketId, revision } = action
+    if (operation === 'rotate')
+      return rotateSeaweedFSBucketKey(context(), id, bucketId, revision, signal)
+    if (bucketId !== null)
+      return updateSeaweedFSBucketLifecycle(context(), id, bucketId, operation, revision, signal)
+    return operation === 'delete'
+      ? deleteSeaweedFS(context(), id, revision, signal)
+      : restoreSeaweedFS(context(), { id, name, revision }, signal)
   }
   const retry = (placement: ResourcePlacement) =>
     run(
@@ -332,8 +352,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
                 (signal) =>
                   updateSeaweedFSTags(
                     context(),
-                    id,
-                    tags.revision,
+                    { id, name: instance.name, revision: tags.revision },
                     [
                       ...new Set(
                         tags.value
@@ -360,6 +379,18 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
                 }
               />
             </Field>
+            {tags && tags.revision !== instance.revision && (
+              <Notice tone="error">
+                The instance changed since revision {tags.revision}. Your tags are not saved yet.
+                <p>
+                  Server tags: {instance.tags.join(', ') || 'No tags'} · Your tags:{' '}
+                  {tags.value || 'No tags'}.
+                </p>
+                <Button onClick={() => setTags({ ...tags, revision: instance.revision })}>
+                  Keep my tags
+                </Button>
+              </Notice>
+            )}
             <Button
               type="submit"
               disabled={mutation.busy || tags === null || tags.revision !== instance.revision}
@@ -489,7 +520,11 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         )}
       </TabPanel>
       {Boolean(mutation.error) && (
-        <Notice tone="error">The request failed. Refresh the instance before retrying.</Notice>
+        <Notice tone="error">
+          {isOutdated(mutation.error)
+            ? 'The instance changed after this page loaded it, so nothing was done. Check it and try again.'
+            : 'The request failed. Refresh the instance before retrying.'}
+        </Notice>
       )}
       {pending && allowed(pending.operation, pending.bucketId !== null) && (
         <ConfirmationDialog
@@ -505,23 +540,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
           onCancel={() => setPending(null)}
           onConfirm={() =>
             run(
-              (signal) =>
-                pending.operation === 'rotate'
-                  ? rotateSeaweedFSBucketKey(
-                      context(),
-                      id,
-                      pending.bucketId,
-                      pending.revision,
-                      signal,
-                    )
-                  : updateSeaweedFSLifecycle(
-                      context(),
-                      id,
-                      pending.bucketId,
-                      pending.operation,
-                      pending.revision,
-                      signal,
-                    ),
+              (signal) => confirm(pending, signal),
               () => setPending(null),
             )
           }

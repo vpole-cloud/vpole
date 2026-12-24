@@ -16,7 +16,7 @@ namespace Pole.Features.SeaweedFS.Tests.Integration;
 
 /// <summary>
 ///     The reconciler advances a deployment's revision on its own. A request must not fail because that happened
-///     between the read of the placement and the transaction.
+///     between the read of the placement and the transaction. <c>SeaweedFSCommandTests</c> does the same for the commands.
 /// </summary>
 [Collection(SeaweedFSCollection.Name)]
 public sealed class SeaweedFSDeploymentRevisionRaceTests(
@@ -29,7 +29,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
 
     public static TheoryData<string> Operations =>
     [
-        "update-tags", "delete", "restore", "create-bucket", "delete-bucket", "restore-bucket", "rotate-bucket",
+        "delete", "create-bucket", "delete-bucket", "restore-bucket", "rotate-bucket",
     ];
 
     [Theory]
@@ -105,7 +105,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
     [Fact]
     public async Task A_change_is_not_repeated_when_the_placement_cannot_take_it()
     {
-        var target = await SeedAsync("update-tags");
+        var target = await SeedAsync("delete");
         var before = await ReadWritesAsync(target);
         var load = Case.Service<LoadResourceDeployment>();
         LoadResourceDeployment counted = (request, ct) =>
@@ -119,7 +119,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
                     new ResourceDeploymentPendingDeletion(request.ResourceId, request.ResourceDeploymentId)));
 
         var result = await ChangeAsync(
-            "update-tags",
+            "delete",
             target,
             Case.Create<SeaweedFSInstanceChanges>(counted, deleting));
 
@@ -136,7 +136,6 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
         var target = await ReloadAsync(instance.Id, bucket.Id);
         var preparation = operation switch
         {
-            "restore" => "delete",
             "restore-bucket" => "delete-bucket",
             _ => null,
         };
@@ -158,12 +157,8 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
         var buckets = Case.Create<SeaweedFSBucketMutations>(changes);
         return operation switch
         {
-            "update-tags" => (await Case.Create<UpdateSeaweedFSServiceHandler>(instances)
-                .HandleAsync(new(instance.Id, new(instance.Revision, ["blue"]), Case.TenantId, Case.User))).Value,
             "delete" => (await Case.Create<DeleteSeaweedFSServiceHandler>(instances)
                 .HandleAsync(new(instance.Id, instance.Revision, Case.TenantId, Case.User))).Value,
-            "restore" => (await Case.Create<RestoreSeaweedFSServiceHandler>(instances)
-                .HandleAsync(new(instance.Id, new(instance.Revision), Case.TenantId, Case.User))).Value,
             "create-bucket" => (await Case.Create<CreateSeaweedFSBucketHandler>(buckets)
                 .HandleAsync(new(instance.Id, new("second"), Case.TenantId, Case.User))).Value,
             "delete-bucket" => (await Case.Create<DeleteSeaweedFSBucketHandler>(buckets)

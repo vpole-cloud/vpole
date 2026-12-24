@@ -145,7 +145,9 @@ export {
   updateSeaweedFSTags,
   listSeaweedFSBuckets,
   createSeaweedFSBucket,
-  updateSeaweedFSLifecycle,
+  deleteSeaweedFS,
+  restoreSeaweedFS,
+  updateSeaweedFSBucketLifecycle,
   rotateSeaweedFSBucketKey,
   revealSeaweedFSCredential,
 } from './modules/seaweedfs/api'

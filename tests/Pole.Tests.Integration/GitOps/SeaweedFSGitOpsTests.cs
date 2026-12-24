@@ -86,15 +86,6 @@ public sealed class SeaweedFSGitOpsTests(
         var mutations = ActivatorUtilities.CreateInstance<SeaweedFSServiceMutations>(Services);
         Assert.Equal(
             SeaweedFSConflict.GitOwned,
-            (await mutations.UpdateTagsAsync(
-                instance.TenantId,
-                instance.Id,
-                repaired.Revision,
-                ImmutableHashSet.Create("manual"),
-                TestAuditActors.User,
-                default)).Value);
-        Assert.Equal(
-            SeaweedFSConflict.GitOwned,
             (await mutations.DeleteAsync(
                 instance.TenantId,
                 instance.Id,

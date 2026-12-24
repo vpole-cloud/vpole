@@ -76,10 +76,7 @@ public sealed class SeaweedFSHostTests(
             (await services.Find(x => x.Id == serviceId).SingleAsync()).Lifecycle);
         Assert.Equal(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
         Assert.Equal(placementRevision, (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision);
-        using var restore = await client.PostAsJsonAsync(
-            Route + serviceId + "/restore",
-            new { expectedRevision = stored.Revision + 1 },
-            Json);
+        using var restore = await SeaweedFSTestCase.RestoreAsync(client, stored.Name);
         Assert.Equal(HttpStatusCode.Conflict, restore.StatusCode);
     }
 
@@ -155,11 +152,8 @@ public sealed class SeaweedFSHostTests(
             await SeaweedFSTestCase.ReadAsync<GetSeaweedFSCapacityOutcome>(capacity, HttpStatusCode.OK));
 
         var instance = Route + (await Case.CreateInstanceAsync(client)).SeaweedFSId;
-        using var tagged = await client.PutAsJsonAsync(
-            instance,
-            new { expectedRevision = 1, tags = new[] { "blue" } },
-            Json);
-        Assert.Equal(["blue"], (await ReadInstanceAsync(tagged)).Tags);
+        using var tagged = await SeaweedFSTestCase.ChangeAsync(client, "seaweedfs-main", new { tags = new[] { "blue" } });
+        Assert.Equal(HttpStatusCode.Accepted, tagged.StatusCode);
 
         using var createdBucket = await client.PostAsJsonAsync(instance + "/buckets", new { name = "assets" }, Json);
         var bucket = await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto>(createdBucket, HttpStatusCode.OK);
@@ -179,10 +173,12 @@ public sealed class SeaweedFSHostTests(
         // Tags and three bucket changes each advanced the instance revision.
         using var deleted = await client.DeleteAsync(instance + "?expectedRevision=5");
         Assert.Equal(SeaweedFSLifecycleState.Deleting, (await ReadInstanceAsync(deleted)).Lifecycle);
-        using var restored = await client.PostAsJsonAsync(instance + "/restore", new { expectedRevision = 6 }, Json);
-        Assert.Equal(SeaweedFSLifecycleState.Active, (await ReadInstanceAsync(restored)).Lifecycle);
+        using var restored = await SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main");
+        Assert.Equal(HttpStatusCode.Accepted, restored.StatusCode);
         using var read = await client.GetAsync(instance);
-        Assert.Equal(7, (await ReadInstanceAsync(read)).Revision);
+        var current = await ReadInstanceAsync(read);
+        Assert.Equal((SeaweedFSLifecycleState.Active, 7L), (current.Lifecycle, current.Revision));
+        Assert.Equal(["blue"], current.Tags);
         using var list = await client.GetAsync(Route + "?search=seaweed&pageSize=5");
         Assert.Single((await SeaweedFSTestCase.ReadAsync<ListSeaweedFSOutcome>(list, HttpStatusCode.OK)).Items);
         using var invalid = await client.GetAsync(Route + "?pageSize=101");
@@ -195,9 +191,9 @@ public sealed class SeaweedFSHostTests(
     [InlineData("GET", "{id}", true)]
     [InlineData("GET", "{id}/buckets", true)]
     [InlineData("POST", "", false)]
-    [InlineData("PUT", "{id}", false)]
+    [InlineData("PUT", "{name}", false)]
     [InlineData("DELETE", "{id}?expectedRevision=2", false)]
-    [InlineData("POST", "{id}/restore", false)]
+    [InlineData("POST", "{name}/restore", false)]
     [InlineData("GET", "{id}/credentials", false)]
     [InlineData("POST", "{id}/buckets", false)]
     [InlineData("DELETE", "{id}/buckets/{bucket}?expectedRevision=1", false)]
@@ -214,6 +210,7 @@ public sealed class SeaweedFSHostTests(
         var recorded = (await Case.AuditRecordsAsync()).Count;
         await Case.SetRoleAsync(TenantRole.Viewer);
         var target = Route + path.Replace("{id}", instance.Id, StringComparison.Ordinal)
+            .Replace("{name}", instance.Name, StringComparison.Ordinal)
             .Replace("{bucket}", bucket.Id, StringComparison.Ordinal);
 
         using var viewer = Case.CreateClient();
@@ -244,7 +241,7 @@ public sealed class SeaweedFSHostTests(
         // Valid bodies keep request validation from hiding an authorization result.
         request.Content = method switch
         {
-            "PUT" => JsonContent.Create(new { expectedRevision = 2, tags = new[] { "blue" } }, options: Json),
+            "PUT" => JsonContent.Create(new { tags = new[] { "blue" } }, options: Json),
             "POST" when target == Route => JsonContent.Create(Case.CreateBody("denied"), options: Json),
             "POST" when target.EndsWith("/buckets", StringComparison.Ordinal) => JsonContent.Create(
                 new { name = "denied" },

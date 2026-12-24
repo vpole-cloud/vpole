@@ -57,8 +57,9 @@ export function createSeaweedFS(api: SeaweedFSApi, input: SeaweedFSInput, signal
   )
 }
 
-function instancePath(api: SeaweedFSApi, id: string) {
-  return `${api.baseUrl}/api/v1/seaweedfs/${encodeURIComponent(id)}`
+/** Reads, deletion and buckets take the instance's ID, a change and a restore its name. */
+function instancePath(api: SeaweedFSApi, idOrName: string) {
+  return `${api.baseUrl}/api/v1/seaweedfs/${encodeURIComponent(idOrName)}`
 }
 
 export function getSeaweedFSCapacity(
@@ -103,15 +104,28 @@ export function createSeaweedFSBucket(
   })
 }
 
-export function updateSeaweedFSLifecycle(
+export function deleteSeaweedFS(
   api: SeaweedFSApi,
   id: string,
-  bucketId: string | null,
+  expectedRevision: number,
+  signal: AbortSignal,
+) {
+  return sendWithoutResponse(`${instancePath(api, id)}?expectedRevision=${expectedRevision}`, {
+    method: 'DELETE',
+    headers: buildHeaders(api.token, api.tenantId),
+    signal,
+  })
+}
+
+export function updateSeaweedFSBucketLifecycle(
+  api: SeaweedFSApi,
+  id: string,
+  bucketId: string,
   operation: 'delete' | 'restore',
   expectedRevision: number,
   signal: AbortSignal,
 ) {
-  const base = instancePath(api, id) + (bucketId ? `/buckets/${encodeURIComponent(bucketId)}` : '')
+  const base = `${instancePath(api, id)}/buckets/${encodeURIComponent(bucketId)}`
   const headers = buildHeaders(api.token, api.tenantId)
   if (operation === 'delete') {
     return sendWithoutResponse(`${base}?expectedRevision=${expectedRevision}`, {
@@ -162,17 +176,36 @@ export async function revealSeaweedFSCredential(
   return (await result.json()) as { accessKey: string; secretKey: string }
 }
 
+type ReadSeaweedFS = Pick<SeaweedFSInstance, 'id' | 'name' | 'revision'>
+
+/**
+ * Lets a command change the instance with this name only while it is still the given one, at the given revision;
+ * otherwise the server answers 412. The value is the `ETag` that a read returns.
+ */
+const ifUnchanged = ({ id, revision }: ReadSeaweedFS) => ({ 'If-Match': `"${id}.${revision}"` })
+
 export function updateSeaweedFSTags(
   api: SeaweedFSApi,
-  id: string,
-  expectedRevision: number,
+  instance: ReadSeaweedFS,
   tags: string[],
   signal: AbortSignal,
 ) {
-  return sendWithoutResponse(instancePath(api, id), {
+  return sendWithoutResponse(instancePath(api, instance.name), {
     method: 'PUT',
-    headers: { ...buildHeaders(api.token, api.tenantId), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expectedRevision, tags }),
+    headers: {
+      ...buildHeaders(api.token, api.tenantId),
+      ...ifUnchanged(instance),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ tags }),
+    signal,
+  })
+}
+
+export function restoreSeaweedFS(api: SeaweedFSApi, instance: ReadSeaweedFS, signal: AbortSignal) {
+  return sendWithoutResponse(`${instancePath(api, instance.name)}/restore`, {
+    method: 'POST',
+    headers: { ...buildHeaders(api.token, api.tenantId), ...ifUnchanged(instance) },
     signal,
   })
 }

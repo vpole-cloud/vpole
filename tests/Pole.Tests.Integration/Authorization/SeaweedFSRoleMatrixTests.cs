@@ -55,10 +55,16 @@ public sealed class SeaweedFSRoleMatrixTests(
         new GuardedAction(
             "update service tags",
             "PUT",
-            $"/api/v1/seaweedfs/{ServicePlaceholder}",
+            $"/api/v1/seaweedfs/{ServiceName}",
             SeaweedFSPermissions.Write,
             TenantRole.Member,
-            new { expectedRevision = 99, tags = new[] { "role-matrix" } }),
+            new { tags = new[] { "role-matrix" } }),
+        new GuardedAction(
+            "restore service",
+            "POST",
+            $"/api/v1/seaweedfs/{ServiceName}/restore",
+            SeaweedFSPermissions.Write,
+            TenantRole.Member),
         new GuardedAction(
             "delete service",
             "DELETE",
@@ -67,6 +73,7 @@ public sealed class SeaweedFSRoleMatrixTests(
             TenantRole.Member),
     };
 
+    private const string ServiceName = "role-matrix";
     private const string ServicePlaceholder = "{service}";
     private const string BucketPlaceholder = "{bucket}";
 
@@ -78,7 +85,7 @@ public sealed class SeaweedFSRoleMatrixTests(
     protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
-        var (service, bucket) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, group.Id, "role-matrix");
+        var (service, bucket) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, group.Id, ServiceName);
         return action with
         {
             Route = action.Route

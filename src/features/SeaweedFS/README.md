@@ -25,13 +25,15 @@ Replicated mode defaults to a dedicated CNPG cluster. Choose an existing, eligib
 `SeaweedFS.Application/Commands` holds what a user and a repository can both ask for, in the
 [layout of Redis](../RedisServices/README.md#shared-commands).
 
-| Command              | Sent by                   | Result                                                                      |
-| -------------------- | ------------------------- | --------------------------------------------------------------------------- |
-| `CreateSeaweedFS`    | No endpoint yet           | An active instance. It takes both steps below in one transaction.           |
-| `PrepareSeaweedFS`   | GitOps, `Prepare` phase   | The instance, its registration, administrator key and an inactive placement |
-| `ConfigureSeaweedFS` | GitOps, `Configure` phase | Tags applied, metadata database claimed, placement active                   |
+| Command              | Sent by                                            | Result                                                                      |
+| -------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
+| `CreateSeaweedFS`    | No endpoint yet                                    | An active instance. It takes both steps below in one transaction.           |
+| `PrepareSeaweedFS`   | GitOps, `Prepare` phase                            | The instance, its registration, administrator key and an inactive placement |
+| `ConfigureSeaweedFS` | `PUT /seaweedfs/{name}`; GitOps, `Configure` phase | Tags applied, metadata database claimed, placement active                   |
+| `RestoreSeaweedFS`   | `POST /seaweedfs/{name}/restore`                   | A deleted instance is active again                                          |
 
-`POST /seaweedfs` and the other endpoints still use their own handlers and IDs. They move to the commands with #311.
+Creation and deletion by REST still use their own handlers and IDs. They move to the commands with #311. Buckets and
+credentials belong to a user only and keep the ID.
 
 It differs from Redis in these points:
 
@@ -39,9 +41,19 @@ It differs from Redis in these points:
   group of the cluster. The handler claims the database by the ID that was authorized, and for GitOps by the ID of the
   accepted plan. It never looks the name up again, and it refuses a plan without an ID.
 - Postgres accepts only a consumer whose placement is active, so the claim belongs to the activation. An activation must
-  therefore name the cluster. A change of tags does not, and needs no permission on it.
+  therefore name the cluster. A change of tags does not, and needs no permission on it. A user activates an instance with
+  `PUT` when its repository source was detached between the two phases.
 - The administrator key is encrypted before the transaction starts, and stored in it.
-- Only tags can change after creation, so `ConfigureSeaweedFS` has no compute profile and reserves no quota.
+- Only tags can change after creation, so `ConfigureSeaweedFS` reserves no quota. A `PUT` may repeat `mode`, `storage`,
+  `placement.computeProfile` and `metadata.postgresCluster`; another value gets 422 `seaweedfs.fixed-after-creation` with
+  the `field`. An unknown profile name gets the same answer.
+- Only a user can restore, until the stored deadline. After it, or when the instance is not deleted, the answer is 409
+  `seaweedfs.restore-unavailable`.
+
+`GET /seaweedfs/{id}` returns the ID and revision as `ETag`. The change and the restore accept it in `If-Match` and answer
+412 `seaweedfs.revision-changed` when the instance has another revision by then, or was replaced by another one with its
+name. The console always sends it. A user who saves the tags that the instance already has changes nothing: no revision,
+event or audit record, but the version and the ownership of Git are still checked.
 
 `SeaweedFSCommandParityTests` compares both routes. `SeaweedFSCommandTests` covers the refusals and the choice of the cluster.
 
@@ -60,7 +72,7 @@ An authorized Private Access grant permits local access using `pole forward seaw
 SeaweedFS follows the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope). Instances are the group-owned roots; buckets have no group of their own and belong to their instance's group. An instance's group never changes, and a bucket never moves to another instance: every replacement goes through `SeaweedFSReplacements`, which rejects either change.
 
 - `GET /` declares `ITenantReadScopedOperation`. `SeaweedFSQueries.PageAsync` takes `ReadScopeFor(request)`, narrowed by the optional `resourceGroupId`, and items and `TotalCount` use one `ForReadScope` filter ordered by the tenant-unique name. `GET /capacity` also declares the read scope; any group with `pole/seaweedfs.read` suffices.
-- Instance reads, updates, deletes, restores and the administrator credential declare `ITenantResourceByIdOperation<SeaweedFSService>`, and so do the nested bucket routes (list, create, delete, restore, credentials and rotation), which target the parent instance. `SeaweedFSGroupLocator` answers 404 `seaweedfs.not-found` with `seaweedFSId` outside the scope, before any bucket lookup; a role without the permission in the instance's group gets the standard 403.
+- Changes and restores declare `ITenantResourceByNameOperation<SeaweedFSService>`. Instance reads, deletes and the administrator credential declare `ITenantResourceByIdOperation<SeaweedFSService>`, and so do the nested bucket routes (list, create, delete, restore, credentials and rotation), which target the parent instance. `SeaweedFSGroupLocator` answers 404 `seaweedfs.not-found` with `seaweedFSId`, or `resourceName` for a name, outside the scope, before any bucket lookup; a role without the permission in the instance's group gets the standard 403.
 - Creation declares `ITenantResourceGroupTarget`. With existing metadata PostgreSQL it also declares the cluster as an additional target (`pole/postgresql`, write), because the claim adds a database and login to that cluster: a hidden cluster is `postgres.not-found` and a missing `pole/postgres.write` is 403.
 - `AddSeaweedFSAuthorization` registers the permission set and the locator, also under the resource type `pole/seaweedfs`, so a Secret binding can target an instance as its consumer. The locator finds an instance by ID and by name; a deleted instance keeps its name until its purge has finished. Reconciliation, GitOps, retention and search paths stay tenant-scoped. The `seaweedfs` realtime topic is group-scoped: subscribers need the read permission in the instance's group, and hints carry it.
 
@@ -72,6 +84,6 @@ Deleting an instance closes its S3 gateway during reconciliation. Deleting an in
 
 `SeaweedFS:DeletionRetention` in Pole.Server configuration defaults to seven days. Pole stores the deadline when deletion is requested. Restore the instance or bucket before that deadline to reopen access. Once purge begins, Pole waits for the operator, storage provisioner and any claimed metadata database to finish cleanup before releasing capacity and the name.
 
-An instance purge first deletes each bucket through the operator. If the instance is broken and bucket finalizers cannot complete within `SeaweedFS:NativeCleanupTimeout` (one hour by default) after the deletion deadline, Pole stops waiting: it removes the bucket, identity, credential and policy objects without their finalizers and deletes the instance and its volumes. The Delete reclaim policy, required at provisioning, destroys the remaining data. Deleting a single bucket on an active instance always waits for the operator. The UI exposes the deadline and revision-checked operations. The reconciler can move the placement while a request runs; Pole then makes up to three attempts before it answers 409 `deployment-changed`, and every attempt checks the revision that the client sent, if the request has one. Native bucket reconciliation and cleanup share a per-bucket distributed lock and re-read durable lifecycle intent under that lock, so a delayed reconciliation cannot recreate a purged bucket after its name is released.
+An instance purge first deletes each bucket through the operator. If the instance is broken and bucket finalizers cannot complete within `SeaweedFS:NativeCleanupTimeout` (one hour by default) after the deletion deadline, Pole stops waiting: it removes the bucket, identity, credential and policy objects without their finalizers and deletes the instance and its volumes. The Delete reclaim policy, required at provisioning, destroys the remaining data. Deleting a single bucket on an active instance always waits for the operator. The UI exposes the deadline and revision-checked operations. The reconciler can move the placement while a request runs; Pole then makes up to three attempts before it answers 409, and every attempt checks the revision that the client sent, if the request has one. Native bucket reconciliation and cleanup share a per-bucket distributed lock and re-read durable lifecycle intent under that lock, so a delayed reconciliation cannot recreate a purged bucket after its name is released.
 
 The tenant API is rooted at `/api/v1/seaweedfs` and uses `X-Pole-Tenant-ID`. Reads require `pole/seaweedfs.read` (Viewer). Creating, changing and restoring instances and buckets require `pole/seaweedfs.write`, and deleting them requires `pole/seaweedfs.delete` (both Member). Lists, placement, search and health expose resource metadata. The credential endpoints return values only on an explicit reveal. Accepted changes, reveals, key rotations and retention purges are written to the tenant audit log ([Audit](../Audit/README.md)); a reveal returns its credential only after its record commits.

@@ -25,9 +25,9 @@ public sealed class SeaweedFSAuditTests(
         using var client = Case.CreateClient();
         var id = (await Case.CreateInstanceAsync(client)).SeaweedFSId;
         var instance = Route + id;
-        await Ok(client.PutAsJsonAsync(instance, new { expectedRevision = 1, tags = new[] { "blue" } }, Json));
+        await Accepted(SeaweedFSTestCase.ChangeAsync(client, "seaweedfs-main", new { tags = new[] { "blue" } }));
         // An identical repeat is idempotent and records nothing.
-        await Ok(client.PutAsJsonAsync(instance, new { expectedRevision = 2, tags = new[] { "blue" } }, Json));
+        await Accepted(SeaweedFSTestCase.ChangeAsync(client, "seaweedfs-main", new { tags = new[] { "blue" } }));
 
         using var createdBucket = await client.PostAsJsonAsync(instance + "/buckets", new { name = "assets" }, Json);
         var bucket = await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto>(createdBucket, HttpStatusCode.OK);
@@ -45,7 +45,7 @@ public sealed class SeaweedFSAuditTests(
         await Ok(client.DeleteAsync(instance + "?expectedRevision=" + revision));
         using (var repeated = await client.DeleteAsync(instance + "?expectedRevision=" + (revision + 1)))
             Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
-        await Ok(client.PostAsJsonAsync(instance + "/restore", new { expectedRevision = revision + 1 }, Json));
+        await Accepted(SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main"));
 
         var records = await Case.AuditRecordsAsync();
         Assert.Equal(
@@ -133,9 +133,13 @@ public sealed class SeaweedFSAuditTests(
         Assert.Equal(recorded, (await Case.AuditRecordsAsync()).Count);
     }
 
-    private static async Task Ok(Task<HttpResponseMessage> request)
+    private static Task Ok(Task<HttpResponseMessage> request) => Answers(request, HttpStatusCode.OK);
+
+    private static Task Accepted(Task<HttpResponseMessage> request) => Answers(request, HttpStatusCode.Accepted);
+
+    private static async Task Answers(Task<HttpResponseMessage> request, HttpStatusCode expected)
     {
         using var response = await request;
-        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.True(response.StatusCode == expected, await response.Content.ReadAsStringAsync());
     }
 }

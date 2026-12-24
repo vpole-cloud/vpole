@@ -35,9 +35,25 @@ let container: HTMLDivElement
 let reveal: Promise<Response>
 let ownedBy: object | null = null
 let instanceOverride: object = {}
+/** What the server answers to a change or a restore, after it changed the instance behind the page. */
+let command: (init: RequestInit | undefined) => Promise<Response>
 const json = (value: unknown) => Promise.resolve(Response.json(value))
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false
+      },
+    },
+  })
   localStorage.clear()
   window.history.replaceState({}, '', '/seaweedfs/instance')
   container = document.createElement('div')
@@ -47,6 +63,7 @@ beforeEach(() => {
   reveal = json({ accessKey: 'access-test', secretKey: 'only-test-value' })
   ownedBy = null
   instanceOverride = {}
+  command = () => json({ id: 'instance', placement: null })
   requests.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname
@@ -91,6 +108,8 @@ beforeEach(() => {
     }
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
+    if (path.endsWith('/seaweedfs/media') || path.endsWith('/seaweedfs/media/restore'))
+      return command(init)
     if (path.endsWith('/seaweedfs/instance'))
       return json({ ...instance, ...instanceOverride, gitOps: ownedBy })
     if (path.endsWith('/instance/buckets'))
@@ -332,4 +351,79 @@ it('retries a failed deployment only for a user who may', async () => {
   ])
   expect(container.textContent).toContain('The next attempt is in progress.')
   expect(button('Retry now')).toBeUndefined()
+})
+
+const outdated = () =>
+  Promise.resolve(
+    Response.json(
+      { title: 'SeaweedFS changed', code: 'seaweedfs.revision-changed', status: 412 },
+      { status: 412 },
+    ),
+  )
+const click = (label: string, scope: ParentNode = container) =>
+  act(async () =>
+    [...scope.querySelectorAll('button')]
+      .filter((item) => item.textContent === label && !item.closest('[hidden]'))
+      .at(-1)!
+      .click(),
+  )
+const typeTags = (value: string) =>
+  act(async () => {
+    const input = [...container.querySelectorAll('label')]
+      .find((label) => label.textContent?.startsWith('Tags'))!
+      .parentElement!.querySelector('input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+
+it('keeps the typed tags when somebody else changed the instance and saves them only after a choice', async () => {
+  const sent: { ifMatch: string | null; body: unknown }[] = []
+  command = (init) => {
+    sent.push({
+      ifMatch: new Headers(init?.headers).get('If-Match'),
+      body: JSON.parse(String(init?.body)),
+    })
+    if (sent.length > 1) return json({ id: 'instance', placement: null })
+    instanceOverride = { revision: 2, tags: ['theirs'] }
+    return outdated()
+  }
+  await render('Owner')
+  await typeTags('mine')
+  await click('Save tags')
+
+  expect(container.textContent).toContain('The instance changed since revision 1')
+  expect(container.textContent).toContain('Server tags: theirs · Your tags: mine.')
+  expect(button('Save tags')?.disabled).toBe(true)
+
+  await click('Keep my tags')
+  await click('Save tags')
+  expect(sent).toEqual([
+    { ifMatch: '"instance.1"', body: { tags: ['mine'] } },
+    { ifMatch: '"instance.2"', body: { tags: ['mine'] } },
+  ])
+  expect(container.textContent).not.toContain('Your tags are not saved yet')
+})
+
+it('restores the version that the page showed and says when somebody else changed it', async () => {
+  const deleting = {
+    lifecycle: 'Deleting',
+    deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+  }
+  instanceOverride = deleting
+  const sent: (string | null)[] = []
+  command = (init) => {
+    sent.push(new Headers(init?.headers).get('If-Match'))
+    if (sent.length > 1) return json({ id: 'instance', placement: null })
+    instanceOverride = { ...deleting, revision: 2 }
+    return outdated()
+  }
+  await render('Owner')
+  await click('Restore instance')
+  await click('Restore', document)
+  expect(container.textContent).toContain('The instance changed after this page loaded it')
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+  await click('Restore instance')
+  await click('Restore', document)
+  expect(sent).toEqual(['"instance.1"', '"instance.2"'])
 })

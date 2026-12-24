@@ -127,17 +127,14 @@ public sealed class GitActorCommandTests(
     [Fact]
     public async Task ARefusalOfAnOutdatedPlanIsPlannedAgain()
     {
-        var gadgets = Services.GetRequiredService<IMongoCollection<TestGadget>>();
         await ApplyAsync();
-        await gadgets.UpdateOneAsync(item => item.Value == 1, Builders<TestGadget>.Update.Set(item => item.Value, 5));
+        await ChangeGadgetAsync(Builders<TestGadget>.Update.Set(item => item.Value, 5));
         var attempts = 0;
         behavior.BeforeApply = async () =>
         {
             behavior.CommandName = null;
             if (++attempts == 1)
-                await gadgets.UpdateOneAsync(
-                    item => item.Value == 5,
-                    Builders<TestGadget>.Update.Inc(item => item.Revision, 1));
+                await ChangeGadgetAsync(Builders<TestGadget>.Update.Inc(item => item.Revision, 1));
         };
         behavior.CommandName = "other";
 
@@ -147,6 +144,42 @@ public sealed class GitActorCommandTests(
         Assert.Equal(2, attempts);
         Assert.Equal(1, Assert.Single(await GadgetsAsync()).Value);
         Assert.All(await ReceiptsAsync(), receipt => Assert.Null(receipt.Blocker));
+    }
+
+    [Fact]
+    public async Task ARefusalOfAnOperationThatAlreadyCommittedReportsTheCommit()
+    {
+        behavior.Sends = 2;
+        behavior.LastCommandName = "other";
+
+        var result = await ApplyAsync();
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
+        Assert.Equal((1, 1L), Assert.Single((await GadgetsAsync()).Select(item => (item.Value, item.Revision))));
+        Assert.Null(Assert.Single(await ReceiptsAsync()).Blocker);
+        Assert.Single(await AuditAsync());
+    }
+
+    [Fact]
+    public async Task ARefusalOfADeclarationThatAnotherSourceTookIsAnOwnershipConflict()
+    {
+        await ApplyAsync();
+        await ChangeGadgetAsync(Builders<TestGadget>.Update.Set(item => item.Value, 5));
+        var other = ObjectId.GenerateNewId().ToString();
+        var inventory = Services.GetRequiredService<IMongoCollection<ManagedDeclaration>>();
+        behavior.CommandName = "other";
+        behavior.BeforeApply = () => inventory.UpdateOneAsync(
+            item => item.SourceId == source,
+            Builders<ManagedDeclaration>.Update.Set(item => item.SourceId, other));
+
+        var result = await ApplyAsync();
+
+        Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
+        Assert.Equal(5, Assert.Single(await GadgetsAsync()).Value);
+        Assert.Contains("OwnershipConflict", (await ReceiptsAsync()).Select(item => item.Blocker));
+        // The owner keeps its successful state: the diagnostic belongs to the run that asked.
+        var owned = await inventory.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.Equal(other, owned.SourceId);
     }
 
     [Fact]
@@ -272,6 +305,11 @@ public sealed class GitActorCommandTests(
                 default)).Value);
     }
 
+    /// <summary>Changes this case's gadget behind the plan. Other cases keep theirs in the same collection.</summary>
+    private Task ChangeGadgetAsync(UpdateDefinition<TestGadget> change) =>
+        Services.GetRequiredService<IMongoCollection<TestGadget>>()
+            .UpdateOneAsync(item => item.TenantId == Data.TenantId, change);
+
     private Task<List<TestGadget>> GadgetsAsync() => Services.GetRequiredService<IMongoCollection<TestGadget>>()
         .Find(item => item.TenantId == Data.TenantId)
         .ToListAsync();
@@ -313,6 +351,7 @@ public sealed class GadgetBehavior
 {
     public int Sends { get; set; } = 1;
     public string? CommandName { get; set; }
+    public string? LastCommandName { get; set; }
     public bool WriteIncorrectValue { get; set; }
     public bool FailAfterWrite { get; set; }
     public bool FailAfterRemoval { get; set; }
@@ -473,7 +512,9 @@ public sealed class GadgetProvider(
                 await beforeApply();
             for (var sent = 1; sent < behavior.Sends; sent++)
                 _ = await mediator.Send(command, token);
-            var outcome = await mediator.Send(command, token);
+            var outcome = await mediator.Send(
+                command with { ResourceName = behavior.LastCommandName ?? command.ResourceName },
+                token);
             return outcome.Value switch
             {
                 PipelineRejected rejected => new GitOperationResult(

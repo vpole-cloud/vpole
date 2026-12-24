@@ -4,12 +4,14 @@
 using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.SeaweedFS.Events;
 using Pole.Features.Secrets.Contracts;
 
 namespace Pole.Features.SeaweedFS.Application.Commands;
@@ -35,7 +37,8 @@ internal union DraftSeaweedFSOutcome(SeaweedFSDraft, SeaweedFSCommandError);
 internal sealed record PlacedSeaweedFS(
     SeaweedFSService Instance,
     PlacementSummaryDto Placement,
-    ActorAuditEntry? AuditEntry = null
+    ActorAuditEntry? AuditEntry = null,
+    bool Changed = true
 );
 
 internal union SeaweedFSStepOutcome(PlacedSeaweedFS, SeaweedFSCommandError);
@@ -43,10 +46,17 @@ internal union SeaweedFSStepOutcome(PlacedSeaweedFS, SeaweedFSCommandError);
 internal sealed record SeaweedFSActivation(
     SeaweedFSService Current,
     ImmutableHashSet<string> Tags,
-    string DeploymentId,
-    long DeploymentRevision,
-    string ComputeProfileId,
+    SeaweedFSApplyTarget Target,
     string? MetadataPostgresId
+);
+
+/// <summary>The next revision of an instance, for the placement as it was read.</summary>
+internal sealed record SeaweedFSChange(
+    SeaweedFSService Current,
+    SeaweedFSService Replacement,
+    SeaweedFSApplyTarget Target,
+    string Operation,
+    string? MetadataPostgresId = null
 );
 
 /// <summary>The two steps that create an instance. A user's command runs both; Git runs each in an operation of its own.</summary>
@@ -58,7 +68,8 @@ internal sealed class SeaweedFSProvisioning(
     IResourceRegistrar registrar,
     CreateResourceDeployment createPlacement,
     RequestResourceDeploymentSetApply applyPlacements,
-    ClaimPostgresManagedDatabase claimPostgres
+    ClaimPostgresManagedDatabase claimPostgres,
+    IGitOwnership git
 )
 {
     /// <summary>Encryption can call another service, so it is finished before the transaction starts.</summary>
@@ -189,24 +200,59 @@ internal sealed class SeaweedFSProvisioning(
     }
 
     /// <summary>The instance gets its tags and metadata database, and its placement is reconciled.</summary>
-    public async Task<SeaweedFSStepOutcome> ActivateAsync(
+    public Task<SeaweedFSStepOutcome> ActivateAsync(
         SeaweedFSActivation activation,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => ApplyAsync(
+        new SeaweedFSChange(
+            activation.Current,
+            activation.Current.ActivatePrepared(activation.Tags),
+            activation.Target,
+            activation.Current.IsActive ? SeaweedFSChangeOperations.Updated : SeaweedFSChangeOperations.Activated,
+            activation.MetadataPostgresId),
+        session,
+        cancellationToken);
+
+    /// <summary>A deleted instance runs again with the data and quota that it kept.</summary>
+    public Task<SeaweedFSStepOutcome> RestoreAsync(
+        SeaweedFSService current,
+        SeaweedFSApplyTarget target,
+        DateTime now,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => ApplyAsync(
+        new SeaweedFSChange(current, current.Restore(now), target, SeaweedFSChangeOperations.Restored),
+        session,
+        cancellationToken);
+
+    /// <summary>The instance already is what the command asks for. Only the owner may say so of an instance of Git.</summary>
+    public async Task<SeaweedFSStepOutcome> KeepAsync(
+        SeaweedFSService current,
+        PlacementSummaryDto placement,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => await git.AllowsApplyAsync(
+            new GitOwnedResourceRequest(current.TenantId, SeaweedFSResourceDeployment.GitOpsKind, current.Id),
+            session,
+            cancellationToken)
+            ? new PlacedSeaweedFS(current, placement, Changed: false)
+            : new SeaweedFSCommandError(new SeaweedFSGitOwnedConfiguration(current.Id));
+
+    private async Task<SeaweedFSStepOutcome> ApplyAsync(
+        SeaweedFSChange change,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var current = activation.Current;
-        var active = current.ActivatePrepared(activation.Tags);
+        var (current, replacement, target, operation, metadataPostgresId) = change;
         var applied = await applyPlacements(
             new ResourceDeploymentSetApplyRequest(
                 current.TenantId,
                 SeaweedFSResourceDeployment.ResourceType,
                 current.Id,
-                active.Revision,
+                replacement.Revision,
                 [
                     new ResourceDeploymentSetApplyItem(
-                        activation.DeploymentId,
-                        activation.DeploymentRevision,
-                        new ComputeProfileReference(activation.ComputeProfileId),
+                        target.DeploymentId,
+                        target.DeploymentRevision,
+                        target.Compute,
                         new PreserveIngress(),
                         FixedReplicas: SeaweedFSResourceDeployment.Replicas(current.Spec.Mode)),
                 ]),
@@ -217,16 +263,16 @@ internal sealed class SeaweedFSProvisioning(
         var placement = ((MutatedResourceDeployments)applied.Value).Placements.Single();
 
         // Postgres accepts only a consumer whose placement is active, so the claim follows the apply above.
-        if (activation.MetadataPostgresId is { } postgresId &&
+        if (metadataPostgresId is { } postgresId &&
             await ClaimMetadataAsync(current, postgresId, placement, session, cancellationToken) is { } notClaimed)
             return notClaimed;
 
         return await persistConfigured(
-            new SeaweedFSConfiguration(current, active),
+            new SeaweedFSConfiguration(current, replacement, operation),
             session,
             cancellationToken) switch
         {
-            SeaweedFSConfigured => new PlacedSeaweedFS(active, placement),
+            SeaweedFSConfigured => new PlacedSeaweedFS(replacement, placement),
             SeaweedFSUpdateConflict conflict => new SeaweedFSCommandError(conflict),
             SeaweedFSGitOwnedConfiguration owned => new SeaweedFSCommandError(owned),
         };

@@ -129,6 +129,17 @@ public sealed class RedisFeatureHostTests(
         Assert.True(matching.StatusCode == HttpStatusCode.Accepted, await matching.Content.ReadAsStringAsync());
         using var unconditional = await UpdateAsync(null, new { tags = new[] { "second" } });
         Assert.Equal(HttpStatusCode.Accepted, unconditional.StatusCode);
+        // Saving the same values keeps the revision, but a stale version is still refused.
+        foreach (var (ifMatch, status) in new[]
+                 {
+                     (null, HttpStatusCode.Accepted), ($"\"{redisId}.4\"", HttpStatusCode.Accepted),
+                     (currentTag, HttpStatusCode.PreconditionFailed),
+                 })
+        {
+            using var repeated = await UpdateAsync(ifMatch, new { tags = new[] { "second" } });
+            Assert.Equal(status, repeated.StatusCode);
+        }
+
         using var changed = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
         Assert.Equal($"\"{redisId}.4\"", changed.Headers.ETag!.ToString());
         using var byId = await client.PutAsJsonAsync(
@@ -154,8 +165,8 @@ public sealed class RedisFeatureHostTests(
 
         using var deleted = await DeleteAsync($"\"{redisId}.4\"", "");
         Assert.True(deleted.StatusCode == HttpStatusCode.Accepted, await deleted.Content.ReadAsStringAsync());
-        using var repeated = await DeleteAsync(null, "");
-        Assert.Equal(HttpStatusCode.Accepted, repeated.StatusCode);
+        using var deletedAgain = await DeleteAsync(null, "");
+        Assert.Equal(HttpStatusCode.Accepted, deletedAgain.StatusCode);
 
         const string eventName = "pole.redis/v1/redis-service-created";
         var outbox = await fixture.Database

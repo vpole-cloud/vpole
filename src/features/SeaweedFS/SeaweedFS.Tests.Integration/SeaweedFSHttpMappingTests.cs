@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MongoDB.Bson;
+using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Contracts;
@@ -73,9 +74,7 @@ public sealed class SeaweedFSHttpMappingTests(
         new("GET", Instance, null, new GetSeaweedFSServiceOutcome(Service), 200),
         new("GET", Instance, null, new GetSeaweedFSServiceOutcome(NotFound), 404, "seaweedfs.not-found"),
 
-        new("PUT", Instance, Tags(), new UpdateSeaweedFSServiceOutcome(Service), 200),
-        new("PUT", Instance, Tags(), new UpdateSeaweedFSServiceOutcome(NotFound), 404, "seaweedfs.not-found"),
-        new("PUT", Instance, Tags(), new UpdateSeaweedFSServiceOutcome(Conflict), 409, "seaweedfs.test-conflict"),
+        .. Commands(),
 
         new("DELETE", Delete(Instance), null, new DeleteSeaweedFSServiceOutcome(Service), 200),
         new("DELETE", Delete(Instance), null, new DeleteSeaweedFSServiceOutcome(NotFound), 404, "seaweedfs.not-found"),
@@ -86,12 +85,6 @@ public sealed class SeaweedFSHttpMappingTests(
             new DeleteSeaweedFSServiceOutcome(Conflict),
             409,
             "seaweedfs.test-conflict"),
-
-        .. Restore(
-            Instance,
-            new RestoreSeaweedFSServiceOutcome(Service),
-            new RestoreSeaweedFSServiceOutcome(NotFound),
-            new RestoreSeaweedFSServiceOutcome(Conflict)),
 
         .. Reveal(
             Instance,
@@ -203,16 +196,109 @@ public sealed class SeaweedFSHttpMappingTests(
                 Cases(outcome).Select(item => item.Name).Order(StringComparer.Ordinal),
                 cases.Select(item => item.Name).Order(StringComparer.Ordinal));
 
+        Assert.Equal(
+            Cases(typeof(SeaweedFSCommandError)).Select(item => item.Name).Order(StringComparer.Ordinal),
+            Rows.Where(row => row is { Outcome: SeaweedFSCommandOutcome, Status: >= 400 })
+                .Select(row => row.Refusal == typeof(TestDeclined) ? nameof(ActorDeclined) : row.Refusal.Name)
+                .Order(StringComparer.Ordinal));
+
         var endpointOutcomes = typeof(CreateSeaweedFSServiceOutcome).Assembly.GetTypes()
             .Where(type => type.Namespace?.StartsWith(
                     "Pole.Features.SeaweedFS.Application.Endpoints.",
                     StringComparison.Ordinal) == true &&
                 type.Name.EndsWith("Outcome", StringComparison.Ordinal))
             .Select(type => type.Name)
+            .Append(nameof(SeaweedFSCommandOutcome))
             .Order(StringComparer.Ordinal);
         Assert.Equal(
             endpointOutcomes,
             Rows.Select(row => row.Outcome.GetType().Name).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>One mapping serves every command, so the change has all rows and the restore only a success and a refusal.</summary>
+    private static IEnumerable<Row> Commands()
+    {
+        var placement = JsonSerializer.Deserialize<PlacementSummaryDto>("{}", Json)!;
+        var saved = new SeaweedFSCommandOutcome(new SeaweedFSSaved(Instance, placement));
+        Row Refused(SeaweedFSCommandError error, int status, string code) => new(
+            "PUT",
+            "media",
+            new { tags = new[] { "blue" } },
+            new SeaweedFSCommandOutcome(error),
+            status,
+            code);
+
+        return
+        [
+            new("PUT", "media", new { tags = new[] { "blue" } }, saved, 202),
+            new("POST", "media/restore", null, saved, 202),
+            new(
+                "POST",
+                "media/restore",
+                null,
+                new SeaweedFSCommandOutcome(new SeaweedFSCommandError(new SeaweedFSRestoreUnavailable(Instance))),
+                409,
+                "seaweedfs.restore-unavailable"),
+            Refused(new SeaweedFSNameNotFound("media"), 404, "seaweedfs.not-found"),
+            Refused(new SeaweedFSServiceNameAlreadyExists("media"), 409, "seaweedfs.name-conflict"),
+            Refused(
+                new SeaweedFSReferenceUnavailable(SeaweedFSReference.StorageProfile, "missing"),
+                422,
+                "seaweedfs.reference-unavailable"),
+            Refused(new SeaweedFSRuntimeClassUnsupported(), 422, "seaweedfs.runtime-class-unsupported"),
+            Refused(
+                new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads()),
+                409,
+                "deployment-targets.no-workload-target"),
+            Refused(
+                new ComputeProfileResolutionError(new ComputeProfileNotFound(Instance)),
+                404,
+                "compute-profiles.not-found"),
+            Refused(
+                new StorageProfileResolutionError(new StorageProfileNotFound(Instance)),
+                404,
+                "storage-profiles.not-found"),
+            Refused(
+                new ResourceRegistrationMutationError(new ResourceRegistrationResourceGroupNotFound(Instance)),
+                404,
+                "resource-groups.not-found"),
+            Refused(
+                new CreateResourceDeploymentError(new ResourcePlacementUnavailable(Instance)),
+                409,
+                "resource-deployments.placement-unavailable"),
+            Refused(
+                new ResourceDeploymentMutationError(new ResourceDeploymentChanged(Instance, Instance)),
+                409,
+                "resource-deployments.changed"),
+            Refused(new PostgresManagedDatabaseUnavailable(), 422, "seaweedfs.metadata-postgres-unavailable"),
+            Refused(
+                new PostgresManagedDatabaseIneligible(PostgresManagedDatabaseIneligibility.SynchronousHaRequired),
+                422,
+                "seaweedfs.metadata-postgres-ineligible"),
+            Refused(new PostgresManagedDatabaseChanged(), 409, "seaweedfs.metadata-postgres-changed"),
+            Refused(
+                new PostgresManagedDatabaseProtectionUnavailable(),
+                503,
+                "seaweedfs.metadata-protection-unavailable"),
+            Refused(new ManagedSecretEncryptionUnavailable(), 503, "seaweedfs.encryption-unavailable"),
+            Refused(new ManagedSecretReferenceRejected(), 409, "seaweedfs.secret-reference-rejected"),
+            Refused(new ManagedSecretChanged(), 409, "seaweedfs.secret-changed"),
+            Refused(new ManagedSecretUnavailable(), 409, "seaweedfs.secret-unavailable"),
+            Refused(new SeaweedFSRevisionChanged(Instance), 412, "seaweedfs.revision-changed"),
+            Refused(new SeaweedFSUpdateConflict(Instance), 409, "seaweedfs.concurrent-change"),
+            Refused(new SeaweedFSUpdateUnavailable(Instance), 409, "seaweedfs.update-unavailable"),
+            Refused(
+                new SeaweedFSFixedFieldChanged(Instance, SeaweedFSFixedField.Mode),
+                422,
+                "seaweedfs.fixed-after-creation"),
+            Refused(new SeaweedFSGitOwnedConfiguration(Instance), 409, "seaweedfs.git-owned-configuration"),
+            Refused(
+                new QuotaExecutionError(
+                    new QuotaReservationError(new QuotaExceeded(SeaweedFSStorageGbQuota.QuotaKey, 1, 2, 0))),
+                422,
+                "quotas.reservation.exceeded"),
+            Refused(new TestDeclined(), 409, "actor.declined"),
+        ];
     }
 
     private static IEnumerable<Row> Create()
@@ -273,7 +359,7 @@ public sealed class SeaweedFSHttpMappingTests(
         ];
     }
 
-    private static object Tags() => new { expectedRevision = 1, tags = new[] { "blue" } };
+    private sealed record TestDeclined : ActorDeclined;
 
     private static string Delete(string path) => path + "?expectedRevision=1";
 
@@ -334,6 +420,14 @@ public sealed class SeaweedFSHttpMappingTests(
             ? Outcome.GetType().GetProperty("Value")!.GetValue(Outcome)!.GetType()
             : Outcome.GetType();
 
-        public string Name => $"{Outcome.GetType().Name}: {Case.Name}";
+        /// <summary>The refusal itself, when the outcome holds a union of refusals.</summary>
+        public Type Refusal => Outcome is SeaweedFSCommandOutcome { Value: SeaweedFSCommandError error }
+            ? error.Value!.GetType()
+            : Case;
+
+        // The change and the restore share one outcome, so the route tells them apart.
+        public string Name => Outcome is SeaweedFSCommandOutcome
+            ? $"{Method} {Path}: {Refusal.Name}"
+            : $"{Outcome.GetType().Name}: {Case.Name}";
     }
 }

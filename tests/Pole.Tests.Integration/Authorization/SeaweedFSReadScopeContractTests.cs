@@ -26,6 +26,7 @@ public sealed class SeaweedFSReadScopeContractTests(
     private const string StaleRevision = "99";
     private static readonly string StorageProfileId = ObjectId.GenerateNewId().ToString();
     private readonly Dictionary<string, string> bucketOf = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> nameOf = new(StringComparer.Ordinal);
 
     protected override string CollectionRoute => Route;
 
@@ -35,6 +36,7 @@ public sealed class SeaweedFSReadScopeContractTests(
     {
         var (service, bucket) = await Fixture.Database.InsertSeaweedFSAsync(tenantId, resourceGroupId, name);
         bucketOf[service.Id] = bucket.Id;
+        nameOf[service.Id] = service.Name;
         return service.Id;
     }
 
@@ -72,10 +74,9 @@ public sealed class SeaweedFSReadScopeContractTests(
             new GuardedAction(
                 "restore",
                 "POST",
-                $"{Route}/{resourceId}/restore",
+                $"{Route}/{nameOf[resourceId]}/restore",
                 SeaweedFSPermissions.Write,
-                TenantRole.Member,
-                new { expectedRevision = 99 }),
+                TenantRole.Member),
             new GuardedAction(
                 "reveal administrator credentials",
                 "GET",
@@ -122,10 +123,10 @@ public sealed class SeaweedFSReadScopeContractTests(
     protected override GuardedAction ProbeWrite(string resourceId) => new(
         "update",
         "PUT",
-        $"{Route}/{resourceId}",
+        $"{Route}/{nameOf[resourceId]}",
         SeaweedFSPermissions.Write,
         TenantRole.Member,
-        new { expectedRevision = 99, tags = new[] { "probe" } });
+        new { tags = new[] { "probe" } });
 
     protected override GuardedAction Create(string resourceGroupId) => CreateWith(resourceGroupId, null);
 

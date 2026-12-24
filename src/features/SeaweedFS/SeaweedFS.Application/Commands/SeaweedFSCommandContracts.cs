@@ -68,9 +68,24 @@ public sealed record SeaweedFSUpdateUnavailable(
     string SeaweedFSId
 );
 
-/// <summary>The metadata store is fixed at creation.</summary>
-public sealed record SeaweedFSMetadataChangeNotAllowed(
+/// <summary>The instance is not being deleted, or its time to restore it is over.</summary>
+public sealed record SeaweedFSRestoreUnavailable(
     string SeaweedFSId
+);
+
+public enum SeaweedFSFixedField
+{
+    Mode,
+    StorageSize,
+    StorageProfile,
+    ComputeProfile,
+    MetadataPostgres,
+}
+
+/// <summary>The command gives another value for a field that is fixed at creation.</summary>
+public sealed record SeaweedFSFixedFieldChanged(
+    string SeaweedFSId,
+    SeaweedFSFixedField Field
 );
 
 public sealed record SeaweedFSGitOwnedConfiguration(
@@ -99,7 +114,8 @@ public union SeaweedFSCommandError(
     SeaweedFSRevisionChanged,
     SeaweedFSUpdateConflict,
     SeaweedFSUpdateUnavailable,
-    SeaweedFSMetadataChangeNotAllowed,
+    SeaweedFSRestoreUnavailable,
+    SeaweedFSFixedFieldChanged,
     SeaweedFSGitOwnedConfiguration,
     QuotaExecutionError,
     ActorDeclined);

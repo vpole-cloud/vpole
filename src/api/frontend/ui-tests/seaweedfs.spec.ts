@@ -251,6 +251,44 @@ test('bucket deletion, restore and key rotation send the revision the console sh
     expect(tenantOf(request.headers)).toBe(alpha.id)
 })
 
+test('an instance is changed and restored by its name, at the version the console showed', async ({
+  page,
+  api,
+}) => {
+  const retired = instance('retired-store', {
+    revision: 3,
+    lifecycle: 'Deleting',
+    deletionDeadlineUtc: retainedUntil,
+  })
+  world(api, [media, retired])
+  const named = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.name}${suffix}`
+  for (const [method, item, suffix] of [
+    ['PUT', media, ''],
+    ['POST', retired, '/restore'],
+  ] as const)
+    api.on(method, named(item, suffix), () => ({
+      status: 202,
+      body: { id: item.id, placement: item.placement },
+    }))
+
+  await page.goto(workspace(media))
+  await page.getByLabel('Tags').fill('archive, private')
+  await page.getByRole('button', { name: 'Save tags' }).click()
+  await expect(page.getByRole('button', { name: 'Discard tag changes' })).toHaveCount(0)
+  await page.goto(workspace(retired))
+  await page.getByRole('button', { name: 'Restore instance' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Restore' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  const [change] = api.requestsTo('PUT', named(media))
+  expect(change.body).toEqual({ tags: ['archive', 'private'] })
+  expect(change.headers['if-match']).toBe(`"${media.id}.${media.revision}"`)
+  const [restore] = api.requestsTo('POST', named(retired, '/restore'))
+  expect(restore.headers['if-match']).toBe(`"${retired.id}.3"`)
+  for (const request of [change, restore]) expect(tenantOf(request.headers)).toBe(alpha.id)
+})
+
 test('a Git-owned instance keeps bucket operations but not its desired configuration', async ({
   page,
   api,

@@ -107,20 +107,13 @@ public sealed record SeaweedFSService(
 {
     public bool IsActive => Lifecycle is ActiveSeaweedFSLifecycle;
 
-    /// <summary>Activates a prepared instance, or repeats the tag update of an active one.</summary>
+    /// <summary>Activates a prepared instance, or replaces the tags of an active one.</summary>
     public SeaweedFSService ActivatePrepared(ImmutableHashSet<string> tags)
     {
         ArgumentNullException.ThrowIfNull(tags);
         if (Lifecycle is not (PreparedSeaweedFSLifecycle or ActiveSeaweedFSLifecycle))
             throw new InvalidOperationException("A deleted SeaweedFS instance cannot be configured.");
         return NextRevision() with { Tags = tags, Lifecycle = new ActiveSeaweedFSLifecycle() };
-    }
-
-    public SeaweedFSService ReplaceTags(ImmutableHashSet<string> tags)
-    {
-        ArgumentNullException.ThrowIfNull(tags);
-        EnsureActive();
-        return NextRevision() with { Tags = tags };
     }
 
     /// <summary>Bucket changes advance the instance revision so the deployment applies them.</summary>
@@ -169,12 +162,6 @@ public sealed record SeaweedFSService(
         if (Lifecycle is not PurgingSeaweedFSLifecycle)
             throw new InvalidOperationException("Only a purging SeaweedFS instance can be tombstoned.");
         return NextRevision() with { Lifecycle = new DeletedSeaweedFSLifecycle(nowUtc), ReservesName = false };
-    }
-
-    private void EnsureActive()
-    {
-        if (Lifecycle is not ActiveSeaweedFSLifecycle)
-            throw new InvalidOperationException("SeaweedFS instance is not active.");
     }
 }
 
