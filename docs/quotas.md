@@ -74,6 +74,10 @@ A command that runs through `CommandTransactions` needs these steps, because the
 transaction and refuses to run in a scope that joined another one. Growing usage in a joined scope also throws: its
 reservation could not follow the owner's commit or rollback. Keeping or releasing usage there is allowed.
 
+A change is checked only against the quotas that it increases. Usage can be above a limit, for example after a platform
+admin lowers it. That quota then refuses its own increases until usage drops, but not a change that keeps or lowers it
+and increases another quota within its limit.
+
 Feature-owned persistence capabilities handle reservation and committed-usage updates. Resource handlers use `IQuotaAdmissionExecutor` or `IQuotaUsageReservation` instead of calling those capabilities directly.
 
 Reservation persistence returns `ReserveQuotaReservationOutcome` with a lease,

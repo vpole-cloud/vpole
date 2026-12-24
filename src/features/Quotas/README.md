@@ -90,14 +90,15 @@ expiry time, before the TTL index removes it.
 
 - Usage comes from the desired state in Pole. It is not measured in the cluster, and Quotas creates no
   Kubernetes `ResourceQuota`.
-- A new limit applies to the next admission. It does not stop or shrink workloads that already run.
+- A new limit applies to the next admission. It does not stop or shrink workloads that already run. While usage is above
+  a limit, Pole refuses only changes that increase that quota; other quotas can still grow within their own limits.
 - The console has no page for quota limits or usage yet. Use the API.
 
 ## Tests
 
-`tests/Pole.Tests.Integration/Quotas` covers concurrent reservations, commit and release, the catalog checks,
-settings validation and the API. `QuotasRoleMatrixTests` in `tests/Pole.Tests.Integration/Authorization`
-covers roles. Each workload feature tests its own quota profile.
+`tests/Pole.Tests.Integration/Quotas` covers concurrent reservations, exceeded limits, commit and release, the
+catalog checks, settings validation and the API. `QuotasRoleMatrixTests` in
+`tests/Pole.Tests.Integration/Authorization` covers roles. Each workload feature tests its own quota profile.
 
 Related documentation:
 

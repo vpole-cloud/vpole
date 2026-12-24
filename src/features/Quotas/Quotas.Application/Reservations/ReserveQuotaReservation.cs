@@ -101,9 +101,13 @@ internal sealed class MongoReserveQuotaReservation(
         var activeValues = QuotaValues.Sum(activeReservations.Select(reservation => reservation.Delta));
         foreach (var limit in policy.Limits)
         {
+            // Usage can already be above a lowered limit. Only a change that increases this quota is refused for it.
+            var requested = requestedDelta[limit.Key];
+            if (requested == 0)
+                continue;
+
             var current = checked(QuotaValues.GetValue(usage.Values, limit.Key) +
                 QuotaValues.GetValue(activeValues, limit.Key));
-            var requested = requestedDelta[limit.Key];
             var projected = checked(current + requested);
             if (projected > limit.Value)
                 return new QuotaExceeded(limit.Key, limit.Value, requested, current);
