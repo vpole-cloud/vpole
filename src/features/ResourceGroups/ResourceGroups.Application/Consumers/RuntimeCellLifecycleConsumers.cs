@@ -3,40 +3,25 @@
 
 using MassTransit;
 using Pole.Features.ResourceGroups.Application.Jobs;
-using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Application.RuntimeCells;
-using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.ResourceGroups.Events;
 
 namespace Pole.Features.ResourceGroups.Application.Consumers;
 
 public sealed class ReconcileRuntimeCellOnReconciliationRequestedConsumer(
-    RuntimeCellLifecyclePersistence persistence,
-    EnsureRuntimeCellNamespace ensureRuntimeCellNamespace
+    RuntimeCellReconciliationProgress progress,
+    ScheduleRuntimeCellReconciliationAt schedule
 ) : IConsumer<RuntimeCellReconciliationRequestedEvent>
 {
-    public Task Consume(ConsumeContext<RuntimeCellReconciliationRequestedEvent> context) =>
-        HandleAsync(context.Message, context.CancellationToken);
-
-    public async Task HandleAsync(
-        RuntimeCellReconciliationRequestedEvent message,
-        CancellationToken cancellationToken = default)
+    public Task Consume(ConsumeContext<RuntimeCellReconciliationRequestedEvent> context)
     {
-        var runtimeCell = await persistence.LoadAsync(
-            message.EventCore.TenantId,
-            message.RuntimeCellId,
-            cancellationToken);
-        if (runtimeCell is null || runtimeCell.DesiredGeneration != message.Generation ||
-            runtimeCell.State is not ProvisioningRuntimeCellState provisioning ||
-            provisioning.Generation != message.Generation)
-            return;
+        if (context.Message.NotBeforeUtc is { } due)
+        {
+            schedule(context.Message, due);
+            return Task.CompletedTask;
+        }
 
-        var namespaceResult = await ensureRuntimeCellNamespace(runtimeCell, cancellationToken);
-        await persistence.PersistReconciliationAsync(
-            runtimeCell,
-            message.Generation,
-            namespaceResult,
-            cancellationToken);
+        return progress.HandleAsync(context.Message, context.CancellationToken);
     }
 }
 

@@ -48,6 +48,13 @@ public abstract class RuntimeCellLifecycleTestBase(
         new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
         new FixedTimeProvider(utcNow));
 
+    private protected RuntimeCellReconciliationProgress CreateReconciliationProgress(
+        DateTime utcNow,
+        EnsureRuntimeCellNamespace ensureNamespace) => new(
+        CreateLifecyclePersistence(utcNow),
+        ensureNamespace,
+        new FixedTimeProvider(utcNow));
+
     private protected RuntimeCellRecoveryJob CreateRecoveryJob(DateTime utcNow)
     {
         var transaction = new MongoRunTransaction(Fixture.Client);
@@ -74,7 +81,12 @@ public abstract class RuntimeCellLifecycleTestBase(
         Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged());
 
     private protected static RuntimeCellReconciliationRequestedEvent ReconciliationEvent(RuntimeCell cell) =>
-        new(cell.Id, cell.ResourceGroupId, cell.DesiredGeneration)
+        new(
+            cell.Id,
+            cell.ResourceGroupId,
+            cell.DesiredGeneration,
+            (cell.State as VerifyingRuntimeCellState)?.NextCheckAtUtc,
+            cell.ConsecutiveFailures)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };

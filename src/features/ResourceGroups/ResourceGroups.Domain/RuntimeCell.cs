@@ -22,16 +22,34 @@ public sealed record RuntimeCell(
     string KubernetesNamespace,
     long DesiredGeneration,
     long ObservedGeneration,
+    int ConsecutiveFailures,
     RuntimeCellState State,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc
 ) : IResourceGroupOwned
 {
+    /// <summary>How many verifications in a row must fail without a clear answer before the cell stops serving.</summary>
+    public const int VerificationAttempts = 3;
+
+    /// <summary>
+    ///     Whether workloads may use the cell: its desired generation was established, and it is ready or only being
+    ///     verified (<see cref="RequestVerification" />). A new, changed, failed or deleted cell does not serve.
+    /// </summary>
+    public bool ServesObservedGeneration =>
+        ObservedGeneration == DesiredGeneration && State.Generation == DesiredGeneration &&
+        State is ReadyRuntimeCellState or VerifyingRuntimeCellState;
+
     public RuntimeCell MarkReady(long expectedGeneration, DateTime readyAtUtc)
     {
-        var provisioning = CurrentState<ProvisioningRuntimeCellState>(expectedGeneration);
+        var requestedAtUtc = CurrentState(expectedGeneration) switch
+        {
+            ProvisioningRuntimeCellState provisioning => provisioning.RequestedAtUtc,
+            VerifyingRuntimeCellState verifying => verifying.RequestedAtUtc,
+            var state => throw new InvalidOperationException(
+                $"Cannot apply the requested transition from runtime cell state '{state.GetType().Name}'."),
+        };
         var normalizedReadyAtUtc = ResourceGroupValueGuard.UpdatedUtc(readyAtUtc, UpdatedAtUtc, nameof(readyAtUtc));
-        if (normalizedReadyAtUtc < provisioning.RequestedAtUtc)
+        if (normalizedReadyAtUtc < requestedAtUtc)
             throw new ArgumentException(
                 "A runtime cell cannot become ready before provisioning was requested.",
                 nameof(readyAtUtc));
@@ -39,6 +57,7 @@ public sealed record RuntimeCell(
         return this with
         {
             ObservedGeneration = expectedGeneration,
+            ConsecutiveFailures = 0,
             State = new ReadyRuntimeCellState(expectedGeneration, normalizedReadyAtUtc),
             UpdatedAtUtc = normalizedReadyAtUtc,
         };
@@ -69,6 +88,7 @@ public sealed record RuntimeCell(
 
         return this with
         {
+            ConsecutiveFailures = checked(ConsecutiveFailures + 1),
             State = new FailedRuntimeCellState(
                 expectedGeneration,
                 operation,
@@ -83,6 +103,53 @@ public sealed record RuntimeCell(
                 normalizedAttemptedAtUtc,
                 normalizedRetryNotBeforeUtc),
             UpdatedAtUtc = normalizedAttemptedAtUtc,
+        };
+    }
+
+    /// <summary>Checks the established generation again. The cell keeps serving it meanwhile.</summary>
+    public RuntimeCell RequestVerification(DateTime requestedAtUtc)
+    {
+        if (State is not ReadyRuntimeCellState || !ServesObservedGeneration)
+            throw new InvalidOperationException("Only a ready runtime cell can be verified.");
+
+        var normalizedRequestedAtUtc = ResourceGroupValueGuard.UpdatedUtc(
+            requestedAtUtc,
+            UpdatedAtUtc,
+            nameof(requestedAtUtc));
+        return this with
+        {
+            State = new VerifyingRuntimeCellState(DesiredGeneration, normalizedRequestedAtUtc, null, null),
+            UpdatedAtUtc = normalizedRequestedAtUtc,
+        };
+    }
+
+    /// <summary>
+    ///     Records a failed verification. The cell keeps serving until <see cref="VerificationAttempts" /> attempts in
+    ///     a row have failed, unless the failure is conclusive: then another attempt would not change the answer.
+    /// </summary>
+    public RuntimeCell FailVerification(
+        long expectedGeneration,
+        string failureCode,
+        string failureMessage,
+        bool conclusive,
+        DateTime attemptedAtUtc,
+        DateTime retryNotBeforeUtc)
+    {
+        var verifying = CurrentState<VerifyingRuntimeCellState>(expectedGeneration);
+        var failed = MarkFailed(
+            expectedGeneration,
+            RuntimeCellOperation.Reconciliation,
+            failureCode,
+            failureMessage,
+            attemptedAtUtc,
+            retryNotBeforeUtc);
+        if (conclusive || failed.ConsecutiveFailures >= VerificationAttempts)
+            return failed;
+
+        var failure = (FailedRuntimeCellState)failed.State;
+        return failed with
+        {
+            State = verifying with { NextCheckAtUtc = failure.RetryNotBeforeUtc, FailureCode = failure.FailureCode },
         };
     }
 
@@ -120,6 +187,9 @@ public sealed record RuntimeCell(
         return this with
         {
             DesiredGeneration = nextGeneration,
+            ConsecutiveFailures = State is FailedRuntimeCellState { Operation: RuntimeCellOperation.Deletion }
+                ? ConsecutiveFailures
+                : 0,
             State = new DeletingRuntimeCellState(nextGeneration, normalizedRequestedAtUtc, null, 0),
             UpdatedAtUtc = normalizedRequestedAtUtc,
         };
@@ -140,6 +210,7 @@ public sealed record RuntimeCell(
 
         return this with
         {
+            ConsecutiveFailures = 0,
             State = deleting with
             {
                 NextCheckAtUtc = due,
@@ -164,6 +235,7 @@ public sealed record RuntimeCell(
         return this with
         {
             ObservedGeneration = expectedGeneration,
+            ConsecutiveFailures = 0,
             State = new DeletedRuntimeCellState(expectedGeneration, normalizedDeletedAtUtc),
             UpdatedAtUtc = normalizedDeletedAtUtc,
         };
@@ -195,7 +267,7 @@ public sealed record RuntimeCell(
     private static bool MatchesOperation(RuntimeCellState state, RuntimeCellOperation operation) =>
         (state, operation) switch
         {
-            (ProvisioningRuntimeCellState, RuntimeCellOperation.Reconciliation) => true,
+            (ProvisioningRuntimeCellState or VerifyingRuntimeCellState, RuntimeCellOperation.Reconciliation) => true,
             (DeletingRuntimeCellState, RuntimeCellOperation.Deletion) => true,
             _ => false,
         };
@@ -211,6 +283,7 @@ public enum RuntimeCellOperation
 [BsonKnownTypes(
     typeof(ProvisioningRuntimeCellState),
     typeof(ReadyRuntimeCellState),
+    typeof(VerifyingRuntimeCellState),
     typeof(FailedRuntimeCellState),
     typeof(DeletingRuntimeCellState),
     typeof(DeletedRuntimeCellState))]
@@ -228,6 +301,18 @@ public sealed record ProvisioningRuntimeCellState(
 public sealed record ReadyRuntimeCellState(
     long Generation,
     DateTime ReadyAtUtc
+) : RuntimeCellState(Generation);
+
+/// <param name="Generation">The established generation, which the cell keeps serving.</param>
+/// <param name="RequestedAtUtc">When the verification started.</param>
+/// <param name="NextCheckAtUtc">When the next attempt is due after a failed one.</param>
+/// <param name="FailureCode">Why the last attempt failed.</param>
+[BsonDiscriminator("verifying")]
+public sealed record VerifyingRuntimeCellState(
+    long Generation,
+    DateTime RequestedAtUtc,
+    DateTime? NextCheckAtUtc,
+    string? FailureCode
 ) : RuntimeCellState(Generation);
 
 [BsonDiscriminator("failed")]
@@ -279,6 +364,7 @@ public static class RuntimeCellFactory
             ResourceGroupValueGuard.KubernetesNamespace(kubernetesNamespace, nameof(kubernetesNamespace)),
             DesiredGeneration: initialGeneration,
             ObservedGeneration: 0,
+            ConsecutiveFailures: 0,
             new ProvisioningRuntimeCellState(initialGeneration, createdAtUtc),
             createdAtUtc,
             createdAtUtc);

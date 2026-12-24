@@ -24,7 +24,12 @@ internal static class RuntimeCellDtoExtensions
 {
     public static RuntimeCellDto ToDto(this RuntimeCell cell)
     {
-        var failed = cell.State as FailedRuntimeCellState;
+        var (failureCode, retryNotBeforeUtc) = cell.State switch
+        {
+            FailedRuntimeCellState failed => (failed.FailureCode, failed.RetryNotBeforeUtc),
+            VerifyingRuntimeCellState verifying => (verifying.FailureCode, verifying.NextCheckAtUtc),
+            _ => ((string?)null, (DateTime?)null),
+        };
         return new RuntimeCellDto(
             cell.Id,
             cell.ResourceGroupId,
@@ -36,15 +41,15 @@ internal static class RuntimeCellDtoExtensions
             cell.State switch
             {
                 ProvisioningRuntimeCellState => "provisioning",
-                ReadyRuntimeCellState => "ready",
+                ReadyRuntimeCellState or VerifyingRuntimeCellState => "ready",
                 FailedRuntimeCellState => "failed",
                 DeletingRuntimeCellState => "deleting",
                 DeletedRuntimeCellState => "deleted",
                 _ => throw new InvalidOperationException(
                     $"Unsupported runtime cell state '{cell.State.GetType().Name}'."),
             },
-            failed?.FailureCode,
-            failed?.RetryNotBeforeUtc,
+            failureCode,
+            retryNotBeforeUtc,
             cell.CreatedAtUtc,
             cell.UpdatedAtUtc);
     }

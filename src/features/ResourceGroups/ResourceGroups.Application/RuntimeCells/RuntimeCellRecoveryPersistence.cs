@@ -48,7 +48,7 @@ public sealed class RuntimeCellRecoveryPersistence(
             switch (current.State)
             {
                 case ReadyRuntimeCellState when current.UpdatedAtUtc <= RuntimeCellVerificationSchedule.DueBefore(now):
-                    var verification = current.RequestReconciliation(now);
+                    var verification = current.RequestVerification(now);
                     var replacement = await runtimeCells.ReplaceOneAsync(
                         transaction.Session,
                         RuntimeCellFilters.AtDesiredGenerationAndState<ReadyRuntimeCellState>(
@@ -59,14 +59,12 @@ public sealed class RuntimeCellRecoveryPersistence(
                     if (replacement.ModifiedCount == 1)
                         await storeOutboxWrites(
                             transaction.Session,
-                            [
-                                OutboxWrite.Create(
-                                    verification.ToReconciliationRequestedEvent(),
-                                    RuntimeCellPendingKey.Reconciliation(
-                                        verification.Id,
-                                        verification.DesiredGeneration)),
-                            ],
+                            [verification.ToVerificationWrite()],
                             ct);
+                    break;
+
+                case VerifyingRuntimeCellState:
+                    await storeOutboxWrites(transaction.Session, [current.ToVerificationWrite()], ct);
                     break;
 
                 case ProvisioningRuntimeCellState:
