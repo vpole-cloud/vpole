@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using k8s.Models;
 using Microsoft.AspNetCore.Http;
+using Pole.Features.Functions.Application.Runtime.Gateway;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Activation;
 using Pole.Features.Functions.Runtime.Agent;
@@ -65,6 +66,40 @@ public sealed class FunctionHttpGatewayTests
         Assert.Equal(expectedStatusCode, context.Response.StatusCode);
         if (expectedStatusCode == StatusCodes.Status503ServiceUnavailable)
             Assert.Equal("function_placement_unavailable", await ReadErrorCodeAsync(context));
+    }
+
+    [Theory]
+    [InlineData("PUT", "items/42", 8081, "GET, HEAD")]
+    [InlineData("DELETE", "items/42", 8081, "GET, HEAD")]
+    [InlineData("PUT", "items/special", 8081, "GET, HEAD, POST")]
+    [InlineData("GET", "items/42", 8082, "DELETE")]
+    [InlineData("GET", "missing", 8081, null)]
+    [InlineData("GET", "admin", 8081, null)]
+    [InlineData("PUT", "admin", 8081, null)]
+    public async Task Wrong_method_lists_only_the_methods_of_this_listener_and_unknown_routes_stay_not_found(
+        string method,
+        string path,
+        int port,
+        string? allow)
+    {
+        var fixture = new GatewayFixture(
+            routeResolver: RouteResolver(
+                Route("items/{id}", FunctionExposure.Public, "GET", "HEAD"),
+                Route("items/special", FunctionExposure.Public, "post"),
+                Route("items/{id}", FunctionExposure.Internal, "DELETE"),
+                Route("admin", FunctionExposure.Internal, "GET")));
+
+        var context = fixture.CreateContext(method, port);
+        await fixture.Gateway.InvokeAsync(context, "orders", path);
+
+        Assert.Equal(
+            allow is null ? StatusCodes.Status404NotFound : StatusCodes.Status405MethodNotAllowed,
+            context.Response.StatusCode);
+        Assert.Equal(allow, context.Response.Headers.Allow.SingleOrDefault());
+        Assert.Equal(
+            allow is null ? "function_route_not_found" : "function_method_not_allowed",
+            await ReadErrorCodeAsync(context));
+        Assert.Null(fixture.AdmissionCoordinator.LastAcquireRequest);
     }
 
     [Fact]
@@ -581,6 +616,30 @@ public sealed class FunctionHttpGatewayTests
         return await reader.ReadToEndAsync();
     }
 
+    /// <summary>The real route resolver over an app with these routes.</summary>
+    private static FunctionRuntimeRouteResolver RouteResolver(params FunctionHttpRouteBinding[] routes)
+    {
+        var resolved = GatewayFixture.CreateResolvedRoute();
+        var binding = FunctionRouteBindingFactory.Reserve(resolved.App, Now) with
+        {
+            State = FunctionRouteBindingState.Active,
+            ActiveRevisionId = resolved.Revision.Id,
+            HttpRoutes = [.. routes],
+        };
+        return new FunctionRuntimeRouteResolver((_, _) => Task.FromResult<FunctionRuntimeRouteTarget?>(
+            new FunctionRuntimeRouteTarget(resolved.App, resolved.Revision, binding)));
+    }
+
+    private static FunctionHttpRouteBinding Route(
+        string route,
+        FunctionExposure exposure,
+        params string[] methods) => new(
+        $"{exposure}-{route}",
+        "webhook",
+        route,
+        methods.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase),
+        exposure);
+
     private static async Task<string> ReadErrorCodeAsync(HttpContext context)
     {
         var json = await ReadBodyAsync(context);
@@ -617,7 +676,8 @@ public sealed class FunctionHttpGatewayTests
             IFunctionMeterWriter? meterWriter = null,
             FakeAdmissionCoordinator? admissionCoordinator = null,
             FakeTrafficCoordinator? trafficCoordinator = null,
-            IFunctionResourcePlacementResolver? placementResolver = null)
+            IFunctionResourcePlacementResolver? placementResolver = null,
+            IFunctionRuntimeRouteResolver? routeResolver = null)
         {
             Options = options ?? CreateOptions();
             var resolved = CreateResolvedRoute();
@@ -629,7 +689,7 @@ public sealed class FunctionHttpGatewayTests
             AdmissionCoordinator = admissionCoordinator ?? new FakeAdmissionCoordinator();
             TrafficCoordinator = trafficCoordinator ?? new FakeTrafficCoordinator();
             Gateway = new FunctionHttpGateway(
-                Resolver,
+                routeResolver ?? Resolver,
                 Registry,
                 new SnapshotOrderEndpointSelector(),
                 placementResolver ?? new FixedPlacementResolver(),
@@ -680,7 +740,7 @@ public sealed class FunctionHttpGatewayTests
             endpoints.ToImmutableArray(),
             Now);
 
-        private static ResolvedFunctionHttpRoute CreateResolvedRoute()
+        public static ResolvedFunctionHttpRoute CreateResolvedRoute()
         {
             var spec = new FunctionRevisionSpecInput(
                 new FunctionImage("registry.example", "team/functions", "v1", Digest: null, PullSecretName: null),
@@ -744,7 +804,7 @@ public sealed class FunctionHttpGatewayTests
         public int Calls { get; private set; }
         public FunctionExposure? LastExposure { get; private set; }
 
-        public Task<ResolvedFunctionHttpRoute?> ResolveAsync(
+        public Task<FunctionRuntimeRouteResolution> ResolveAsync(
             string functionRoute,
             string handlerPath,
             string method,
@@ -753,7 +813,7 @@ public sealed class FunctionHttpGatewayTests
         {
             Calls++;
             LastExposure = exposure;
-            return Task.FromResult<ResolvedFunctionHttpRoute?>(route);
+            return Task.FromResult<FunctionRuntimeRouteResolution>(route);
         }
     }
 

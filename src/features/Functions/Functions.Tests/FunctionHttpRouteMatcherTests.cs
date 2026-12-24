@@ -44,21 +44,45 @@ public sealed class FunctionHttpRouteMatcherTests
     {
         var match = FunctionHttpRouteMatcher.Match(Routes, path, method, exposure);
 
-        Assert.NotNull(match);
-        Assert.Equal(expectedHandler, match.HandlerName);
+        Assert.Equal(expectedHandler, Assert.IsType<FunctionHttpRouteBinding>(match.Value).HandlerName);
     }
 
     [Theory]
     [InlineData("orders", "GET", FunctionExposure.Public)]
     [InlineData("orders/42/extra", "GET", FunctionExposure.Public)]
-    [InlineData("orders/42", "DELETE", FunctionExposure.Public)]
     [InlineData("orders/..", "GET", FunctionExposure.Public)]
     [InlineData("orders/%2Fadmin", "GET", FunctionExposure.Public)]
     [InlineData("orders/%5Cadmin", "GET", FunctionExposure.Public)]
     public void Match_rejects_non_matching_routes(
         string path,
         string method,
-        FunctionExposure exposure) => Assert.Null(FunctionHttpRouteMatcher.Match(Routes, path, method, exposure));
+        FunctionExposure exposure) => Assert.IsType<FunctionHttpRouteNotFound>(
+        FunctionHttpRouteMatcher.Match(Routes, path, method, exposure).Value);
+
+    [Theory]
+    [InlineData("orders/42", "DELETE", FunctionExposure.Public, "GET,POST")]
+    [InlineData("orders/special", "DELETE", FunctionExposure.Public, "GET,POST")]
+    [InlineData("orders/42", "POST", FunctionExposure.Internal, "GET")]
+    public void Match_with_another_method_lists_the_methods_of_every_route_on_the_path(
+        string path,
+        string method,
+        FunctionExposure exposure,
+        string expectedMethods)
+    {
+        var match = FunctionHttpRouteMatcher.Match(Routes, path, method, exposure);
+
+        Assert.Equal(
+            expectedMethods.Split(','),
+            Assert.IsType<FunctionHttpMethodNotAllowed>(match.Value).AllowedMethods);
+    }
+
+    [Fact]
+    public void Method_of_a_less_specific_route_on_the_path_is_still_served()
+    {
+        var match = FunctionHttpRouteMatcher.Match(Routes, "orders/special", "POST", FunctionExposure.Public);
+
+        Assert.Equal("by-id", Assert.IsType<FunctionHttpRouteBinding>(match.Value).HandlerName);
+    }
 
     [Fact]
     public void Earlier_literal_segment_wins_when_parameter_counts_are_equal()
@@ -81,7 +105,6 @@ public sealed class FunctionHttpRouteMatcherTests
 
         var match = FunctionHttpRouteMatcher.Match(routes, "orders/details", "GET", FunctionExposure.Public);
 
-        Assert.NotNull(match);
-        Assert.Equal("LiteralFirst", match.HandlerName);
+        Assert.Equal("LiteralFirst", Assert.IsType<FunctionHttpRouteBinding>(match.Value).HandlerName);
     }
 }

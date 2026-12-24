@@ -94,6 +94,10 @@ The gateway listens on separate public and internal ports and only matches handl
 exposure. Route parameters such as `users/{id}` are supported; ambiguous method/route combinations
 are rejected when the revision is created.
 
+A request whose path matches but whose method does not gets `405 function_method_not_allowed`. Its `Allow`
+header lists the methods of every matching route on that listener. An unknown path, or a route that exists
+only with the other exposure, gets `404 function_route_not_found`.
+
 Exposure selects a network listener; it is not end-user authentication. The current gateway does
 not authenticate Function callers and deliberately does not forward `Authorization`, `Cookie`,
 `Host`, or Pole tenant headers. Other request headers must be in the gateway's configured allowlist.

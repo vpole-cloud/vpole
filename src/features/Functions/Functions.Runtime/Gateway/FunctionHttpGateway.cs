@@ -179,13 +179,25 @@ public sealed class FunctionHttpGateway(
             return null;
         }
 
-        var resolved = await routeResolver.ResolveAsync(
+        var resolution = await routeResolver.ResolveAsync(
             normalizedRoute,
             handlerPath,
             context.Request.Method,
             exposure.Value,
             cancellationToken);
-        if (resolved is null)
+        if (resolution is FunctionHttpMethodNotAllowed notAllowed)
+        {
+            context.Response.Headers.Allow = string.Join(", ", notAllowed.AllowedMethods);
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status405MethodNotAllowed,
+                "function_method_not_allowed",
+                "The Function route does not accept this method.",
+                cancellationToken);
+            return null;
+        }
+
+        if (resolution is not ResolvedFunctionHttpRoute resolved)
         {
             await WriteErrorAsync(
                 context,

@@ -12,9 +12,14 @@ public sealed record ResolvedFunctionHttpRoute(
     FunctionHttpRouteBinding Route
 );
 
+public union FunctionRuntimeRouteResolution(
+    ResolvedFunctionHttpRoute,
+    FunctionHttpMethodNotAllowed,
+    FunctionHttpRouteNotFound);
+
 public interface IFunctionRuntimeRouteResolver
 {
-    Task<ResolvedFunctionHttpRoute?> ResolveAsync(
+    Task<FunctionRuntimeRouteResolution> ResolveAsync(
         string functionRoute,
         string handlerPath,
         string method,
@@ -26,7 +31,7 @@ public sealed class FunctionRuntimeRouteResolver(
     LoadFunctionRuntimeRouteTarget loadRouteTarget
 ) : IFunctionRuntimeRouteResolver
 {
-    public async Task<ResolvedFunctionHttpRoute?> ResolveAsync(
+    public async Task<FunctionRuntimeRouteResolution> ResolveAsync(
         string functionRoute,
         string handlerPath,
         string method,
@@ -35,21 +40,21 @@ public sealed class FunctionRuntimeRouteResolver(
     {
         var normalizedRoute = functionRoute.Trim().ToLowerInvariant();
         if (normalizedRoute.Length == 0)
-            return null;
+            return new FunctionHttpRouteNotFound();
 
         // Promotion updates the binding, app and revision atomically. A retry avoids a
         // transient miss if a read happens while the transaction is becoming visible.
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var resolved = await TryResolveAsync(normalizedRoute, handlerPath, method, exposure, cancellationToken);
-            if (resolved is not null)
+            if (resolved is not FunctionHttpRouteNotFound)
                 return resolved;
         }
 
-        return null;
+        return new FunctionHttpRouteNotFound();
     }
 
-    private async Task<ResolvedFunctionHttpRoute?> TryResolveAsync(
+    private async Task<FunctionRuntimeRouteResolution> TryResolveAsync(
         string normalizedRoute,
         string handlerPath,
         string method,
@@ -58,11 +63,13 @@ public sealed class FunctionRuntimeRouteResolver(
     {
         var target = await loadRouteTarget(normalizedRoute, cancellationToken);
         if (target is null)
-            return null;
+            return new FunctionHttpRouteNotFound();
 
-        var route = FunctionHttpRouteMatcher.Match(target.Binding.HttpRoutes, handlerPath, method, exposure);
-        if (route is null)
-            return null;
-        return new ResolvedFunctionHttpRoute(target.App, target.Revision, route);
+        return FunctionHttpRouteMatcher.Match(target.Binding.HttpRoutes, handlerPath, method, exposure) switch
+        {
+            FunctionHttpRouteBinding route => new ResolvedFunctionHttpRoute(target.App, target.Revision, route),
+            FunctionHttpMethodNotAllowed notAllowed => notAllowed,
+            FunctionHttpRouteNotFound notFound => notFound,
+        };
     }
 }

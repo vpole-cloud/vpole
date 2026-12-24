@@ -509,18 +509,22 @@ public sealed class FunctionAppIntegrationTests(
                 DbContext.FunctionRevisions,
                 DbContext.FunctionRouteBindings).InvokeAsync);
 
-        var resolved = await resolver.ResolveAsync(
+        var resolution = await resolver.ResolveAsync(
             $"orders-{Data.TenantId}".ToUpperInvariant(),
             "orders/42",
             "post",
             FunctionExposure.Public);
 
-        Assert.NotNull(resolved);
+        var resolved = Assert.IsType<ResolvedFunctionHttpRoute>(resolution.Value);
         Assert.Equal(Data.TenantId, resolved.App.TenantId);
         Assert.Equal(created.RevisionId, resolved.Revision.Id);
         Assert.Equal("webhook", resolved.Route.HandlerName);
-        Assert.Null(
-            await resolver.ResolveAsync($"orders-{Data.TenantId}", "orders/42", "POST", FunctionExposure.Internal));
+        Assert.IsType<FunctionHttpRouteNotFound>(
+            (await resolver.ResolveAsync($"orders-{Data.TenantId}", "orders/42", "POST", FunctionExposure.Internal))
+            .Value);
+        Assert.IsType<FunctionHttpMethodNotAllowed>(
+            (await resolver.ResolveAsync($"orders-{Data.TenantId}", "orders/42", "DELETE", FunctionExposure.Public))
+            .Value);
     }
 
     [Fact]
