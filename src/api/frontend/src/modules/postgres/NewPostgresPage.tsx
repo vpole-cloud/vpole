@@ -80,7 +80,6 @@ function NewPostgresForm() {
     storageProfileId: storageId,
   })
   const [version, setVersion] = useState<number | null>(null)
-  const selectedVersion = version ?? capabilities.resource?.to ?? 0
   const versions = capabilities.resource
     ? Array.from(
         { length: Math.max(0, capabilities.resource.to - capabilities.resource.from + 1) },
@@ -119,7 +118,10 @@ function NewPostgresForm() {
       groupsWithoutPermission={groupsWithoutPermission}
     />
   )
-  const versionRequirement = requirement(capabilities, versions, '')
+  const versionRequirement = requirement(capabilities, versions, version ? String(version) : '')
+  // A chosen version that is no longer offered must be chosen again; the form never replaces it silently.
+  const selectedVersion =
+    versionRequirement.kind === 'gone' ? undefined : (version ?? capabilities.resource?.to)
   const fieldError = (field: string) => validationMessage(mutation.error, field)
   const allowed = hasHealthyCurrentQueryData(capabilities) && choicesReady
   return (
@@ -131,6 +133,8 @@ function NewPostgresForm() {
           if (mutation.busy) return
           if (
             !allowed ||
+            versionRequirement.kind !== 'ready' ||
+            !selectedVersion ||
             !name.trim() ||
             !password ||
             !Number.isInteger(size) ||
@@ -220,12 +224,12 @@ function NewPostgresForm() {
             </Field>
             <Field
               label="Isolation scope"
-              required
               note={note('isolation')}
               hint="Resources in the same scope share a runtime boundary."
             >
               <select
                 className="field__control"
+                required
                 value={isolation}
                 onChange={(event) => {
                   setIsolationScopeId(event.target.value)
@@ -291,9 +295,13 @@ function NewPostgresForm() {
             >
               <select
                 className="field__control"
-                value={selectedVersion}
+                value={selectedVersion ?? ''}
                 onChange={(event) => setVersion(Number(event.target.value))}
+                required
               >
+                {!selectedVersion && (
+                  <RequirementPlaceholder state={versionRequirement} choose="Select a version" />
+                )}
                 {versions.map(({ id }) => (
                   <option key={id} value={id}>
                     PostgreSQL {id}

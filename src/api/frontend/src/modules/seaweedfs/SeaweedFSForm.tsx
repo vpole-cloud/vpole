@@ -101,7 +101,7 @@ export function NewSeaweedFSView({
   )
   const postgresRequirement: Requirement = !usesExistingPostgres
     ? { kind: 'ready' }
-    : target
+    : requirements.target.kind === 'ready' && target
       ? requirement(candidates, postgresClusters, postgresId)
       : { kind: 'waiting' }
   const candidateSelected =
@@ -264,12 +264,12 @@ export function NewSeaweedFSView({
             </Field>
             <Field
               label="Isolation scope"
-              required
               note={note('isolation')}
               hint="Resources in the same scope share a runtime boundary."
             >
               <select
                 className="field__control"
+                required
                 value={isolation}
                 onChange={(event) => {
                   setScopeId(event.target.value)

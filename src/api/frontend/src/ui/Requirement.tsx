@@ -23,6 +23,9 @@ const singulars: Record<RequirementName, string> = {
   compute: 'compute profile',
 }
 
+/** Errors from the server often come without a final period. */
+const sentence = (text: string) => (!text || /[.!?]$/.test(text) ? text : `${text}.`)
+
 /** The state of a choice at its field: `missing` says what is missing and who can add it. */
 export function RequirementMessage({
   state,
@@ -39,7 +42,7 @@ export function RequirementMessage({
     case 'failed':
       return (
         <span className="field-error">
-          {plural} could not be loaded. {state.error} Use “Refresh choices” to try again.
+          {plural} could not be loaded. {sentence(state.error)} Use “Refresh choices” to try again.
         </span>
       )
     case 'gone':

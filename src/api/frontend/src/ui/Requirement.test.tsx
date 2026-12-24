@@ -35,6 +35,8 @@ let root: Root
 let container: HTMLDivElement
 /** What each read of the forms answers; a test replaces the one it is about. */
 let answers: Record<string, (query: URLSearchParams) => Response | Promise<Response>>
+/** The bodies the forms sent. */
+let sent: unknown[]
 const requests = strictFetch()
 
 beforeEach(() => {
@@ -63,10 +65,15 @@ beforeEach(() => {
     '/supported-versions': () => jsonResponse({ from: 16, to: 17 }),
     '/seaweedfs/capacity': () => jsonResponse({ storageGb: 1, workloadInstances: 4 }),
   }
+  sent = []
   requests.reset()
   requests.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname.replace(/\/$/, '')
+    if (init?.method === 'POST') {
+      sent.push(JSON.parse(String(init.body)))
+      return jsonResponse({ status: 503, title: 'Not in this test' }, 503)
+    }
     const answer = Object.entries(answers).find(([end]) => path.endsWith(end))?.[1]
     if (answer) return Promise.resolve(answer(url.searchParams))
     if (/\/(postgres|redis-services|seaweedfs)$/.test(path)) return Promise.resolve(paged([]))
@@ -138,6 +145,21 @@ async function select(label: string, value: string) {
   })
 }
 
+async function fill(label: string, value: string) {
+  await act(async () => {
+    const control = field(label).querySelector('input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(control, value)
+    control.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const submit = (name: string) => act(async () => button(name).click())
+/** The labels of the controls that the browser refuses to send. */
+const invalid = () =>
+  [...container.querySelectorAll<HTMLSelectElement>('form :invalid')]
+    .filter((item) => item.matches('input, select'))
+    .map((item) => item.closest('label')!.querySelector('.field__label')!.textContent)
+const refresh = () => act(async () => button('Refresh choices').click())
+
 describe.each(forms)('$resource form', ({ path, resource, create }) => {
   it('says nothing and can be sent while every requirement is there', async () => {
     await open(path)
@@ -185,6 +207,52 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
     await act(async () => button('Refresh choices').click())
     await vi.waitFor(() => expect(notes()).toEqual({}))
     expect(button(create).disabled).toBe(false)
+  })
+})
+
+describe.each(forms)('sending the $resource form', ({ path, resource, create }) => {
+  const complete = async () => {
+    await fill('Name', 'orders')
+    if (resource === 'PostgreSQL') await fill('Database password', 'long-enough-password')
+  }
+
+  it('sends the offered choices', async () => {
+    await open(path)
+    await complete()
+    expect(invalid()).toEqual([])
+    await submit(create)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('leaves an open choice to the browser and sends nothing', async () => {
+    answers['/deployment-targets/available'] = () =>
+      jsonResponse(['east', 'west'].map((id) => ({ id, displayName: id })))
+    await open(path)
+    await complete()
+    expect(button(create).disabled).toBe(false)
+    expect(invalid()).toContain('Deployment target')
+    await submit(create)
+    expect(sent).toEqual([])
+  })
+
+  it('does not send a scope that is no longer offered', async () => {
+    const scope = (id: string, isDefault: boolean) => ({
+      id,
+      resourceGroupId: 'group',
+      name: id,
+      isDefault,
+      lifecycle: 'active',
+    })
+    answers['/isolation-scopes'] = () => jsonResponse([scope('main', true), scope('other', false)])
+    await open(path)
+    await complete()
+    await select('Isolation scope', 'other')
+    answers['/isolation-scopes'] = () => jsonResponse([scope('main', true)])
+    await refresh()
+    await vi.waitFor(() => expect(Object.keys(notes())).toEqual(['Isolation scope']))
+    expect(invalid()).toContain('Isolation scope')
+    await submit(create)
+    expect(sent).toEqual([])
   })
 })
 
@@ -309,11 +377,84 @@ describe('other requirements', () => {
     expect(field('Storage profile').querySelector('select')!.value).toBe('')
   })
 
+  it('never replaces a PostgreSQL version that is no longer offered', async () => {
+    answers['/supported-versions'] = () => jsonResponse({ from: 15, to: 17 })
+    await open('/postgres/new')
+    await fill('Name', 'orders')
+    await fill('Database password', 'long-enough-password')
+    await select('Version', '15')
+    answers['/supported-versions'] = () => jsonResponse({ from: 16, to: 17 })
+    await refresh()
+    await vi.waitFor(() =>
+      expect(notes()).toEqual({
+        Version: 'The selected PostgreSQL version is no longer available. Select another one.',
+      }),
+    )
+    expect(field('Version').querySelector('select')!.value).toBe('')
+    expect(invalid()).toEqual(['Version'])
+    await submit('Create PostgreSQL')
+    expect(sent).toEqual([])
+
+    await select('Version', '16')
+    expect(notes()).toEqual({})
+    await submit('Create PostgreSQL')
+    expect(sent).toMatchObject([{ version: 16 }])
+  })
+
+  describe('an existing PostgreSQL cluster for SeaweedFS', () => {
+    const openWithClusters = async (clusters: unknown[]) => {
+      answers['/managed-database-candidates'] = () => jsonResponse(clusters)
+      answers['/deployment-targets/available'] = () =>
+        jsonResponse(['east', 'west'].map((id) => ({ id, displayName: id })))
+      await open('/seaweedfs/new')
+      await select('Deployment target', 'east')
+      await select('Deployment mode', 'Replicated')
+      await select('Filer metadata storage', 'existing')
+    }
+
+    it('names only the target when the selected target disappears', async () => {
+      await openWithClusters([])
+      await vi.waitFor(() => expect(Object.keys(notes())).toEqual(['PostgreSQL cluster']))
+      answers['/deployment-targets/available'] = () =>
+        jsonResponse([
+          { id: 'west', displayName: 'west' },
+          { id: 'north', displayName: 'north' },
+        ])
+      await refresh()
+      await vi.waitFor(() =>
+        expect(notes()).toEqual({
+          'Deployment target':
+            'The selected deployment target is no longer available. Select another one.',
+        }),
+      )
+      expect(field('PostgreSQL cluster').querySelector('option')!.textContent).toBe(
+        'Select a target first',
+      )
+      expect(summary()).toBeUndefined()
+    })
+
+    it.each([
+      ['with', ['pole/seaweedfs.write', 'pole/postgres.write'], '/postgres/new'],
+      ['without', ['pole/seaweedfs.write'], undefined],
+    ])('links the creation of a database only %s the permission', async (_, granted, href) => {
+      const access = accessFor('alpha', 'Viewer')
+      overrideTenantAccess('alpha', {
+        ...access,
+        resourceGroups: { ...access.resourceGroups, groups: { group: granted } },
+      })
+      await openWithClusters([])
+      await vi.waitFor(() => expect(Object.keys(notes())).toEqual(['PostgreSQL cluster']))
+      expect(link('create a database')).toBe(href)
+    })
+  })
+
   it('names a PostgreSQL version list that could not be loaded', async () => {
     answers['/supported-versions'] = refused
     await open('/postgres/new')
     expect(notes()).toEqual({
-      Version: expect.stringMatching(/^PostgreSQL versions could not be loaded\. /),
+      Version: expect.stringMatching(
+        /^PostgreSQL versions could not be loaded\. .*[.!?] Use “Refresh choices” to try again\.$/,
+      ),
     })
     expect(button('Create PostgreSQL').disabled).toBe(true)
   })
