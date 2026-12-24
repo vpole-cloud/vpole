@@ -325,7 +325,6 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
             </p>
           </section>
           <PlacementSummary
-            statusInHeading
             placement={cluster.placement}
             targetName={
               targets.resource?.find((target) => target.id === cluster.placement.deploymentTargetId)

@@ -22,6 +22,7 @@ const defaultService: WebService = {
       readiness: { path: '/', port: '80' },
     },
   },
+  lifecycle: 'Active',
   deployments: [
     {
       deploymentId: 'deployment',

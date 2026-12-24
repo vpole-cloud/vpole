@@ -69,7 +69,7 @@ public sealed record CurrentResourceDeploymentComputeDto(
 /// <summary>
 ///     The tenant-facing state of one placement. While Pole repeats a failed operation by itself,
 ///     <paramref name="FailedAttempts" /> is above zero in every state: failed, waiting for the next attempt and
-///     running it. It starts again at zero after a success, and for a new generation.
+///     running it. It starts again at zero after a success, and when a new generation starts its first attempt.
 ///     <paramref name="Retryable" /> is true while the failed operation can also be retried by hand.
 ///     <paramref name="RetryNotBeforeUtc" /> is set only when Pole will retry; a final failure has no time.
 /// </summary>

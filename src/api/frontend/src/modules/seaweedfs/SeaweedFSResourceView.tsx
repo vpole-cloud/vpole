@@ -381,7 +381,6 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         {instance.placement && (
           <>
             <PlacementSummary
-              statusInHeading
               placement={instance.placement}
               busy={mutation.busy}
               onRetry={can.retry && current ? () => retry(instance.placement!) : undefined}

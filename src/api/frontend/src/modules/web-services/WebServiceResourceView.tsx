@@ -83,6 +83,8 @@ export function WebServiceResourceView({
   // Desired configuration is editable only without a Git owner and after the first artifact.
   const editable = !details.service?.gitOps && details.service?.spec.image !== null
   const canConfigure = tenant.can(webServicePermissions.write, inGroup) && editable
+  // The server retries only for an active service, never while the service is being deleted.
+  const canRetry = canConfigure && details.service?.lifecycle === 'Active'
   const dependencies: DependencyPermissions = {
     configure: canConfigure,
     connect: tenant.can(resourceConnectionPermissions.write, inGroup) && editable,
@@ -290,7 +292,7 @@ export function WebServiceResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="operations" activeId={section}>
         {active && section === 'operations' && (
-          <WebServiceOperations id={id} active canRetry={canConfigure} />
+          <WebServiceOperations id={id} active canRetry={canRetry} />
         )}
       </TabPanel>
       <TabPanel id={panelId} tabId="activity" activeId={section}>
@@ -384,7 +386,9 @@ export function WebServiceResourceView({
             onAddDeployment={(...args) => mutate(() => manager.addDeployment(...args))}
             onUpdateDeployment={(...args) => mutate(() => manager.updateDeployment(...args))}
             onRemoveDeployment={(...args) => mutate(() => manager.removeDeployment(...args))}
-            onRetryDeployment={(...args) => mutate(() => manager.retryDeployment(...args))}
+            onRetryDeployment={
+              canRetry ? (...args) => mutate(() => manager.retryDeployment(...args)) : undefined
+            }
           />
         )}
       </TabPanel>

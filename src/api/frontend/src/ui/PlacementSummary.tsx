@@ -35,7 +35,7 @@ export function PlacementFailure({
       <Notice tone="error">
         Reconciliation failed: {placement.failureCode}. Pole does not retry this failure.{' '}
         {placement.desiredOperation === 'Delete'
-          ? 'Delete the resource again to start a new attempt.'
+          ? 'The deletion has stopped. Ask a platform administrator to check the deployment target.'
           : 'Change the configuration to start a new attempt.'}
       </Notice>
     )
@@ -90,7 +90,6 @@ export function ResourceStatus({
 export function PlacementSummary({
   placement,
   targetName,
-  statusInHeading = false,
   onRetry,
   busy,
 }: {
@@ -99,14 +98,11 @@ export function PlacementSummary({
   /** See `PlacementFailure`. */
   onRetry?: () => void
   busy?: boolean
-  /** The page already shows `ResourceStatus` beside the name of the resource. */
-  statusInHeading?: boolean
 }) {
   return (
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Deployment</h2>
-        {!statusInHeading && <PlacementStatus placement={placement} />}
       </div>
       <dl className="web-service-facts">
         <div>

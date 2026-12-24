@@ -72,7 +72,7 @@ it('warns from five failed attempts', async () => {
 
 it.each([
   ['Apply', 'Change the configuration to start a new attempt.'],
-  ['Delete', 'Delete the resource again to start a new attempt.'],
+  ['Delete', 'Ask a platform administrator to check the deployment target.'],
 ] as const)(
   'shows a final failure of %s in red, with the way out and no retry',
   async (op, text) => {

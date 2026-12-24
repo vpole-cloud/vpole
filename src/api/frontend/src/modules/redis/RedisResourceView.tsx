@@ -323,7 +323,6 @@ export function RedisResourceView({
               targets.resource?.find((item) => item.id === placement.deploymentTargetId)
                 ?.displayName
             }
-            statusInHeading
             busy={mutation.busy}
             onRetry={can.retry ? retry : undefined}
           />

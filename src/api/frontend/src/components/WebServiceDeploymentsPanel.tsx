@@ -26,7 +26,8 @@ interface WebServiceDeploymentsPanelProps {
     input: { fixedReplicas: number; computeProfileId?: string },
   ) => Promise<unknown>
   onRemoveDeployment: (id: string, deploymentId: string) => Promise<unknown>
-  onRetryDeployment: (
+  /** Only while the reader may retry and the server accepts it. */
+  onRetryDeployment?: (
     id: string,
     deploymentId: string,
     expectedDeploymentRevision: number,
@@ -53,6 +54,7 @@ export function WebServiceDeploymentsPanel({
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
+  const [retrying, setRetrying] = useState(false)
   const run = (action: Promise<unknown>) => {
     void action.catch(() => {})
   }
@@ -131,18 +133,20 @@ export function WebServiceDeploymentsPanel({
 
               <PlacementFailure
                 placement={deployment}
+                busy={retrying}
                 onRetry={
-                  canWrite
-                    ? () =>
-                        run(
-                          onRetryDeployment(
-                            webService.id,
-                            deployment.deploymentId,
-                            deployment.deploymentRevision,
-                            deployment.desiredOperation,
-                          ),
-                        )
-                    : undefined
+                  onRetryDeployment &&
+                  (() => {
+                    setRetrying(true)
+                    run(
+                      onRetryDeployment(
+                        webService.id,
+                        deployment.deploymentId,
+                        deployment.deploymentRevision,
+                        deployment.desiredOperation,
+                      ).finally(() => setRetrying(false)),
+                    )
+                  })
                 }
               />
               <div className="form-grid">

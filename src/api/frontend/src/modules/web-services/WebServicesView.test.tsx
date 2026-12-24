@@ -1070,6 +1070,54 @@ it('restores a service outside the catalog page and stores no configuration draf
   })
 })
 
+it.each([
+  ['Active', true],
+  ['Deleting', false],
+] as const)('for a web service that is %s, offers a retry: %s', async (lifecycle, offered) => {
+  created = true
+  const placement = {
+    ...service.deployments[0],
+    status: 'DeleteFailed',
+    desiredOperation: 'Delete' as const,
+    failureCode: 'TargetUnavailable',
+    failedAttempts: 1,
+    retryable: true,
+    retryNotBeforeUtc: '2026-12-24T10:00:00Z',
+  }
+  records.set(service.id, { ...service, lifecycle, deployments: [placement] })
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) => {
+    if (!new URL(String(input), 'http://localhost').pathname.endsWith('/operations'))
+      return baseline(input, init)
+    return json({
+      ...page([
+        {
+          deployment: {
+            id: placement.deploymentId,
+            resourceType: 'pole/web-service',
+            resourceId: service.id,
+            placement,
+          },
+          phase: 'Failed',
+          retryable: true,
+          sinceUtc: '2026-01-01T00:00:00Z',
+          attemptCount: 1,
+        },
+      ]),
+      checkedAtUtc: new Date().toISOString(),
+      counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 1, failed: 0 },
+    })
+  })
+  await act(async () => render())
+  await click('sample')
+  await click('Deployments')
+  expect(visibleText()).toContain('TargetUnavailable')
+  expect(visibleText().includes('Retry now')).toBe(offered)
+  await click('Operations')
+  expect(visibleText()).toContain('Retrying  1')
+  expect(container.textContent?.includes('Retry this delete')).toBe(offered)
+})
+
 it('allows a viewer to inspect each section without showing mutation forms', async () => {
   created = true
   await act(async () => {
