@@ -38,6 +38,39 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
     public ResourceIngressPolicyKubernetesTests(KubernetesClusterFixture fixture) : base(fixture) =>
         clusterFixture = fixture;
 
+    /// <summary>Only a real API server shows whether its stored form of a correct policy still counts as correct.</summary>
+    private async Task AssertRepeatedChecksDoNotWriteAsync(
+        KubernetesRuntimeCellNamespaceManager baseline,
+        RuntimeCell cell,
+        CancellationToken cancellationToken)
+    {
+        var desired = RuntimeCellNetworkPolicyManifestBuilder.Build(cell);
+        var before = await ReadAsync();
+        Assert.All(
+            before.Zip(desired),
+            pair => Assert.True(RuntimeCellNetworkPolicyManifestBuilder.Matches(pair.First, pair.Second)));
+
+        for (var i = 0; i < 3; i++)
+            Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, cancellationToken)).Value);
+
+        Assert.Equal(before.Select(Version), (await ReadAsync()).Select(Version));
+
+        async Task<List<V1NetworkPolicy>> ReadAsync()
+        {
+            var policies = new List<V1NetworkPolicy>();
+            foreach (var policy in desired)
+                policies.Add(
+                    await Kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+                        policy.Metadata.Name,
+                        NamespaceName,
+                        cancellationToken: cancellationToken));
+            return policies;
+        }
+
+        static (string, long?, string) Version(V1NetworkPolicy policy) =>
+            (policy.Metadata.Uid, policy.Metadata.Generation, policy.Metadata.ResourceVersion);
+    }
+
     [KubernetesFact]
     public async Task BaselineAndPublicPolicies_EnforceSelectedSourcesAndPorts_AndRevokeTraffic()
     {
@@ -106,6 +139,7 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, ct)).Value);
         await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct, clients.Name);
         await WaitForTrafficAsync("unmatched", app, 8080, allowed: false, ct, clients.Name);
+        await AssertRepeatedChecksDoNotWriteAsync(baseline, cell, ct);
 
         var deployment = Deployment();
         var source = new DeploymentTargetPodNetworkSourceDto(
