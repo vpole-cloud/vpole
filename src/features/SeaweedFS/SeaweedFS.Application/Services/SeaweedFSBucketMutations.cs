@@ -67,12 +67,29 @@ public sealed class SeaweedFSBucketMutations(
         if (prepared is not PreparedManagedSecret secret)
             return new SeaweedFSCredentialFailure();
 
-        var placement = await changes.LoadPlacementAsync(tenant, id, ct);
+        return await ResourceDeploymentRevisionRetry.RunAsync(
+            token => AttemptCreateAsync(bucket, secret, actor, token),
+            outcome => SeaweedFSConflict.DeploymentChanged.Equals(outcome.Value),
+            ct);
+    }
+
+    private async Task<SeaweedFSBucketCredentialOutcome> AttemptCreateAsync(
+        SeaweedFSBucket bucket,
+        PreparedManagedSecret secret,
+        AuditActor actor,
+        CancellationToken ct)
+    {
+        var placement = await changes.LoadPlacementAsync(bucket.TenantId, bucket.SeaweedFSId, ct);
 
         return await transactions.InvokeOutcomeAsync<SeaweedFSBucketCredentialOutcome>(
             async (tx, token) =>
             {
-                var loaded = await LoadActiveServiceAsync(tx.Session, tenant, id, placement, token);
+                var loaded = await LoadActiveServiceAsync(
+                    tx.Session,
+                    bucket.TenantId,
+                    bucket.SeaweedFSId,
+                    placement,
+                    token);
                 if (loaded is SeaweedFSNotFound notFound)
                     return tx.Abort(notFound);
                 if (loaded is SeaweedFSConflict unavailable)
@@ -144,7 +161,18 @@ public sealed class SeaweedFSBucketMutations(
             : SeaweedFSConflict.RestoreUnavailable,
         ct);
 
-    public async Task<SeaweedFSBucketCredentialOutcome> RotateCredentialsAsync(
+    public Task<SeaweedFSBucketCredentialOutcome> RotateCredentialsAsync(
+        string tenant,
+        string id,
+        string bucketId,
+        long expectedRevision,
+        AuditActor actor,
+        CancellationToken ct) => ResourceDeploymentRevisionRetry.RunAsync(
+        token => AttemptRotationAsync(tenant, id, bucketId, expectedRevision, actor, token),
+        outcome => SeaweedFSConflict.DeploymentChanged.Equals(outcome.Value),
+        ct);
+
+    private async Task<SeaweedFSBucketCredentialOutcome> AttemptRotationAsync(
         string tenant,
         string id,
         string bucketId,
@@ -220,7 +248,30 @@ public sealed class SeaweedFSBucketMutations(
             ct);
     }
 
-    private async Task<SeaweedFSBucketLifecycleOutcome> ChangeLifecycleAsync(
+    private Task<SeaweedFSBucketLifecycleOutcome> ChangeLifecycleAsync(
+        string tenant,
+        string id,
+        string bucketId,
+        long expectedRevision,
+        string operation,
+        string actionId,
+        AuditActor actor,
+        Func<SeaweedFSBucket, DateTime, SeaweedFSBucketTransition> transition,
+        CancellationToken ct) => ResourceDeploymentRevisionRetry.RunAsync(
+        token => AttemptLifecycleAsync(
+            tenant,
+            id,
+            bucketId,
+            expectedRevision,
+            operation,
+            actionId,
+            actor,
+            transition,
+            token),
+        outcome => SeaweedFSConflict.DeploymentChanged.Equals(outcome.Value),
+        ct);
+
+    private async Task<SeaweedFSBucketLifecycleOutcome> AttemptLifecycleAsync(
         string tenant,
         string id,
         string bucketId,

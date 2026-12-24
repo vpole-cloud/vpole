@@ -75,7 +75,30 @@ public sealed class SeaweedFSServiceMutations(
         unchanged: null,
         ct);
 
-    private async Task<SeaweedFSServiceMutationOutcome> MutateAsync(
+    private Task<SeaweedFSServiceMutationOutcome> MutateAsync(
+        string tenant,
+        string id,
+        long expectedRevision,
+        string operation,
+        string actionId,
+        AuditActor actor,
+        Func<SeaweedFSService, DateTime, SeaweedFSServiceTransition> transition,
+        Func<SeaweedFSService, bool>? unchanged,
+        CancellationToken ct) => ResourceDeploymentRevisionRetry.RunAsync(
+        token => AttemptAsync(
+            tenant,
+            id,
+            expectedRevision,
+            operation,
+            actionId,
+            actor,
+            transition,
+            unchanged,
+            token),
+        outcome => SeaweedFSConflict.DeploymentChanged.Equals(outcome.Value),
+        ct);
+
+    private async Task<SeaweedFSServiceMutationOutcome> AttemptAsync(
         string tenant,
         string id,
         long expectedRevision,

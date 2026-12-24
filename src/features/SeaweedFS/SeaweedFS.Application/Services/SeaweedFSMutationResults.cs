@@ -16,6 +16,8 @@ public sealed record SeaweedFSConflict(
     public static SeaweedFSConflict RestoreUnavailable { get; } = new("restore-unavailable");
     public static SeaweedFSConflict PlacementUnavailable { get; } = new("placement-unavailable");
     public static SeaweedFSConflict RegistrationUnavailable { get; } = new("registration-unavailable");
+
+    /// <summary>The placement moved after it was read. The reconciler does that too, so the change is repeated.</summary>
     public static SeaweedFSConflict DeploymentChanged { get; } = new("deployment-changed");
     public static SeaweedFSConflict BucketNameTaken { get; } = new("bucket-name-conflict");
     public static SeaweedFSConflict GitOwned { get; } = new("git-owned-configuration");
