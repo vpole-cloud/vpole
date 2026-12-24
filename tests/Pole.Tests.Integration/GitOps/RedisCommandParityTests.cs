@@ -98,7 +98,7 @@ public sealed class RedisCommandParityTests(
         var declared = await UsageAsync();
         Saved(
             await SendAsync(
-                Change(new UpdateRedisServiceRequestBody(["changed"], new UpdateRedisServicePlacement("large")), "\"2\"")));
+                Change(new UpdateRedisServiceRequestBody(["changed"], new UpdateRedisServicePlacement("large")), await ETagAsync())));
 
         await AssertSameStateAsync();
         var requested = await UsageAsync();
@@ -204,6 +204,12 @@ public sealed class RedisCommandParityTests(
     /// <summary>What the endpoint sends for a change of the user's service.</summary>
     private ConfigureRedis Change(UpdateRedisServiceRequestBody body, string? ifMatch = null) =>
         new UpdateRedisServiceRequest(Requested, body, Data.TenantId, ifMatch).ToCommand();
+
+    private async Task<string> ETagAsync()
+    {
+        var redis = await RedisResources.Find(item => item.Name == Requested).SingleAsync();
+        return $"\"{redis.Id}.{redis.Revision}\"";
+    }
 
     private CreateRedis Creation(string name = Requested) => Creation(Data, name);
 

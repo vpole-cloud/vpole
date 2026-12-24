@@ -33,11 +33,11 @@ public static class GetRedisServiceById
                         CancellationToken cancellationToken) =>
                     (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                     {
-                        RedisDto redis => Results.Ok(redis).WithRevisionETag(redis.Revision),
+                        RedisDto redis => Results.Ok(redis).WithETag(new ResourceVersion(redis.Id, redis.Revision)),
                         RedisServiceNotFound notFound => MapNotFound(notFound),
                     }))
             .WithName("GetRedisServiceById")
-            .WithDescription("Gets a Redis service by its ID. The ETag is its revision, for If-Match in an update.")
+            .WithDescription("Gets a Redis service by its ID. The ETag is its version, for If-Match in an update.")
             .Produces<RedisDto>();
 
         return app;

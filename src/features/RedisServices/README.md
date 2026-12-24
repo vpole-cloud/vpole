@@ -51,8 +51,8 @@ closed to the tenant. Names can be guessed, so these cases share one answer.
 `PUT` takes `tags`, an optional `placement.computeProfile` and an optional `storage`; what is left out stays as it is.
 Storage is fixed after creation, so any other size or profile gets 422. GitOps plans a replacement for that change instead.
 
-`GET /redis-services/{id}` returns the revision as `ETag`. `PUT` accepts it in `If-Match` and answers 412
-`redis-services.revision-changed` when the service has another revision by then. Without the header the change applies to
+`GET /redis-services/{id}` returns the ID and revision as `ETag`. `PUT` accepts it in `If-Match` and answers 412
+`redis-services.revision-changed` when the service has another revision by then, or was replaced by another one with its name. Without the header the change applies to
 the current revision. The console always sends it. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
 
 ## Repository declarations

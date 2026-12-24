@@ -178,12 +178,14 @@ planned operation to the same command. [`RedisServices`](../src/features/RedisSe
 
 ### Revision conditions
 
-A client that changes a resource by name can require the revision it read. The read answers with `WithRevisionETag`, and the
-endpoint passes `RevisionETag.ParseIfMatch` to the command as `ExpectedRevisions`:
+A client that changes a resource by name can require the version it read. The read answers with `WithETag`, and the endpoint
+passes `ResourceETag.ParseIfMatch` to the command as `ExpectedVersions`:
 
-- Null means that there is no condition. An empty set accepts no revision: a header that cannot be read, a weak tag or a
+- A version is the ID and the revision. A name can move to a new resource whose revisions start again, so the revision alone
+  would let an old change reach it.
+- Null means that there is no condition. An empty set accepts no version: a header that cannot be read, a weak tag or a
   foreign tag must refuse the change, never drop the condition.
-- The handler compares the revision when it loads the resource and again inside the transaction. Both answers are 412.
+- The handler compares the version when it loads the resource and again inside the transaction. Both answers are 412.
 - The tag covers the desired state only. Placement status can change under the same tag, so do not use it for caching.
 
 [`ConfigureRedis`](../src/features/RedisServices/RedisServices.Application/Commands/ConfigureRedis.cs) is the reference. Endpoints

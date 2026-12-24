@@ -100,17 +100,20 @@ public sealed class RedisFeatureHostTests(
         var metadata = await details.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Active", metadata.GetProperty("lifecycle").GetString());
         Assert.Equal(2, metadata.GetProperty("revision").GetInt64());
-        Assert.Equal("\"2\"", details.Headers.ETag!.ToString());
+        var redisId = creation.GetProperty("redisId").GetString();
+        var currentTag = $"\"{redisId}.2\"";
+        Assert.Equal(currentTag, details.Headers.ETag!.ToString());
         foreach (var sizeGb in new[] { 2, 10 })
         {
             using var resize = await UpdateAsync(
-                "\"2\"",
+                currentTag,
                 new { tags = Array.Empty<string>(), storage = new { sizeGb, profile = RedisTestData.DefaultStorageProfileName } });
             Assert.Equal(HttpStatusCode.UnprocessableEntity, resize.StatusCode);
             Assert.Contains("redis-services.storage-resize-unsupported", await resize.Content.ReadAsStringAsync());
         }
 
-        foreach (var stale in new[] { "\"1\"", "W/\"2\"", "\"other\"", "2" })
+        // The test server drops an empty header, which Kestrel passes on; ResourceETagTests covers it.
+        foreach (var stale in new[] { $"\"{redisId}.1\"", $"\"{ObjectId.GenerateNewId()}.2\"", "W/" + currentTag, "\"2\"" })
         {
             using var refused = await UpdateAsync(stale, new { tags = new[] { "stale" } });
             Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
@@ -122,12 +125,12 @@ public sealed class RedisFeatureHostTests(
         Assert.Equal(2, unchangedMetadata.GetProperty("revision").GetInt64());
         Assert.Equal(5, unchangedMetadata.GetProperty("spec").GetProperty("storage").GetProperty("sizeGb").GetInt32());
 
-        using var matching = await UpdateAsync("\"2\"", new { tags = new[] { "first" } });
+        using var matching = await UpdateAsync(currentTag, new { tags = new[] { "first" } });
         Assert.True(matching.StatusCode == HttpStatusCode.Accepted, await matching.Content.ReadAsStringAsync());
         using var unconditional = await UpdateAsync(null, new { tags = new[] { "second" } });
         Assert.Equal(HttpStatusCode.Accepted, unconditional.StatusCode);
         using var changed = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
-        Assert.Equal("\"4\"", changed.Headers.ETag!.ToString());
+        Assert.Equal($"\"{redisId}.4\"", changed.Headers.ETag!.ToString());
         using var byId = await client.PutAsJsonAsync(
             route + creation.GetProperty("redisId").GetString(),
             new { tags = Array.Empty<string>() });

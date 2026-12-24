@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using FluentValidation;
 using Pole.Actors;
+using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
@@ -25,7 +26,7 @@ public sealed record AcceptedRedisConfiguration(
 /// <summary>
 ///     Changes what may change after creation and activates a prepared service. Without a compute profile the placement
 ///     keeps its current one. Storage is fixed after creation: when the command gives it, it must be the current one. With
-///     expected revisions, the service changes only while it has one of them.
+///     expected versions, the service changes only while it has one of them.
 /// </summary>
 [RequiresTenantPermission(RedisServicesPermissions.Write)]
 public sealed record ConfigureRedis(
@@ -34,7 +35,7 @@ public sealed record ConfigureRedis(
     ImmutableHashSet<string> Tags,
     string? ComputeProfile = null,
     RedisStorageSpec? Storage = null,
-    ImmutableHashSet<long>? ExpectedRevisions = null,
+    ImmutableHashSet<ResourceVersion>? ExpectedVersions = null,
     AcceptedRedisConfiguration? Accepted = null
 ) : IMediatorRequest<RedisCommandOutcome>, ITenantResourceCommand, ITenantResourceByNameOperation<Redis>
 {
@@ -78,7 +79,7 @@ internal sealed class ConfigureRedisHandler(
         var redis = await loadRedis(command.TenantId, command.Name, cancellationToken);
         if (redis is null || redis.Id != expectedId)
             return new RedisCommandError(new RedisNameNotFound(command.Name));
-        if (command.ExpectedRevisions?.Contains(redis.Revision) == false)
+        if (command.ExpectedVersions?.Contains(new ResourceVersion(redis.Id, redis.Revision)) == false)
             return new RedisCommandError(new RedisRevisionChanged(redis.Id));
         if (redis.Lifecycle is DeletingRedisLifecycle)
             return new RedisCommandError(new RedisUpdateUnavailable(redis.Id));
@@ -110,7 +111,7 @@ internal sealed class ConfigureRedisHandler(
             async (session, token) =>
             {
                 if (await reloadRedis(redis, session, token) is not { } current)
-                    return command.ExpectedRevisions is null
+                    return command.ExpectedVersions is null
                         ? new RedisCommandError(new RedisUpdateConflict(redis.Id))
                         : new RedisCommandError(new RedisRevisionChanged(redis.Id));
 

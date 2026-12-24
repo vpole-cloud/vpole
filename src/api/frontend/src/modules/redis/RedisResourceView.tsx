@@ -524,7 +524,7 @@ function RedisConfiguration({
               (signal) =>
                 updateRedisService(
                   api.baseUrl,
-                  { name: redis.name, revision: submitted.baseline.revision },
+                  { id: redis.id, name: redis.name, revision: submitted.baseline.revision },
                   {
                     tags: parseRedisTags(tags),
                     ...(computeProfile && { placement: { computeProfile } }),
@@ -573,9 +573,6 @@ function RedisConfiguration({
                   </option>
                 ))}
               </select>
-              {error('Placement.ComputeProfile') && (
-                <span className="field-error">{error('Placement.ComputeProfile')}</span>
-              )}
             </Field>
             <Field label="Tags" hint="Separate tags with commas.">
               <input

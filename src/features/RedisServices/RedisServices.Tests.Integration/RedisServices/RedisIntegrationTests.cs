@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -464,22 +465,59 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
-    public async Task Update_ChangesOnlyAnExpectedRevision()
+    public async Task Update_ChangesOnlyAnExpectedVersion()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
         var events = await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty);
 
-        foreach (var stale in new ImmutableHashSet<long>[] { [1], [] })
-            (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "stale") with { ExpectedRevisions = stale }))
+        foreach (var stale in new ImmutableHashSet<ResourceVersion>[] { [new(created.RedisId, 1)], [] })
+            (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "stale") with { ExpectedVersions = stale }))
                 .AssertRefused<RedisRevisionChanged>();
         Assert.Equal(events, await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty));
 
-        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "current") with { ExpectedRevisions = [1, 2] }))
+        (await Mediator.Send(
+                RedisTestData.ConfigureRedis(tags: "current") with
+                {
+                    ExpectedVersions = [new(created.RedisId, 1), new(created.RedisId, 2)],
+                }))
             .AssertSuccess();
         var stored = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
         Assert.Equal(["current"], stored.Tags);
         Assert.Equal(3, stored.Revision);
+    }
+
+    /// <summary>Every new service gets the same first revisions, so only the ID tells it from its predecessor.</summary>
+    [Fact]
+    public async Task Update_OfARecreatedService_RefusesTheVersionOfItsPredecessor()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        var predecessor = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
+        await DbContext.RedisServices.DeleteOneAsync(redis => redis.Id == predecessor.Id);
+        await DbContext.RedisServices.InsertOneAsync(
+            predecessor with { Id = ObjectId.GenerateNewId().ToString() });
+
+        var result = await Mediator.Send(
+            RedisTestData.ConfigureRedis(tags: "stale") with
+            {
+                ExpectedVersions = [new(predecessor.Id, predecessor.Revision)],
+            });
+
+        result.AssertRefused<RedisRevisionChanged>();
+        Assert.Empty((await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync()).Tags);
+    }
+
+    [Fact]
+    public async Task Update_IsRefused_WhileTheServiceIsBeingDeleted()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId))).AssertSuccess();
+
+        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "late"))).AssertRefused<RedisUpdateUnavailable>();
+
+        Assert.Empty((await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync()).Tags);
     }
 
     [Fact]

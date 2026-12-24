@@ -35,7 +35,7 @@ public static class UpdateRedisService
                             }))
                 .WithName("UpdateRedisService")
                 .WithDescription(
-                    "Changes a Redis service by its name. With If-Match, only the revision that a read returned as its " +
+                    "Changes a Redis service by its name. With If-Match, only the version that a read returned as its " +
                     "ETag is changed; otherwise the answer is 412.")
                 .Sends<ConfigureRedis>()
                 .WithAuditActions(RedisAudit.Updated)
@@ -50,7 +50,7 @@ public sealed record UpdateRedisServiceRequest(
     [FromRoute] string Name,
     [FromBody] UpdateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromHeader(Name = RevisionETag.IfMatch)] string? IfMatch = null
+    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
 )
 {
     public ConfigureRedis ToCommand() => new(
@@ -59,7 +59,7 @@ public sealed record UpdateRedisServiceRequest(
         Body.Tags,
         Body.Placement?.ComputeProfile,
         Body.Storage,
-        RevisionETag.ParseIfMatch(IfMatch));
+        ResourceETag.ParseIfMatch(IfMatch));
 }
 
 /// <summary>Without a compute profile or storage, the service keeps the current one.</summary>

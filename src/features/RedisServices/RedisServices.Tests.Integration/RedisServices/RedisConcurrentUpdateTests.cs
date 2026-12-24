@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
@@ -37,10 +38,14 @@ public sealed class RedisConcurrentUpdateTests(
     public async Task The_other_change_stays_and_the_condition_decides_the_answer()
     {
         var group = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess();
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess();
         _concurrent = true;
 
-        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "mine") with { ExpectedRevisions = [2] }))
+        (await Mediator.Send(
+                RedisTestData.ConfigureRedis(tags: "mine") with
+                {
+                    ExpectedVersions = [new ResourceVersion(created.RedisId, 2)],
+                }))
             .AssertRefused<RedisRevisionChanged>();
         (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "mine"))).AssertRefused<RedisUpdateConflict>();
 

@@ -49,7 +49,7 @@ public sealed record RedisNameNotFound(
     string Name
 );
 
-/// <summary>The service has another revision than the ones the command accepts.</summary>
+/// <summary>The service has another revision than the command accepts, or is another service with the same name.</summary>
 public sealed record RedisRevisionChanged(
     string RedisId
 );

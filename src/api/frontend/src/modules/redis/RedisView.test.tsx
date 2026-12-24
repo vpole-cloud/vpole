@@ -129,7 +129,7 @@ beforeEach(() => {
     }
     if (url.pathname.endsWith('/redis-services/orders') && init?.method === 'PUT') {
       const expected = new Headers(init.headers).get('If-Match')
-      if (expected !== `"${redis.revision}"`)
+      if (expected !== `"${redis.id}.${redis.revision}"`)
         return Promise.resolve(
           new Response(
             JSON.stringify({
