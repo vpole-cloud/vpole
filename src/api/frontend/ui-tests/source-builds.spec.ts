@@ -13,7 +13,7 @@ import {
   namesSection,
   useTheme,
 } from './support/layout'
-import { resourceGroup, serviceWorkspace, webService } from './support/resources'
+import { resourceGroup, serviceRelease, serviceWorkspace, webService } from './support/resources'
 import {
   buildConfiguration,
   buildJob,
@@ -103,6 +103,35 @@ const world = (api: FakePoleApi) => {
 }
 
 const section = (name: string) => `/web-services/${service.id}/${name}`
+
+test('a build linked from a release opens its log, also when Builds was already visited', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  const linked = job('0123456789abcdef01234567', {})
+  const release = serviceRelease(service)
+  api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
+    body: {
+      activeRevision: service.activeRevision,
+      releases: pageOf(request, [
+        { ...release, provenance: { ...release.provenance, buildJobId: linked.id } },
+      ]),
+    },
+  }))
+  api.json('GET', `/api/v1/source-build-jobs/${linked.id}`, linked)
+  api.json('GET', `/api/v1/source-build-jobs/${linked.id}/logs`, buildLog(linked, ['Step 1/7']))
+
+  await page.goto(section('builds'))
+  await expect(page.getByText('BuildFailed').first()).toBeVisible()
+  await page.getByRole('tab', { name: 'Releases' }).click()
+  await page.getByRole('link', { name: `Build ${linked.id}` }).click()
+
+  await expect(page).toHaveURL(`${section('builds')}#build-${linked.id}`)
+  await expect(page.getByText('Step 1/7')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('tab', { name: 'Releases', selected: true })).toBeVisible()
+})
 
 test.describe('every source build screen fits desktop and phone', () => {
   const screens: Record<

@@ -365,8 +365,8 @@ public sealed class TenantAccessRealtimeJourney(
                     TimeSpan.FromSeconds(15),
                     "A post-removal discovery read did not remove the inaccessible tenant.",
                     ct);
-                // An explicit URL for the removed tenant must require a new selection rather
-                // than silently reinterpret the resource link in another tenant.
+                // This browser tab still belongs to the removed tenant, so the console must ask for a new
+                // selection rather than silently open the resource address in another tenant.
                 await Assertions.Expect(tenant).ToHaveValueAsync("");
                 await Assertions.Expect(
                         content.GetByText(

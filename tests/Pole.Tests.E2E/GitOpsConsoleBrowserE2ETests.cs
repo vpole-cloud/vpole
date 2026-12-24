@@ -52,7 +52,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             });
         await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
         var page = await ConsoleLoginAsync(context, fixture.Alpha, fixture.Alpha.DefaultTenantId);
-        await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "GitOps", Exact = true }).ClickAsync();
+        await page.MenuEntry("GitOps").ClickAsync();
         var content = page.Locator("#app-content");
         await ConsoleButton(content, "New source").ClickAsync();
         await Assertions.Expect(content.GetByLabel("Polling interval (seconds)")).ToHaveValueAsync("300");

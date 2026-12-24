@@ -84,8 +84,8 @@ public sealed class ResourceGroupRolesJourney(
             await tenant.SelectOptionAsync(tenantId);
             // The top band names the tenant and, without a tenant-wide role, "Selected groups".
             await Assertions.Expect(page.GetByRole(AriaRole.Banner)).ToContainTextAsync("· Selected groups");
-            await Assertions.Expect(Button(page, "Members")).ToHaveCountAsync(0);
-            await Button(page, "Resource groups").ClickAsync();
+            await Assertions.Expect(page.MenuEntry("Members")).ToHaveCountAsync(0);
+            await page.MenuEntry("Resource groups").ClickAsync();
             var memberRow = page.GetByTestId($"resource-row-{member}");
             var viewerRow = page.GetByTestId($"resource-row-{viewer}");
             await Assertions.Expect(Button(memberRow, "Edit")).ToBeVisibleAsync();
@@ -98,7 +98,7 @@ public sealed class ResourceGroupRolesJourney(
             await fixture.SignInAsync(owner, fixture.Alpha);
             await Assertions.Expect(owner.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
                 .ToHaveValueAsync(tenantId);
-            await Button(owner, "Members").ClickAsync();
+            await owner.MenuEntry("Members").ClickAsync();
             await owner.GetByRole(
                     AriaRole.Button,
                     new() { Name = $"Edit access of {fixture.Beta.Email}", Exact = true })

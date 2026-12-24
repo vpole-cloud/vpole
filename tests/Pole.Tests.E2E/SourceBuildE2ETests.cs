@@ -77,8 +77,7 @@ public sealed class SourceBuildE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
-            await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Web services", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Web services").ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Git repository", Exact = true })

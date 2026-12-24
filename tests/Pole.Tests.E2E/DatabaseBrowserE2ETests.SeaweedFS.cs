@@ -39,7 +39,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
-            await page.GetByRole(AriaRole.Link, new() { Name = "SeaweedFS", Exact = true }).ClickAsync();
+            await page.MenuEntry("SeaweedFS").ClickAsync();
             var content = page.Locator("#app-content");
             ILocator Button(string label) => content.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
             await Button("New SeaweedFS instance").ClickAsync();

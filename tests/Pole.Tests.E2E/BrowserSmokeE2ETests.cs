@@ -134,8 +134,7 @@ public sealed class BrowserSmokeE2ETests(
                 var tenantSelector = page.GetByLabel("Tenant");
                 await tenantSelector.WaitForAsync();
                 await tenantSelector.SelectOptionAsync(tenantId);
-                await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Resource groups" })
-                    .ClickAsync();
+                await page.MenuEntry("Resource groups").ClickAsync();
                 await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Environment boundaries" })
                     .WaitForAsync();
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New group" }).ClickAsync();
@@ -223,8 +222,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = resourceGroupName })
                     .WaitForAsync();
 
-                await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Web services", Exact = true })
-                    .ClickAsync();
+                await page.MenuEntry("Web services").ClickAsync();
                 Assert.Equal(
                     1,
                     await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Tenant", Exact = true })

@@ -120,11 +120,10 @@ current view and restores the history position, preserving Forward entries. Reso
 navigation retains mounted drafts without asking for abandonment confirmation.
 
 The generic navigation service exposes the current query and `setSearch` to registered providers;
-providers own resource and section decoding. URLs include `tenant`, resolved only against the
-current user's tenant discovery results before a view can issue requests. Unavailable tenants and
-unregistered views have explicit states. Switching tenant clears the previous provider's URL
-selection and remounts the workspace. The active tenant preference is synchronized only after
-the URL tenant is confirmed accessible.
+views with workspace tabs own resource and section decoding. The tenant of the browser tab is resolved
+only against the current user's tenant discovery results before a view can issue requests. Unavailable
+tenants and unknown addresses have explicit states. Switching tenant opens the list of the current view
+and remounts it. The default tenant of new tabs is stored only after the tenant is confirmed accessible.
 
 ## Pages and addresses
 

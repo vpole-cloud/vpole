@@ -75,10 +75,10 @@ export function useConsoleNavigation(
     else run()
   }
 
-  const current = useRef({ scopeKey, page })
+  const current = useRef({ scopeKey, page, route })
   useLayoutEffect(() => {
-    current.current = { scopeKey, page }
-  }, [scopeKey, page])
+    current.current = { scopeKey, page, route }
+  }, [scopeKey, page, route])
   const entry = useRef({ url: window.location.href, index: currentIndex() ?? 0 })
   const restoringHistory = useRef(false)
   useLayoutEffect(() => {
@@ -92,7 +92,8 @@ export function useConsoleNavigation(
   const write = useCallback(
     (href: string, replace = false) => {
       const url = new URL(href, window.location.origin)
-      if (url.href === entry.current.url) return
+      const oldUrl = new URL(window.location.href)
+      if (url.href === oldUrl.href) return
       const index = entry.current.index + (replace ? 0 : 1)
       window.history[replace ? 'replaceState' : 'pushState'](
         { ...window.history.state, poleNavigationIndex: index },
@@ -101,6 +102,11 @@ export function useConsoleNavigation(
       )
       entry.current = { url: url.href, index }
       setLocation(readLocation())
+      // The browser reports a changed fragment only for its own navigation.
+      if (url.hash !== oldUrl.hash)
+        window.dispatchEvent(
+          new HashChangeEvent('hashchange', { oldURL: oldUrl.href, newURL: url.href }),
+        )
     },
     [readLocation],
   )
@@ -124,13 +130,13 @@ export function useConsoleNavigation(
       if (!view || current.current.scopeKey !== scopeKey || current.current.page !== page) return
       const next = view.workspace
         ? readWorkspaceSearch(view, params)
-        : { route, search: params.size ? `?${params}` : '' }
+        : { route: current.current.route, search: params.size ? `?${params}` : '' }
       write(
         `${routePath(views, next.route)}${next.search}${window.location.hash}`,
         options?.replace,
       )
     },
-    [view, views, route, page, scopeKey, write],
+    [view, views, page, scopeKey, write],
   )
 
   const href = (viewId: string, resourceId?: string, section?: string) =>

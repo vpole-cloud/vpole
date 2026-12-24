@@ -66,8 +66,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
             var content = page.Locator("#app-content");
-            await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "PostgreSQL", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("PostgreSQL").ClickAsync();
             await content.GetByRole(
                     AriaRole.Heading,
                     new LocatorGetByRoleOptions { Name = "PostgreSQL databases", Exact = true })
@@ -245,8 +244,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
             var content = page.Locator("#app-content");
-            await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Redis", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Redis").ClickAsync();
             await content.GetByRole(
                     AriaRole.Heading,
                     new LocatorGetByRoleOptions { Name = "Redis services", Exact = true })

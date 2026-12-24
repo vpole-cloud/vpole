@@ -29,6 +29,7 @@ function List() {
 function Item({ id, section }: { id: string; section: string }) {
   const { navigation, tenant: current } = useAppServices()
   const [draft, setDraft] = useState('')
+  const [setFirstSearch] = useState(() => navigation.setSearch)
   useUnsavedChanges(Boolean(draft), `Item ${id}`)
   return (
     <>
@@ -39,6 +40,7 @@ function Item({ id, section }: { id: string; section: string }) {
       <a href={navigation.href('items', id, 'settings')}>Settings</a>
       <a href={navigation.href('items', 'b')}>Next item</a>
       <a href="#details">Details</a>
+      <button onClick={() => setFirstSearch(new URLSearchParams('page=2'))}>Filter</button>
       <button onClick={() => current.openPageIn('beta')}>Look in beta</button>
       <button
         onClick={() =>
@@ -185,6 +187,13 @@ it('asks before Back leaves a resource with a draft, and restores its address', 
   await travel(-2)
   expect(main()).toContain('Item b / overview / alpha / draft:')
   expect(main()).not.toContain('typed')
+})
+
+it('keeps the current section when an earlier render changes the query', async () => {
+  await open('/items/a')
+  await click('Settings')
+  await click('Filter')
+  expect(window.location.pathname + window.location.search).toBe('/items/a/settings?page=2')
 })
 
 it('replaces the page after an accepted save without asking', async () => {
