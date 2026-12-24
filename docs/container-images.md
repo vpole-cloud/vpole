@@ -40,7 +40,8 @@ The server listens on three HTTP ports as an unprivileged user:
 
 Its configuration is the same as in the Aspire composition: MongoDB, RabbitMQ, Keycloak, the
 envelope encryption key and the deployment target. Pass it as environment variables in the
-`Section__Key` form. Settings that depend on the console's public origin:
+`Section__Key` form. [MongoDB databases](installation.md#mongodb-databases) explains which databases
+vPole uses. Settings that depend on the console's public origin:
 
 - `Invitations__FrontendUrl`: the console origin, used in invitation and account setup links.
 - `Realtime__Enabled=true` and `Realtime__AllowedOrigins__0`: the console origin. The realtime hub

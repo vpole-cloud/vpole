@@ -136,14 +136,14 @@ public static class DependencyInjection
                 .ValidateOnStart();
             services.AddHangfire((serviceProvider, config) =>
             {
-                var mongoClient = serviceProvider.GetRequiredService<IMongoClient>();
+                var database = serviceProvider.GetRequiredService<IMongoDatabase>();
 
                 config.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
                     .UseSimpleAssemblyNameTypeSerializer()
                     .UseRecommendedSerializerSettings()
                     .UseMongoStorage(
-                        mongoClient,
-                        "pole-database",
+                        database.Client,
+                        database.DatabaseNamespace.DatabaseName,
                         new MongoStorageOptions
                         {
                             MigrationOptions = new MongoMigrationOptions
