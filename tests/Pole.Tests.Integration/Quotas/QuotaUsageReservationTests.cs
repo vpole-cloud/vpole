@@ -125,6 +125,47 @@ public sealed class QuotaUsageReservationTests(
         Assert.Equal((1200, 1792), await UsageAsync());
     }
 
+    [Theory]
+    [InlineData(0, 512, null)]
+    [InlineData(-50, 512, null)]
+    [InlineData(0, 4096, "MemoryMi")]
+    [InlineData(50, 0, "CpuMillis")]
+    [InlineData(50, 512, "CpuMillis")]
+    public async Task An_exceeded_quota_refuses_only_its_own_increases(long cpu, long memory, string? refusedBy)
+    {
+        await SeedUsageAsync();
+        await SeedLimitsAsync(cpu: 500, memory: 4096);
+
+        var outcome = await TryReserveAsync(Services, Change(cpu, memory));
+
+        if (refusedBy is null)
+        {
+            Assert.IsAssignableFrom<ReservedQuotaUsage>(outcome.Value);
+            Assert.Equal([new QuotaValue(RamQuota.QuotaKey, memory)], (await ReservationAsync()).Delta);
+            return;
+        }
+
+        var exceeded = Assert.IsType<QuotaExceeded>(Assert.IsType<QuotaReservationError>(outcome.Value).Value);
+        Assert.Equal(refusedBy, exceeded.Quota.Value);
+        Assert.Equal(refusedBy == CpuQuota.QuotaKey.Value ? cpu : memory, exceeded.Requested);
+    }
+
+    [Fact]
+    public async Task Concurrent_changes_cannot_exceed_a_limit_together_while_another_quota_is_exceeded()
+    {
+        await SeedUsageAsync();
+        await SeedLimitsAsync(cpu: 500, memory: 3072);
+        using var otherScope = Services.CreateScope();
+
+        var outcomes = await Task.WhenAll(
+            TryReserveAsync(Services, Change(cpu: 0, memory: 1024)),
+            TryReserveAsync(otherScope.ServiceProvider, Change(cpu: 0, memory: 1024)));
+
+        Assert.Single(outcomes, outcome => outcome is ReservedQuotaUsage);
+        var refused = Assert.Single(outcomes.Select(outcome => outcome.Value).OfType<QuotaReservationError>());
+        Assert.Equal(new QuotaExceeded(RamQuota.QuotaKey, 3072, 1024, 3072), refused.Value);
+    }
+
     [Fact]
     public async Task A_joined_scope_can_release_usage_but_cannot_reserve_it()
     {
@@ -197,14 +238,29 @@ public sealed class QuotaUsageReservationTests(
 
     private async Task<ReservedQuotaUsage> ReserveAsync(
         IServiceProvider services,
-        QuotaMutation<RedisQuotaInput> mutation) => Assert.IsAssignableFrom<ReservedQuotaUsage>(
-        (await services.GetRequiredService<IQuotaUsageReservation>()
-            .ReserveAsync(
-                new ReserveQuotaUsageRequest<RedisQuotaInput>(
-                    Data.TenantId,
-                    QuotaResourceKey.Create("test", "reservation"),
-                    mutation),
-                default)).Value);
+        QuotaMutation<RedisQuotaInput> mutation) =>
+        Assert.IsAssignableFrom<ReservedQuotaUsage>((await TryReserveAsync(services, mutation)).Value);
+
+    private Task<ReserveQuotaUsageOutcome> TryReserveAsync(
+        IServiceProvider services,
+        QuotaMutation<RedisQuotaInput> mutation) => services.GetRequiredService<IQuotaUsageReservation>()
+        .ReserveAsync(
+            new ReserveQuotaUsageRequest<RedisQuotaInput>(
+                Data.TenantId,
+                QuotaResourceKey.Create("test", "reservation"),
+                mutation),
+            default);
+
+    private static UpdateQuotaMutation<RedisQuotaInput> Change(long cpu, long memory) =>
+        new(Small, RedisQuotaInput.Create(100 + cpu, 512 + memory));
+
+    private Task SeedLimitsAsync(long cpu, long memory) => Fixture.Database
+        .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+        .InsertOneAsync(
+            QuotaDomainFactory.CreatePolicy(
+                Data.TenantId,
+                QuotaDelta.Create([new QuotaValue(CpuQuota.QuotaKey, cpu), new QuotaValue(RamQuota.QuotaKey, memory)]),
+                DateTime.UtcNow));
 
     private Task SeedUsageAsync() => Usages.InsertOneAsync(
         QuotaDomainFactory.CreateUsage(Data.TenantId, DateTime.UtcNow) with
