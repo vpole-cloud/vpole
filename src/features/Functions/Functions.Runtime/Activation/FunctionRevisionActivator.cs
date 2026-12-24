@@ -106,11 +106,23 @@ public sealed class FunctionRevisionActivator(
                             new FunctionActivationCoordinatorUnavailable(
                                 "Function revision activation returned an invalid coordination lease."));
 
-                    var scaled = await kubernetesManager.ScaleAsync(
-                        subject,
-                        lease.DesiredReplicas,
-                        lease.Generation,
-                        timeoutCancellation.Token);
+                    FunctionRevisionKubernetesMutationOutcome scaled;
+                    try
+                    {
+                        scaled = await kubernetesManager.ScaleAsync(
+                            subject,
+                            lease.DesiredReplicas,
+                            lease.Generation,
+                            timeoutCancellation.Token);
+                    }
+                    catch (OperationCanceledException exception) when (timeoutCancellation.IsCancellationRequested)
+                    {
+                        // Not a revision that started too slowly: Kubernetes never confirmed the scale.
+                        scaled = FunctionRevisionKubernetesFailures.Classify(
+                            "Unable to scale the Function revision",
+                            exception);
+                    }
+
                     if (scaled is FunctionRevisionKubernetesOperationError scaleFailure)
                         return new FunctionRevisionActivationError(new FunctionActivationScaleRejected(scaleFailure));
 

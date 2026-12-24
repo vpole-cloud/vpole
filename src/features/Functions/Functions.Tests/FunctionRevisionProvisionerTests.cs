@@ -176,6 +176,47 @@ public sealed class FunctionRevisionProvisionerTests
         Assert.Null(lifecycle.MarkedReadyRevisionId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_a_temporary_scale_error_defers_the_revision(bool temporary)
+    {
+        var subject = CreateSubject();
+        FunctionRevisionKubernetesOperationError error = temporary
+            ? new FunctionRevisionKubernetesUnavailable("Kubernetes answered HTTP 503.")
+            : new FunctionRevisionKubernetesOperationRejected("Kubernetes rejected the request with HTTP 403.");
+        var manager = new RecordingManager { ScaleResult = error };
+        var lifecycle = new RecordingLifecycle();
+        IFunctionRevisionActivator[] activators =
+        [
+            new FailingActivator(new FunctionActivationScaleRejected(error)),
+            new ReadyActivator(new FunctionEndpoint("10.0.0.1", 8080, "pod-1"), subject),
+        ];
+
+        foreach (var (activator, code) in activators.Zip(["activation", "minimum-scale"]))
+        {
+            manager.ScaleRequests.Clear();
+            var outcome = await new FunctionRevisionProvisioner(
+                activator,
+                new MetadataClient(Metadata(subject, "pod-1")),
+                manager,
+                lifecycle.MarkReadyAsync,
+                lifecycle.PromoteAsync,
+                NullLogger<FunctionRevisionProvisioner>.Instance).ProvisionAsync(subject, CancellationToken.None);
+
+            if (temporary)
+            {
+                Assert.Equal(new FunctionRevisionProvisioningDeferred(code, error.Message()), outcome.Value);
+                // Only the scale of the attempt itself: a waiting revision is not stopped.
+                Assert.Equal(code == "activation" ? 0 : 1, manager.ScaleRequests.Count);
+            }
+            else
+                Assert.Equal(new FunctionRevisionProvisioningFailed(code, error.Message()), outcome.Value);
+        }
+
+        Assert.Null(lifecycle.MarkedReadyRevisionId);
+    }
+
     private static FunctionAgentMetadataResponse Metadata(FunctionRevisionInKubernetes subject, string instanceId) =>
         new(
             PoleFunctionProtocol.Version,
@@ -244,6 +285,16 @@ public sealed class FunctionRevisionProvisionerTests
                 new FunctionServiceKey(subject.Placement.DeploymentTargetId, subject.Namespace, subject.ServiceName),
                 [endpoint],
                 DateTimeOffset.UtcNow));
+    }
+
+    private sealed class FailingActivator(
+        FunctionRevisionActivationError error
+    ) : IFunctionRevisionActivator
+    {
+        public Task<FunctionRevisionActivationOutcome> EnsureActiveAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default,
+            bool forceScaleFence = false) => Task.FromResult<FunctionRevisionActivationOutcome>(error);
     }
 
     private sealed class RecoveringGatewayActivator(

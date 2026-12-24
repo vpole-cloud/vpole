@@ -124,6 +124,7 @@ public sealed class RuntimeCellVerificationReaderTests(
                 Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()),
             Manager(client, cell),
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
         await consumer.HandleAsync(

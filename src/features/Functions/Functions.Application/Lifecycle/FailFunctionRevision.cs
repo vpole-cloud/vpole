@@ -55,6 +55,28 @@ internal sealed class MongoFailFunctionRevision(
         if (state.App.DesiredState != FunctionAppDesiredState.Enabled)
             return new FunctionAppIsNotEnabled(functionAppId);
 
+        return await FailAsync(
+            state,
+            failure,
+            FunctionRevisionLifecycleFilters.RevisionInOneOfStatuses(
+                tenantId,
+                functionAppId,
+                revisionId,
+                FunctionRevisionLifecycleFilters.ProvisioningStatus(),
+                FunctionRevisionLifecycleFilters.ReadyStatus()),
+            cancellationToken);
+    }
+
+    /// <summary>Fails the pending revision only while <paramref name="unchanged" /> still matches it.</summary>
+    public async Task<FunctionRevisionLifecycleOutcome> FailAsync(
+        FunctionRevisionLifecycleState state,
+        FunctionRevisionFailure failure,
+        FilterDefinition<FunctionRevision> unchanged,
+        CancellationToken cancellationToken)
+    {
+        var tenantId = state.App.TenantId;
+        var functionAppId = state.App.Id;
+        var revisionId = state.Revision.Id;
         var targetAllocation = state.ActiveRevision is null
             ? new FunctionQuotaAllocation(1, 0, 0, 0)
             : FunctionQuotaAllocation.FromRevision(state.ActiveRevision.Spec);
@@ -73,12 +95,7 @@ internal sealed class MongoFailFunctionRevision(
                         var failedRevision = state.Revision.Fail(failure);
                         var revisionUpdate = await functionRevisions.UpdateOneAsync(
                             transaction.Session,
-                            FunctionRevisionLifecycleFilters.RevisionInOneOfStatuses(
-                                tenantId,
-                                functionAppId,
-                                revisionId,
-                                FunctionRevisionLifecycleFilters.ProvisioningStatus(),
-                                FunctionRevisionLifecycleFilters.ReadyStatus()),
+                            unchanged,
                             Builders<FunctionRevision>.Update.Set(revision => revision.Status, failedRevision.Status),
                             cancellationToken: transactionCancellationToken);
                         if (revisionUpdate.MatchedCount != 1)

@@ -29,6 +29,7 @@ using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Functions.Protocol;
+using Pole.Testing.Kubernetes;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -98,6 +99,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             resolver,
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
         await consumer.HandleAsync(
@@ -111,8 +113,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 EventCore = EventCore.Create(Data.TenantId),
             });
         Assert.Equal(0, provider.Calls);
-        var revision = await DbContext.FunctionRevisions.Find(item => item.Id == created.RevisionId).SingleAsync();
-        Assert.Equal("kubernetes-apply", Assert.IsType<FailedFunctionRevisionStatus>(revision.Status).Failure.Code);
+        // The target can get its enforcement back, so the revision waits instead of failing.
+        await AssertWaitingAsync(created, checks: 1);
     }
 
     [Fact]
@@ -139,6 +141,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FixedPlacementResolver(),
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
         var message = new FunctionRevisionCreatedEvent(
@@ -187,6 +190,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FixedPlacementResolver(),
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
         var message = new FunctionRevisionCreatedEvent(
@@ -235,6 +239,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FixedPlacementResolver(),
             manager,
             fail,
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [provisioner],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
         var message = new FunctionRevisionCreatedEvent(
@@ -278,6 +283,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FixedPlacementResolver(),
             manager,
             fail,
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
         var message = new FunctionRevisionCreatedEvent(
@@ -326,6 +332,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FixedPlacementResolver(),
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [
                 new CompletingProvisioner(
                     Services.GetRequiredService<MarkFunctionRevisionReady>(),
@@ -393,6 +400,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FixedPlacementResolver(),
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [new RecordingProvisioner()],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
 
@@ -605,6 +613,324 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
     }
 
+    [Theory]
+    [InlineData("503", "Unable to apply the Function revision: Kubernetes answered HTTP 503.")]
+    [InlineData("429", "Unable to apply the Function revision: Kubernetes answered HTTP 429.")]
+    [InlineData("409", "Unable to apply the Function revision: Kubernetes answered HTTP 409.")]
+    [InlineData("disconnect", "Unable to apply the Function revision: the connection to Kubernetes failed.")]
+    [InlineData("baseline-timeout", "Unable to check the network baseline: Kubernetes did not answer in time.")]
+    public async Task Temporary_Kubernetes_error_delays_the_revision_until_the_next_applied_event(
+        string failure,
+        string reason)
+    {
+        var created = await CreateAsync("temporary-error");
+        await ChangeDeploymentAsync(created, Applied);
+        var api = await KubernetesApiAsync(created);
+        var baselineFails = failure == "baseline-timeout";
+        if (failure == "disconnect")
+            api.Disconnect(CreatesDeployment, times: 1);
+        else if (!baselineFails)
+        {
+            // A conflict is temporary only after the replacement of the existing object failed as well.
+            if (failure == "409")
+                api.Fail(CreatesDeployment, HttpStatusCode.Conflict);
+            api.Fail(
+                request => failure == "409"
+                    ? request.Method == "GET" && request.Path.Contains("/deployments/", StringComparison.Ordinal)
+                    : CreatesDeployment(request),
+                (HttpStatusCode)int.Parse(failure),
+                message: "secret-value");
+        }
+
+        using var client = api.CreateClient();
+        var consumer = StartingConsumer(
+            KubernetesManager(
+                client,
+                () => baselineFails
+                    ? throw new TaskCanceledException("private-host timed out")
+                    : new RuntimeCellIngressBaselineReady()));
+
+        await consumer.HandleAsync(CreatedEvent(created));
+
+        var waiting = await AssertWaitingAsync(created, checks: 1);
+        Assert.Equal(new FunctionRevisionFailure("kubernetes-apply", reason), waiting.LastFailure);
+        Assert.Equal(created.RevisionId, (await AppAsync(created)).PendingRevisionId);
+
+        baselineFails = false;
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Equal(FunctionAppStatus.Ready, (await AppAsync(created)).Status);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.UnprocessableEntity)]
+    public async Task Object_that_Kubernetes_rejects_fails_the_revision_at_once(HttpStatusCode status)
+    {
+        var created = await CreateAsync("rejected-object");
+        await ChangeDeploymentAsync(created, Applied);
+        var api = await KubernetesApiAsync(created);
+        api.Fail(CreatesDeployment, status, message: "secret-value");
+        using var client = api.CreateClient();
+
+        await StartingConsumer(KubernetesManager(client, () => new RuntimeCellIngressBaselineReady()))
+            .HandleAsync(CreatedEvent(created));
+
+        await AssertFailedAsync(created, "kubernetes-apply");
+        Assert.Equal(
+            $"Unable to apply the Function revision: Kubernetes rejected the request with HTTP {(int)status}.",
+            Assert.IsType<FailedFunctionRevisionStatus>((await RevisionAsync(created)).Status).Failure.Message);
+    }
+
+    [Fact]
+    public async Task Third_failed_check_in_a_row_fails_the_revision_and_frees_the_app()
+    {
+        var created = await CreateAsync("never-recovers");
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(Unavailable());
+        var consumer = StartingConsumer(manager);
+
+        // Both events of one start fail, and still count as one check.
+        await consumer.HandleAsync(CreatedEvent(created));
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+        await AssertWaitingAsync(created, checks: 1);
+
+        await PassTimeUntilNextCheckAsync(created.RevisionId);
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+        await AssertWaitingAsync(created, checks: 2);
+        Assert.Empty(manager.BootstrapScaleRequests);
+
+        await PassTimeUntilNextCheckAsync(created.RevisionId);
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+
+        await AssertFailedAsync(created, "start-retries-exhausted");
+        Assert.Equal(
+            "The revision could not start in 3 checks in a row. Last error: Kubernetes answered HTTP 503.",
+            Assert.IsType<FailedFunctionRevisionStatus>((await RevisionAsync(created)).Status).Failure.Message);
+        Assert.Equal([0], manager.BootstrapScaleRequests);
+        Assert.Equal(
+            1L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
+        await UpdateAsync(created);
+    }
+
+    [Fact]
+    public async Task Active_revision_keeps_serving_while_an_update_cannot_start()
+    {
+        var created = await CreateAsync("update-waits");
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+        var serving = await AppAsync(created);
+        var route = await RouteAsync(created);
+        Assert.Equal(created.RevisionId, serving.ActiveRevisionId);
+
+        await UpdateAsync(created);
+        var updated = await AppAsync(created);
+        var pendingId = Assert.IsType<string>(updated.PendingRevisionId);
+        var deployment = await DbContext.ResourceDeployments
+            .Find(item => item.Id == created.Placement.DeploymentId)
+            .SingleAsync();
+        await ChangeDeploymentAsync(created, Applied);
+        var applied = AppliedEvent(created) with { Generation = deployment.DesiredGeneration };
+        manager.ApplyResult = Unavailable();
+
+        for (var check = 1; check <= FunctionRevision.StartChecks; check++)
+        {
+            await consumer.HandleAppliedAsync(applied);
+
+            var app = await AppAsync(created);
+            Assert.Equal(created.RevisionId, app.ActiveRevisionId);
+            Assert.Equivalent(route, await RouteAsync(created), strict: true);
+            Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+            if (check < FunctionRevision.StartChecks)
+            {
+                Assert.Equal(pendingId, app.PendingRevisionId);
+                Assert.Equal(updated.AdmittedQuota, app.AdmittedQuota);
+                await PassTimeUntilNextCheckAsync(pendingId);
+            }
+        }
+
+        var free = await AppAsync(created);
+        Assert.Null(free.PendingRevisionId);
+        Assert.Equal(FunctionAppStatus.Ready, free.Status);
+        Assert.Equal(serving.AdmittedQuota, free.AdmittedQuota);
+        await UpdateAsync(created);
+    }
+
+    [Fact]
+    public async Task Late_handler_never_fails_or_stops_a_revision_that_became_active()
+    {
+        var created = await CreateAsync("late-failure");
+        await ChangeDeploymentAsync(created, Applied);
+        await StoreFailedChecksAsync(created.RevisionId, FunctionRevision.StartChecks - 1);
+        var other = StartingConsumer(
+            new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted()));
+        var manager = new RecordingKubernetesManager(Unavailable())
+        {
+            // Another handler starts the revision while the apply of this one hangs and then fails.
+            OnApply = () => other.HandleAsync(CreatedEvent(created)),
+        };
+
+        await StartingConsumer(manager).HandleAppliedAsync(AppliedEvent(created));
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        var app = await AppAsync(created);
+        Assert.Equal(created.RevisionId, app.ActiveRevisionId);
+        Assert.Equal(FunctionAppStatus.Ready, app.Status);
+        Assert.Empty(manager.BootstrapScaleRequests);
+        Assert.Equal(
+            0L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(FunctionRevision.StartChecks - 1)]
+    public async Task Parallel_handlers_count_one_failed_check(int storedChecks)
+    {
+        var created = await CreateAsync("parallel-failures");
+        await ChangeDeploymentAsync(created, Applied);
+        if (storedChecks > 0)
+            await StoreFailedChecksAsync(created.RevisionId, storedChecks);
+        var arrived = 0;
+        var allArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new RecordingKubernetesManager(Unavailable())
+        {
+            OnApply = async () =>
+            {
+                if (Interlocked.Increment(ref arrived) == 2)
+                    allArrived.SetResult();
+                await allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            },
+        };
+        var consumer = StartingConsumer(manager);
+
+        await Task.WhenAll(
+            consumer.HandleAsync(CreatedEvent(created)),
+            consumer.HandleAppliedAsync(AppliedEvent(created)));
+
+        if (storedChecks == 0)
+        {
+            await AssertWaitingAsync(created, checks: 1);
+            return;
+        }
+
+        await AssertFailedAsync(created, "start-retries-exhausted");
+        Assert.Equal([0], manager.BootstrapScaleRequests);
+        Assert.Equal(
+            1L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
+    }
+
+    [Fact]
+    public async Task Failure_of_an_outdated_check_is_not_counted()
+    {
+        var created = await CreateAsync("outdated-check");
+        var read = await RevisionAsync(created);
+        await StoreFailedChecksAsync(created.RevisionId, FunctionRevision.StartChecks - 1);
+
+        var outcome = await Services.GetRequiredService<RecordFunctionRevisionStartFailure>()(
+            read,
+            new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503."));
+
+        Assert.IsType<FunctionRevisionStartSuperseded>(outcome.Value);
+        await AssertWaitingAsync(created, FunctionRevision.StartChecks - 1);
+    }
+
+    private static FunctionRevisionKubernetesOperationError Unavailable() =>
+        new(new FunctionRevisionKubernetesUnavailable("Kubernetes answered HTTP 503."));
+
+    private static bool CreatesDeployment(FakeKubernetesRequest request) =>
+        request.Method == "POST" && request.Path.EndsWith("/deployments", StringComparison.Ordinal);
+
+    private async Task<FakeKubernetesApi> KubernetesApiAsync(CreateFunctionAppResponse created)
+    {
+        var cell = await DbContext.RuntimeCells
+            .Find(item => item.Id == created.Placement.RuntimeCellId)
+            .SingleAsync();
+        return new FakeKubernetesApi().AddNamespace(cell.KubernetesNamespace);
+    }
+
+    /// <summary>The real manager on a target that may run workloads.</summary>
+    private static FunctionRevisionKubernetesManager KubernetesManager(
+        IKubernetes client,
+        Func<EnsureRuntimeCellIngressBaselineOutcome> baseline)
+    {
+        var target = DeploymentTargetNetworkPolicyTests.Target().ToLookupDto();
+        return new FunctionRevisionKubernetesManager(
+            new FixedKubernetesClientProvider(client),
+            (id, _) => Task.FromResult(
+                new LookupDeploymentTargetOutcome(
+                    target with
+                    {
+                        Id = id,
+                        Enabled = true,
+                        NetworkPolicy = new DeploymentTargetNetworkPolicyDto(
+                            NetworkPolicyEnforcementStatus.Unknown,
+                            NetworkPolicyReadiness.EnforcementAttested,
+                            NetworkPolicyReason.EnforcementNotEstablished,
+                            DateTime.UnixEpoch,
+                            NetworkPolicyEvidenceSource.OperatorAttestation,
+                            false),
+                        WorkloadConfiguration = target.WorkloadConfiguration with
+                        {
+                            NetworkSources = new DeploymentTargetNetworkSourcesDto(
+                                ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
+                                    "functions/gateway",
+                                    new DeploymentTargetCidrNetworkSourceDto("192.0.2.9/32"))),
+                        },
+                    })),
+            (_, _) => Task.FromResult(baseline()),
+            [],
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+    }
+
+    private async Task<FunctionRevisionStartFailures> AssertWaitingAsync(CreateFunctionAppResponse created, int checks)
+    {
+        var status = Assert.IsType<ProvisioningFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        var failures = Assert.IsType<FunctionRevisionStartFailures>(status.StartFailures);
+        Assert.Equal(checks, failures.Count);
+        return failures;
+    }
+
+    private Task StoreFailedChecksAsync(string revisionId, int checks) => SetStartFailuresAsync(
+        revisionId,
+        new FunctionRevisionStartFailures(
+            checks,
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.")));
+
+    /// <summary>Moves the last failure back instead of waiting for the next periodic verification.</summary>
+    private async Task PassTimeUntilNextCheckAsync(string revisionId)
+    {
+        var revision = await DbContext.FunctionRevisions.Find(item => item.Id == revisionId).SingleAsync();
+        var failures = Assert.IsType<ProvisioningFunctionRevisionStatus>(revision.Status).StartFailures!;
+        await SetStartFailuresAsync(
+            revisionId,
+            failures with { LastFailedAtUtc = failures.LastFailedAtUtc.AddMinutes(-5) });
+    }
+
+    private async Task SetStartFailuresAsync(string revisionId, FunctionRevisionStartFailures failures) =>
+        await DbContext.FunctionRevisions.UpdateOneAsync(
+            item => item.Id == revisionId,
+            Builders<FunctionRevision>.Update.Set(
+                item => item.Status,
+                new ProvisioningFunctionRevisionStatus { StartFailures = failures }));
+
+    private Task<FunctionRouteBinding> RouteAsync(CreateFunctionAppResponse created) =>
+        DbContext.FunctionRouteBindings.Find(item => item.FunctionAppId == created.FunctionAppId).SingleAsync();
+
+    private async Task UpdateAsync(CreateFunctionAppResponse created) => (await Mediator.Send(
+        new UpdateFunctionAppRequest(
+            created.FunctionAppId,
+            new UpdateFunctionAppRequestBody(RevisionRequest(), []),
+            Data.TenantId,
+            Data.User))).RequireSuccess();
+
     private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionRevisionRequest? spec = null)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
@@ -621,14 +947,14 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     }
 
     /// <summary>A consumer that reads the stored deployment, with a provisioner that promotes the revision.</summary>
-    private FunctionRevisionCreatedConsumer StartingConsumer(RecordingKubernetesManager manager) => Consumer(
+    private FunctionRevisionCreatedConsumer StartingConsumer(IFunctionRevisionKubernetesManager manager) => Consumer(
         manager,
         new CompletingProvisioner(
             Services.GetRequiredService<MarkFunctionRevisionReady>(),
             Services.GetRequiredService<PromoteFunctionRevision>()));
 
     private FunctionRevisionCreatedConsumer Consumer(
-        RecordingKubernetesManager manager,
+        IFunctionRevisionKubernetesManager manager,
         IFunctionRevisionProvisioner provisioner)
     {
         var loadPlacement = Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>();
@@ -640,6 +966,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             new FunctionResourcePlacementResolver(loadPlacement),
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
+            Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
             [provisioner],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
     }
@@ -781,14 +1108,17 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         public int ApplyCalls { get; private set; }
         public FunctionRevisionKubernetesMutationOutcome ApplyResult { get; set; } = applyResult;
+        public Func<Task>? OnApply { get; init; }
         public List<int> BootstrapScaleRequests { get; } = [];
 
-        public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
+        public async Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default)
         {
             ApplyCalls++;
-            return Task.FromResult(ApplyResult);
+            if (OnApply is not null)
+                await OnApply();
+            return ApplyResult;
         }
 
         public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(

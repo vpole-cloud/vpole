@@ -79,6 +79,10 @@ public static class FunctionAppApplicationRegistration
         services.TryAddScoped<FailFunctionRevision>(serviceProvider => serviceProvider
             .GetRequiredService<MongoFailFunctionRevision>()
             .InvokeAsync);
+        services.TryAddScoped<MongoRecordFunctionRevisionStartFailure>();
+        services.TryAddScoped<RecordFunctionRevisionStartFailure>(serviceProvider => serviceProvider
+            .GetRequiredService<MongoRecordFunctionRevisionStartFailure>()
+            .InvokeAsync);
         services.TryAddScoped<MongoRetireFunctionRevision>();
         services.TryAddScoped<RetireFunctionRevision>(serviceProvider => serviceProvider
             .GetRequiredService<MongoRetireFunctionRevision>()

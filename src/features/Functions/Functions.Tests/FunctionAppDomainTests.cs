@@ -250,6 +250,48 @@ public sealed class FunctionAppDomainTests
         Assert.Throws<InvalidOperationException>(() => active.Activate());
     }
 
+    [Fact]
+    public void Third_failed_check_in_a_row_fails_a_starting_revision()
+    {
+        var start = DateTimeOffset.Parse("2026-07-17T10:00:00Z");
+        var failure = new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.");
+        var revision = FunctionRevision.CreateProvisioning(
+            "507f1f77bcf86cd799439012",
+            "tenant-1",
+            "507f1f77bcf86cd799439011",
+            1,
+            CreateRevisionRequest(new HttpFunctionTriggerRequest("orders", ["POST"], FunctionExposure.Public))
+                .ToDomain()
+                .ToRevisionSpec(),
+            start);
+
+        var first = revision.RecordStartFailure(failure, start);
+        // The created and the applied event of one start fail together.
+        Assert.Same(first, first.RecordStartFailure(failure, start.AddSeconds(90)));
+        var second = first.RecordStartFailure(failure, start.AddMinutes(5));
+
+        Assert.Equal(
+            new FunctionRevisionStartFailures(2, start.AddMinutes(5), failure),
+            Assert.IsType<ProvisioningFunctionRevisionStatus>(second.Status).StartFailures);
+        var third = Assert.IsType<FailedFunctionRevisionStatus>(
+            second.RecordStartFailure(failure, start.AddMinutes(10)).Status);
+        Assert.Equal("start-retries-exhausted", third.Failure.Code);
+        Assert.Equal(
+            "The revision could not start in 3 checks in a row. Last error: Kubernetes answered HTTP 503.",
+            third.Failure.Message);
+        Assert.Throws<InvalidOperationException>(() =>
+            revision.MarkReady(start).RecordStartFailure(failure, start));
+    }
+
+    [Fact]
+    public void Provisioning_status_without_start_failures_stays_readable()
+    {
+        var status = BsonSerializer.Deserialize<FunctionRevisionStatus>(
+            new BsonDocument("_t", new BsonArray { "FunctionRevisionStatus", "provisioning" }));
+
+        Assert.Null(Assert.IsType<ProvisioningFunctionRevisionStatus>(status).StartFailures);
+    }
+
     private static FunctionRevisionRequest CreateRevisionRequest(params FunctionTriggerRequest[] triggers) => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
         new FunctionConfiguration(

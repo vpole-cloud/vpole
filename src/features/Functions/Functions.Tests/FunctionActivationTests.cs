@@ -263,6 +263,32 @@ public sealed class FunctionActivationTests
         Assert.Equal(0, coordinator.CompleteCalls);
     }
 
+    [Fact]
+    public async Task Scale_without_an_answer_before_the_deadline_is_a_temporary_Kubernetes_error()
+    {
+        var subject = CreateSubject();
+        subject = subject with
+        {
+            Revision = subject.Revision with
+            {
+                Spec = subject.Revision.Spec with
+                {
+                    Scaling = subject.Revision.Spec.Scaling with { ActivationTimeoutSeconds = 1 },
+                },
+            },
+        };
+        var activator = new FunctionRevisionActivator(
+            new FunctionEndpointRegistry(TimeProvider.System),
+            new FakeActivationCoordinator(),
+            new ControlledKubernetesManager(),
+            TimeProvider.System);
+
+        var result = await activator.EnsureActiveAsync(subject).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var failure = Assert.IsType<FunctionRevisionActivationError>(result.Value);
+        Assert.True(Assert.IsType<FunctionActivationScaleRejected>(failure.Value).Error.IsTemporary());
+    }
+
     private static FunctionServiceKey Service(FunctionRevisionInKubernetes subject) => new(
         subject.Placement.DeploymentTargetId,
         subject.Namespace,
@@ -380,7 +406,7 @@ public sealed class FunctionActivationTests
             ScaleCalls++;
             LastGeneration = coordinationGeneration;
             ScaleStarted.TrySetResult();
-            return scaleCompletion.Task;
+            return scaleCompletion.Task.WaitAsync(cancellationToken);
         }
 
         public Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(

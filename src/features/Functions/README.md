@@ -113,7 +113,8 @@ key pins and runtime projections; configuration and events never contain native 
 or values. Supply a runtime SecretBinding for the FunctionApp before adding references to an existing
 app. New manual apps can be created without references, bound, then updated. Missing or unauthorized
 references reject the configuration transaction. Runtime provisioning waits until every logical
-reference has an authorized ready projection. Previous keys remain pinned until the new revision is
+reference has an authorized ready projection, for a [limited time](docs/revision-lifecycle.md#temporary-errors).
+Previous keys remain pinned until the new revision is
 active and all earlier revision pods, including terminating pods, are gone.
 
 The create API optionally accepts `placement: { deploymentTargetId, isolationScopeId }`; omission keeps
