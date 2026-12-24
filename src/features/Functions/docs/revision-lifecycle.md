@@ -100,7 +100,8 @@ A temporary error while Pole applies or scales the revision does not fail it.
 | Target or its NetworkPolicy enforcement, or the network baseline unavailable | Invalid replica count              |
 | Function gateway source missing, Secret projections not ready                | Unexpected exceptions              |
 
-The revision stays `provisioning` and stores one failed check in `startFailures`: how many checks failed in a
+The consumer first handles the same event again after 2, 10 and 30 seconds, only for these errors. If the last
+attempt fails too, the revision stays `provisioning` and stores one failed check in `startFailures`: how many checks failed in a
 row, when the last one failed and why. The app's active revision keeps serving. The deployment stays applied, so
 its periodic verification sends another applied event about every five minutes, and that event starts the next
 check. It resumes only the app's current pending revision at its current applied deployment generation. Deleting

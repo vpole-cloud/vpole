@@ -30,27 +30,40 @@ public sealed class FunctionRevisionCreatedConsumer(
 ) : IConsumer<FunctionRevisionCreatedEvent>, IConsumer<ResourceDeploymentAppliedEvent>,
     IConsumer<ResourceDeploymentFailedEvent>
 {
-    public Task Consume(ConsumeContext<FunctionRevisionCreatedEvent> context) =>
-        HandleAsync(context.Message, context.CancellationToken);
+    public Task Consume(ConsumeContext<FunctionRevisionCreatedEvent> context) => HandleAsync(
+        context.Message,
+        context.CancellationToken,
+        FunctionRevisionCreatedConsumerDefinition.RetriesAgain(context));
 
-    public Task Consume(ConsumeContext<ResourceDeploymentAppliedEvent> context) =>
-        HandleAppliedAsync(context.Message, context.CancellationToken);
+    public Task Consume(ConsumeContext<ResourceDeploymentAppliedEvent> context) => HandleAppliedAsync(
+        context.Message,
+        context.CancellationToken,
+        FunctionRevisionCreatedConsumerDefinition.RetriesAgain(context));
 
     public Task Consume(ConsumeContext<ResourceDeploymentFailedEvent> context) =>
         HandleFailedAsync(context.Message, context.CancellationToken);
 
-    public async Task
-        HandleAsync(FunctionRevisionCreatedEvent message, CancellationToken cancellationToken = default) =>
-        await HandleRevisionAsync(
-            message.EventCore.TenantId,
-            message.FunctionAppId,
-            message.RevisionId,
-            message.Placement,
-            cancellationToken);
+    /// <param name="message">The created revision.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <param name="retriesAgain">
+    ///     Whether a temporary error throws <see cref="FunctionRevisionStartInterruptedException" />, because the caller
+    ///     then handles the same message again, instead of storing a failed check.
+    /// </param>
+    public async Task HandleAsync(
+        FunctionRevisionCreatedEvent message,
+        CancellationToken cancellationToken = default,
+        bool retriesAgain = false) => await HandleRevisionAsync(
+        message.EventCore.TenantId,
+        message.FunctionAppId,
+        message.RevisionId,
+        message.Placement,
+        retriesAgain,
+        cancellationToken);
 
     public async Task HandleAppliedAsync(
         ResourceDeploymentAppliedEvent message,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool retriesAgain = false)
     {
         var pending = await LoadPendingAsync(
             new DeploymentIdentity(
@@ -70,6 +83,7 @@ public sealed class FunctionRevisionCreatedConsumer(
             pending.App.Id,
             pending.RevisionId,
             expectedPlacement: null,
+            retriesAgain,
             cancellationToken);
     }
 
@@ -150,6 +164,7 @@ public sealed class FunctionRevisionCreatedConsumer(
         string functionAppId,
         string revisionId,
         FunctionPlacementSnapshot? expectedPlacement,
+        bool retriesAgain,
         CancellationToken cancellationToken)
     {
         var subject = await loadProvisioningSubject(tenantId, functionAppId, revisionId, cancellationToken);
@@ -202,6 +217,7 @@ public sealed class FunctionRevisionCreatedConsumer(
                     await DeferAsync(
                         kubernetesRevision,
                         new FunctionRevisionFailure("kubernetes-apply", applyFailure.Message()),
+                        retriesAgain,
                         cancellationToken);
                     return;
                 }
@@ -245,6 +261,7 @@ public sealed class FunctionRevisionCreatedConsumer(
             FunctionRevisionProvisioningDeferred deferred => DeferAsync(
                 kubernetesRevision,
                 new FunctionRevisionFailure(deferred.Code, deferred.Reason),
+                retriesAgain,
                 cancellationToken),
             FunctionRevisionProvisioningFailed failed => FailAsync(
                 tenantId,
@@ -263,8 +280,12 @@ public sealed class FunctionRevisionCreatedConsumer(
     private async Task DeferAsync(
         FunctionRevisionInKubernetes subject,
         FunctionRevisionFailure failure,
+        bool retriesAgain,
         CancellationToken cancellationToken)
     {
+        if (retriesAgain)
+            throw new FunctionRevisionStartInterruptedException(failure);
+
         var revision = subject.Revision;
         var outcome = await recordStartFailure(revision, failure, cancellationToken);
         switch (outcome)
