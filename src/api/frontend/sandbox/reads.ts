@@ -372,10 +372,7 @@ export const tenantReads = (
         replicationMode: cluster.spec.replicationMode,
       })),
   )
-  // Redis answers a plain array instead of a page.
-  api.on('GET', `${v1}/redis-services`, (request) => ({
-    body: listing(request, listed.redis).items,
-  }))
+  api.on('GET', `${v1}/redis-services`, (request) => ({ body: listing(request, listed.redis) }))
   byId(api, `${v1}/redis-services`, known.redis)
   const deletion = `${v1}/redis-services/`
   api.on('GET', new RegExp(`^${deletion}[^/]+/deletion$`), (request) => {
