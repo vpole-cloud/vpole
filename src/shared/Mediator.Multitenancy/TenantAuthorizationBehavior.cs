@@ -113,7 +113,7 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         // Every other resource the operation involves is checked in its own group before the handler writes.
         foreach (var target in await resourceGroups.AdditionalTargetsAsync(operation, cancellationToken))
         {
-            rejection = Rejection(await resourceGroups.AuthorizeTargetAsync(target, cancellationToken));
+            rejection = Rejection(await resourceGroups.AuthorizeTargetAsync(operation, target, cancellationToken));
             if (rejection is not null)
                 return rejection;
         }

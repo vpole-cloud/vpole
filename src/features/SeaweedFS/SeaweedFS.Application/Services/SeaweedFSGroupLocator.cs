@@ -15,7 +15,7 @@ namespace Pole.Features.SeaweedFS.Application.Services;
 /// </summary>
 internal sealed class SeaweedFSGroupLocator(
     IMongoCollection<SeaweedFSService> services
-) : IResourceGroupLocator<SeaweedFSService>
+) : IResourceNameLocator<SeaweedFSService>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "seaweedfs.not-found",
@@ -28,5 +28,13 @@ internal sealed class SeaweedFSGroupLocator(
         CancellationToken cancellationToken) => services
         .Find(SeaweedFSFilters.VisibleById(scope, resourceId))
         .Project(service => (string?)service.ResourceGroupId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await services
+        .Find(SeaweedFSFilters.VisibleByName(scope, name))
+        .Project(service => new LocatedResource(service.Id, service.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

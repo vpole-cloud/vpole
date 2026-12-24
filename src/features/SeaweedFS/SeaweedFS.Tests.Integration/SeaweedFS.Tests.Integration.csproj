@@ -12,6 +12,7 @@
         <PackageReference Include="xunit"/>
         <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>
         <ProjectReference Include="../../Audit/Audit.Application/Audit.Application.csproj"/>
+        <ProjectReference Include="../../GitOps/GitOps.Compiler/GitOps.Compiler.csproj"/>
         <ProjectReference Include="../SeaweedFS.Application/SeaweedFS.Application.csproj"/>
         <ProjectReference Include="../SeaweedFS.Migrations/SeaweedFS.Migrations.csproj"/>
         <ProjectReference Include="../../../api/Pole.Testing/Pole.Testing.csproj"/>

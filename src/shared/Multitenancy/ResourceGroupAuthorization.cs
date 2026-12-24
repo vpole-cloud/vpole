@@ -149,6 +149,7 @@ public enum ResourceAccess
 ///     <see cref="ResourceAccess" />, which the named type maps to its own permission. <see cref="Field" /> names the
 ///     request field that chose a named type, for the 400 an unknown name produces. A named type the server chooses (a
 ///     constant of another feature's contracts, or a stored value) has no field: an unregistered one is a server error.
+///     A command that names its resources gives <see cref="ResourceName" /> instead of the ID.
 /// </summary>
 public sealed record ResourceTarget
 {
@@ -173,6 +174,9 @@ public sealed record ResourceTarget
     public string? ResourceTypeName { get; }
 
     public string ResourceId { get; }
+
+    /// <summary>The name to look the resource up by, or null when <see cref="ResourceId" /> identifies it.</summary>
+    public string? ResourceName { get; private init; }
 
     public string? Permission { get; }
 
@@ -219,6 +223,16 @@ public sealed record ResourceTarget
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
         return new ResourceTarget(null, resourceTypeName, resourceId, permission, null, null);
+    }
+
+    /// <summary>
+    ///     A resource of a type the server chooses, which the request names. The handler reads the ID that was authorized
+    ///     from <see cref="AuthorizedNames.TargetIdOf" /> and must refuse any other resource with that name.
+    /// </summary>
+    public static ResourceTarget KnownByName(string resourceTypeName, string resourceName, ResourceAccess access)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
+        return new ResourceTarget(null, resourceTypeName, "", null, access, null) { ResourceName = resourceName ?? "" };
     }
 }
 
@@ -341,6 +355,9 @@ public sealed class AuthorizedNames
 {
     private readonly Dictionary<ITenantOperation, string> ids = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<ITenantOperation, Dictionary<NamedTargetKey, string>> targetIds =
+        new(ReferenceEqualityComparer.Instance);
+
     /// <summary>
     ///     The resource ID, or for a creation the group ID, that <paramref name="actor" /> was authorized for with this
     ///     operation instance. Null only for an automation actor, whose authority covers the name itself.
@@ -348,14 +365,50 @@ public sealed class AuthorizedNames
     /// <exception cref="InvalidOperationException">
     ///     Another actor sent an instance that the pipeline did not authorize by name, such as a copy of the command.
     /// </exception>
-    public string? IdOf(ITenantOperation operation, Actor actor) => ids.TryGetValue(operation, out var id)
-        ? id
-        : actor is AutomationActor
-            ? null
-            : throw new InvalidOperationException(
-                $"Operation '{operation.GetType().FullName}' was not authorized by name in this scope.");
+    public string? IdOf(ITenantOperation operation, Actor actor) =>
+        ids.TryGetValue(operation, out var id) ? id : Unauthorized(operation, actor);
+
+    /// <summary>
+    ///     The ID of the additional target <paramref name="target" />, given by <see cref="ResourceTarget.KnownByName" />,
+    ///     that <paramref name="actor" /> was authorized for with this operation instance and this access. Null only for
+    ///     an automation actor. Its authority covers the resource of the command, not this one, so the handler takes the
+    ///     ID that the actor's accepted plan contains and never looks the name up.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The same as for <see cref="IdOf" />, or another access.</exception>
+    public string? TargetIdOf(ITenantOperation operation, ResourceTarget target, Actor actor)
+    {
+        var key = KeyOf(target);
+        return targetIds.TryGetValue(operation, out var targets) && targets.TryGetValue(key, out var id)
+            ? id
+            : Unauthorized(operation, actor);
+    }
 
     internal void Record(ITenantOperation operation, string id) => ids[operation] = id;
+
+    internal void RecordTarget(ITenantOperation operation, ResourceTarget target, string id)
+    {
+        if (!targetIds.TryGetValue(operation, out var targets))
+            targetIds[operation] = targets = [];
+        targets[KeyOf(target)] = id;
+    }
+
+    private static NamedTargetKey KeyOf(ResourceTarget target) => target is
+    {
+        ResourceTypeName: { } type, ResourceName: { } name, Access: { } access,
+    }
+        ? new NamedTargetKey(type, name, access)
+        : throw new ArgumentException("The target is not given by name.", nameof(target));
+
+    private static string? Unauthorized(ITenantOperation operation, Actor actor) => actor is AutomationActor
+        ? null
+        : throw new InvalidOperationException(
+            $"Operation '{operation.GetType().FullName}' was not authorized by name in this scope.");
+
+    private readonly record struct NamedTargetKey(
+        string Type,
+        string Name,
+        ResourceAccess Access
+    );
 }
 
 /// <summary>
@@ -557,10 +610,15 @@ public sealed class ResourceGroupAuthorizer(
 
     /// <summary>
     ///     Checks an additional target. A target whose named type the request chose and no feature registered is
-    ///     rejected as invalid input; one the server chose is a server error, like a typed target without a locator.
+    ///     rejected as invalid input; one the server chose is a server error, like a typed target without a locator. For
+    ///     a target given by name, the ID that was authorized is recorded for <paramref name="operation" />.
     /// </summary>
-    public async Task<ResourceTargetAccess> AuthorizeTargetAsync(ResourceTarget target, CancellationToken cancellationToken)
+    public async Task<ResourceTargetAccess> AuthorizeTargetAsync(
+        ITenantOperation operation,
+        ResourceTarget target,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(target);
         ResourceGroupLocatorRegistration registration;
         if (target.ResourceType is { } type)
@@ -580,7 +638,17 @@ public sealed class ResourceGroupAuthorizer(
         if (catalog.ScopeOf(permission) != TenantPermissionScope.ResourceGroup)
             throw new InvalidOperationException(
                 $"Additional target permission '{permission}' is not a declared resource-group permission.");
-        return await AuthorizeAsync(registration, target.ResourceId, permission, cancellationToken) switch
+        var access = target.ResourceName is { } name
+            ? await AuthorizeByNameAsync(
+                operation,
+                registration,
+                name,
+                "resourceName",
+                permission,
+                id => authorizedNames.RecordTarget(operation, target, id),
+                cancellationToken)
+            : await AuthorizeAsync(registration, target.ResourceId, permission, cancellationToken);
+        return access switch
         {
             ResourceGroupAccessGranted granted => granted,
             ResourceGroupResourceNotFound notFound => notFound,
@@ -618,7 +686,7 @@ public sealed class ResourceGroupAuthorizer(
         var target = operation.ResourceTypeField is { } field
             ? ResourceTarget.Named(operation.ResourceType, operation.ResourceId, permission, field)
             : ResourceTarget.KnownNamed(operation.ResourceType, operation.ResourceId, permission);
-        return AuthorizeTargetAsync(target, cancellationToken);
+        return AuthorizeTargetAsync(operation, target, cancellationToken);
     }
 
     public ResourceGroupAccess AuthorizeResourceGroup(string resourceGroupId, string permission) =>
@@ -640,6 +708,7 @@ public sealed class ResourceGroupAuthorizer(
             operation.ResourceName,
             "resourceName",
             permission,
+            id => authorizedNames.Record(operation, id),
             cancellationToken);
     }
 
@@ -656,6 +725,7 @@ public sealed class ResourceGroupAuthorizer(
             operation.ResourceGroupName,
             "resourceGroupName",
             permission,
+            id => authorizedNames.Record(operation, id),
             cancellationToken);
     }
 
@@ -665,6 +735,7 @@ public sealed class ResourceGroupAuthorizer(
         string name,
         string nameField,
         string permission,
+        Action<string> record,
         CancellationToken cancellationToken)
     {
         if (locator?.LocateByName is not { } locate)
@@ -677,7 +748,7 @@ public sealed class ResourceGroupAuthorizer(
             return new ResourceGroupResourceNotFound(name ?? "", locator.NotFound with { ResourceIdName = nameField });
         if (!permissions.Has(permission, located.ResourceGroupId))
             return new ResourceGroupPermissionRequired(permission);
-        authorizedNames.Record(operation, located.ResourceId);
+        record(located.ResourceId);
         return new ResourceGroupAccessGranted(located.ResourceGroupId);
     }
 

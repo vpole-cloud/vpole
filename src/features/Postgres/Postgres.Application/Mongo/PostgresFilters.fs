@@ -21,6 +21,9 @@ module PostgresFilters =
     let visibleById (scope: TenantReadScope) clusterId : FilterDefinition<PostgresCluster> =
         clusters.And(clusters.ForReadScope scope, clusters.Eq((fun (cluster: PostgresCluster) -> cluster.Id), clusterId))
 
+    let visibleByName (scope: TenantReadScope) name : FilterDefinition<PostgresCluster> =
+        clusters.And(clusters.ForReadScope scope, clusters.Eq((fun (cluster: PostgresCluster) -> cluster.Name), name))
+
     let byIds
         tenantId
         (clusterIds: System.Collections.Generic.IReadOnlyCollection<string>)

@@ -78,6 +78,15 @@ internal static class SeaweedFSFilters
     public static FilterDefinition<SeaweedFSService> VisibleById(TenantReadScope scope, string id) =>
         Builders<SeaweedFSService>.Filter.ForReadScope(scope) & Builders<SeaweedFSService>.Filter.Eq(x => x.Id, id);
 
+    /// <summary>
+    ///     The instance that holds the name, if the caller can see it. An instance that waits for its purge still holds
+    ///     its name, so it can be restored by name; a purged one has released it.
+    /// </summary>
+    public static FilterDefinition<SeaweedFSService> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<SeaweedFSService>.Filter.ForReadScope(scope) &
+        Builders<SeaweedFSService>.Filter.Eq(x => x.Name, name) &
+        Builders<SeaweedFSService>.Filter.Eq(x => x.ReservesName, true);
+
     /// <summary>The user-facing list: instances that reserve their name, in the read scope's tenant and groups.</summary>
     public static FilterDefinition<SeaweedFSService> PublicList(
         TenantReadScope scope,

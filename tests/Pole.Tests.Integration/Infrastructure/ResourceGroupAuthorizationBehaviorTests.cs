@@ -133,7 +133,8 @@ internal static class TenantAuthorizationPipeline
         string ResourceGroupId
     ) : IResourceGroupOwned;
 
-    public sealed class GadgetLocator(ThingGroups things) : IResourceGroupLocator<Gadget>
+    /// <summary>A gadget's name is its ID without the "gadget-" prefix.</summary>
+    public sealed class GadgetLocator(ThingGroups things) : IResourceNameLocator<Gadget>
     {
         public const string TypeName = "test/gadget";
         public const string Read = "test/gadgets.read";
@@ -145,6 +146,14 @@ internal static class TenantAuthorizationPipeline
         public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
             Task.FromResult(
                 things.GroupById.TryGetValue(resourceId, out var group) && scope.Includes(group) ? group : null);
+
+        public async Task<LocatedResource?> LocateByNameAsync(
+            TenantReadScope scope,
+            string name,
+            CancellationToken cancellationToken) =>
+            await LocateAsync(scope, "gadget-" + name, cancellationToken) is { } group
+                ? new LocatedResource("gadget-" + name, group)
+                : null;
     }
 }
 

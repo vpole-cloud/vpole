@@ -194,9 +194,6 @@ public static class SeaweedFSFactory
         if (!ObjectId.TryParse(tenantId, out _) || !ObjectId.TryParse(resourceGroupId, out _) ||
             !ObjectId.TryParse(adminSecretId, out _))
             throw new ArgumentException("SeaweedFS identities must be ObjectIds.");
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 30 ||
-            !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9-]+$"))
-            throw new ArgumentException("Invalid SeaweedFS name.", nameof(name));
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(spec.Storage);
         ArgumentNullException.ThrowIfNull(spec.Metadata);
@@ -218,7 +215,7 @@ public static class SeaweedFSFactory
         return new(
             id ?? ObjectId.GenerateNewId().ToString(),
             tenantId,
-            name,
+            SeaweedFSName.Require(name),
             resourceGroupId,
             spec,
             tags,
