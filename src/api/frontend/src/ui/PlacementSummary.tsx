@@ -33,12 +33,12 @@ export function ResourceStatus({
   placement: ResourcePlacement
 }) {
   return (
-    <>
+    <span className="resource-status">
       {lifecycle !== 'Active' && lifecycle !== placement.status && (
         <StatusBadge>{lifecycle}</StatusBadge>
       )}
       <PlacementStatus placement={placement} />
-    </>
+    </span>
   )
 }
 

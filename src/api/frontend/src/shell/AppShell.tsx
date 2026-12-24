@@ -128,15 +128,18 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     others: tenants.items.filter((tenant) => tenant.id !== activeTenant?.id),
     openPageIn: (id) => selectTenant(id, true),
   }
-  // A new page starts at its top. Focus follows when the control that opened it is gone.
-  const shownPage = useRef(page)
+  // A new page starts at its top, also the same page in another tenant. Focus follows when the control
+  // that opened it is gone. The first tenant of a session arrives after the page and changes nothing.
+  const tenantId = activeTenant?.id
+  const shown = useRef({ page, tenantId })
   useEffect(() => {
-    if (shownPage.current === page) return
-    shownPage.current = page
+    const previous = shown.current
+    shown.current = { page, tenantId }
+    if (previous.page === page && (!previous.tenantId || previous.tenantId === tenantId)) return
     window.scrollTo?.(0, 0)
     if (document.activeElement === document.body)
       document.getElementById('app-content')?.focus({ preventScroll: true })
-  }, [page])
+  }, [page, tenantId])
   const title = [view?.label, activeTenant?.name, 'Pole'].filter(Boolean).join(' · ')
   useEffect(() => {
     document.title = title

@@ -836,6 +836,8 @@ it('treats a malformed ID as a missing page, and a finished deletion as a deleti
   await click('PostgreSQL databases')
   await click('orders')
   expect(text()).toContain('This database is being deleted.')
+  await section('Credentials')
+  expect(text()).toContain('Credentials are available only while the database is active.')
   missing = 404
   await click('Refresh database')
   expect(text()).toContain('This database was deleted')

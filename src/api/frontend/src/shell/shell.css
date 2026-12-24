@@ -224,12 +224,18 @@
   background: var(--color-surface-muted);
 }
 .ui-menu__item .ui-icon {
+  flex: 0 0 auto;
   color: var(--color-accent);
 }
 
 .tenant-menu .ui-menu__button {
   min-height: 48px;
   border-color: var(--color-border);
+}
+.tenant-menu .ui-menu__popup {
+  /* The navigation scrolls, so it would cut off a wider menu. Long names wrap instead. */
+  width: 100%;
+  max-width: none;
 }
 .tenant-menu__mark,
 .user-menu__mark {
@@ -317,6 +323,11 @@
   align-items: start;
   justify-content: space-between;
   gap: 16px;
+}
+.resource-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .page-header__title {
   display: flex;

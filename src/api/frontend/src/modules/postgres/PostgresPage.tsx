@@ -410,6 +410,9 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
       {!credentials && section === 'credentials' && (
         <EmptyState title="Your tenant access does not include database credentials." />
       )}
+      {credentials && !operable && section === 'credentials' && (
+        <EmptyState title="Credentials are available only while the database is active." />
+      )}
       {deleting && canDelete && (
         <ConfirmationDialog
           title={`Delete ${cluster.name}?`}

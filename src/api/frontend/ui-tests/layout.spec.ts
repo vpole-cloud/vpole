@@ -51,6 +51,20 @@ const main = (page: Page) => page.getByRole('main')
 const title = (page: Page, name: string) => main(page).getByRole('heading', { level: 1, name })
 const unsaved = (page: Page) => page.getByRole('dialog', { name: 'Discard unsaved changes?' })
 
+/** The navigation scrolls and would cut off a menu that is wider, without the page overflowing. */
+const expectTenantMenuInsideNavigation = async (page: Page) => {
+  const outside = await page.getByRole('menu', { name: /^Tenant: / }).evaluate((menu) => {
+    const bounds = menu.closest('.side-nav')!.getBoundingClientRect()
+    return [menu, ...menu.querySelectorAll('*')]
+      .filter((part) => {
+        const box = part.getBoundingClientRect()
+        return box.left < bounds.left || box.right > bounds.right
+      })
+      .map((part) => part.textContent)
+  })
+  expect(outside).toEqual([])
+}
+
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
 })
@@ -77,6 +91,7 @@ for (const theme of ['light', 'dark'] as const) {
         .getByRole('button', { name: /^Tenant: / })
         .click()
       await expect(page.getByRole('menuitemradio', { name: /^Beta/ })).toBeVisible()
+      await expectTenantMenuInsideNavigation(page)
       await expectReadableText(page.locator('body'))
       await expectFitsViewport(page)
       await page.keyboard.press('Escape')
@@ -173,6 +188,31 @@ test('a database of another tenant is not found, and opens there when the user a
   await expect(title(page, 'billing')).toBeVisible()
   await expect(page).toHaveURL(`/postgres/${billing.id}`)
   await expectTenant(page, alpha.id)
+  // The button that was clicked is gone, so the keyboard continues at the content.
+  await expect(main(page)).toBeFocused()
+})
+
+test('a missing database stays on the screen while it is read again', async ({
+  page,
+  api,
+  realtime,
+}) => {
+  await realtime.enable()
+  world(api)
+  api.problem('GET', postgresPath('pg-gone'), 404, { detail: 'Not found.' })
+  await page.goto('/postgres/pg-gone')
+  await expect(title(page, 'This database was not found in Alpha')).toBeVisible()
+  const look = main(page).getByRole('button', { name: /^Open in Beta/ })
+  await look.focus()
+  const reads = () => api.requestsTo('GET', postgresPath('pg-gone')).length
+  const before = reads()
+  const held = api.holdReads()
+  await realtime.reconnect()
+  await expect.poll(reads).toBeGreaterThan(before)
+  await expect(look).toBeFocused()
+  await expect(main(page).getByText('Loading database…')).toHaveCount(0)
+  held.release()
+  await expect(look).toBeFocused()
 })
 
 test('a draft is kept between a page and a view with tabs until the user discards it', async ({

@@ -183,7 +183,8 @@ at the same place.
   `PlacementSummary` `statusInHeading`. The state of the resource itself appears there only when it is
   not `Active`. The module leaves out the sections the user may not open, and keeps a section with a
   draft mounted while another one is shown.
-- `ResourceNotFound` answers a 404 (`errorStatus` of `useScopedQuery`). It says only that the active tenant
+- `ResourceNotFound` answers a 404 (`errorStatus` of `useScopedQuery`, which stays during the next background
+  read). It says only that the active tenant
   does not have the resource, and offers to look in the user's other tenants.
 
 **Link to a page** with an ordinary `<a href>` and `navigation.href(viewId, id, section)`, or
