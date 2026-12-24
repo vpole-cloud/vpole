@@ -209,14 +209,7 @@ module internal PostgresOperatorReadiness =
                                     "pole.io/deployment-generation",
                                     true
                                 ) = deployment.DesiredGeneration
-                                && KubernetesWorkloadObservation
-                                    .SummarizePod(
-                                        pod,
-                                        deployment.DesiredGeneration,
-                                        "pole.io/deployment-generation",
-                                        true
-                                    )
-                                    .Ready
+                                && KubernetesWorkloadObservation.SummarizePod(pod, true).Ready
 
                             let mounts =
                                 if isNull container.VolumeMounts then

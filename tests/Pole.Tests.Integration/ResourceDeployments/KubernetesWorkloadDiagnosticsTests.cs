@@ -33,7 +33,7 @@ public sealed class KubernetesWorkloadDiagnosticsTests
         NamespaceProperty = "owned",
         Labels = Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
-            { [KubernetesWorkloadObservation.TemplateGenerationAnnotation] = "1" },
+            { [KubernetesWorkloadObservation.GenerationAnnotation] = "1" },
         OwnerReferences = owner is null
             ? []
             :
@@ -90,7 +90,7 @@ public sealed class KubernetesWorkloadDiagnosticsTests
             "owned",
             Identity,
             2,
-            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
+            KubernetesWorkloadObservation.GenerationAnnotation,
             false,
             ct);
 

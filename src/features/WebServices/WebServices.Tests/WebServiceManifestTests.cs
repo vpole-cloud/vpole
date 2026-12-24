@@ -230,14 +230,14 @@ public sealed class WebServiceManifestTests
     }
 
     [Fact]
-    public void ToDeployment_WithDeploymentMetadata_AddsReleaseAnnotationsToPodTemplate()
+    public void ToDeployment_WithDeploymentMetadata_AddsReleaseAnnotationsToTheDeployment()
     {
         var manifest = CreateSubject();
         var requestedAt = new DateTime(2026, 7, 7, 12, 30, 0, DateTimeKind.Utc);
 
         var deployment = manifest.ToDeployment(WebServiceReleaseDeploymentMetadata.Create("release-7", 7, requestedAt));
 
-        var annotations = deployment.Spec.Template.Metadata.Annotations;
+        var annotations = deployment.Metadata.Annotations;
         Assert.Equal(WebServiceId, annotations["pole.server/webServiceId"]);
         Assert.Equal("release-7", annotations["pole.server/releaseId"]);
         Assert.Equal("7", annotations["pole.server/revision"]);
@@ -260,13 +260,40 @@ public sealed class WebServiceManifestTests
 
         var deployment = manifest.ToDeployment(metadata);
 
-        var annotations = deployment.Spec.Template.Metadata.Annotations;
+        var annotations = deployment.Metadata.Annotations;
         Assert.Equal("deployment-7", annotations["pole.server/resourceDeploymentId"]);
         Assert.Equal("release-4", annotations["pole.server/releaseId"]);
         Assert.Equal("runtime-cell-7", annotations["pole.server/runtimeCellId"]);
         Assert.Equal("target-7", annotations["pole.server/deploymentTargetId"]);
         Assert.Equal("9", annotations["pole.server/deploymentGeneration"]);
         Assert.Equal("4", annotations["pole.server/revision"]);
+    }
+
+    [Fact]
+    public void Pod_template_carries_only_what_must_restart_the_pods()
+    {
+        var manifest = CreateSubject();
+        var metadata = WebServiceReleaseDeploymentMetadata.Create("release-7", 7, DateTime.UnixEpoch);
+
+        var plain = manifest.ToDeployment(metadata).Spec.Template.Metadata.Annotations;
+        var full = (manifest with
+            {
+                ConfigurationHash = "hash",
+                WebService = manifest.WebService.Redeploy(),
+            }).ToDeployment(metadata)
+            .Spec
+            .Template
+            .Metadata
+            .Annotations;
+
+        Assert.Equal(["app.kubernetes.io/managed-by", "pole.server/webServiceId"], plain.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [
+                "app.kubernetes.io/managed-by", "pole.server/configurationHash", "pole.server/restartRevision",
+                "pole.server/webServiceId",
+            ],
+            full.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("hash", full["pole.server/configurationHash"]);
     }
 
     [Fact]

@@ -9,6 +9,10 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.WebServices.Domain;
 
+/// <param name="RestartRevision">
+///     The revision that last asked for new pods although the pod itself may be unchanged: a redeploy or an image tag
+///     update. Other releases leave it alone, so they restart pods only when the pod changes.
+/// </param>
 public sealed record WebService(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -25,7 +29,8 @@ public sealed record WebService(
     long Revision,
     WebServiceLifecycle Lifecycle,
     [property: BsonIgnoreIfNull] WebServiceDeclaredPlacement? DeclaredPlacement,
-    long PlanningFence
+    long PlanningFence,
+    [property: BsonIgnoreIfNull] long? RestartRevision
 ) : IResourceGroupOwned
 {
     public WebService BindDeclaredPlacement(WebServiceDeclaredPlacement placement)
@@ -159,8 +164,25 @@ public sealed record WebService(
     public WebService Redeploy()
     {
         EnsureActive();
-        return AdvancePlacementDesiredState();
+        return RestartPods(AdvancePlacementDesiredState());
     }
+
+    /// <summary>
+    ///     Deploys a tag, also the current one: the registry may hold a new image under the same tag.
+    /// </summary>
+    public WebService UpdateImageTag(string tag)
+    {
+        EnsureActive();
+        if (Spec.Image is not ImageInfo image)
+            throw new InvalidOperationException("Build artifacts are changed through verified promotion.");
+
+        var updated = image with { Tag = tag };
+        WebServiceImageFactory.Validate(updated);
+        return RestartPods(AdvancePlacementDesiredState() with { Spec = Spec with { Image = updated } });
+    }
+
+    private static WebService RestartPods(WebService updated) =>
+        updated with { RestartRevision = updated.ActiveRevision };
 
     public WebService Rollback(WebServiceSpec spec)
     {
@@ -386,7 +408,8 @@ public static class WebServiceFactory
             Positive(options.Revision, nameof(options.Revision)),
             options.Lifecycle ?? throw new ArgumentNullException(nameof(options.Lifecycle)),
             DeclaredPlacement: null,
-            PlanningFence: 0);
+            PlanningFence: 0,
+            RestartRevision: null);
     }
 
     internal static ImmutableHashSet<string> NormalizeTags(IEnumerable<string> tags) => tags

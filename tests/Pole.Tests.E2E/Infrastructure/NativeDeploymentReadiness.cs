@@ -18,7 +18,7 @@ internal static class NativeDeploymentReadiness
     {
         var spec = deployment.GetProperty("spec");
         var template = spec.GetProperty("template");
-        if (!template.GetProperty("metadata").TryGetProperty("annotations", out var annotations) ||
+        if (!deployment.GetProperty("metadata").TryGetProperty("annotations", out var annotations) ||
             !Matches(annotations, "pole.server/revision", resourceRevision) || !Matches(
                 annotations,
                 "pole.server/deploymentGeneration",

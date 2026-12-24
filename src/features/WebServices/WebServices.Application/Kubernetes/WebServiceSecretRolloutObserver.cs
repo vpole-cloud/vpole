@@ -89,10 +89,11 @@ public sealed class WebServiceSecretRolloutObserver(
                 identity,
                 placement.DesiredGeneration,
                 ct);
-            if (!ConfirmsRetirement(observed))
+            if (observed is not ObservedWorkload workload || !ConfirmsRetirement(workload))
                 return observed;
             // A recreated Deployment has a new UID. Its ready pod summary excludes ReplicaSets
             // from the old controller, so also check every pod with the placement's identity.
+            var currentPods = workload.Pods.Select(pod => pod.Name).ToHashSet(StringComparer.Ordinal);
             var pods = await client.CoreV1.ListNamespacedPodAsync(
                 placement.KubernetesNamespace,
                 labelSelector: string.Join(
@@ -105,9 +106,7 @@ public sealed class WebServiceSecretRolloutObserver(
             if (!string.IsNullOrEmpty(pods.Metadata.ContinueProperty) || pods.Items.Any(pod =>
                     pod.Metadata.NamespaceProperty == placement.KubernetesNamespace &&
                     KubernetesWorkloadObservation.Owns(pod.Metadata, identity) &&
-                    (pod.Metadata.DeletionTimestamp is not null || KubernetesWorkloadObservation.Generation(
-                        pod.Metadata,
-                        KubernetesWorkloadObservation.TemplateGenerationAnnotation) != placement.DesiredGeneration)))
+                    (pod.Metadata.DeletionTimestamp is not null || !currentPods.Contains(pod.Metadata.Name))))
                 return new UnavailableWorkloadObservation("PreviousPodsNotRetired");
             return observed;
         }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Text.Json.Nodes;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
@@ -13,7 +14,13 @@ namespace Pole.Features.Core.Kubernetes;
 public static class KubernetesWorkloadObservation
 {
     public const int MaximumPods = 100;
-    public const string TemplateGenerationAnnotation = "pole.server/deploymentGeneration";
+    private const string PodTemplateHashLabel = "pod-template-hash";
+
+    /// <summary>
+    ///     The placement generation that was applied. A Deployment carries it on itself, so a release that leaves the pod
+    ///     template alone keeps its pods.
+    /// </summary>
+    public const string GenerationAnnotation = "pole.server/deploymentGeneration";
 
     /// <summary>The image would run as root, which runtime cells do not allow.</summary>
     public const string ImageRunsAsRoot = "ImageRunsAsRoot";
@@ -64,6 +71,39 @@ public static class KubernetesWorkloadObservation
             ? generation
             : 0;
 
+    /// <summary>
+    ///     The ReplicaSet that runs the Deployment's current pod template, found as the Deployment controller finds it: the
+    ///     oldest one with an equal template. Annotations such as the native revision can lag behind the template.
+    /// </summary>
+    public static V1ReplicaSet? CurrentReplicaSet(V1Deployment deployment, IEnumerable<V1ReplicaSet> owned)
+    {
+        var desired = ComparableTemplate(deployment.Spec?.Template);
+        return owned.OrderBy(replica => replica.Metadata.CreationTimestamp)
+            .ThenBy(replica => replica.Metadata.Name, StringComparer.Ordinal)
+            .FirstOrDefault(replica => JsonNode.DeepEquals(desired, ComparableTemplate(replica.Spec?.Template)));
+    }
+
+    /// <summary>
+    ///     A pod is current when the Deployment carries the wanted generation and the pod belongs to its current ReplicaSet.
+    ///     No pod is current while that ReplicaSet does not exist or may be missing from a list that was cut off.
+    /// </summary>
+    internal static Func<V1Pod, bool> CurrentPods(
+        V1Deployment deployment,
+        IEnumerable<V1ReplicaSet> owned,
+        bool truncated,
+        long generation) =>
+        !truncated && Generation(deployment.Metadata, GenerationAnnotation) == generation &&
+        CurrentReplicaSet(deployment, owned)?.Metadata.Uid is { } current
+            ? pod => ControlledBy(pod.Metadata, new HashSet<string>([current], StringComparer.Ordinal))
+            : _ => false;
+
+    private static JsonNode? ComparableTemplate(V1PodTemplateSpec? template)
+    {
+        var node = JsonNode.Parse(KubernetesJson.Serialize(template));
+        (node?["metadata"]?["labels"] as JsonObject)?.Remove(PodTemplateHashLabel);
+        return node;
+    }
+
     public static async Task<WorkloadObservation> DeploymentAsync(
         IKubernetes client,
         string name,
@@ -83,22 +123,19 @@ public static class KubernetesWorkloadObservation
             labelSelector: Selector(identity),
             limit: MaximumPods,
             cancellationToken: cancellationToken);
-        var controllerUids = replicas.Items
+        var owned = replicas.Items
             .Where(replica => replica.Metadata.NamespaceProperty == namespaceName && Owns(replica.Metadata, identity) &&
                 ControlledBy(replica.Metadata, new HashSet<string>([controller.Metadata.Uid], StringComparer.Ordinal)))
-            .Select(replica => replica.Metadata.Uid)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToArray();
         var status = controller.Status;
         return await PodsAsync(
             client,
             namespaceName,
             identity,
             controller.Metadata,
-            controllerUids,
-            generation,
-            TemplateGenerationAnnotation,
-            false,
-            Generation(controller.Spec.Template.Metadata, TemplateGenerationAnnotation) == generation &&
+            owned.Select(replica => replica.Metadata.Uid).ToHashSet(StringComparer.Ordinal),
+            CurrentPods(controller, owned, !string.IsNullOrEmpty(replicas.Metadata.ContinueProperty), generation),
+            Generation(controller.Metadata, GenerationAnnotation) == generation &&
             status?.ObservedGeneration >= controller.Metadata.Generation &&
             string.IsNullOrEmpty(replicas.Metadata.ContinueProperty),
             controller.Spec.Replicas ?? 1,
@@ -165,9 +202,7 @@ public static class KubernetesWorkloadObservation
             identity,
             controller.Metadata,
             new HashSet<string>([controller.Metadata.Uid], StringComparer.Ordinal),
-            generation,
-            generationKey,
-            generationLabel,
+            pod => Generation(pod.Metadata, generationKey, generationLabel) == generation,
             Generation(controller.Spec.Template.Metadata, generationKey, generationLabel) == generation &&
             status?.ObservedGeneration >= controller.Metadata.Generation &&
             !string.IsNullOrEmpty(status.UpdateRevision) && status.CurrentRevision == status.UpdateRevision,
@@ -185,9 +220,7 @@ public static class KubernetesWorkloadObservation
         WorkloadIdentityLabels identity,
         V1ObjectMeta controller,
         IReadOnlySet<string> controllerUids,
-        long generation,
-        string generationKey,
-        bool generationLabel,
+        Func<V1Pod, bool> isCurrent,
         bool controllerCurrent,
         int desired,
         int current,
@@ -208,14 +241,13 @@ public static class KubernetesWorkloadObservation
                 ControlledBy(pod.Metadata, controllerUids))
             .OrderBy(pod => pod.Metadata.Name, StringComparer.Ordinal)
             .ToArray();
-        var summary = pods.Select(pod => SummarizePod(pod, generation, generationKey, generationLabel)).ToArray();
+        var summary = pods.Select(pod => SummarizePod(pod, isCurrent(pod))).ToArray();
         var truncated = !string.IsNullOrEmpty(listed.Metadata.ContinueProperty);
         var currentPods = pods.Where(pod => pod.Metadata.DeletionTimestamp is null).ToArray();
         var rolloutCurrent = controllerCurrent && !truncated && current == desired && updated == desired &&
-            currentPods.Length == desired && currentPods.All(pod =>
-                Generation(pod.Metadata, generationKey, generationLabel) == generation);
+            currentPods.Length == desired && currentPods.All(isCurrent);
         var isReady = desired > 0 && rolloutCurrent && ready >= desired && available >= desired &&
-            currentPods.All(pod => SummarizePod(pod, generation, generationKey, generationLabel).Ready);
+            currentPods.All(pod => SummarizePod(pod, isCurrent(pod)).Ready);
         var events = new List<ObservedWorkloadEvent>();
         string? eventsUnavailable = null;
         try
@@ -268,11 +300,7 @@ public static class KubernetesWorkloadObservation
             eventsUnavailable);
     }
 
-    public static ObservedWorkloadPod SummarizePod(
-        V1Pod pod,
-        long generation,
-        string generationKey,
-        bool generationLabel)
+    public static ObservedWorkloadPod SummarizePod(V1Pod pod, bool currentGeneration)
     {
         var containers = (pod.Status?.ContainerStatuses ?? []).Concat(pod.Status?.InitContainerStatuses ?? [])
             .ToArray();
@@ -307,7 +335,7 @@ public static class KubernetesWorkloadObservation
             pod.Metadata.Name,
             phase,
             ready,
-            Generation(pod.Metadata, generationKey, generationLabel) == generation,
+            currentGeneration,
             containers.Sum(container => container.RestartCount),
             reasons);
     }

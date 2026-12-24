@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
+using Pole.Database;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
@@ -72,6 +73,7 @@ public sealed class UpdateWebServiceDeploymentHandler(
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
     IQuotaAdmissionExecutor quotaAdmission,
+    RunMongoOutcomeTransaction<UpdateWebServiceDeploymentOutcome> runMongoTransaction,
     AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<UpdateWebServiceDeploymentRequest, UpdateWebServiceDeploymentOutcome>
@@ -114,6 +116,23 @@ public sealed class UpdateWebServiceDeploymentHandler(
             return Error(new UpdateWebServiceDeploymentError(computeFailure));
         var resolution = (ReplacementComputeResolution)replacementCompute.Value;
         var replacement = resolution.Value;
+
+        if (replacement is null && current.FixedReplicas == request.Body.FixedReplicas &&
+            WebServiceDeploymentWorkflow.IsDesiredPlacement(current))
+            return await runMongoTransaction(
+                async (transaction, ct) =>
+                {
+                    await appendAuditRecord(
+                        WebServiceAudit.DeploymentRecord(
+                            webService,
+                            WebServiceAudit.DeploymentUpdated,
+                            WebServiceAudit.User(request.User),
+                            current),
+                        transaction.Session,
+                        ct);
+                    return transaction.Commit(new UpdateWebServiceDeploymentOutcome(current));
+                },
+                cancellationToken);
 
         var desiredDeployments = deployments.Select(deployment => deployment.DeploymentId == current.DeploymentId
             ? deployment with

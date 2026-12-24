@@ -113,6 +113,77 @@ public sealed class WebServiceKubernetesTests(
             volume => volume.Projected?.Sources.Any(source => source.ServiceAccountToken is not null) == true);
     }
 
+    /// <summary>
+    ///     The API server fills defaults into the Deployment and its ReplicaSet. Only a real one proves that their
+    ///     templates still compare as equal.
+    /// </summary>
+    [KubernetesFact("monitoring")]
+    public async Task Pods_survive_a_hostname_change_and_are_replaced_by_a_new_configuration_hash()
+    {
+        var manifest = ToKubernetes(BuildTestWebService()) with { ConfigurationHash = "first" };
+        await ApplyAsync(manifest, generation: 1);
+        var original = await WaitForCurrentPodAsync(manifest, generation: 1);
+
+        var renamed = manifest with
+        {
+            IngressConfiguration = ResourceDeploymentIngressConfiguration.Create(
+                "traefik",
+                "pole-lab",
+                Target.PublicBaseDomain,
+                [BuildIngressHost(), $"second-{BuildIngressHost()}"]),
+        };
+        await ApplyAsync(renamed, generation: 2);
+        var afterHostname = await WaitForCurrentPodAsync(renamed, generation: 2);
+        var ingress = await Kubernetes.NetworkingV1.ReadNamespacedIngressAsync(renamed.IngressName, NamespaceName);
+        await ApplyAsync(renamed with { ConfigurationHash = "second" }, generation: 3);
+        var afterValue = await WaitForCurrentPodAsync(renamed, generation: 3);
+
+        Assert.Equal(2, ingress.Spec.Rules.Count);
+        Assert.Equal(original, afterHostname);
+        Assert.NotEqual(original, afterValue);
+    }
+
+    private async Task ApplyAsync(WebServiceInKubernetes manifest, long generation) =>
+        Assert.IsType<WebServiceKubernetesApplied>(
+            (await WebServiceKubernetesResourceManager.ApplyAsync(
+                Kubernetes,
+                manifest,
+                WebServiceResourceDeploymentMetadata.Create(
+                    $"release-{generation}",
+                    "deployment-44",
+                    "cell-44",
+                    "target-44",
+                    generation,
+                    generation,
+                    DateTime.UtcNow))).Value);
+
+    /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>
+    private async Task<string> WaitForCurrentPodAsync(WebServiceInKubernetes manifest, long generation)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            var observed = Assert.IsType<ObservedWorkload>(
+                await KubernetesWorkloadObservation.DeploymentAsync(
+                    Kubernetes,
+                    manifest.DeploymentName,
+                    NamespaceName,
+                    manifest.PlacementIdentity,
+                    generation,
+                    CancellationToken.None));
+            if (observed.Ready)
+            {
+                // A replaced pod stays in the list while it terminates.
+                var current = Assert.Single(observed.Pods, pod => pod.CurrentGeneration);
+                return (await Kubernetes.CoreV1.ReadNamespacedPodAsync(current.Name, NamespaceName)).Metadata.Uid;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync($"Generation {generation} was not reported as ready.");
+    }
+
     [KubernetesFact("monitoring")]
     public Task Root_image_does_not_start_and_reports_a_fixed_reason() => AssertImageRejectedAsync(
         new ImageInfo("docker.io", "library/nginx", "1.27.5-alpine", SecretName: null),

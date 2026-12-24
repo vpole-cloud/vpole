@@ -28,6 +28,11 @@ internal static class SecretPersistenceRegistration
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SecretVersion>("SecretVersions"));
         services.AddSingleton(sp =>
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SecretProjection>("SecretProjections"));
+        services.AddSingleton(sp =>
+            sp.GetRequiredService<IMongoDatabase>().GetCollection<ConfigurationHashKey>("ConfigurationHashKeys"));
+        services.AddScoped<ConsumerConfigurationHasher>();
+        services.AddScoped<ComputeConsumerConfigurationHash>(sp =>
+            sp.GetRequiredService<ConsumerConfigurationHasher>().InvokeAsync);
         services.AddScoped<SecretPlanningFence>();
         services.AddScoped<ConsumerSecretDeletionGuard>();
         services.AddScoped<EnsureConsumerSecretBindingRemoval>(provider =>

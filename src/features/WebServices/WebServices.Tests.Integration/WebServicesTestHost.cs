@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.ASP.Helpers;
+using Pole.Database;
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,6 +64,8 @@ internal static class WebServicesTestHost
         services
             .AddScoped<IMediatorOutcomeHandler<GetWebServiceReleasesRequest, GetWebServiceReleasesOutcome>,
                 GetWebServiceReleasesHandler>();
+        services.AddSingleton<RunMongoOutcomeTransaction<UpdateWebServiceOutcome>>(
+            new MongoRunTransaction(fixture.Client).InvokeOutcomeAsync);
         platform.RegisterContracts(services, fixture.Client);
         ResourceGroupTestData.RegisterCreationContracts(services);
         return services.BuildServiceProvider(validateScopes: true);

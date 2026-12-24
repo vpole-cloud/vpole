@@ -17,7 +17,8 @@ Binding choices use the group's generic resource inventory and tenant-scoped
 still checks tenant/group/scope and live placements transactionally. Provider-managed Secrets
 link to their owner, protect its binding and restrict generic rotation while permitting
 additional sharing bindings. A successful projection means Kubernetes accepted that version;
-it does not configure or restart the consuming application.
+it does not configure or restart the consuming application. A consumer that uses the
+[configuration hash](#configuration-hash) restarts itself.
 
 Secrets are logical tenant-owned resources with encrypted, immutable value versions and explicit
 workload bindings. Multiple workloads can share one Secret within the same tenant, resource group,
@@ -188,7 +189,8 @@ creates a new encrypted version but does not eliminate older-key references in h
 
 Ordinary reveal APIs, cross-scope sharing and platform credentials remain outside this
 feature. A successful logical rotation creates desired runtime state; it does not itself prove that
-an application has consumed a new credential or restart workloads.
+an application has consumed a new credential or restart workloads. WebServices restart their pods through the
+[configuration hash](#configuration-hash).
 
 The provider-owned `AdmitConsumerSecretReferences` and `EnsureConsumerSecretProjections` contracts
 let WebServices configure explicit logical Secret/key references. Admission requires a current
@@ -201,6 +203,19 @@ release transaction fences the Secret revision/reference fence and the complete 
 set, revisions and generations. Missing, failed or superseded proof retains pins for retry. These admission changes do not create encrypted versions or
 advance projection revisions. Runtime resolution checks exact consumer placement and current
 projection authority and returns generated native names and mapped keys, never plaintext values.
+
+## Configuration hash
+
+`ComputeConsumerConfigurationHash` lets a consumer notice that a value it loads by reference has changed. It returns an
+HMAC-SHA256 over the consumer, its plain values and the Secret values of keys that `EnsureConsumerSecretProjections`
+returned. Names are included, and every part carries its length, so different inputs cannot read the same. The values
+do not leave Secrets, and a reader of the workload cannot guess one from the hash, because it needs the key.
+
+Each tenant has one random key in `ConfigurationHashKeys`, created on first use and stored in an envelope that is bound
+to the tenant. Neither the key nor the hash is logged or published. Rewrapping the envelope keeps the key and so
+restarts nothing; like for Secret versions there is no rewrap endpoint yet, so retain old KEKs. If the document is lost,
+the next use creates a new key, which restarts the consumers once. The key stays as long as the tenant's other
+Secrets data: Pole does not delete tenants.
 
 ## Kubernetes projection flow
 
