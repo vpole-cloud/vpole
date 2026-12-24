@@ -37,7 +37,11 @@ public interface IFunctionResourcePlacementResolver
         FunctionApp app,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Where a revision that was already promoted takes traffic and scales.</summary>
+    /// <summary>
+    ///     Where a revision that was already promoted takes traffic and scales. It does so while the deployment is only
+    ///     being verified or updated, but not after the deployment failed. A retry of a failed deployment looks like any
+    ///     other attempt, so the revision serves during it.
+    /// </summary>
     Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
         FunctionApp app,
         CancellationToken cancellationToken = default);
@@ -58,7 +62,8 @@ public sealed class FunctionResourcePlacementResolver(
         FunctionApp app,
         CancellationToken cancellationToken = default) => ResolveAsync(
         app,
-        placement => placement.Status == ResourceDeploymentStatus.Applied,
+        placement => placement.Status is ResourceDeploymentStatus.Applied or ResourceDeploymentStatus.Pending
+            or ResourceDeploymentStatus.Reconciling,
         cancellationToken);
 
     private async Task<FunctionResourcePlacementOutcome> ResolveAsync(

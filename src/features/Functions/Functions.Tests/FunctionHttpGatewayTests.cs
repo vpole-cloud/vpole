@@ -15,6 +15,7 @@ using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Metering;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
 using Xunit;
 
@@ -46,6 +47,24 @@ public sealed class FunctionHttpGatewayTests
             ],
             fixture.Meter.Events.Select(meter => meter.Phase));
         Assert.All(fixture.Meter.Events, meter => Assert.Equal(FunctionMeterTriggerKind.Http, meter.TriggerKind));
+    }
+
+    [Theory]
+    [InlineData(ResourceDeploymentStatus.Pending, StatusCodes.Status200OK)]
+    [InlineData(ResourceDeploymentStatus.Reconciling, StatusCodes.Status200OK)]
+    [InlineData(ResourceDeploymentStatus.Failed, StatusCodes.Status503ServiceUnavailable)]
+    public async Task Request_is_served_while_the_deployment_reconciles_but_not_after_it_failed(
+        ResourceDeploymentStatus status,
+        int expectedStatusCode)
+    {
+        var fixture = new GatewayFixture(placementResolver: DeploymentPlacements.Resolver(status));
+
+        var context = fixture.CreateContext();
+        await fixture.Gateway.InvokeAsync(context, "orders", "items/42");
+
+        Assert.Equal(expectedStatusCode, context.Response.StatusCode);
+        if (expectedStatusCode == StatusCodes.Status503ServiceUnavailable)
+            Assert.Equal("function_placement_unavailable", await ReadErrorCodeAsync(context));
     }
 
     [Fact]
@@ -597,7 +616,8 @@ public sealed class FunctionHttpGatewayTests
             FunctionGatewayOptions? options = null,
             IFunctionMeterWriter? meterWriter = null,
             FakeAdmissionCoordinator? admissionCoordinator = null,
-            FakeTrafficCoordinator? trafficCoordinator = null)
+            FakeTrafficCoordinator? trafficCoordinator = null,
+            IFunctionResourcePlacementResolver? placementResolver = null)
         {
             Options = options ?? CreateOptions();
             var resolved = CreateResolvedRoute();
@@ -612,7 +632,7 @@ public sealed class FunctionHttpGatewayTests
                 Resolver,
                 Registry,
                 new SnapshotOrderEndpointSelector(),
-                new FixedPlacementResolver(),
+                placementResolver ?? new FixedPlacementResolver(),
                 Activator,
                 Agent,
                 admission ?? new FunctionPendingAdmissionLimiter(Options),

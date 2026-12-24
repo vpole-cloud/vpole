@@ -16,6 +16,7 @@ using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Timers;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -472,6 +473,42 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Empty(agent.ExecutedEndpoints);
     }
 
+    [Theory]
+    [InlineData(ResourceDeploymentStatus.Reconciling, FunctionInvocationState.Succeeded)]
+    [InlineData(ResourceDeploymentStatus.Failed, FunctionInvocationState.Pending)]
+    public async Task Timer_call_runs_while_the_deployment_reconciles_but_waits_after_it_failed(
+        ResourceDeploymentStatus status,
+        FunctionInvocationState expected)
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        var placementResolver = new FunctionResourcePlacementResolver((request, _) =>
+            Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
+                new ResourceDeploymentRuntimePlacementDto(
+                    request.DeploymentId,
+                    request.ResourceId,
+                    subject.App.Placement.RuntimeCellId,
+                    subject.App.Placement.DeploymentTargetId,
+                    "pole-tenant-rg",
+                    DeploymentRevision: 1,
+                    DesiredGeneration: 1,
+                    Compute: null!,
+                    status,
+                    ResourceDeploymentDesiredOperation.Apply,
+                    "507f1f77bcf86cd799439044",
+                    ServesAppliedGeneration: false)));
+
+        await CreateDispatcher(new RecordingAgentClient(), placementResolver: placementResolver)
+            .RunOnceAsync(CancellationToken.None);
+
+        var persisted = await DbContext.FunctionInvocations
+            .Find(candidate => candidate.Id == invocation.Id)
+            .SingleAsync();
+        Assert.Equal(expected, persisted.State);
+        Assert.Null(persisted.Lease);
+    }
+
     private static FunctionTimerOptions DeadlineTestOptions() => new()
     {
         BatchSize = 10,
@@ -485,7 +522,8 @@ public sealed class FunctionInvocationDispatcherTests(
         RecordingAdmissionCoordinator? admission = null,
         FunctionTimerOptions? options = null,
         TimeProvider? timeProvider = null,
-        IFunctionRevisionActivator? activator = null)
+        IFunctionRevisionActivator? activator = null,
+        IFunctionResourcePlacementResolver? placementResolver = null)
     {
         var snapshot = new FunctionEndpointSnapshot(
             new FunctionServiceKey("507f1f77bcf86cd799439093", "pole-tenant-rg", "function-cleanup-agent"),
@@ -503,7 +541,7 @@ public sealed class FunctionInvocationDispatcherTests(
                 DbContext.FunctionMeterEvents).InvokeAsync,
             new StubEndpointRegistry(snapshot),
             new SnapshotOrderEndpointSelector(),
-            new FixedPlacementResolver(),
+            placementResolver ?? new FixedPlacementResolver(),
             activator ?? new UnexpectedActivator(),
             agent,
             admission ?? new RecordingAdmissionCoordinator(),

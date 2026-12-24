@@ -56,6 +56,16 @@ public enum FunctionAppStatus
     Prepared,
 }
 
+public static class FunctionAppServing
+{
+    /// <summary>
+    ///     An app with an active revision serves in these statuses. While an update provisions the next revision, the
+    ///     active one keeps its traffic.
+    /// </summary>
+    public static readonly ImmutableArray<FunctionAppStatus> Statuses =
+        [FunctionAppStatus.Ready, FunctionAppStatus.Updating];
+}
+
 public sealed record FunctionRevision(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]

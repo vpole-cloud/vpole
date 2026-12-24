@@ -38,7 +38,7 @@ public sealed class MongoFunctionScaleTargetSource(
                 subject.Revision,
                 subject.Revision.Status is ActiveFunctionRevisionStatus &&
                 subject.App.DesiredState == FunctionAppDesiredState.Enabled &&
-                subject.App.Status == FunctionAppStatus.Ready &&
+                FunctionAppServing.Statuses.Contains(subject.App.Status) &&
                 string.Equals(subject.App.ActiveRevisionId, subject.Revision.Id, StringComparison.Ordinal),
                 subject.DurableDemandByHandler))
             .ToArray();

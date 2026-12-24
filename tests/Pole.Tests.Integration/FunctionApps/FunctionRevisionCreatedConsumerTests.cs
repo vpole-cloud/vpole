@@ -32,6 +32,7 @@ using Pole.Functions.Protocol;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
+using static Pole.Tests.Integration.FunctionApps.FunctionDeploymentStates;
 
 namespace Pole.Tests.Integration.FunctionApps;
 
@@ -40,8 +41,6 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
-    private const string ClaimId = "507f1f77bcf86cd799439055";
-
     [Theory]
     [InlineData(NetworkPolicyEnforcement.Unknown, false)]
     [InlineData(NetworkPolicyEnforcement.Unsupported, false)]
@@ -635,41 +634,6 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             .Find(item => item.Id == created.Placement.DeploymentId)
             .SingleAsync();
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == current.Id, change(current));
-    }
-
-    private static ResourceDeployment Claimed(ResourceDeployment deployment)
-    {
-        var now = DateTime.UtcNow;
-        return deployment.MarkRuntimeCellReady(now)
-            .Start(
-                deployment.DesiredGeneration,
-                ResourceDeploymentOperation.Apply,
-                ClaimId,
-                now,
-                now.AddMinutes(5));
-    }
-
-    private static ResourceDeployment Applied(ResourceDeployment deployment) => Claimed(deployment)
-        .Complete(
-            deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Apply,
-            ClaimId,
-            [],
-            DateTime.UtcNow);
-
-    private static ResourceDeployment Failed(ResourceDeployment deployment, bool retryable)
-    {
-        var claimed = Claimed(deployment);
-        var now = DateTime.UtcNow;
-        return claimed.Fail(
-            deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Apply,
-            ClaimId,
-            "TestFailure",
-            "The test deployment failed.",
-            retryable,
-            now,
-            now);
     }
 
     private Task<FunctionApp> AppAsync(CreateFunctionAppResponse created) =>
