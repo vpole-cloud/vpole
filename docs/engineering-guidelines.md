@@ -169,6 +169,7 @@ handler live in the feature's `Commands` folder. The endpoint file keeps the rou
 attributes, and the mapping to the command and from its outcome. The endpoint declares the command with
 `.Sends<TCommand>()`, so startup checks its access declarations as for a bound request. The Git adapter only maps a
 planned operation to the same command. [`RedisServices`](../src/features/RedisServices/README.md#shared-commands) is the reference.
+Compare both routes in tests with [`ResourceCommandParityTestBase`](../tests/Pole.Tests.Integration/GitOps/ResourceCommandParityTestBase.cs).
 
 What these commands have in common belongs to the feature that owns the rule. It publishes a contract, and each command calls
 it:
@@ -185,6 +186,8 @@ A shared project cannot hold them, because it must not reference a feature, and 
 another feature. The feature's own code keeps the order of its references, its quota and the mapping to its own errors.
 Reserve the quota before `IActorCommandTransaction.RunAsync`, and apply it as the last step of the write, so that a refused
 quota aborts the write too.
+A command that also writes another resource names it as an
+[additional target](multitenancy.md#targets-given-by-name) and uses the authorized ID, never the name.
 Resolve one reference completely before the next one: otherwise the answer for a later reference tells whether the profile
 named by an earlier one exists.
 

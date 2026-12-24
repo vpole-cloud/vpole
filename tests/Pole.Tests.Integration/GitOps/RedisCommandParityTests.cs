@@ -1,15 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
-using MongoDB.Bson;
 using MongoDB.Driver;
-using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
-using Pole.Features.Core.Multitenancy;
-using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -17,7 +12,6 @@ using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
-using Pole.Features.Outbox.Domain;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.Quotas.Primitives;
@@ -30,8 +24,6 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
-using Pole.Features.ResourceDeployments.Domain;
-using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Mediator;
@@ -40,25 +32,13 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
 
-/// <summary>
-///     A user and a declaration that ask for the same Redis service get the same state, or are refused for the same
-///     reason. Both go through the production authorization behavior: the user by role, Git by its operation.
-/// </summary>
 [Collection(IntegrationTestCollection.Global4)]
 public sealed class RedisCommandParityTests(
     MongoReplicaSetFixture fixture
-) : IsolatedDeclarativePipelineTestBase(fixture)
+) : ResourceCommandParityTestBase(fixture)
 {
-    // Both names have one length and occur nowhere else in the compared documents.
-    private const string Declared = "from-gitops";
-    private const string Requested = "from-a-user";
-
-    protected override void ConfigureServices(IServiceCollection services)
-    {
-        base.ConfigureServices(services);
-        services.Remove(services.Single(item => item.ImplementationType == typeof(FakeAuthBehaviour<,>)));
-        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(TenantAuthorizationBehavior<,>));
-    }
+    private protected override ComparedResource Resource { get; } =
+        new("RedisService", "RedisServices", "pole.redis/", "pole/redis.");
 
     [Theory]
     [InlineData(false)]
@@ -387,21 +367,6 @@ public sealed class RedisCommandParityTests(
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(groups, commit: "groups")).Status);
     }
 
-    /// <summary>Sends the command as a signed-in member of the tenant, in the scope of one request.</summary>
-    private async Task<MediatorResult<TOutcome>> SendAsync<TOutcome>(IMediatorRequest<TOutcome> command)
-        where TOutcome : notnull
-    {
-        await using var request = Services.CreateAsyncScope();
-        request.ServiceProvider.GetRequiredService<ActorContext>()
-            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
-        request.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
-            Data.TenantId,
-            "Test tenant",
-            TenantRole.Member,
-            ResourceGroupRoles.None);
-        return await request.ServiceProvider.GetRequiredService<IMediator>().Send(command, CancellationToken.None);
-    }
-
     private static void Saved(MediatorResult<RedisCommandOutcome> result)
     {
         if (Assert.IsType<RedisCommandOutcome>(result.Value).Value is RedisCommandError error)
@@ -413,149 +378,4 @@ public sealed class RedisCommandParityTests(
 
     private static object Refused(MediatorResult<RedisCommandOutcome> result) =>
         Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(result.Value).Value).Value!;
-
-    private async Task AssertBlockedAsync(RepositoryPipelineResult result, string blocker)
-    {
-        Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
-        var receipts = await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
-            .Find(item => item.RunId == result.Context!.RunId && item.Kind == "RedisService")
-            .ToListAsync();
-        Assert.Contains(blocker, receipts.Select(item => item.Blocker));
-    }
-
-    private async Task<long[]> CountsAsync()
-    {
-        var redis = await RedisResources.CountDocumentsAsync(FilterDefinition<Redis>.Empty);
-        var placements = await DbContext.ResourceDeployments.CountDocumentsAsync(FilterDefinition<ResourceDeployment>.Empty);
-        var events = await DbContext.OutboxMessages.CountDocumentsAsync(item =>
-            item.EventType.StartsWith("pole.redis/") || item.EventType.StartsWith("pole.resource-deployments/"));
-        var records = await Fixture.Database.TenantAuditRecords()
-            .CountDocumentsAsync(item => item.ActionId.StartsWith("pole/redis."));
-        return [redis, placements, events, records];
-    }
-
-    private async Task AssertNothingCreatedAsync()
-    {
-        var counts = await CountsAsync();
-        Assert.All(counts, count => Assert.Equal(0, count));
-        Assert.All(await UsageAsync(), item => Assert.Equal(0, item.Value));
-    }
-
-    private async Task<Dictionary<string, long>> UsageAsync()
-    {
-        var usage = await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
-            .Find(item => item.TenantId == Data.TenantId)
-            .SingleOrDefaultAsync();
-        return usage?.Values.ToDictionary(item => item.Key.Value, item => item.Value) ?? [];
-    }
-
-    private static Dictionary<string, long> Twice(Dictionary<string, long> usage) =>
-        usage.ToDictionary(item => item.Key, item => item.Value * 2);
-
-    private async Task UseIngressAsync()
-    {
-        var targets = Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
-        var target = await targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();
-        await targets.ReplaceOneAsync(
-            item => item.Id == target.Id,
-            target with
-            {
-                WorkloadConfiguration = target.WorkloadConfiguration with
-                {
-                    Revision = target.WorkloadConfiguration.Revision + 1,
-                    Ingress = DeploymentTargetIngressConfiguration.Create("public", "issuer", "apps.example.test"),
-                },
-            });
-    }
-
-    private async Task<ResourceDeployment> PlacementAsync(string name)
-    {
-        var redis = await RedisResources.Find(item => item.Name == name).SingleAsync();
-        return await DbContext.ResourceDeployments.Find(item => item.ResourceId == redis.Id).SingleAsync();
-    }
-
-    private async Task AssertSameStateAsync()
-    {
-        var declared = await StateAsync(Declared);
-        var requested = await StateAsync(Requested);
-
-        Assert.Equal(declared.Keys, requested.Keys);
-        foreach (var (part, state) in declared)
-            Assert.True(state == requested[part], $"{part}\nGitOps: {state}\nUser:   {requested[part]}");
-    }
-
-    /// <summary>
-    ///     Everything stored for a service, without what must differ: its own IDs and name, times, trace IDs, planning
-    ///     fences and the actor.
-    /// </summary>
-    private async Task<SortedDictionary<string, string>> StateAsync(string name)
-    {
-        var redis = await RedisResources.Find(item => item.Name == name).SingleAsync();
-        var placement = await PlacementAsync(name);
-        var state = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (collection, filter) in new[]
-                 {
-                     ("RedisServices", new BsonDocument("_id", ObjectId.Parse(redis.Id))),
-                     ("ResourceDeployments", new BsonDocument("_id", ObjectId.Parse(placement.Id))),
-                     ("ResourceRegistrations", new BsonDocument("ResourceId", redis.Id)),
-                 })
-        {
-            var document = await Fixture.Database.GetCollection<BsonDocument>(collection).Find(filter).SingleAsync();
-            document.Remove("_id");
-            state.Add(collection, Normalized(document));
-        }
-
-        var messages = await DbContext.OutboxMessages.Find(FilterDefinition<OutboxMessage>.Empty)
-            .SortBy(item => item.Id)
-            .ToListAsync();
-        state.Add(
-            "Events",
-            string.Join(
-                "\n",
-                messages.Where(item => item.PayloadJson.Contains(redis.Id, StringComparison.Ordinal) &&
-                        !item.EventType.StartsWith("pole.resource-connections/", StringComparison.Ordinal))
-                    .Select(item => $"{item.TenantId} {item.EventType} {NormalizedJson(item.PayloadJson)}")));
-        // The records and events of a connection differ: Git removes it by an operation of its own.
-        var records = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, redis.Id))
-            .Where(item => item.ActionId.StartsWith("pole/redis.", StringComparison.Ordinal));
-        state.Add(
-            "Audit",
-            string.Join(
-                "\n",
-                records.Select(item => $"{item.ActionId} {string.Join(", ", item.Changes)}")));
-        return state;
-
-        string Normalized(BsonDocument document)
-        {
-            Strip(document);
-            return Own(document.ToJson());
-        }
-
-        string NormalizedJson(string json)
-        {
-            var node = JsonNode.Parse(json)!;
-            var core = node["eventCore"]!.AsObject();
-            foreach (var each in new[] { "occurredOn", "traceId", "correlationId" })
-                Assert.True(core.Remove(each));
-            return Own(node.ToJsonString());
-        }
-
-        string Own(string json) => json.Replace(redis.Id, "<redis>", StringComparison.Ordinal)
-            .Replace(placement.Id, "<placement>", StringComparison.Ordinal)
-            .Replace(name, "<name>", StringComparison.Ordinal);
-    }
-
-    private static void Strip(BsonDocument document)
-    {
-        foreach (var element in document.Elements.ToArray())
-        {
-            if (element.Value.BsonType == BsonType.DateTime || element.Name.EndsWith("Fence", StringComparison.Ordinal))
-                document.Remove(element.Name);
-            else if (element.Value is BsonDocument child)
-                Strip(child);
-            else if (element.Value is BsonArray items)
-                foreach (var item in items.OfType<BsonDocument>())
-                    Strip(item);
-        }
-    }
 }

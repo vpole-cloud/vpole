@@ -71,9 +71,12 @@ internal sealed class MongoGitOpsMutations(
 
         // A blocked provider operation may have staged writes; abort all of them first. Retain only
         // its sanitized diagnostic in a fresh fenced transaction, along with the stable address.
+        // The checks of that transaction outrank the refusal: a command can refuse because its plan is outdated.
         if (!outcome.Applied && outcome.Failure is not StaleGitExecution and not GitDeclarationOwnershipConflict
                 and not DeclarationPreconditionsChanged)
-            await transactions.InvokeOutcomeAsync<GitOperationResult>(
+        {
+            var refusal = outcome;
+            outcome = await transactions.InvokeOutcomeAsync<GitOperationResult>(
                 async (tx, token) =>
                 {
                     var rejected = await BeginAsync(operation, tx.Session, token);
@@ -82,13 +85,14 @@ internal sealed class MongoGitOpsMutations(
                         return rejected.Applied ? tx.Commit(rejected) : tx.Abort(rejected);
 
                     var completed = await CompleteAsync(
-                        new CompleteGitOperationRequest(Operation: operation, Result: outcome),
+                        new CompleteGitOperationRequest(Operation: operation, Result: refusal),
                         session: tx.Session,
                         ct: token);
 
-                    return completed.Failure is StaleGitExecution ? tx.Abort(completed) : tx.Commit(outcome);
+                    return completed.Failure is StaleGitExecution ? tx.Abort(completed) : tx.Commit(refusal);
                 },
                 ct);
+        }
 
         if (outcome.Failure is GitDeclarationOwnershipConflict)
             await transactions.InvokeOutcomeAsync<bool>(

@@ -15,6 +15,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
@@ -100,8 +101,6 @@ public static class CreateSeaweedFSService
         }
     }
 }
-
-public sealed record SeaweedFSRuntimeClassUnsupported;
 
 public union CreateSeaweedFSServiceOutcome(
     SeaweedFSRuntimeClassUnsupported,

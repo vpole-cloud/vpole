@@ -123,6 +123,32 @@ public sealed class GitActorCommandTests(
         Assert.Equal(nameof(AutomationCommandNotCovered), Assert.Single(await ReceiptsAsync()).Blocker);
     }
 
+    /// <summary>The command refuses before it enters the actor, so only the storage of its diagnostic sees the change.</summary>
+    [Fact]
+    public async Task ARefusalOfAnOutdatedPlanIsPlannedAgain()
+    {
+        var gadgets = Services.GetRequiredService<IMongoCollection<TestGadget>>();
+        await ApplyAsync();
+        await gadgets.UpdateOneAsync(item => item.Value == 1, Builders<TestGadget>.Update.Set(item => item.Value, 5));
+        var attempts = 0;
+        behavior.BeforeApply = async () =>
+        {
+            behavior.CommandName = null;
+            if (++attempts == 1)
+                await gadgets.UpdateOneAsync(
+                    item => item.Value == 5,
+                    Builders<TestGadget>.Update.Inc(item => item.Revision, 1));
+        };
+        behavior.CommandName = "other";
+
+        var result = await ApplyAsync();
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, result.Status);
+        Assert.Equal(2, attempts);
+        Assert.Equal(1, Assert.Single(await GadgetsAsync()).Value);
+        Assert.All(await ReceiptsAsync(), receipt => Assert.Null(receipt.Blocker));
+    }
+
     [Fact]
     public async Task ARemovalCommandCommitsWithTheLifecycleReceipt()
     {

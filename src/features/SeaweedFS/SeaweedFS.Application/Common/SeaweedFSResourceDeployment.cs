@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.SeaweedFS.Domain;
 
 namespace Pole.Features.SeaweedFS.Application.Common;
 
@@ -15,6 +16,8 @@ public static class SeaweedFSResourceDeployment
     public const string GitOpsKind = "SeaweedFSService";
 
     public static ResourceTypeId ResourceType { get; } = ResourceTypeId.Create("pole/seaweedfs");
+
+    public static int Replicas(SeaweedFSMode mode) => mode == SeaweedFSMode.Replicated ? 3 : 1;
 }
 
 internal static class ComputeProfileResourceDeploymentMappings

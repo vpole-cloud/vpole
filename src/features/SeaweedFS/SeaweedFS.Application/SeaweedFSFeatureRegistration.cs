@@ -15,6 +15,7 @@ using MongoDB.Driver;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.SeaweedFS.Application.Realtime;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
@@ -56,6 +57,7 @@ public static class SeaweedFSFeatureRegistration
         services.AddScoped<MongoPersistCreatedSeaweedFS>();
         services.AddScoped<PersistCreatedSeaweedFS>(sp =>
             sp.GetRequiredService<MongoPersistCreatedSeaweedFS>().InvokeAsync);
+        services.AddSeaweedFSCommands();
         services.TryAddSingleton<SeaweedFSServiceCountQuota>();
         services.TryAddSingleton<SeaweedFSStorageGbQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, SeaweedFSServiceCountQuota>());
@@ -83,6 +85,20 @@ public static class SeaweedFSFeatureRegistration
         services.AddSeaweedFSDeclarations();
         services.AddSeaweedFSRuntime();
         services.AddSeaweedFSConnections();
+        return services;
+    }
+
+    private static IServiceCollection AddSeaweedFSCommands(this IServiceCollection services)
+    {
+        services.AddScoped<MongoLoadSeaweedFSByName>();
+        services.AddScoped<LoadSeaweedFSByName>(sp => sp.GetRequiredService<MongoLoadSeaweedFSByName>().InvokeAsync);
+        services.AddScoped<ReloadSeaweedFS>(sp => sp.GetRequiredService<MongoLoadSeaweedFSByName>().ReloadAsync);
+        services.AddScoped<MongoPersistConfiguredSeaweedFS>();
+        services.AddScoped<PersistConfiguredSeaweedFS>(sp =>
+            sp.GetRequiredService<MongoPersistConfiguredSeaweedFS>().InvokeAsync);
+        services.AddScoped<SeaweedFSReferenceResolver>();
+        services.AddScoped<SeaweedFSProvisioning>();
+        services.AddScoped<SeaweedFSCommandTransaction>();
         return services;
     }
 

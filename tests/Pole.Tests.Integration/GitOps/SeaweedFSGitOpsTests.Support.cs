@@ -28,9 +28,10 @@ public abstract partial class DeclarativePipelineTestBase
 
     private protected async Task<PostgresCluster> SeedMetadataClusterAsync(
         string name,
-        PostgresReplicationMode mode = PostgresReplicationMode.SynchronousHa)
+        PostgresReplicationMode mode = PostgresReplicationMode.SynchronousHa,
+        string groupName = "pg-host")
     {
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("pg-host"));
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup(groupName));
         var cluster = PostgresCluster.Create(
             group.TenantId,
             name,
