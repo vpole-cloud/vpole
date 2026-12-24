@@ -212,6 +212,31 @@ public sealed class FunctionSecretActivationKubernetesTests(
             Assert.False(wrongPod.IsSuccess);
             Assert.Contains(wrongPod.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
             await InvokeAsync(client, endpoint, subject, ct);
+
+            var finishedRevisionCleanup = new FunctionFinishedRevisionCleanup(
+                (_, _) => Task.FromResult<IReadOnlyList<FunctionRevision>>([currentRevision]),
+                provider.GetRequiredService<IKubernetesClientProvider>(),
+                NullLogger<FunctionFinishedRevisionCleanup>.Instance);
+            var updatedApp = subject.App with { ActiveRevisionId = null, PendingRevisionId = null };
+            currentRevision = currentRevision.Drain();
+            await finishedRevisionCleanup.RunAsync(updatedApp, subject.Placement, ct);
+            var draining = await Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(
+                subject.DeploymentName,
+                NamespaceName,
+                cancellationToken: ct);
+            Assert.Null(draining.Metadata.DeletionTimestamp);
+
+            currentRevision = currentRevision.Retire();
+            await finishedRevisionCleanup.RunAsync(updatedApp, subject.Placement, ct);
+            Assert.DoesNotContain(
+                (await Kubernetes.AppsV1.ListNamespacedDeploymentAsync(NamespaceName, cancellationToken: ct)).Items,
+                item => item.Metadata.Name == subject.DeploymentName);
+            Assert.DoesNotContain(
+                (await Kubernetes.CoreV1.ListNamespacedServiceAsync(NamespaceName, cancellationToken: ct)).Items,
+                item => item.Metadata.Name == subject.ServiceName);
+            while ((await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: ct)).Items.Count >
+                   0)
+                await Task.Delay(500, ct);
         }
         finally
         {

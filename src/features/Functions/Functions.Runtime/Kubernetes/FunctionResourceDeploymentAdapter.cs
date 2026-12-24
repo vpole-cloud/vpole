@@ -16,6 +16,7 @@ public sealed class FunctionResourceDeploymentAdapter(
     LoadFunctionAppRevisions loadFunctionAppRevisions,
     LoadFunctionAppRevisionReferences loadFunctionAppRevisionReferences,
     IFunctionRevisionKubernetesManager kubernetesManager,
+    FunctionFinishedRevisionCleanup finishedRevisionCleanup,
     ReconcileResourceIngressPolicy reconcileIngressPolicy
 ) : IResourceDeploymentAdapter
 {
@@ -70,6 +71,8 @@ public sealed class FunctionResourceDeploymentAdapter(
                 "FunctionGatewayIngressUnavailable",
                 "The Function gateway ingress policy is not ready.");
 
+        await finishedRevisionCleanup.RunAsync(app, Placement(deployment), cancellationToken);
+
         // Revision provisioning remains Function-owned. Marking the placement ready here
         // releases the placement-fenced revision event after RuntimeCell reconciliation.
         return ResourceDeploymentAdapterResult.Succeeded.Create();
@@ -97,12 +100,7 @@ public sealed class FunctionResourceDeploymentAdapter(
                 "The Function App placement identity does not match its resource deployment.",
                 retryable: false);
 
-        var placement = new FunctionResourcePlacement(
-            deployment.Id,
-            deployment.RuntimeCellId,
-            deployment.Placement.DeploymentTargetId,
-            deployment.Placement.KubernetesNamespace,
-            deployment.IsolationScopeId);
+        var placement = Placement(deployment);
         var revisions = await loadFunctionAppRevisions(app, cancellationToken);
         foreach (var revision in revisions)
         {
@@ -121,6 +119,13 @@ public sealed class FunctionResourceDeploymentAdapter(
 
         return ResourceDeploymentAdapterResult.Succeeded.Create();
     }
+
+    private static FunctionResourcePlacement Placement(ResourceDeploymentReconciliationSnapshot deployment) => new(
+        deployment.Id,
+        deployment.RuntimeCellId,
+        deployment.Placement.DeploymentTargetId,
+        deployment.Placement.KubernetesNamespace,
+        deployment.IsolationScopeId);
 
     private static ResourceIngressPolicyRequest PolicyRequest(
         ResourceDeploymentReconciliationSnapshot deployment,

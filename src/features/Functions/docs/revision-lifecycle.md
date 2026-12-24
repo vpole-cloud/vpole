@@ -132,6 +132,13 @@ The scaler quiesces and scales a draining revision to zero. Retirement is allowe
 Only then does `draining` become `retired`. This prevents a rollout from deleting the execution
 target of already durable timer work.
 
+A `retired` or `failed` revision never runs again, so only its stored record stays. Each apply and each
+periodic verification of the app's `ResourceDeployment` deletes the Deployments and Services of such
+revisions, usually within about five minutes. It deletes only objects with the complete identity labels of
+the app and one of these revisions. If a deletion fails, Pole logs it and the next run repeats it; the
+active revision keeps serving. A deployment that failed permanently is not applied again, so its cleanup
+waits for the next update of the app.
+
 ## Deletion
 
 Deleting an app marks its desired state and status as `Deleting`, disables its route binding, and

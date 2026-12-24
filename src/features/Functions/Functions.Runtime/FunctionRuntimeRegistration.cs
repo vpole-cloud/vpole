@@ -51,6 +51,7 @@ public static class FunctionRuntimeRegistration
 
         services.TryAddSingleton<IFunctionRevisionKubernetesManager, FunctionRevisionKubernetesManager>();
         services.TryAddSingleton<IFunctionResourcePlacementResolver, FunctionResourcePlacementResolver>();
+        services.TryAddScoped<FunctionFinishedRevisionCleanup>();
         services.TryAddScoped<FunctionResourceDeploymentAdapter>();
         services.AddScoped<ISecretConsumerRolloutObserver, FunctionSecretRolloutObserver>();
         // Every deployable feature contributes one descriptor; TryAdd would skip it after any other provider.
