@@ -269,6 +269,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                                     "/bin/sh", "-c",
                                     $"i=0; while true; do echo '{marker} '$i; i=$((i+1)); sleep 1; done",
                                 ],
+                                SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
                             });
                 try
                 {
