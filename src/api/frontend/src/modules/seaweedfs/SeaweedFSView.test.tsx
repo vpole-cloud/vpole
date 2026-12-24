@@ -242,13 +242,16 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
   await select('Deployment mode', 'Replicated')
   expect(field('Filer metadata storage').value).toBe('dedicated')
   await select('Filer metadata storage', 'existing')
-  expect(button('Create SeaweedFS')?.disabled).toBe(true)
+  expect(field('PostgreSQL cluster').required).toBe(true)
+  expect(field('PostgreSQL cluster').value).toBe('')
   await select('PostgreSQL cluster', 'database')
   expect(button('Create SeaweedFS')?.disabled).toBe(false)
   expect(container.textContent).toContain('12 workload pods requested')
   await select('Deployment target', 'west')
   expect(field('PostgreSQL cluster').value).toBe('')
-  expect(container.textContent).toContain('No eligible PostgreSQL clusters')
+  expect(container.textContent).toContain(
+    'This target has no synchronously replicated PostgreSQL cluster that you may change.',
+  )
   expect(button('Create SeaweedFS')?.disabled).toBe(true)
 })
 

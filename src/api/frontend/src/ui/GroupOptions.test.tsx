@@ -5,6 +5,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createTestApp } from '../test/TestApp'
+import type { Requirement } from '../data/requirements'
 import { GroupOptions } from './GroupOptions'
 
 const apps = { id: 'apps', name: 'Applications' }
@@ -18,11 +19,15 @@ afterEach(async () => {
   await act(async () => app.root.unmount())
   app.container.remove()
 })
-const show = (groups: { id: string; name: string }[], selected: string) =>
+const show = (
+  groups: { id: string; name: string }[],
+  selected: string,
+  state: Requirement = { kind: 'ready' },
+) =>
   act(async () =>
     app.root.render(
       <select value={selected} onChange={() => {}}>
-        <GroupOptions groups={groups} selected={selected} />
+        <GroupOptions groups={groups} selected={selected} state={state} />
       </select>,
     ),
   )
@@ -41,7 +46,11 @@ it('keeps a selected group visible as unavailable when it is no longer offered',
   expect(select().selectedOptions[0].disabled).toBe(true)
 })
 
-it('says when no group is offered', async () => {
-  await show([], '')
-  expect(select().textContent).toBe('No available groups')
+it.each<[Requirement, string]>([
+  [{ kind: 'loading' }, 'Loading choices…'],
+  [{ kind: 'failed', error: 'Try later.' }, 'Could not be loaded'],
+  [{ kind: 'missing' }, 'None available'],
+])('says why no group is offered: %o', async (state, text) => {
+  await show([], '', state)
+  expect(select().textContent).toBe(text)
 })

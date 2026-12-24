@@ -103,16 +103,23 @@ const isControl = (child: ReactNode): child is ReactElement<ControlProps> =>
 export function Field({
   label,
   hint,
+  note,
   required = false,
   children,
 }: {
   label: string
   hint?: string
+  /**
+   * Phrasing content that describes the current state of the field, such as `RequirementNote`. It may
+   * hold a link but no button, which the surrounding label would claim as its control.
+   */
+  note?: ReactNode
   required?: boolean
   children: ReactNode
 }) {
   const labelId = useId()
   const hintId = `${labelId}-hint`
+  const noteId = `${labelId}-note`
   const marked =
     required || Children.toArray(children).some((child) => isControl(child) && child.props.required)
   const control = Children.map(children, (child) =>
@@ -121,9 +128,13 @@ export function Field({
           ...(!child.props['aria-label'] && !child.props['aria-labelledby']
             ? { 'aria-labelledby': labelId }
             : {}),
-          ...(hint
+          ...(hint || note
             ? {
-                'aria-describedby': [child.props['aria-describedby'], hintId]
+                'aria-describedby': [
+                  child.props['aria-describedby'],
+                  hint && hintId,
+                  note && noteId,
+                ]
                   .filter(Boolean)
                   .join(' '),
               }
@@ -145,6 +156,11 @@ export function Field({
         )}
       </span>
       {control}
+      {note && (
+        <span className="field__note" id={noteId}>
+          {note}
+        </span>
+      )}
       {hint && (
         <span className="field__hint" id={hintId}>
           {hint}

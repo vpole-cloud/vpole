@@ -198,6 +198,17 @@ test('the panel changes content, user and deployments', async ({ page }) => {
   await expect(page.getByText('Reconciliation failed: ProgressDeadlineExceeded')).toBeVisible()
 })
 
+test('the panel removes a requirement of the create forms', async ({ page }) => {
+  await page.goto('/redis/new')
+  await select(page, 'Requirements', 'other-target')
+  await page.getByLabel('Deployment target').selectOption({ label: 'Primary cluster' })
+  await expect(
+    page.getByText('No storage profile for Redis fits Primary cluster. Select Secondary cluster'),
+  ).toBeVisible()
+  await select(page, 'Requirements', 'no-target')
+  await expect(page.getByText('No deployment target is available.')).toBeVisible()
+})
+
 test('a failing API takes effect without a reload and keeps the console signed in', async ({
   page,
 }) => {

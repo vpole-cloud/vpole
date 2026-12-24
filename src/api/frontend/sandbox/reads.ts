@@ -105,7 +105,7 @@ const betaMembers = [
  */
 export const tenantReads = (
   api: FakePoleApi,
-  state: Pick<SandboxState, 'deployments'>,
+  state: Pick<SandboxState, 'deployments' | 'requirements'>,
   listed: SandboxResources,
   known: SandboxResources,
 ) => {
@@ -577,8 +577,30 @@ export const tenantReads = (
 
   // Choices in create forms
   api.json('GET', `${v1}/compute-profiles/available`, [availableComputeProfile])
-  api.json('GET', `${v1}/deployment-targets/available`, [availableDeploymentTarget])
-  api.json('GET', `${v1}/storage-profiles`, [seaweedFSStorageProfile])
+  const secondTarget = {
+    ...availableDeploymentTarget,
+    id: 'target-2',
+    technicalName: 'secondary',
+    displayName: 'Secondary cluster',
+  }
+  const { requirements } = state
+  api.json(
+    'GET',
+    `${v1}/deployment-targets/available`,
+    requirements === 'no-target'
+      ? []
+      : requirements === 'other-target'
+        ? [availableDeploymentTarget, secondTarget]
+        : [availableDeploymentTarget],
+  )
+  api.on('GET', `${v1}/storage-profiles`, (request) => ({
+    body:
+      requirements === 'no-profile' ||
+      (requirements === 'other-target' &&
+        parameter(request, 'deploymentTargetId') !== secondTarget.id)
+        ? []
+        : [seaweedFSStorageProfile],
+  }))
 
   // Activity and search
   const record = (type: string, resource: { id: string; name: string; resourceGroupId?: string }) =>
