@@ -10,6 +10,7 @@ import {
   expectReadableText,
   expectSelectedSectionVisible,
   mobile,
+  namesSection,
   useTheme,
 } from './support/layout'
 import { resourceGroup, serviceWorkspace, webService } from './support/resources'
@@ -101,8 +102,7 @@ const world = (api: FakePoleApi) => {
   )
 }
 
-const section = (name: string) =>
-  `/?view=web-services&resource=${service.id}&tenant=${alpha.id}&section=${name}`
+const section = (name: string) => `/web-services/${service.id}/${name}`
 
 test.describe('every source build screen fits desktop and phone', () => {
   const screens: Record<
@@ -110,7 +110,7 @@ test.describe('every source build screen fits desktop and phone', () => {
     { url: string; ready: string; open?: (page: Page) => Promise<void> }
   > = {
     'Git create form': {
-      url: '/?view=web-services',
+      url: '/web-services',
       ready: 'Linked source',
       open: async (page) => {
         await expect(page.getByTestId(`resource-row-${service.id}`)).toBeVisible()
@@ -133,7 +133,7 @@ test.describe('every source build screen fits desktop and phone', () => {
         page.getByRole('button', { name: `View logs for build ${failed.id}` }).click(),
     },
     'global search': {
-      url: '/?view=web-services',
+      url: '/web-services',
       ready: 'payments-gateway',
       open: async (page) => {
         await page.getByRole('button', { name: 'Search and commands' }).click()
@@ -169,7 +169,7 @@ test.describe('every source build screen fits desktop and phone', () => {
           // The search palette is a dialog outside the main region.
           const dialog = page.getByRole('dialog').filter({ visible: true })
           if (await dialog.count()) await expectReadableText(dialog)
-          if (screen.url.includes('section=')) await expectSelectedSectionVisible(page)
+          if (namesSection(screen.url)) await expectSelectedSectionVisible(page)
         }
       })
 })

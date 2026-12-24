@@ -8,43 +8,12 @@ export type GitHubConnectionNotice =
   | { status: 'connected'; connectionId: string }
   | { status: 'error'; reason: string }
 
-export interface IntegrationNavigation {
-  view: string
-  githubNotice: GitHubConnectionNotice | null
-}
-
-export function readIntegrationNavigation(
-  search: string,
-  registeredViews: readonly string[] = ['overview', 'integrations'],
-): IntegrationNavigation {
+/** The failure that a GitHub setup reports when it returns to the console. */
+export function readGitHubNotice(search: string): GitHubConnectionNotice | null {
   const query = new URLSearchParams(search)
-  const requestedView = query.get('view')
-  const githubStatus = query.get('github')
-  const view =
-    requestedView && registeredViews.includes(requestedView)
-      ? requestedView
-      : githubStatus
-        ? 'integrations'
-        : 'overview'
-
-  if (githubStatus === 'error') {
-    return {
-      view,
-      githubNotice: {
-        status: 'error',
-        reason: query.get('reason') ?? 'unknown-error',
-      },
-    }
-  }
-
-  return { view, githubNotice: null }
-}
-
-export function clearTransientIntegrationParams(href: string) {
-  const url = new URL(href)
-  url.searchParams.delete('github')
-  url.searchParams.delete('reason')
-  return `${url.pathname}${url.search}${url.hash}`
+  return query.get('github') === 'error'
+    ? { status: 'error', reason: query.get('reason') ?? 'unknown-error' }
+    : null
 }
 
 export interface IntegrationSelectionState {

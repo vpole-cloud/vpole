@@ -26,7 +26,16 @@ const registry = createAppRegistry([
   },
   {
     id: 'other',
-    views: [{ id: 'widgets', label: 'Widgets', component: OtherProvider, access: 'tenant' }],
+    views: [
+      {
+        id: 'widgets',
+        label: 'Widgets',
+        path: '/widgets',
+        component: OtherProvider,
+        workspace: { defaultSection: 'overview' },
+        access: 'tenant',
+      },
+    ],
     resourceTypes: [{ id: 'test/widget', label: 'Widget', viewId: 'widgets' }],
   },
 ])
@@ -96,7 +105,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/resource-groups')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -205,17 +214,17 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+/** `null` renders a browser tab whose tenant the user lost. */
 function render(
-  active = 'alpha',
+  active: string | null = 'alpha',
   userId = 'user',
   role = 'Owner' as 'Owner' | 'Viewer',
   token = 'token',
 ) {
-  const tenant = { id: active, name: active, role, isDefault: true }
+  const tenant = { id: active ?? '', name: active ?? '', role, isDefault: true }
   root.render(
     <TestAppShell
       registry={registry}
-      initialViewId="resource-groups"
       api={{ baseUrl: 'http://localhost', token }}
       auth={{
         userId,
@@ -224,8 +233,8 @@ function render(
       }}
       tenants={{
         items: ['alpha', 'beta'].map((id) => ({ ...tenant, id, name: id })),
-        activeTenant: tenant,
-        activeTenantId: active,
+        activeTenant: active ? tenant : null,
+        activeTenantId: active ?? 'lost',
         status: 'success',
         error: '',
         selectTenant: vi.fn(),
@@ -235,6 +244,7 @@ function render(
 }
 const main = () => container.querySelector('#app-content')!
 const visible = (element: Element) => !element.closest('[hidden]')
+const tabList = () => main().querySelector('#resource-groups-workspace > [role=tablist]')!
 const heading = () => [...main().querySelectorAll('h1')].find(visible)?.textContent
 async function click(label: string, within: Element = main()) {
   await act(async () => {
@@ -270,19 +280,15 @@ async function submit() {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   })
 }
-async function route(search: string) {
+async function route(path: string) {
   await act(async () => {
-    window.history.pushState({}, '', `/${search}`)
+    window.history.pushState({}, '', path)
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
 }
 
 it('opens a direct group URL outside the first catalog page and validates missing references', async () => {
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=resource-groups&tenant=alpha&resource=outside&pageSize=1',
-  )
+  window.history.replaceState({}, '', '/resource-groups/outside?pageSize=1')
   await act(async () => render())
   expect(heading()).toBe(outside.name)
   const read = fetchMock.mock.calls.find(([url]) =>
@@ -292,7 +298,7 @@ it('opens a direct group URL outside the first catalog page and validates missin
     Authorization: 'Bearer token',
     'X-Pole-Tenant-ID': 'alpha',
   })
-  await route('?view=resource-groups&tenant=alpha&resource=missing')
+  await route('/resource-groups/missing')
   expect(main().textContent).toContain('Unable to open this group.')
   expect(heading()).toBeUndefined()
   expect(
@@ -301,11 +307,7 @@ it('opens a direct group URL outside the first catalog page and validates missin
 })
 
 it('pages and searches groups on the server and retains loaded rows after a failure', async () => {
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=resource-groups&resource=catalog&pageSize=1&tenant=alpha',
-  )
+  window.history.replaceState({}, '', '/resource-groups?pageSize=1')
   await act(async () => render())
   await click('Next page')
   expect(main().textContent).toContain('Workers')
@@ -323,11 +325,7 @@ it('pages and searches groups on the server and retains loaded rows after a fail
 })
 
 it('keeps metadata drafts in memory, guards close and cross-provider navigation, and renders field validation', async () => {
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=resource-groups&resource=group&section=configuration&tenant=alpha',
-  )
+  window.history.replaceState({}, '', '/resource-groups/group/configuration')
   await act(async () => render())
   await fill(field('Boundary for production workloads and shared services.'), 'Private draft')
   await click('All groups')
@@ -359,7 +357,7 @@ it('keeps metadata drafts in memory, guards close and cross-provider navigation,
 })
 
 it('shows group activity, including its isolation scopes, from the group timeline', async () => {
-  window.history.replaceState({}, '', '/?view=resource-groups&resource=group&tenant=alpha')
+  window.history.replaceState({}, '', '/resource-groups/group')
   await act(async () => render())
   await click('Activity')
   const request = fetchMock.mock.calls
@@ -370,7 +368,7 @@ it('shows group activity, including its isolation scopes, from the group timelin
   expect(request?.searchParams.get('resourceId')).toBe('group')
   expect(main().textContent).toContain('Isolation scope created')
   expect(main().textContent).toContain('isolation scope')
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('activity')
+  expect(window.location.pathname).toBe('/resource-groups/group/activity')
 })
 
 it('creates a group in its own guarded draft tab and keeps validation failures editable', async () => {
@@ -389,7 +387,7 @@ it('creates a group in its own guarded draft tab and keeps validation failures e
   failSave = false
   await submit()
   expect(heading()).toBe('New environment')
-  expect(new URLSearchParams(window.location.search).get('resource')).toBe('created')
+  expect(window.location.pathname).toBe('/resource-groups/created')
 })
 
 it('restores only safe group identities and preferences for the current user and tenant', async () => {
@@ -406,7 +404,10 @@ it('restores only safe group identities and preferences for the current user and
     }),
   )
   await act(async () => render())
-  expect(new URLSearchParams(window.location.search).get('resource')).toBe('outside')
+  // The address decides what is shown; storage only brings the open tabs back.
+  expect(heading()).toBe('Environment boundaries')
+  await click(outside.name, tabList())
+  expect(window.location.pathname).toBe('/resource-groups/outside/configuration')
   expect(field('Boundary for production workloads and shared services.').value).toBe(
     'Production workloads',
   )
@@ -417,22 +418,20 @@ it('restores only safe group identities and preferences for the current user and
   expect(
     main().querySelectorAll('#resource-groups-workspace > [role=tablist] [role=tab]'),
   ).toHaveLength(2) // URL remains authoritative; stored tabs do not carry over.
-  await route('?view=resource-groups&tenant=beta&resource=catalog')
+  await route('/resource-groups')
+  await act(async () => render('beta', 'another-user'))
   expect(
     main().querySelectorAll('#resource-groups-workspace > [role=tablist] [role=tab]'),
   ).toHaveLength(1)
 })
 
 it('restores group-resource pagination from history URLs and routes to the resource provider', async () => {
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=resource-groups&resource=group&tenant=alpha&resourcePageSize=1',
-  )
+  window.history.replaceState({}, '', '/resource-groups/group?resourcePageSize=1')
   await act(async () => render())
-  const firstUrl = window.location.search
+  const url = () => window.location.pathname + window.location.search
+  const firstUrl = url()
   await click('Next page')
-  const secondUrl = window.location.search
+  const secondUrl = url()
   expect(main().textContent).toContain('Unavailable workload')
   expect(main().textContent).not.toContain('My widget')
   await route(firstUrl)
@@ -442,7 +441,7 @@ it('restores group-resource pagination from history URLs and routes to the resou
   await route(firstUrl)
   await click('My widget')
   expect(main().textContent).toContain('Independent provider: widget')
-  expect(new URLSearchParams(window.location.search).get('resourceType')).toBe('test/widget')
+  expect(window.location.pathname).toBe('/widgets/widget')
 })
 
 it('opens group and resource tree links through registrations and handles unavailable providers safely', async () => {
@@ -453,7 +452,7 @@ it('opens group and resource tree links through registrations and handles unavai
   await act(async () => render())
   const tree = container.querySelector('[aria-label="Resource tree"]')!
   const link = [...tree.querySelectorAll('a')].find((item) => item.textContent === 'My widget')!
-  expect(link.getAttribute('href')).toContain('resourceType=test%2Fwidget')
+  expect(link.getAttribute('href')).toBe('/widgets/widget')
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/stale/'))).toBe(false)
   await click('My widget', tree)
   expect(main().textContent).toContain('Independent provider: widget')
@@ -532,10 +531,10 @@ it('aborts and ignores old tenant detail and tree results, then clears reads on 
       ? pending
       : base(url, init),
   )
-  window.history.replaceState({}, '', '/?view=resource-groups&resource=group&tenant=alpha')
+  window.history.replaceState({}, '', '/resource-groups/group')
   await act(async () => render())
   const old = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/resource-groups/group'))!
-  await route('?view=resource-groups&resource=catalog&tenant=beta')
+  await act(async () => render('beta'))
   expect((old[1]?.signal as AbortSignal).aborted).toBe(true)
   await act(async () =>
     complete(new Response(JSON.stringify({ ...group, name: 'Stale private group' }))),
@@ -543,23 +542,18 @@ it('aborts and ignores old tenant detail and tree results, then clears reads on 
   expect(container.textContent).not.toContain('Stale private group')
 })
 
-it('blocks unknown tenant links before group or tree requests and keeps viewer access read-only', async () => {
-  window.history.replaceState({}, '', '/?view=resource-groups&resource=group&tenant=foreign')
-  await act(async () => render())
+it('blocks a lost tenant before group or tree requests and keeps viewer access read-only', async () => {
+  window.history.replaceState({}, '', '/resource-groups/group/configuration')
+  await act(async () => render(null))
   expect(fetchMock).not.toHaveBeenCalled()
   expect(main().textContent).toContain('This tenant is unavailable')
-  await route('?view=resource-groups&resource=group&section=configuration&tenant=alpha')
   await act(async () => render('alpha', 'user', 'Viewer'))
   expect(main().textContent).toContain('Your access does not allow changing this.')
   expect(main().querySelector('textarea')).toBeNull()
 })
 
 it('preserves a group metadata draft across token renewal', async () => {
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=resource-groups&resource=group&section=configuration&tenant=alpha',
-  )
+  window.history.replaceState({}, '', '/resource-groups/group/configuration')
   await act(async () => render())
   await fill(field('Boundary for production workloads and shared services.'), 'Private draft')
   await act(async () => render('alpha', 'user', 'Owner', 'renewed-token'))

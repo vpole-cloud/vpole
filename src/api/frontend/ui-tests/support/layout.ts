@@ -114,6 +114,9 @@ export async function expectScrollableTableWithSingleLineCells(region: Locator, 
   expect(result.wrapped, 'Cells must stay on one line.').toEqual([])
 }
 
+/** Whether a console address names a section of a resource, as `/redis/<id>/operations` does. */
+export const namesSection = (url: string) => /^\/[^/]+\/[^/]+\/[^/]+$/.test(url.split('?')[0])
+
 /** After a resize, the selected resource section tab is scrolled into its tab strip, not cut off. */
 export async function expectSelectedSectionVisible(page: Page) {
   const tab = page

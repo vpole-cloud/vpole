@@ -5,7 +5,7 @@ import { formatStateCookie, problemHeader, stateFromCookies, type SandboxState }
 
 /** What the sandbox tells a UI test: everything the console can open. */
 export interface SandboxCatalog {
-  views: { id: string; label: string; access: string }[]
+  views: { id: string; label: string; path: string; access: string }[]
   resourceTypes: { id: string; viewId: string }[]
 }
 declare global {

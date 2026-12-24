@@ -9,7 +9,7 @@ import { WebServicesPage } from '../../components/WebServicesPage'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useWebServicesManager } from './useWebServiceManager'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, ConfirmationDialog, EmptyState } from '../../ui/components'
+import { ConfirmationDialog, EmptyState } from '../../ui/components'
 import { TabPanel, Tabs } from '../../ui/Tabs'
 import type { WebService } from '../../types'
 import { NewWebServiceView } from './NewWebServiceView'
@@ -95,16 +95,9 @@ export function WebServicesView() {
     void services.refresh()
   }
 
-  const activeId = route.valid ? workspace.activeId : 'invalid-link'
+  const { activeId } = workspace
   return (
     <div className="web-service-workspace" id={workspaceId}>
-      {!route.valid && (
-        <EmptyState title="This service link is invalid." error>
-          <Button onClick={() => navigateWorkspace({ ...workspace, activeId: catalogId }, true)}>
-            Open service catalog
-          </Button>
-        </EmptyState>
-      )}
       <Tabs
         id={workspaceId}
         label="Web service workspace"

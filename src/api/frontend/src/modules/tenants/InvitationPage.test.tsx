@@ -162,6 +162,28 @@ it('fences obsolete acceptance effects and sends the new capability after hashch
   expect(tokens).toEqual(['private-invitation-capability', 'new-private-capability'])
   expect(container.textContent).toContain('Current invitation requires review')
 })
+it('opens the console in the tenant that was joined, whatever other tabs use', async () => {
+  identity.authenticated = true
+  localStorage.setItem('pole.activeTenantId', 'tenant-of-another-tab')
+  requests.fetch.mockImplementation((url, init) =>
+    String(url).endsWith('/preview')
+      ? jsonResponse(preview('Joined tenant'))
+      : String(url).endsWith('/accept')
+        ? jsonResponse({ tenantId: 'joined-tenant' })
+        : requests.unhandled(url, init),
+  )
+  // jsdom reports the page load that follows as not implemented.
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  await act(async () => root.render(<InvitationPage />))
+  await act(async () =>
+    [...container.querySelectorAll('button')]
+      .find((item) => item.textContent === 'Accept invitation')!
+      .click(),
+  )
+  expect(sessionStorage.getItem('pole.tabTenant.recipient')).toBe('joined-tenant')
+  expect(localStorage.getItem('pole.activeTenantId')).toBe('tenant-of-another-tab')
+  report.mockRestore()
+})
 it('retains new setup state when obsolete onboarding completes despite ignored abort', async () => {
   const old = deferred<Response>()
   requests.fetch.mockImplementation((url, init) => {

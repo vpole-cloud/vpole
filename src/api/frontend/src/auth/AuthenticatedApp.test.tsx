@@ -56,7 +56,7 @@ it('keeps identity initialization and workspace drafts stable across navigation 
   expect(client.init.mock.calls[0][0]).not.toHaveProperty('redirectUri')
   const draft = container.querySelector('input')!
   draft.value = 'unsaved configuration'
-  window.history.replaceState(null, '', '/?view=web-services&tenant=alpha&resource=service')
+  window.history.replaceState(null, '', '/web-services/service')
   await act(async () => client.onAuthRefreshSuccess?.())
   expect(client.init).toHaveBeenCalledTimes(1)
   expect(container.querySelector('input')).toBe(draft)
@@ -65,7 +65,7 @@ it('keeps identity initialization and workspace drafts stable across navigation 
 
 it.each([
   ['/', 'login-required'],
-  ['/?view=gitops', 'login-required'],
+  ['/gitops', 'login-required'],
   ['/invitations', 'check-sso'],
 ])('starts %s with %s', async (path, onLoad) => {
   await renderAt(path)
@@ -81,7 +81,7 @@ it('shows the signed-out page without starting the identity client', async () =>
 
 it('replaces the console with an error when the identity client cannot start', async () => {
   client.init.mockRejectedValue(new Error('unreachable'))
-  await renderAt('/?view=gitops')
+  await renderAt('/gitops')
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Sign-in is unavailable')
   expect(container.querySelector('input')).toBeNull()
 })

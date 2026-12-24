@@ -45,7 +45,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/?view=gitops&resource=catalog')
+  window.history.replaceState({}, '', '/gitops')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -92,7 +92,6 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner') {
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="gitops"
         api={{ baseUrl: 'https://api.test', token: 'token' }}
         auth={{
           userId: 'user',
@@ -129,7 +128,7 @@ it('opens a source workspace and preserves dirty settings across sections withou
   await act(async () =>
     container.querySelector<HTMLAnchorElement>('[data-testid="resource-row-source"] a')!.click(),
   )
-  expect(window.location.search).toContain('resource=source')
+  expect(window.location.pathname).toBe('/gitops/source')
   expect(container.querySelector('[data-testid="gitops-source-source"]')).not.toBeNull()
   await section('Settings')
   let input = container.querySelector<HTMLInputElement>(
@@ -151,7 +150,7 @@ it('opens a source workspace and preserves dirty settings across sections withou
   expect(stored).not.toContain('github.com')
 })
 it('keeps tenant viewer source navigation read-only', async () => {
-  window.history.replaceState({}, '', '/?view=gitops&resource=source&section=overview')
+  window.history.replaceState({}, '', '/gitops/source')
   await render('Viewer')
   const sync = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
     (node) => visible(node) && node.textContent === 'Sync',

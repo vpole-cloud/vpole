@@ -36,7 +36,6 @@ export function readResourceRoute<S extends string>(
   const section = params.get('section') as S | null
   return {
     resourceId,
-    valid: resourceId === null || validResourceId(resourceId),
     section: section && sections.includes(section) ? section : defaultSection,
     pageNumber: positiveParam(params, 'page', 1, 1_000_000),
     pageSize: positiveParam(params, 'pageSize', defaultPageSize, 100),
@@ -47,7 +46,7 @@ export function workspaceAtRoute<S extends string>(
   current: ResourceWorkspace<S>,
   route: ReturnType<typeof readResourceRoute<S>>,
 ): ResourceWorkspace<S> {
-  if (route.resourceId === null || !route.valid) return current
+  if (route.resourceId === null) return current
   const id = route.resourceId
   if (id === catalogId || id === createId) return { ...current, activeId: id }
   return {

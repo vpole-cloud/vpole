@@ -44,7 +44,15 @@ function View() {
 const registry = createAppRegistry([
   {
     id: 'test',
-    views: [{ id: 'operations', label: 'Operations', component: View, access: 'tenant' }],
+    views: [
+      {
+        id: 'operations',
+        label: 'Operations',
+        path: '/operations',
+        component: View,
+        access: 'tenant',
+      },
+    ],
     resourceTypes: [{ id: 'pole/test', label: 'Test', viewId: 'operations' }],
   },
 ])
@@ -134,7 +142,7 @@ beforeEach(() => {
   requests.reset()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
-  window.history.replaceState(null, '', '/?view=operations')
+  window.history.replaceState(null, '', '/operations')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -213,7 +221,6 @@ async function render(tenantId = 'active', role: 'Owner' | 'Viewer' = 'Owner', t
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="operations"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
           userId: 'user',

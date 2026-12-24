@@ -78,8 +78,8 @@ catalog links on Overview are rendered from module registrations, including Post
 Modules contribute view registrations, stable resource type identities, contextual commands and
 optional navigation panels. ResourceGroups owns the paginated group/resource tree; the shell renders
 registered panels without importing providers.
-`createAppRegistry` rejects duplicate module/view/resource/command IDs and missing view
-references. Providers own React views, hooks, DTOs and resource behavior. Registration metadata
+`createAppRegistry` rejects duplicate module/view/resource/command IDs, missing view
+references, and duplicate or reserved view paths. Providers own React views, hooks, DTOs and resource behavior. Registration metadata
 stays in `.ts` files and components in `.tsx` files so React Fast Refresh works.
 
 The shell exposes explicit auth, active tenant, API connection, navigation, theme and notification
@@ -90,8 +90,8 @@ the user; the server remains authoritative for authorization.
 Views remount on user/tenant changes. Cleanup aborts their scoped reads and prevents previous-view
 state from entering the new workspace. A pending server mutation continues after its view closes;
 completion notifications from a previous tenant are ignored. Neither tokens nor form/secret values
-are persisted by the shell. Theme preference is stored in `pole.console.theme`; tenant selection
-retains `pole.activeTenantId`.
+are persisted by the shell. Theme preference is stored in `pole.console.theme`; the next section
+explains where the tenant is kept.
 
 The header has one tenant selector with the membership role and default-tenant indicator, plus theme and login/logout actions.
 
@@ -125,6 +125,73 @@ current user's tenant discovery results before a view can issue requests. Unavai
 unregistered views have explicit states. Switching tenant clears the previous provider's URL
 selection and remounts the workspace. The active tenant preference is synchronized only after
 the URL tenant is confirmed accessible.
+
+## Pages and addresses
+
+Every page has a path, and all of them have one shape:
+
+| Address                           | Page                               |
+| --------------------------------- | ---------------------------------- |
+| `/redis`                          | The list of a view                 |
+| `/redis/new`                      | Creation                           |
+| `/redis/<resource ID>`            | The resource, at its first section |
+| `/redis/<resource ID>/operations` | Another section of the resource    |
+
+The query holds only the state of the page, such as `page`, `search` and other filters. `shell/routes.ts`
+matches and builds the addresses and `shell/useConsoleNavigation.ts` owns the browser history; there is no
+router library, because the console also has to ask about unsaved changes and fence a tenant change
+at the same place.
+
+**Register a page** in the module's `AppView`; `shell/contracts.ts` documents each field:
+
+```ts
+{
+  id: 'example',
+  label: 'Examples',
+  path: '/examples',
+  access: 'tenant',
+  component: ExampleListPage,
+  pages: {
+    new: NewExamplePage,
+    resource: {
+      component: ExamplePage, // receives `id` and `section`
+      sections: [{ id: 'overview', label: 'Overview' }, { id: 'operations', label: 'Operations' }],
+    },
+  },
+}
+```
+
+- A `path` may have several segments, and the longest registered one wins, so `/admin` can hold several views.
+- A view without `pages` and `workspace`, such as Members, has only its own path.
+- `workspace: { defaultSection }` marks a view that still keeps its resources in workspace tabs. The shell
+  gives it the resource and section of the path as `resource` and `section` in `navigation.search`, and
+  turns them back into a path in `setSearch`. New views use `pages`.
+- `reservedSegments` in `shell/routes.ts` lists the first segments that no view may use: `/api`,
+  `/private-access` and `/.well-known` can belong to the server, `/assets`, `/healthz` and `/config.js`
+  to the console image, and `/invitations`, `/signed-out`, `/sandbox` and `/unavailable-resource` to
+  pages outside the views. Extend it when the ingress or the image takes another path.
+
+**Link to a page** with an ordinary `<a href>` and `navigation.href(viewId, id, section)`, or
+`navigation.resourceHref` when only the resource type is known. The shell opens a plain click without a
+reload and leaves Ctrl, ⌘ and middle clicks to the browser. An unknown address shows "Page not
+found"; a resource type that no module registers shows that its provider is unavailable.
+
+**Unsaved changes** belong to the page that registered them. Leaving the page asks first, also with
+Back and Forward and when going from one resource to another. Sections of one resource are one page, so
+its drafts stay.
+
+**The tenant belongs to the browser tab** and is never part of an address. `shell/tabTenant.ts` keeps
+it in `sessionStorage` per user, so two tabs can work in two tenants and a reload keeps each. `localStorage`
+(`pole.activeTenantId`) holds the tenant of the tab used last. It is only the default of a new tab,
+which makes a link opened with Ctrl+click appear in the tenant it was clicked in; if the user is not a member of that
+tenant, the default tenant of the account is used. A tab whose own tenant was lost says so and asks for another one.
+Because a link names no tenant, a page that the active tenant does not have shows "not found" and never whether
+another tenant has it. The one exception is the GitHub App setup: the server returns to
+`/integrations?github=…&tenant=<id>`, possibly in another tab, and the console moves that ID into the tab's
+storage at once. A tenant in any other address is ignored.
+
+The console's server must answer every other path with `index.html`, as `container/nginx.conf`, the
+development server and the UI test server do.
 
 ## Query, draft and mutation lifetimes
 
@@ -230,11 +297,9 @@ restored resources). Creation drafts, form contents, secrets and tokens stay in 
 or unavailable browser storage falls back to the catalog. Reload after confirming draft loss
 loads the current server configuration.
 
-WebService links use `?view=web-services&tenant=<id>&resource=<id>&section=configuration`.
-`resource=catalog` selects the inventory; `resource=create` opens a fresh creation form after
-reload. An explicit URL wins over stored active references and opens one tab per resource. A
-legacy view-only link restores the stored workspace and receives a canonical URL without adding
-a history entry. Resource IDs and section preferences remain references, never authorization.
+The address selects the active tab: `/web-services` the inventory, `/web-services/new` a fresh creation
+form, and `/web-services/<id>/configuration` one tab per resource. The stored workspace restores only
+the other open tabs. Resource IDs and section preferences remain references, never authorization.
 
 The catalog reads every requested page from the tenant API. `page`, `pageSize` (1–100, default 8)
 and `search` survive reload/history. Search applies server-side to service name or exact service
@@ -250,9 +315,8 @@ IDs are not entered manually. Default creation stays usable if additional scopes
 the error and retry remain visible. Resource groups remain in primary navigation and the creation
 form, rather than an unrelated shortcut above the WebService workspace.
 
-Group links use `?view=resource-groups&tenant=<id>&resource=<id>&section=resources`.
-Generic links add `resourceType=pole%2Fweb-service` or another registered type. The shell resolves
-the provider from that type, including when a stored view hint is stale. The group catalog, group
+Links between resources come from `navigation.resourceHref`, which finds the view of a registered
+resource type. The group catalog, group
 contents and tree use real links that support copying and opening a new browser tab. Reopening
 an identity selects its existing workspace tab. Unregistered resource types show an explicit
 unavailable-provider state without guessing resource endpoints.

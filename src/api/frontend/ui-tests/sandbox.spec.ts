@@ -100,7 +100,7 @@ const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: stri
   for (const view of views) {
     const link = page
       .getByRole('navigation', { name: 'Primary' })
-      .getByRole('button', { name: view.label, exact: true })
+      .getByRole('link', { name: view.label, exact: true })
     if (hidden.includes(view.id)) {
       await expect(link).toHaveCount(0)
       continue
@@ -134,10 +134,12 @@ test('every registered platform view opens for the administrator', async ({ page
 test('one resource of every registered type opens with all its sections', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
-  const { resourceTypes } = await catalog(page)
+  const { views, resourceTypes } = await catalog(page)
   expect(resourceTypes.map((type) => type.id).sort()).toEqual(Object.keys(examples).sort())
-  for (const { id } of resourceTypes) {
-    await page.goto(`/?resourceType=${id}&resource=${examples[id]}&tenant=tenant-a`)
+  for (const { id, viewId } of resourceTypes) {
+    const { path } = views.find((view) => view.id === viewId)!
+    // Backups shows its destinations and policies on one page.
+    await page.goto(viewId === 'backups' ? path : `${path}/${encodeURIComponent(examples[id])}`)
     await expectLoaded(page, id)
     const sections = page.getByTestId('section-tabs').filter({ visible: true }).getByRole('tab')
     for (const name of await sections.allTextContents()) {
@@ -152,7 +154,7 @@ test('every create form opens with its choices', async ({ page }) => {
   await page.goto('/')
   const { resourceTypes } = await catalog(page)
   for (const { id, viewId } of resourceTypes.filter((type) => type.viewId !== 'backups')) {
-    await page.goto(`/?view=${viewId}&resource=create&tenant=tenant-a`)
+    await page.goto(`/${viewId}/new`)
     await expectLoaded(page, `create ${id}`)
     await expect(
       page.getByRole('main').locator('form').filter({ visible: true }).first(),
@@ -163,9 +165,9 @@ test('every create form opens with its choices', async ({ page }) => {
 test('a created resource opens although nothing is stored', async ({ page }) => {
   await page.goto('/')
   await select(page, 'Content', 'empty')
-  await page.goto('/?view=resource-groups')
+  await page.goto('/resource-groups')
   await expect(page.getByRole('main').getByText('0 groups')).toBeVisible()
-  await page.goto('/?view=resource-groups&resource=create&tenant=tenant-a')
+  await page.goto('/resource-groups/new')
   await page.getByLabel('Name', { exact: true }).fill('new-group')
   await page.getByRole('button', { name: 'Create group' }).click()
   await expect(
@@ -174,7 +176,7 @@ test('a created resource opens although nothing is stored', async ({ page }) => 
 })
 
 test('the panel changes content, user and deployments', async ({ page }) => {
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect(page.getByText('3 services')).toBeVisible()
 
   await select(page, 'Content', 'many')
@@ -190,14 +192,14 @@ test('the panel changes content, user and deployments', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
 
   await select(page, 'Deployments', 'failed')
-  await page.goto('/?view=postgres&resource=pg-orders&tenant=tenant-a&section=overview')
+  await page.goto('/postgres/pg-orders')
   await expect(page.getByText('Reconciliation failed: ProgressDeadlineExceeded')).toBeVisible()
 })
 
 test('a failing API takes effect without a reload and keeps the console signed in', async ({
   page,
 }) => {
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect(page.getByText('3 services')).toBeVisible()
   await select(page, 'API', 'failing')
   await page.getByRole('button', { name: 'Refresh web services' }).click()
@@ -207,7 +209,7 @@ test('a failing API takes effect without a reload and keeps the console signed i
 })
 
 test('switching to the empty second tenant shows its own content', async ({ page }) => {
-  await page.goto('/?view=postgres')
+  await page.goto('/postgres')
   await expect(page.getByRole('link', { name: 'orders-primary' })).toBeVisible()
   await page.getByLabel('Tenant').selectOption('tenant-b')
   await expect(page.getByRole('link', { name: 'orders-primary' })).toHaveCount(0)

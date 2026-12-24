@@ -9,7 +9,7 @@ import { availableComputeProfile, availableStorageProfile } from './support/reso
 import { ada, alpha, beta, memberOf, noResourceGroups } from './support/world'
 
 const root = '/api/v1/backups'
-const view = '/?view=backups'
+const view = '/backups'
 const at = '2026-11-01T09:00:00Z'
 
 const s3 = backupDestination('dest-s3', { name: 'Offsite S3' })

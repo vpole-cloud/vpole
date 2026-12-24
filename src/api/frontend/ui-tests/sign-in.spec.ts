@@ -15,17 +15,17 @@ test('a link opened without a session returns to the same page after sign-in', a
 }) => {
   memberOf(api, alpha, beta)
   emptyOverview(api)
-  const link = `${baseURL}?view=resource-groups&tenant=${beta.id}#details`
+  const link = new URL('/resource-groups#details', baseURL).href
 
   await page.goto(link)
   await identityProvider.signIn(ada)
 
-  await expect(page.getByLabel('Tenant')).toHaveValue(beta.id)
+  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
   await expect(page.getByRole('button', { name: 'Refresh resource groups' })).toBeVisible()
   await expect(
     page
       .getByRole('navigation', { name: 'Primary' })
-      .getByRole('button', { name: 'Resource groups' }),
+      .getByRole('link', { name: 'Resource groups' }),
   ).toHaveAttribute('aria-current', 'page')
   expect(new URL(page.url()).hash).toBe('#details')
   expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: link }])
@@ -39,7 +39,7 @@ test('a GitHub setup waits for sign-in, and the identity provider never sees its
 }) => {
   const connections = '/api/v1/git-provider-connections'
   const confirmationToken = 'a'.repeat(43)
-  const returned = `${baseURL}?view=integrations&github=confirm&tenant=${beta.id}`
+  const returned = new URL(`/integrations?github=confirm&tenant=${beta.id}`, baseURL).href
   memberOf(api, alpha, { ...beta, role: 'Admin' })
   noResourceGroups(api)
   api.json('GET', connections, [])
@@ -50,9 +50,11 @@ test('a GitHub setup waits for sign-in, and the identity provider never sees its
   await identityProvider.signIn(ada)
 
   await expect(page.getByText('GitHub installation connected.')).toBeVisible()
+  await expect(page).toHaveURL('/integrations')
   expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: returned }])
   const requests = api.requestsTo('POST', `${connections}/github/complete`)
   expect(requests.map((request) => request.body)).toEqual([{ confirmationToken }])
+  expect(requests[0].headers['x-pole-tenant-id']).toBe(beta.id)
 })
 
 test('a visitor who is still on the console can open sign-in again', async ({
@@ -82,7 +84,7 @@ test('nothing is requested from the API before sign-in', async ({
   api,
   identityProvider,
 }) => {
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
 
   await expect(page.getByRole('heading', { name: 'Identity provider' })).toBeVisible()
   expect(identityProvider.visits).toHaveLength(1)
@@ -131,7 +133,7 @@ test('an unavailable identity provider shows an error, and a retry recovers', as
   await page.setViewportSize(mobile)
   await identityProvider.setAvailable(false)
 
-  await page.goto('/?view=overview')
+  await page.goto('/')
 
   await expect(page.getByRole('alert')).toContainText('Sign-in is unavailable')
   await expectFitsViewport(page)

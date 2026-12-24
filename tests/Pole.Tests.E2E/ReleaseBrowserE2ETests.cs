@@ -310,9 +310,7 @@ public sealed class ReleaseBrowserE2ETests(
             TimeSpan.FromSeconds(2));
     }
 
-    private string Url(string id, string section) => new Uri(
-        fixture.FrontendBaseAddress,
-        $"?view=web-services&resource={id}&section={section}&tenant={fixture.Alpha.DefaultTenantId}").ToString();
+    private string Url(string id, string section) => fixture.ConsoleUrl("web-services", id, section);
 
     private static string Text(JsonElement value, string property) => value.GetProperty(property).GetString()!;
 

@@ -100,7 +100,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/?view=postgres&resource=catalog')
+  window.history.replaceState({}, '', '/postgres')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -249,7 +249,6 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="postgres"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
           userId: 'user',

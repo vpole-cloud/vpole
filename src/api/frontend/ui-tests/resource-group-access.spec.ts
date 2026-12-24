@@ -23,7 +23,7 @@ test('services are offered for change only in the groups that allow it', async (
   }))
   api.on('GET', '/api/v1/web-services', (request) => ({ body: pageOf(request, [own, other]) }))
 
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
 
   await expect(page.getByRole('button', { name: 'Delete checkout' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Delete invoices' })).toBeDisabled()
@@ -42,7 +42,7 @@ for (const [view, title] of [
   test(`${title} explains that it covers the whole tenant`, async ({ page, api }) => {
     api.on('GET', '/api/v1/resource-groups', (request) => ({ body: pageOf(request, [apps]) }))
 
-    await page.goto(`/?view=${view}`)
+    await page.goto(`/${view}`)
 
     await expect(page.getByText(`${title} unavailable`)).toBeVisible()
     await expect(page.getByText('This view covers the whole tenant.')).toBeVisible()
@@ -59,7 +59,7 @@ test('hostnames refresh without the domain hints that need a tenant-wide role', 
   const reads = () => api.requestsTo('GET', hostnames).length
   await page.clock.install()
 
-  await page.goto(`/?view=web-services&resource=${own.id}&tenant=${alpha.id}&section=domains`)
+  await page.goto(`/web-services/${own.id}/domains`)
   await expect(page.getByRole('heading', { name: 'Domains and hostnames' })).toBeVisible()
   await expect.poll(reads).toBeGreaterThan(0)
   await page.clock.runFor(5000)
@@ -76,7 +76,7 @@ test('a Secret can be created only in the groups that allow it', async ({ page, 
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
   api.json('GET', `/api/v1/resource-groups/${apps.id}/isolation-scopes`, [])
 
-  await page.goto('/?view=secrets')
+  await page.goto('/secrets')
   await page.getByRole('button', { name: 'New Secret' }).click()
 
   const group = page.getByRole('combobox', { name: 'Resource group' })
@@ -91,7 +91,7 @@ test('a reader of every group is not offered creation', async ({ page, api }) =>
   }))
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
 
-  await page.goto('/?view=secrets')
+  await page.goto('/secrets')
 
   await expect(page.getByRole('button', { name: 'Refresh Secrets' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'New Secret' })).toHaveCount(0)
@@ -106,9 +106,7 @@ test('builds stay available without the repositories of the whole tenant', async
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: pageOf(request) }))
 
-  await page.goto(
-    `/?view=web-services&resourceType=pole%2Fweb-service&resource=${service.id}&section=builds`,
-  )
+  await page.goto(`/web-services/${service.id}/builds`)
 
   await expect(page.getByText('Repositories belong to the whole tenant')).toBeVisible()
   await expect(page.getByText('No builds have run for this service.')).toBeVisible()

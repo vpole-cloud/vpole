@@ -10,7 +10,7 @@ import { useResourceGroupInventory } from './useResourceGroups'
 import { useResourceGroupsManager } from './useResourceGroups'
 import { useAppServices } from '../../shell/AppContext'
 import { catalogId, createId, positiveParam } from '../../shell/workspaceState'
-import { Button, ConfirmationDialog, EmptyState } from '../../ui/components'
+import { ConfirmationDialog, EmptyState } from '../../ui/components'
 import { TabPanel, Tabs } from '../../ui/Tabs'
 import type { ResourceGroup } from '../../types'
 import { GroupResourceView, NewGroupView } from './GroupResourceView'
@@ -66,7 +66,7 @@ export function ResourceGroupsView() {
     route.pageSize,
     route.search,
     Boolean(tenant.active),
-    route.valid && workspace.activeId === catalogId,
+    workspace.activeId === catalogId,
   )
   const manager = useResourceGroupsManager({
     apiBaseUrl: api.baseUrl,
@@ -114,17 +114,10 @@ export function ResourceGroupsView() {
     else params.delete('search')
     navigation.setSearch(params)
   }
-  const activeId = route.valid ? workspace.activeId : 'invalid-link'
+  const { activeId } = workspace
   const params = new URLSearchParams(navigation.search)
   return (
     <div className="resource-group-workspace" id={workspaceId}>
-      {!route.valid && (
-        <EmptyState title="This group link is invalid." error>
-          <Button onClick={() => navigateWorkspace({ ...workspace, activeId: catalogId }, true)}>
-            Open group catalog
-          </Button>
-        </EmptyState>
-      )}
       <Tabs
         id={workspaceId}
         label="Resource group workspace"

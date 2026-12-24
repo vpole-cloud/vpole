@@ -8,9 +8,10 @@ import type { FakePoleApi } from './support/fakePoleApi'
 import {
   desktop,
   expectFitsViewport,
-  expectSelectedSectionVisible,
   expectReadableText,
+  expectSelectedSectionVisible,
   mobile,
+  namesSection,
   useTheme,
 } from './support/layout'
 import {
@@ -27,7 +28,7 @@ const services = '/api/v1/web-services'
 const groups = '/api/v1/resource-groups'
 const applications = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
 const checkout = webService('svc-checkout', applications, { name: 'checkout' })
-const catalog = '/?view=web-services'
+const catalog = '/web-services'
 
 const inventory = (
   api: FakePoleApi,
@@ -199,9 +200,8 @@ test.describe('every web service and resource group screen fits desktop and phon
       },
     },
   })
-  const resource = (section: string) => `?resource=${long.id}&tenant=${alpha.id}&section=${section}`
-  const groupResource = (section: string) =>
-    `/?view=resource-groups&resource=${group.id}&tenant=${alpha.id}&section=${section}`
+  const resource = (section: string) => `${catalog}/${long.id}/${section}`
+  const groupResource = (section: string) => `/resource-groups/${group.id}/${section}`
   const screens: Record<
     string,
     {
@@ -219,12 +219,12 @@ test.describe('every web service and resource group screen fits desktop and phon
       heading: 'Create a web service',
       open: async (page) => {
         await expect(page.getByTestId(`resource-row-${long.id}`)).toBeVisible()
-        await expect(page).toHaveURL(/resource=catalog/)
+        await expect(page).toHaveURL(catalog)
         await page.getByRole('button', { name: 'New service' }).click()
       },
     },
     'new group': {
-      url: '/?view=resource-groups',
+      url: '/resource-groups',
       heading: 'New resource group',
       open: async (page) => {
         await expect(page.getByRole('main').getByText(group.name).first()).toBeVisible()
@@ -232,49 +232,49 @@ test.describe('every web service and resource group screen fits desktop and phon
       },
     },
     overview: {
-      url: catalog + resource('overview').replace('?', '&'),
+      url: resource('overview'),
       heading: 'Service overview',
     },
     deployments: {
-      url: catalog + resource('deployments').replace('?', '&'),
+      url: resource('deployments'),
       heading: 'Physical deployments',
     },
     configuration: {
-      url: catalog + resource('configuration').replace('?', '&'),
+      url: resource('configuration'),
       heading: 'Service configuration',
     },
-    builds: { url: catalog + resource('builds').replace('?', '&'), heading: 'Source builds' },
+    builds: { url: resource('builds'), heading: 'Source builds' },
     dependencies: {
-      url: catalog + resource('dependencies').replace('?', '&'),
+      url: resource('dependencies'),
       heading: 'Application dependencies',
     },
     domains: {
-      url: catalog + resource('domains').replace('?', '&'),
+      url: resource('domains'),
       heading: 'Domains and hostnames',
     },
-    releases: { url: catalog + resource('releases').replace('?', '&'), heading: 'Releases' },
+    releases: { url: resource('releases'), heading: 'Releases' },
     operations: {
-      url: catalog + resource('operations').replace('?', '&'),
+      url: resource('operations'),
       heading: 'Operations and health',
     },
-    activity: { url: catalog + resource('activity').replace('?', '&'), heading: 'Activity' },
+    activity: { url: resource('activity'), heading: 'Activity' },
     'activity as a viewer': {
-      url: catalog + resource('activity').replace('?', '&'),
+      url: resource('activity'),
       heading: 'Activity',
       member: { ...alpha, role: 'Viewer' },
     },
     'group operations': { url: groupResource('operations'), heading: 'Operations and health' },
     'overview as a viewer': {
-      url: catalog + resource('overview').replace('?', '&'),
+      url: resource('overview'),
       heading: 'Service overview',
       member: { ...alpha, role: 'Viewer' },
     },
     'operations as a viewer': {
-      url: catalog + resource('operations').replace('?', '&'),
+      url: resource('operations'),
       heading: 'Operations and health',
       member: { ...alpha, role: 'Viewer' },
     },
-    groups: { url: '/?view=resource-groups', heading: 'Environment boundaries' },
+    groups: { url: '/resource-groups', heading: 'Environment boundaries' },
     'group resources': { url: groupResource('resources'), heading: 'Group resources' },
     'group configuration': { url: groupResource('configuration'), heading: 'Edit resource group' },
     'group activity': { url: groupResource('activity'), heading: 'Activity' },
@@ -300,7 +300,7 @@ test.describe('every web service and resource group screen fits desktop and phon
           await page.setViewportSize(viewport)
           await expectFitsViewport(page)
           await expectReadableText(page.getByRole('main'))
-          if (screen.url.includes('section=')) await expectSelectedSectionVisible(page)
+          if (namesSection(screen.url)) await expectSelectedSectionVisible(page)
         }
       })
 })
@@ -327,8 +327,7 @@ test.describe('web service operation, release and dependency states fit desktop 
     },
   })
   const [placement] = service.deployments
-  const section = (name: string) =>
-    `${catalog}&resource=${service.id}&tenant=${alpha.id}&section=${name}`
+  const section = (name: string) => `${catalog}/${service.id}/${name}`
 
   const observationPath = `/api/v1/resource-deployments/${placement.deploymentId}/observation`
   const notReady = {

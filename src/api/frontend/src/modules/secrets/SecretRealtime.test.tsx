@@ -66,7 +66,7 @@ beforeEach(() => {
   hidden = false
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
   window.dispatchEvent(new Event('pageshow'))
-  window.history.replaceState({}, '', '/?view=secrets&resource=catalog')
+  window.history.replaceState({}, '', '/secrets')
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     callback(0)
     return 1
@@ -127,7 +127,6 @@ async function render() {
         <RealtimeProvider baseUrl="/api" token="test-credential" enabled userId="user">
           <TestAppShell
             registry={registry}
-            initialViewId="secrets"
             api={{ baseUrl: '/api', token: 'test-credential' }}
             auth={{
               userId: 'user',

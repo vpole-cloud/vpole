@@ -15,7 +15,9 @@ export const gitOpsModule: AppModule = {
     {
       id: 'gitops',
       label: 'GitOps',
+      path: '/gitops',
       component: GitOpsView,
+      workspace: { defaultSection: 'overview' },
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, gitOpsPermissions.read),
     },

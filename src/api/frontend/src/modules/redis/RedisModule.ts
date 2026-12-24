@@ -11,7 +11,16 @@ const RedisView = lazy(() =>
 
 export const redisModule: AppModule = {
   id: 'redis',
-  views: [{ id: 'redis', label: 'Redis', component: RedisView, access: 'tenant' }],
+  views: [
+    {
+      id: 'redis',
+      label: 'Redis',
+      path: '/redis',
+      component: RedisView,
+      workspace: { defaultSection: 'overview' },
+      access: 'tenant',
+    },
+  ],
   resourceTypes: [{ id: 'pole/redis', label: 'Redis', viewId: 'redis' }],
   commands: [
     {

@@ -9,6 +9,7 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { acceptTenantInvitation, invitationAction, previewTenantInvitation } from './api'
 import type { InvitationPreview } from './types'
+import { storeTabTenant } from '../../shell/tabTenant'
 import {
   clearInvitationHandoff,
   captureInvitationFragment,
@@ -95,12 +96,8 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
           ),
         (result) => {
           if (capability.signal.aborted) return
-          try {
-            localStorage.setItem('pole.activeTenantId', result.tenantId)
-          } catch {
-            /* Optional preference. */
-          }
-          window.location.replace(`/?tenant=${encodeURIComponent(result.tenantId)}`)
+          storeTabTenant(keycloak.subject ?? '', result.tenantId)
+          window.location.replace('/')
         },
       )
       .catch(() => {})

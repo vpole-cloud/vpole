@@ -115,12 +115,12 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Secrets", Exact = true })
+            await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Secrets", Exact = true })
                 .ClickAsync();
             var content = page.Locator("#app-content");
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Secrets", Exact = true })
                 .WaitForAsync();
-            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "Secrets");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "Secrets");
             await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Secret", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
@@ -133,7 +133,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 new LocatorGetByRoleOptions { Name = "Create Secret", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create Secret");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create Secret");
             var initialValue = $"test-{Guid.NewGuid():N}";
             await content.GetByLabel("Value 1").FillAsync(initialValue);
             var accepted = await page.RunAndWaitForResponseAsync(
@@ -444,7 +444,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             await fixture.WaitForWebServiceReadyAsync(groupId, appName, ct);
         }
 
-        await page.GotoAsync(Url("domains", "catalog"));
+        await page.GotoAsync(fixture.ConsoleUrl("domains"));
         var content = page.Locator("#app-content");
         await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true })
             .ClickAsync();
@@ -463,7 +463,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
         await Assertions.Expect(
                 content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true }))
             .ToBeEnabledAsync();
-        await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Reserve a domain zone");
+        await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Reserve a domain zone");
         var reservation = await page.RunAndWaitForResponseAsync(
             () => content.GetByRole(
                     AriaRole.Button,
@@ -482,7 +482,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             cleanup => DeleteAsync($"/api/v1/domain-zones/{zoneId}", cleanup));
         await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = domain, Exact = true })
             .WaitForAsync();
-        await page.GotoAsync(Url("web-services", appId, "domains"));
+        await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "domains"));
         await content.GetByRole(
                 AriaRole.Heading,
                 new LocatorGetByRoleOptions { Name = "Domains and hostnames", Exact = true })
@@ -527,7 +527,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             .WaitForAsync();
         await content.GetByText(aliasTechnicalName, new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
         await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Domains and hostnames");
-        await page.GotoAsync(Url("domains", zoneId));
+        await page.GotoAsync(fixture.ConsoleUrl("domains", zoneId));
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = appName, Exact = true })
             .WaitForAsync();
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = groupName, Exact = true })
@@ -580,20 +580,13 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Detach alias", Exact = true }))
             .ToHaveCountAsync(0);
         Assert.Equal(appId, Text(await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct), "id"));
-        await page.GotoAsync(Url("domains", zoneId));
+        await page.GotoAsync(fixture.ConsoleUrl("domains", zoneId));
         await Assertions.Expect(
                 content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Remove reservation", Exact = true }))
             .ToBeEnabledAsync();
     }
-
-    private string Url(
-        string view,
-        string resource,
-        string section = "overview") => new Uri(
-        fixture.FrontendBaseAddress,
-        $"?view={view}&resource={resource}&section={section}&tenant={fixture.Alpha.DefaultTenantId}").ToString();
 
     private static string Text(JsonElement value, string property) => value.GetProperty(property).GetString()!;
 

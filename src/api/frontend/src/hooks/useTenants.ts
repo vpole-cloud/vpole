@@ -6,29 +6,23 @@ import { fetchTenants } from '../api'
 import { useScopedQuery } from '../data/useScopedQuery'
 import { useQuerySession } from '../data/querySession'
 import { useRealtime } from '../realtime/context'
-
-const storageKey = 'pole.activeTenantId'
-const storedTenant = () => {
-  try {
-    return localStorage.getItem(storageKey) ?? ''
-  } catch {
-    return ''
-  }
-}
-const storeTenant = (id: string) => {
-  try {
-    if (id) localStorage.setItem(storageKey, id)
-    else localStorage.removeItem(storageKey)
-  } catch {
-    /* Storage is optional. */
-  }
-}
+import {
+  readDefaultTenant,
+  readTabTenant,
+  storeDefaultTenant,
+  storeTabTenant,
+  takeReturnedTenant,
+} from '../shell/tabTenant'
 
 export function useTenants(apiBaseUrl: string, token?: string, enabled = false, userId = '') {
   const session = useQuerySession()
   const realtime = useRealtime()
   const membership = realtime?.ownsApi(apiBaseUrl) ? realtime : null
-  const [preferredTenantId, setActiveTenantId] = useState(storedTenant)
+  const [tabTenantId, setTabTenantId] = useState(() => {
+    takeReturnedTenant(userId)
+    return readTabTenant(userId)
+  })
+  const [defaultTenantId] = useState(readDefaultTenant)
   const query = useScopedQuery({
     scope: [apiBaseUrl, userId],
     key: ['tenants'],
@@ -74,25 +68,45 @@ export function useTenants(apiBaseUrl: string, token?: string, enabled = false, 
     }
   }, [token, enabled, session, queryIdentity, refresh])
   const items = useMemo(() => query.resource ?? [], [query.resource])
-  const activeTenantId = items.some((tenant) => tenant.id === preferredTenantId)
-    ? preferredTenantId
-    : (items.find((tenant) => tenant.isDefault)?.id ?? items[0]?.id ?? '')
-  useEffect(() => {
-    if (enabled && query.resource) storeTenant(activeTenantId)
-  }, [activeTenantId, enabled, query.resource])
+  // A tab that already has a tenant keeps it, even when the user loses access: silently showing
+  // another tenant's data would be worse than saying so. The stored default is only a preference.
+  const activeTenantId =
+    tabTenantId ||
+    (
+      items.find((tenant) => tenant.id === defaultTenantId) ??
+      items.find((tenant) => tenant.isDefault) ??
+      items[0]
+    )?.id ||
+    ''
+  if (enabled && query.resource && !tabTenantId && activeTenantId) setTabTenantId(activeTenantId)
   const activeTenant = useMemo(
     () => items.find((tenant) => tenant.id === activeTenantId) ?? null,
     [activeTenantId, items],
   )
+  useEffect(() => {
+    if (tabTenantId) storeTabTenant(userId, tabTenantId)
+  }, [tabTenantId, userId])
+  const usableTenantId = activeTenant?.id
+  useEffect(() => {
+    if (!usableTenantId) return
+    // A new tab opens in the tenant of the tab used last, so returning to a tab counts as use.
+    const use = () => {
+      if (document.visibilityState === 'visible') storeDefaultTenant(usableTenantId)
+    }
+    use()
+    window.addEventListener('focus', use)
+    document.addEventListener('visibilitychange', use)
+    return () => {
+      window.removeEventListener('focus', use)
+      document.removeEventListener('visibilitychange', use)
+    }
+  }, [usableTenantId])
   return {
     items,
     activeTenant,
     activeTenantId,
     status: query.status,
     error: query.error,
-    selectTenant: (id: string) => {
-      setActiveTenantId(id)
-      storeTenant(id)
-    },
+    selectTenant: setTabTenantId,
   }
 }

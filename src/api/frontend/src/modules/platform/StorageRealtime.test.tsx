@@ -93,7 +93,7 @@ beforeEach(() => {
       },
     },
   })
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/admin/storage')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -202,8 +202,20 @@ const registry = createAppRegistry([
   {
     id: 'storage',
     views: [
-      { id: 'storage', label: 'Storage', component: StorageView, access: 'authenticated' },
-      { id: 'tenant-draft', label: 'Tenant draft', component: TenantDraftView, access: 'tenant' },
+      {
+        id: 'storage',
+        label: 'Storage',
+        path: '/admin/storage',
+        component: StorageView,
+        access: 'authenticated',
+      },
+      {
+        id: 'tenant-draft',
+        label: 'Tenant draft',
+        path: '/tenant-draft',
+        component: TenantDraftView,
+        access: 'tenant',
+      },
     ],
   },
 ])
@@ -263,7 +275,6 @@ function Frame({
       {probe && <PrivateProbe token={token} enabled={platformAdminClaim} />}
       <TestAppShell
         registry={registry}
-        initialViewId="storage"
         api={{ baseUrl: '/api', token }}
         tenants={tenants}
         auth={{
@@ -403,7 +414,7 @@ it('clears privileged data and a held write/read on denial, then restores only f
 })
 
 it('retains the actual tenant workspace while platform denial revalidates a held discovery response', async () => {
-  window.history.replaceState({}, '', '/?view=tenant-draft')
+  window.history.replaceState({}, '', '/tenant-draft')
   await act(async () => render())
   await act(async () => vi.advanceTimersByTimeAsync(500))
   await act(async () => editWorkspace('Unsaved workspace'))

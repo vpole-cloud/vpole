@@ -1,0 +1,241 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AppRegistry, AppServices, ResourceIdentity } from './contracts'
+import {
+  matchRoute,
+  pageKey,
+  readWorkspaceSearch,
+  resourceRoute,
+  routePath,
+  viewIdOf,
+  viewRoute,
+  workspaceSearch,
+} from './routes'
+
+interface PendingNavigation {
+  run: () => void
+  scopeKey: string
+}
+
+const currentIndex = () => {
+  const index: unknown = window.history.state?.poleNavigationIndex
+  return typeof index === 'number' ? index : undefined
+}
+
+/**
+ * Owns the console's location, its history and the question about unsaved changes. `scopeKey` names
+ * the user and tenant: a page of another scope can neither move the console nor keep it from leaving.
+ */
+export function useConsoleNavigation(
+  { views, resourceTypes }: AppRegistry,
+  scopeKey: string,
+  onLeave: () => void,
+) {
+  const readLocation = useCallback(
+    () => ({
+      route: matchRoute(views, window.location.pathname, window.location.search),
+      search: window.location.search,
+    }),
+    [views],
+  )
+  const [location, setLocation] = useState(readLocation)
+  const { route } = location
+  const view = views.find(({ id }) => id === viewIdOf(route))
+  const page = pageKey(views, route)
+
+  const [unsavedChanges, setUnsavedChanges] = useState<
+    Map<symbol, { label: string; scopeKey: string }>
+  >(new Map())
+  const [pending, setPending] = useState<PendingNavigation | null>(null)
+  const [pendingScope, setPendingScope] = useState(scopeKey)
+  if (pendingScope !== scopeKey) {
+    setPendingScope(scopeKey)
+    setPending(null)
+  }
+  const dirtyLabels = [...unsavedChanges.values()]
+    .filter((entry) => entry.scopeKey === scopeKey)
+    .map((entry) => entry.label)
+  const registerUnsavedChanges = useCallback(
+    (label: string) => {
+      const registration = Symbol(label)
+      setUnsavedChanges((current) => new Map(current).set(registration, { label, scopeKey }))
+      return () =>
+        setUnsavedChanges((current) => {
+          const next = new Map(current)
+          next.delete(registration)
+          return next
+        })
+    },
+    [scopeKey],
+  )
+  const runGuarded = (run: () => void) => {
+    if (dirtyLabels.length) setPending({ run, scopeKey })
+    else run()
+  }
+
+  const current = useRef({ scopeKey, page })
+  useLayoutEffect(() => {
+    current.current = { scopeKey, page }
+  }, [scopeKey, page])
+  const entry = useRef({ url: window.location.href, index: currentIndex() ?? 0 })
+  const restoringHistory = useRef(false)
+  useLayoutEffect(() => {
+    window.history.replaceState(
+      { ...window.history.state, poleNavigationIndex: entry.current.index },
+      '',
+      window.location.href,
+    )
+  }, [])
+
+  const write = useCallback(
+    (href: string, replace = false) => {
+      const url = new URL(href, window.location.origin)
+      if (url.href === entry.current.url) return
+      const index = entry.current.index + (replace ? 0 : 1)
+      window.history[replace ? 'replaceState' : 'pushState'](
+        { ...window.history.state, poleNavigationIndex: index },
+        '',
+        url,
+      )
+      entry.current = { url: url.href, index }
+      setLocation(readLocation())
+    },
+    [readLocation],
+  )
+  /** Opens a console address, and asks first when that leaves a page with unsaved changes. */
+  const open = (href: string, { replace = false } = {}) => {
+    const url = new URL(href, window.location.origin)
+    const leaves = pageKey(views, matchRoute(views, url.pathname, url.search)) !== page
+    const run = () => {
+      if (leaves) onLeave()
+      write(href, replace)
+    }
+    // Replacing a page follows its own accepted save, so nothing is lost.
+    if (leaves && !replace) runGuarded(run)
+    else run()
+  }
+
+  const search = workspaceSearch(view, route, location.search)
+  const setSearch = useCallback(
+    (params: URLSearchParams, options?: { replace?: boolean }) => {
+      // A completion from a page that is no longer shown cannot change the current URL.
+      if (!view || current.current.scopeKey !== scopeKey || current.current.page !== page) return
+      const next = view.workspace
+        ? readWorkspaceSearch(view, params)
+        : { route, search: params.size ? `?${params}` : '' }
+      write(
+        `${routePath(views, next.route)}${next.search}${window.location.hash}`,
+        options?.replace,
+      )
+    },
+    [view, views, route, page, scopeKey, write],
+  )
+
+  const href = (viewId: string, resourceId?: string, section?: string) =>
+    routePath(views, viewRoute(viewId, resourceId, section))
+  const resourceHref = (resource: ResourceIdentity) =>
+    `${routePath(views, resourceRoute(resourceTypes, resource))}${resource.fragment ? `#${resource.fragment}` : ''}`
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (restoringHistory.current) {
+        restoringHistory.current = false
+        return
+      }
+      const next = readLocation()
+      const index = currentIndex()
+      const leaves = pageKey(views, next.route) !== page
+      if (
+        leaves &&
+        dirtyLabels.length &&
+        !window.confirm('Discard unsaved changes and leave this page?')
+      ) {
+        if (index !== undefined && index !== entry.current.index) {
+          restoringHistory.current = true
+          window.history.go(entry.current.index - index)
+        } else
+          window.history.replaceState(
+            { ...window.history.state, poleNavigationIndex: entry.current.index },
+            '',
+            entry.current.url,
+          )
+        return
+      }
+      entry.current = { url: window.location.href, index: index ?? 0 }
+      setLocation(next)
+      if (leaves) onLeave()
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [views, readLocation, page, dirtyLabels.length, onLeave])
+  useEffect(() => {
+    if (!dirtyLabels.length) return
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirtyLabels.length])
+
+  const navigation: AppServices['navigation'] = {
+    viewId: viewIdOf(route),
+    route,
+    search,
+    setSearch,
+    href,
+    goTo: (viewId) => {
+      if (href(viewId) !== window.location.pathname) open(href(viewId))
+    },
+    openResource: (resource, options) => open(resourceHref(resource), options),
+    resourceHref,
+    registerUnsavedChanges,
+  }
+  return {
+    route,
+    view,
+    page,
+    navigation,
+    open,
+    write,
+    runGuarded,
+    dirtyLabels,
+    pending,
+    setPending,
+  }
+}
+
+/** The console address a plain click on a link opens, or null when the browser should handle it. */
+export function clickedConsoleHref(event: {
+  target: EventTarget
+  defaultPrevented: boolean
+  button: number
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+}): string | null {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return null
+  const link = event.target instanceof Element ? event.target.closest('a') : null
+  if (!link?.hasAttribute('href') || link.target || link.hasAttribute('download')) return null
+  const url = new URL(link.href)
+  if (url.origin !== window.location.origin) return null
+  // A fragment of the same page stays with the browser, which scrolls and reports `hashchange`.
+  if (
+    url.hash &&
+    url.pathname === window.location.pathname &&
+    url.search === window.location.search
+  )
+    return null
+  return `${url.pathname}${url.search}${url.hash}`
+}

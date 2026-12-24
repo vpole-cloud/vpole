@@ -10,7 +10,6 @@ import { useKeycloak } from '@react-keycloak/web'
 import { InvitationPage } from './modules/tenants/InvitationPage'
 import { AppShell } from './shell/AppShell'
 import { useTenants } from './hooks/useTenants'
-import { readIntegrationNavigation } from './modules/platform/integrationsState'
 import { appRegistry } from './modules'
 import { RealtimeProvider } from './realtime/RealtimeProvider'
 import { consoleConfig } from './config/consoleConfig'
@@ -30,11 +29,6 @@ const hasPlatformAdminClaim = (claims?: RoleClaims) =>
     ...(claims?.realm_access?.roles ?? []),
     ...Object.values(claims?.resource_access ?? {}).flatMap((resource) => resource.roles ?? []),
   ].includes('pole-platform-admin')
-
-const initialViewId = readIntegrationNavigation(
-  window.location.search,
-  appRegistry.views.map((view) => view.id),
-).view
 
 function App() {
   useContext(CredentialVersionContext)
@@ -80,7 +74,6 @@ function AuthenticatedWorkspace() {
   return (
     <AppShell
       registry={appRegistry}
-      initialViewId={initialViewId}
       tenants={tenants}
       api={{ baseUrl: apiBaseUrl, token }}
       auth={{

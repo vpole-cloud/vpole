@@ -13,7 +13,6 @@ import { accessFor } from '../test/permissionCatalog'
 import { ConfirmationDialog, Field } from '../ui/components'
 import type { AppModule, AppServices } from './contracts'
 import type { Tenant } from '../types'
-import { readIntegrationNavigation } from '../modules/platform/integrationsState'
 
 let container: HTMLDivElement
 let root: Root
@@ -36,6 +35,8 @@ function tenants(id: string) {
 }
 const button = (label: string) =>
   [...container.querySelectorAll('button')].find((node) => node.textContent === label)!
+const link = (label: string) =>
+  [...container.querySelectorAll('a')].find((node) => node.textContent === label)!
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
@@ -61,6 +62,7 @@ describe('app module composition', () => {
           {
             id: 'overview',
             label: 'Overview',
+            path: '/',
             component: () => <p>Tenant summary resources</p>,
             access: 'tenant',
           },
@@ -72,6 +74,7 @@ describe('app module composition', () => {
           {
             id: 'members',
             label: 'Members',
+            path: '/members',
             component: () => <p>Private members</p>,
             access: 'tenant',
           },
@@ -83,6 +86,7 @@ describe('app module composition', () => {
           {
             id: 'platform',
             label: 'Platform',
+            path: '/platform',
             component: () => <p>Platform administration</p>,
             access: 'authenticated',
           },
@@ -98,7 +102,6 @@ describe('app module composition', () => {
           auth={platformAuth}
           api={{ baseUrl: '/api' }}
           tenants={empty}
-          initialViewId="overview"
         />,
       ),
     )
@@ -107,9 +110,9 @@ describe('app module composition', () => {
       'Ask a tenant owner or administrator for an invitation.',
     )
     expect(container.textContent).not.toContain('Tenant summary resources')
-    expect(button('Members')).toBeUndefined()
+    expect(link('Members')).toBeUndefined()
     expect(button('Log out')).toBeDefined()
-    await act(async () => button('Platform').click())
+    await act(async () => link('Platform').click())
     expect(container.textContent).toContain('Platform administration')
     await act(async () =>
       root.render(
@@ -118,12 +121,11 @@ describe('app module composition', () => {
           auth={platformAuth}
           api={{ baseUrl: '/api' }}
           tenants={tenants('alpha')}
-          initialViewId="overview"
         />,
       ),
     )
-    expect(button('Members')).toBeDefined()
-    await act(async () => button('Overview').click())
+    expect(link('Members')).toBeDefined()
+    await act(async () => link('Overview').click())
     expect(container.textContent).toContain('Tenant summary resources')
   })
 
@@ -226,6 +228,7 @@ describe('app module composition', () => {
     expect(container.querySelector('button')!.textContent).toBe('Use empty value')
   })
   it('loads a deferred module in the current tenant after a scope change', async () => {
+    window.history.replaceState({}, '', '/deferred')
     let release!: () => void
     const pending = new Promise<void>((resolve) => {
       release = resolve
@@ -244,7 +247,15 @@ describe('app module composition', () => {
     const registry = createAppRegistry([
       {
         id: 'deferred',
-        views: [{ id: 'deferred', label: 'Deferred', component: Deferred, access: 'tenant' }],
+        views: [
+          {
+            id: 'deferred',
+            label: 'Deferred',
+            path: '/deferred',
+            component: Deferred,
+            access: 'tenant',
+          },
+        ],
       },
     ])
     const render = (id: string) =>
@@ -254,7 +265,6 @@ describe('app module composition', () => {
           auth={auth}
           api={{ baseUrl: '/api' }}
           tenants={tenants(id)}
-          initialViewId="deferred"
         />,
       )
     await act(async () => render('alpha'))
@@ -268,6 +278,7 @@ describe('app module composition', () => {
   })
 
   it('contains a failed module download and permits navigation to another view', async () => {
+    window.history.replaceState({}, '', '/broken')
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const Broken = lazy(async () => {
       throw new Error('internal chunk diagnostic')
@@ -276,10 +287,11 @@ describe('app module composition', () => {
       {
         id: 'home',
         views: [
-          { id: 'broken', label: 'Broken', component: Broken, access: 'tenant' },
+          { id: 'broken', label: 'Broken', path: '/broken', component: Broken, access: 'tenant' },
           {
             id: 'overview',
             label: 'Overview',
+            path: '/',
             component: () => <p>Available view</p>,
             access: 'tenant',
           },
@@ -293,29 +305,38 @@ describe('app module composition', () => {
           auth={auth}
           api={{ baseUrl: '/api' }}
           tenants={tenants('alpha')}
-          initialViewId="broken"
         />,
       ),
     )
     expect(container.textContent).toContain('This view could not be loaded.')
     expect(container.textContent).not.toContain('internal chunk diagnostic')
-    await act(async () => button('Overview').click())
+    await act(async () => link('Overview').click())
     expect(container.textContent).toContain('Available view')
   })
-  it('resolves typed resource URLs through an independent registration even when the view hint is stale', async () => {
-    window.history.replaceState(
-      {},
-      '',
-      '/?view=old-view&resourceType=test%2Fwidget&resource=widget&tenant=alpha',
-    )
+  it('passes the resource of the path to a view that keeps its resources in tabs', async () => {
+    window.history.replaceState({}, '', '/widgets/widget')
     function Widget() {
       const { navigation } = useAppServices()
-      return <p>Widget {new URLSearchParams(navigation.search).get('resource')}</p>
+      const params = new URLSearchParams(navigation.search)
+      return (
+        <p>
+          Widget {params.get('resource')} / {params.get('section')}
+        </p>
+      )
     }
     const registry = createAppRegistry([
       {
         id: 'widgets',
-        views: [{ id: 'widgets', label: 'Widgets', component: Widget, access: 'tenant' }],
+        views: [
+          {
+            id: 'widgets',
+            label: 'Widgets',
+            path: '/widgets',
+            component: Widget,
+            workspace: { defaultSection: 'overview' },
+            access: 'tenant',
+          },
+        ],
         resourceTypes: [{ id: 'test/widget', label: 'Widget', viewId: 'widgets' }],
       },
     ])
@@ -326,24 +347,25 @@ describe('app module composition', () => {
           auth={auth}
           api={{ baseUrl: '/api' }}
           tenants={tenants('alpha')}
-          initialViewId="widgets"
         />,
       ),
     )
-    expect(container.textContent).toContain('Widget widget')
-    expect(new URLSearchParams(window.location.search).get('view')).toBe('widgets')
+    expect(container.textContent).toContain('Widget widget / overview')
+    expect(window.location.pathname).toBe('/widgets/widget')
   })
-  it('reports an unregistered URL view explicitly and clears its resource selection on recovery', async () => {
-    window.history.replaceState(
-      {},
-      '',
-      '/?view=removed-provider&tenant=alpha&resource=old-resource',
-    )
+  it('reports an unknown address and recovers from it', async () => {
+    window.history.replaceState({}, '', '/removed-provider/old-resource')
     const registry = createAppRegistry([
       {
         id: 'home',
         views: [
-          { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'tenant' },
+          {
+            id: 'overview',
+            label: 'Overview',
+            path: '/',
+            component: () => <p>Home</p>,
+            access: 'tenant',
+          },
         ],
       },
     ])
@@ -354,16 +376,15 @@ describe('app module composition', () => {
           auth={auth}
           api={{ baseUrl: '/api' }}
           tenants={tenants('alpha')}
-          initialViewId="overview"
         />,
       )
     })
-    expect(container.textContent).toContain('This view is unavailable.')
+    expect(container.textContent).toContain('Page not found.')
     await act(async () => {
-      button('Open overview').click()
+      link('Open overview').click()
     })
     expect(container.textContent).toContain('Home')
-    expect(new URLSearchParams(window.location.search).has('resource')).toBe(false)
+    expect(window.location.pathname).toBe('/')
   })
 
   it('navigates an independent module and passes current services to its view and command', async () => {
@@ -378,7 +399,15 @@ describe('app module composition', () => {
     }
     const extra: AppModule = {
       id: 'extra',
-      views: [{ id: 'extra', label: 'Test resource', component: ExtraView, access: 'tenant' }],
+      views: [
+        {
+          id: 'extra',
+          label: 'Test resource',
+          path: '/extra',
+          component: ExtraView,
+          access: 'tenant',
+        },
+      ],
       resourceTypes: [{ id: 'test/resource', label: 'Test', viewId: 'extra' }],
       commands: [{ id: 'test.command', label: 'Run test', viewId: 'extra', run: command }],
     }
@@ -386,7 +415,13 @@ describe('app module composition', () => {
       {
         id: 'home',
         views: [
-          { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'tenant' },
+          {
+            id: 'overview',
+            label: 'Overview',
+            path: '/',
+            component: () => <p>Home</p>,
+            access: 'tenant',
+          },
         ],
       },
       extra,
@@ -398,7 +433,6 @@ describe('app module composition', () => {
           auth={auth}
           api={{ baseUrl: '/api', token: 'test-token' }}
           tenants={tenants('alpha')}
-          initialViewId="overview"
         />,
       )
     })
@@ -409,16 +443,10 @@ describe('app module composition', () => {
     expect(container.textContent).not.toContain('Active tenant')
     expect(container.querySelector('.side-nav__footer')).toBeNull()
     await act(async () => {
-      button('Test resource').click()
+      link('Test resource').click()
     })
     expect(container.textContent).toContain('/api / alpha / light')
-    expect(window.location.search).toBe('?view=extra&tenant=alpha')
-    expect(
-      readIntegrationNavigation(
-        '?view=extra',
-        registry.views.map((view) => view.id),
-      ).view,
-    ).toBe('extra')
+    expect(window.location.pathname + window.location.search).toBe('/extra')
     await act(async () => {
       button('Run test').click()
     })
@@ -434,6 +462,7 @@ describe('app module composition', () => {
   })
 
   it('authorizes actions from the tenant access read and never from the role name', async () => {
+    window.history.replaceState({}, '', '/extra')
     const write = groupPermission('pole/redis.write')
     function Permissions() {
       const { tenant: current } = useAppServices()
@@ -442,7 +471,9 @@ describe('app module composition', () => {
     const registry = createAppRegistry([
       {
         id: 'extra',
-        views: [{ id: 'extra', label: 'Extra', component: Permissions, access: 'tenant' }],
+        views: [
+          { id: 'extra', label: 'Extra', path: '/extra', component: Permissions, access: 'tenant' },
+        ],
         commands: [
           {
             id: 'extra.write',
@@ -471,7 +502,6 @@ describe('app module composition', () => {
               items: [{ ...tenant('alpha'), role }],
               activeTenant: { ...tenant('alpha'), role },
             }}
-            initialViewId="extra"
           />,
         )
       })
@@ -496,11 +526,20 @@ describe('app module composition', () => {
   it.each(['module', 'view', 'resource type', 'command'])(
     'rejects duplicate %s identifiers with a useful diagnostic',
     (category) => {
-      const view = { id: 'view', label: 'View', component: () => null, access: 'tenant' as const }
+      const view = {
+        id: 'view',
+        label: 'View',
+        path: '/view',
+        component: () => null,
+        access: 'tenant' as const,
+      }
       const first: AppModule = { id: 'first', views: [view] }
-      const second: AppModule = { id: 'second', views: [{ ...view, id: 'second-view' }] }
+      const second: AppModule = {
+        id: 'second',
+        views: [{ ...view, id: 'second-view', path: '/second' }],
+      }
       if (category === 'module') second.id = first.id
-      if (category === 'view') second.views = [view]
+      if (category === 'view') second.views = [{ ...view, path: '/other' }]
       if (category === 'resource type')
         first.resourceTypes = second.resourceTypes = [
           { id: 'resource', label: 'Resource', viewId: view.id },
@@ -528,6 +567,7 @@ describe('app module composition', () => {
   })
 
   it('remounts tenant views and ignores previous-tenant results and notifications', async () => {
+    window.history.replaceState({}, '', '/async')
     let completeOld!: () => void
     const oldResult = new Promise<void>((resolve) => {
       completeOld = resolve
@@ -549,7 +589,9 @@ describe('app module composition', () => {
     const registry = createAppRegistry([
       {
         id: 'async',
-        views: [{ id: 'async', label: 'Async', component: AsyncView, access: 'tenant' }],
+        views: [
+          { id: 'async', label: 'Async', path: '/async', component: AsyncView, access: 'tenant' },
+        ],
       },
     ])
     const render = (id: string) =>
@@ -559,7 +601,6 @@ describe('app module composition', () => {
           auth={auth}
           api={{ baseUrl: '/api' }}
           tenants={tenants(id)}
-          initialViewId="async"
         />,
       )
     await act(async () => {
@@ -578,6 +619,7 @@ describe('app module composition', () => {
   })
 
   it('clears existing notifications when the account changes', async () => {
+    window.history.replaceState({}, '', '/notice')
     function NoticeProbe() {
       const { tenant: activeTenant, notifications } = useAppServices()
       const publish = notifications.publish
@@ -590,7 +632,15 @@ describe('app module composition', () => {
     const registry = createAppRegistry([
       {
         id: 'notice',
-        views: [{ id: 'notice', label: 'Notice', component: NoticeProbe, access: 'tenant' }],
+        views: [
+          {
+            id: 'notice',
+            label: 'Notice',
+            path: '/notice',
+            component: NoticeProbe,
+            access: 'tenant',
+          },
+        ],
       },
     ])
     const render = (userId: string) =>
@@ -600,7 +650,6 @@ describe('app module composition', () => {
           auth={{ ...auth, userId }}
           api={{ baseUrl: '/api' }}
           tenants={tenants(userId === 'user-a' ? 'alpha' : 'beta')}
-          initialViewId="notice"
         />,
       )
     await act(async () => {
@@ -682,7 +731,13 @@ it('opens global commands by Ctrl+K and closes with Escape while restoring heade
     {
       id: 'home',
       views: [
-        { id: 'overview', label: 'Overview', component: () => <p>Home</p>, access: 'tenant' },
+        {
+          id: 'overview',
+          label: 'Overview',
+          path: '/',
+          component: () => <p>Home</p>,
+          access: 'tenant',
+        },
       ],
     },
   ])
@@ -693,7 +748,6 @@ it('opens global commands by Ctrl+K and closes with Escape while restoring heade
         auth={auth}
         api={{ baseUrl: '/api' }}
         tenants={tenants('alpha')}
-        initialViewId="overview"
       />,
     ),
   )
@@ -732,11 +786,20 @@ it('constructs resource links with only the destination fragment and clears it o
   const registry = createAppRegistry([
     {
       id: 'links',
-      views: [{ id: 'links', label: 'Links', component: Links, access: 'tenant' }],
+      views: [
+        {
+          id: 'links',
+          label: 'Links',
+          path: '/links',
+          component: Links,
+          workspace: { defaultSection: 'overview' },
+          access: 'tenant',
+        },
+      ],
       resourceTypes: [{ id: 'test/resource', label: 'Resource', viewId: 'links' }],
     },
   ])
-  window.history.replaceState({}, '', '/?view=links#build-old')
+  window.history.replaceState({}, '', '/links#build-old')
   await act(async () =>
     root.render(
       <AppShell
@@ -744,7 +807,6 @@ it('constructs resource links with only the destination fragment and clears it o
         auth={auth}
         api={{ baseUrl: '/api' }}
         tenants={tenants('alpha')}
-        initialViewId="links"
       />,
     ),
   )
@@ -755,5 +817,5 @@ it('constructs resource links with only the destination fragment and clears it o
   )
   await act(async () => button('Open plain resource').click())
   expect(window.location.hash).toBe('')
-  expect(new URLSearchParams(window.location.search).get('resource')).toBe('next')
+  expect(window.location.pathname).toBe('/links/next')
 })

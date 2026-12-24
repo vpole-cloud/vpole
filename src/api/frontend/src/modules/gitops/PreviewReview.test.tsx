@@ -94,11 +94,15 @@ beforeEach(() => {
     },
     tenant: {
       active: { id: 'tenant', name: 'Tenant', role: 'Owner', isDefault: true },
+      others: [],
+      openPageIn: () => {},
       can: canFor('Owner'),
     },
     api: { baseUrl: 'https://api.test', tenantId: 'tenant', token: 'token' },
     navigation: {
       viewId: 'gitops',
+      route: { kind: 'list', viewId: 'gitops' },
+      href: () => '',
       search: '?view=gitops&resource=source&selectionSource=source&preview=preview',
       setSearch: vi.fn(),
       goTo: vi.fn(),
@@ -239,7 +243,12 @@ it('fences a held confirmation on tenant change', async () => {
   services = {
     ...services,
     api: { ...services.api, tenantId: 'other' },
-    tenant: { active: { ...services.tenant.active!, id: 'other' }, can: canFor('Owner') },
+    tenant: {
+      active: { ...services.tenant.active!, id: 'other' },
+      others: [],
+      openPageIn: () => {},
+      can: canFor('Owner'),
+    },
   }
   await render()
   await act(async () => held.resolve(new Response('{"runId":"old-tenant-run"}', { status: 202 })))

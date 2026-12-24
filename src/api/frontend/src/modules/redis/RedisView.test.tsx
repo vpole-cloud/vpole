@@ -87,7 +87,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/?view=redis&resource=catalog')
+  window.history.replaceState({}, '', '/redis')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -260,7 +260,6 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="redis"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
           userId: 'user',
@@ -343,7 +342,7 @@ it('includes its registered catalog in the generic overview', async () => {
   await click('Overview')
   expect(
     container.querySelector('section[aria-label="Resource catalogs"] a')?.getAttribute('href'),
-  ).toContain('view=redis')
+  ).toBe('/redis')
 })
 
 it('creates the backend Redis shape with one eligible target, profiles and normalized tags', async () => {
@@ -377,7 +376,7 @@ it('creates the backend Redis shape with one eligible target, profiles and norma
     storage: { sizeGb: 1, profile: 'disk-name' },
     tags: ['cache', 'app'],
   })
-  expect(window.location.search).toContain('resource=database')
+  expect(window.location.pathname).toBe('/redis/database')
   for (const call of fetchMock.mock.calls.filter(([url]) =>
     /compute-profiles|deployment-targets|storage-profiles/.test(String(url)),
   )) {

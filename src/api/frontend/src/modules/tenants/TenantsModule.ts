@@ -17,6 +17,7 @@ export const tenantsModule: AppModule = {
     {
       id: 'members',
       label: 'Members',
+      path: '/members',
       component: MembersView,
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, tenantMemberPermissions.membersRead),
@@ -24,6 +25,7 @@ export const tenantsModule: AppModule = {
     {
       id: 'owner-recovery',
       label: 'Owner recovery',
+      path: '/admin/owner-recovery',
       component: OwnerRecoveryView,
       access: 'authenticated',
       available: ({ auth }) => auth.isPlatformAdmin,

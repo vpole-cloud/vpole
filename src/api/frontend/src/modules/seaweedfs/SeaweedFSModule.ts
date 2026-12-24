@@ -11,7 +11,16 @@ const SeaweedFSView = lazy(() =>
 
 export const seaweedFSModule: AppModule = {
   id: 'seaweedfs',
-  views: [{ id: 'seaweedfs', label: 'SeaweedFS', component: SeaweedFSView, access: 'tenant' }],
+  views: [
+    {
+      id: 'seaweedfs',
+      label: 'SeaweedFS',
+      path: '/seaweedfs',
+      component: SeaweedFSView,
+      workspace: { defaultSection: 'overview' },
+      access: 'tenant',
+    },
+  ],
   resourceTypes: [{ id: 'pole/seaweedfs', label: 'SeaweedFS', viewId: 'seaweedfs' }],
   commands: [
     {

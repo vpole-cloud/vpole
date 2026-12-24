@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const address = '/?view=integrations&github=confirm&tenant=alpha'
+const address = '/integrations?github=confirm'
 
 beforeEach(() => {
   vi.resetModules()
@@ -27,6 +27,17 @@ it('takes the token out of the address and keeps it for the return from a sign-i
   expect(window.location.hash).toContain('oidc-code')
 })
 
+it('takes the token out of an address with a doubled slash', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.origin}/${address}#github-confirmation=t`,
+  )
+  const { hasGitHubConfirmation } = await import('./gitHubConfirmation')
+  expect(hasGitHubConfirmation()).toBe(true)
+  expect(window.location.hash).toBe('')
+})
+
 it('spends the token once and shares the running request only within its scope', async () => {
   window.history.replaceState(null, '', `${address}#github-confirmation=private-token`)
   const { confirmGitHubSetup, hasGitHubConfirmation } = await import('./gitHubConfirmation')
@@ -47,14 +58,14 @@ it('spends the token once and shares the running request only within its scope',
 
 it('drops an unsent token when a later setup returns with an error', async () => {
   sessionStorage.setItem('pole.github.confirmation-handoff', 'older-token')
-  window.history.replaceState(null, '', '/?view=integrations&github=error&reason=not-configured')
+  window.history.replaceState(null, '', '/integrations?github=error&reason=not-configured')
   const { hasGitHubConfirmation } = await import('./gitHubConfirmation')
   expect(hasGitHubConfirmation()).toBe(false)
   expect(sessionStorage.length).toBe(0)
 })
 
 it('has nothing to confirm on an ordinary visit', async () => {
-  window.history.replaceState(null, '', '/?view=integrations#source')
+  window.history.replaceState(null, '', '/integrations#source')
   const { confirmGitHubSetup, hasGitHubConfirmation } = await import('./gitHubConfirmation')
   expect(hasGitHubConfirmation()).toBe(false)
   expect(confirmGitHubSetup('alpha', vi.fn())).toBeNull()

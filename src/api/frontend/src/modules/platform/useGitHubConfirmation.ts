@@ -5,16 +5,14 @@ import { useEffect, useState } from 'react'
 import { ApiError, completeGitHubInstallation } from '../../api'
 import { useApiScope } from '../../data/useApiScope'
 import { confirmGitHubSetup, hasGitHubConfirmation } from './gitHubConfirmation'
-import { readIntegrationNavigation, type GitHubConnectionNotice } from './integrationsState'
+import { readGitHubNotice, type GitHubConnectionNotice } from './integrationsState'
 
 /** Finishes a GitHub setup that returned to the console, and reports the result as a notice. */
 export function useGitHubConfirmation(api: { baseUrl: string; token?: string; tenantId?: string }) {
   const origin = useApiScope(api)
   const { baseUrl, tenantId } = api
   const [notice, setNotice] = useState<GitHubConnectionNotice | null>(() =>
-    hasGitHubConfirmation()
-      ? { status: 'confirming' }
-      : readIntegrationNavigation(window.location.search).githubNotice,
+    hasGitHubConfirmation() ? { status: 'confirming' } : readGitHubNotice(window.location.search),
   )
   useEffect(() => {
     let current = true

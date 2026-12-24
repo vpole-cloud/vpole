@@ -24,7 +24,7 @@ Read `docs/multitenancy.md`, the owning feature README, and the nearest tenant-s
 
 ## API And Frontend
 
-- The SPA sends `X-Pole-Tenant-ID` from the active tenant stored under `pole.activeTenantId`.
+- The SPA sends `X-Pole-Tenant-ID` from the active tenant of the browser tab (`shell/tabTenant.ts`). Never put a tenant ID into a console address.
 - Tenant listing and auth-provider calls should not require a tenant header unless the backend endpoint requires it.
 - When adding a frontend API call for a tenant-owned resource, thread `tenantId` through `api.ts`, the hook, and the page component.
 

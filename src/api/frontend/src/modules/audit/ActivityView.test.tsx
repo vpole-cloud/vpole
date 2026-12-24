@@ -15,7 +15,9 @@ import { auditPermissions } from './permissions'
 const registry = createAppRegistry([
   {
     id: 'home',
-    views: [{ id: 'home', label: 'Home', component: () => <p>Home</p>, access: 'tenant' }],
+    views: [
+      { id: 'home', label: 'Home', path: '/home', component: () => <p>Home</p>, access: 'tenant' },
+    ],
     resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'home' }],
   },
   {
@@ -24,6 +26,7 @@ const registry = createAppRegistry([
       {
         id: 'activity',
         label: 'Activity',
+        path: '/activity',
         component: ActivityView,
         access: 'tenant',
         available: ({ tenant }) => tenant.can(auditPermissions.tenantRead),
@@ -42,7 +45,7 @@ beforeEach(() => {
   requests.reset()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
-  window.history.replaceState(null, '', '/?view=activity')
+  window.history.replaceState(null, '', '/activity')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -90,7 +93,6 @@ async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="activity"
         api={{ baseUrl: 'http://localhost', token: 'token' }}
         auth={{
           userId: 'user',
@@ -110,9 +112,7 @@ async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
   )
 }
 const navLabels = () =>
-  [...container.querySelectorAll('nav[aria-label="Primary"] button')].map(
-    (button) => button.textContent,
-  )
+  [...container.querySelectorAll('nav[aria-label="Primary"] a')].map((link) => link.textContent)
 const text = () => container.querySelector('#app-content')!.textContent!
 
 it.each(['Owner', 'Admin'] as const)('shows tenant activity to %s', async (role) => {

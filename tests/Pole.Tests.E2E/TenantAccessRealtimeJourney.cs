@@ -73,7 +73,8 @@ public sealed class TenantAccessRealtimeJourney(
             browserAcquisition.Dispose();
             await LoginAsync(alphaPage, fixture.Beta);
             await WaitForInitialBootstrapAsync(alphaJournal, ct);
-            await alphaPage.GotoAsync(ResourceUrl(alpha.Id, "configuration", alphaTenant));
+            await fixture.UseTenantAsync(alphaPage, fixture.Beta, alphaTenant);
+            await alphaPage.GotoAsync(ResourceUrl(alpha.Id, "configuration"));
             await Assertions.Expect(alphaPage.GetByLabel("Environment variables")).ToBeVisibleAsync();
             await WaitUntilAsync(
                 () => alphaJournal.HasCoverage(alpha.Id),
@@ -88,7 +89,8 @@ public sealed class TenantAccessRealtimeJourney(
             var betaPage = await BrowserEvidence.NewPageAsync(context);
             var betaJournal = new RealtimeBrowserJournal(betaPage, betaTenant);
             // Same browser context: the real Keycloak SSO and HttpOnly realtime cookie are shared.
-            await betaPage.GotoAsync(ResourceUrl(beta.Id, "configuration", betaTenant));
+            await fixture.UseTenantAsync(betaPage, fixture.Beta, betaTenant);
+            await betaPage.GotoAsync(ResourceUrl(beta.Id, "configuration"));
             await Assertions.Expect(betaPage.GetByLabel("Environment variables"))
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30000 });
             await WaitUntilAsync(
@@ -547,13 +549,7 @@ public sealed class TenantAccessRealtimeJourney(
         await page.GetByLabel("Tenant").SelectOptionAsync(owner.DefaultTenantId);
     }
 
-    private string ResourceUrl(
-        string id,
-        string section,
-        string? tenantId = null) => new Uri(
-            fixture.FrontendBaseAddress,
-            $"?view=web-services&resource={id}&section={section}&tenant={tenantId ?? fixture.Alpha.DefaultTenantId}")
-        .ToString();
+    private string ResourceUrl(string id, string section) => fixture.ConsoleUrl("web-services", id, section);
 
     private static object Spec(string marker)
     {

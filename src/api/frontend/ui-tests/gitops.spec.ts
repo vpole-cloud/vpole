@@ -43,7 +43,7 @@ test('the catalog lists each source with its execution, applied commit and inven
   memberOf(api, alpha)
   listing(api, [applied])
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
 
   const row = page.getByTestId(`resource-row-${applied.id}`)
   await expect(row.getByRole('link', { name: /acme\/platform/ })).toBeVisible()
@@ -58,7 +58,7 @@ test('a viewer sees sources but cannot create one', async ({ page, api }) => {
   memberOf(api, { ...beta, isDefault: true })
   listing(api, [applied])
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
 
   await expect(page.getByTestId(`resource-row-${applied.id}`)).toBeVisible()
   await expect(page.getByRole('button', { name: 'New source' })).toHaveCount(0)
@@ -68,7 +68,7 @@ test('sources show a loading state until the server answers', async ({ page, api
   memberOf(api, alpha)
   api.on('GET', sources, (request) => ({ body: gitOpsPage(request, [applied]), delayMs: 1500 }))
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
 
   await expect(page.getByText('Loading sources…')).toBeVisible()
   await expect(page.getByTestId(`resource-row-${applied.id}`)).toBeVisible()
@@ -79,7 +79,7 @@ test('a tenant without sources is told so', async ({ page, api }) => {
   memberOf(api, alpha)
   listing(api, [])
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
 
   await expect(page.getByText('No GitOps sources yet.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Next sources' })).toBeDisabled()
@@ -92,7 +92,7 @@ test('a failed listing explains the failure without leaking server detail', asyn
   memberOf(api, alpha)
   api.problem('GET', sources, 503, { detail: 'mongo: connection refused at 10.0.0.4' })
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
 
   await expect(page.getByText('Sources unavailable.')).toBeVisible()
   await expect(
@@ -105,7 +105,7 @@ test('refreshing after a failure keeps the rows already loaded', async ({ page, 
   memberOf(api, alpha)
   listing(api, [applied])
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
   await expect(page.getByTestId(`resource-row-${applied.id}`)).toBeVisible()
   api.problem('GET', sources, 503, { detail: 'unavailable' })
   await page.getByRole('button', { name: 'Refresh sources' }).click()
@@ -118,7 +118,7 @@ test('the next page requests the following sources', async ({ page, api }) => {
   memberOf(api, alpha)
   listing(api, [applied], true)
 
-  await page.goto('/?view=gitops')
+  await page.goto('/gitops')
   await page.getByRole('button', { name: 'Next sources' }).click()
 
   await expect(page.getByText('Page 2')).toBeVisible()
@@ -148,7 +148,7 @@ for (const theme of ['light', 'dark'] as const)
     })
     listing(api, [long, applied])
 
-    await page.goto('/?view=gitops')
+    await page.goto('/gitops')
     await expect(page.getByTestId(`resource-row-${long.id}`)).toBeVisible()
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
@@ -158,8 +158,7 @@ for (const theme of ['light', 'dark'] as const)
 
 test.describe('a source', () => {
   const sourcePath = `${sources}/${applied.id}`
-  const open = (section = 'overview') =>
-    `/?view=gitops&resource=${applied.id}&tenant=${alpha.id}&section=${section}`
+  const open = (section = 'overview') => `/gitops/${applied.id}/${section}`
 
   test('shows its repository, execution and commands for a manager', async ({ page, api }) => {
     memberOf(api, alpha)
@@ -179,7 +178,7 @@ test.describe('a source', () => {
     memberOf(api, { ...beta, isDefault: true })
     api.json('GET', sourcePath, applied)
 
-    await page.goto(`/?view=gitops&resource=${applied.id}&tenant=${beta.id}&section=overview`)
+    await page.goto(`/gitops/${applied.id}`)
 
     await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeDisabled()
@@ -305,8 +304,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
     },
   })
   const sourcePath = `${sources}/${long.id}`
-  const resource = (section: string, extra = '') =>
-    `/?view=gitops&resource=${long.id}&tenant=${alpha.id}&section=${section}${extra}`
+  const resource = (section: string, extra = '') => `/gitops/${long.id}/${section}${extra}`
   const preview = { ...previewFixture(6), id: 'preview-long' }
   const screens: Record<
     string,
@@ -317,7 +315,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
       check?: (page: Page, phone: boolean) => Promise<void>
     }
   > = {
-    catalog: { url: '/?view=gitops', ready: applied.repository.displayUrl },
+    catalog: { url: '/gitops', ready: applied.repository.displayUrl },
     overview: {
       url: resource('overview'),
       ready: 'Source overview',
@@ -331,7 +329,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
     runs: { url: resource('runs'), ready: 'd'.repeat(40) },
     settings: { url: resource('settings'), ready: 'Save settings' },
     preview: {
-      url: resource('previews', `&selectionSource=${long.id}&preview=${preview.id}`),
+      url: resource('previews', `?selectionSource=${long.id}&preview=${preview.id}`),
       ready: 'resource-5',
       check: async (page, phone) => {
         if (phone)
@@ -392,7 +390,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
         },
       ])
 
-      await page.goto('/?view=gitops')
+      await page.goto('/gitops')
       await page.getByRole('button', { name: 'New source' }).click()
       await expect
         .poll(() => api.requestsTo('GET', '/api/v1/git-provider-connections').length)

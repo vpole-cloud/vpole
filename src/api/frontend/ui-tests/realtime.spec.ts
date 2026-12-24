@@ -45,7 +45,7 @@ test('a change for the active tenant refreshes the inventory it covers', async (
   let items = [checkout]
   inventory(api, () => items)
 
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
   await expect
     .poll(() => realtime.subscriptions())
@@ -61,7 +61,7 @@ test('a change for another tenant is ignored', async ({ page, api, realtime }) =
   memberOf(api, alpha)
   inventory(api, () => [checkout])
 
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
   // Subscribing re-reads covered data once; wait for that to finish.
   const before = await settled(page, () => reads(api))
@@ -82,7 +82,7 @@ test('subscriptions follow the selected tenant and never mix tenants', async ({
   memberOf(api, alpha, beta)
   inventory(api, () => [checkout])
 
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect
     .poll(() => realtime.subscriptions())
     .toContainEqual({ topic: 'web-services', tenantId: alpha.id })
@@ -104,7 +104,7 @@ test('a reconnection re-reads what may have changed while disconnected', async (
   let items = [checkout]
   inventory(api, () => items)
 
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
   await expect.poll(() => realtime.subscriptions()).not.toEqual([])
 
@@ -122,7 +122,7 @@ test('revoked tenant access removes the tenant from the console at once', async 
   memberOf(api, alpha)
   inventory(api, () => [checkout])
 
-  await page.goto('/?view=web-services')
+  await page.goto('/web-services')
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
   memberOf(api)
   await realtime.revokeAccess(alpha.id)

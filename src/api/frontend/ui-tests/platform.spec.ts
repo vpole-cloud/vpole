@@ -79,7 +79,7 @@ test.describe('storage settings fit desktop and phone', () => {
           persistentVolumeClaims: [],
         })
 
-        await page.goto('/?view=storage')
+        await page.goto('/admin/storage')
         await expect(page.getByTestId('storage-profile-row-archive')).toBeVisible()
         await open(page)
 
@@ -132,7 +132,7 @@ test.describe('editing and copying a storage profile', () => {
       persistentVolumes: [],
       persistentVolumeClaims: [],
     })
-    await page.goto('/?view=storage')
+    await page.goto('/admin/storage')
   })
 
   test('shows fixed values as read-only and sends only the policy', async ({ page, api }) => {

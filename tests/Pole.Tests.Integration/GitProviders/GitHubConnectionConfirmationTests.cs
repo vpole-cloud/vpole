@@ -47,7 +47,7 @@ public sealed class GitHubConnectionConfirmationTests(
         using var finished = await FinishGitHubStepsAsync();
         var location = finished.Headers.Location!;
         var query = QueryHelpers.ParseQuery(location.Query);
-        Assert.Equal("integrations", query["view"].Single());
+        Assert.Equal("/integrations", location.AbsolutePath);
         Assert.Equal("confirm", query["github"].Single());
         Assert.Equal(Data.TenantId, query["tenant"].Single());
         var token = ConfirmationToken(location);

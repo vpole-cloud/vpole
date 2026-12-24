@@ -11,7 +11,16 @@ const PostgresView = lazy(() =>
 
 export const postgresModule: AppModule = {
   id: 'postgres',
-  views: [{ id: 'postgres', label: 'PostgreSQL', component: PostgresView, access: 'tenant' }],
+  views: [
+    {
+      id: 'postgres',
+      label: 'PostgreSQL',
+      path: '/postgres',
+      component: PostgresView,
+      workspace: { defaultSection: 'overview' },
+      access: 'tenant',
+    },
+  ],
   resourceTypes: [{ id: 'pole/postgresql', label: 'PostgreSQL', viewId: 'postgres' }],
   commands: [
     {

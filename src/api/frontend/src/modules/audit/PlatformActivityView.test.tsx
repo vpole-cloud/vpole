@@ -14,7 +14,9 @@ import { PlatformActivityView } from './PlatformActivityView'
 const registry = createAppRegistry([
   {
     id: 'home',
-    views: [{ id: 'home', label: 'Home', component: () => <p>Home</p>, access: 'tenant' }],
+    views: [
+      { id: 'home', label: 'Home', path: '/home', component: () => <p>Home</p>, access: 'tenant' },
+    ],
   },
   {
     id: 'audit',
@@ -22,6 +24,7 @@ const registry = createAppRegistry([
       {
         id: 'platform-activity',
         label: 'Platform activity',
+        path: '/admin/activity',
         component: PlatformActivityView,
         access: 'authenticated',
         available: ({ auth }) => auth.isPlatformAdmin,
@@ -40,7 +43,7 @@ beforeEach(() => {
   requests.reset()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
-  window.history.replaceState(null, '', '/?view=platform-activity')
+  window.history.replaceState(null, '', '/admin/activity')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -81,7 +84,6 @@ async function render(isPlatformAdmin: boolean) {
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="platform-activity"
         api={{ baseUrl: 'http://localhost', token: 'token', tenantId: 'active' }}
         auth={{
           userId: 'user',
@@ -101,9 +103,7 @@ async function render(isPlatformAdmin: boolean) {
   )
 }
 const navLabels = () =>
-  [...container.querySelectorAll('nav[aria-label="Primary"] button')].map(
-    (button) => button.textContent,
-  )
+  [...container.querySelectorAll('nav[aria-label="Primary"] a')].map((link) => link.textContent)
 const text = () => container.querySelector('#app-content')!.textContent!
 
 it('shows platform activity to a platform administrator without a tenant header', async () => {

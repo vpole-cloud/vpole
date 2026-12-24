@@ -626,9 +626,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
         }
     }
 
-    private string ResourceUrl(string id) => new Uri(
-        fixture.FrontendBaseAddress,
-        $"?view=redis&resource={id}&section=operations&tenant={fixture.Alpha.DefaultTenantId}").ToString();
+    private string ResourceUrl(string id) => fixture.ConsoleUrl("redis", id, "operations");
 
     private async Task LoginAsync(IPage page)
     {

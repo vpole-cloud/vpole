@@ -4,6 +4,7 @@
 import type { ComponentType } from 'react'
 import type { Tenant } from '../types'
 import type { Permission, PermissionContext } from './permissions'
+import type { PageRoute } from './routes'
 
 export type Theme = 'light' | 'dark'
 export interface ResourceIdentity {
@@ -31,14 +32,30 @@ export interface AppServices {
     can: (permission: Permission, context?: PermissionContext) => boolean
     /** True until the API answers what the user may do here; `can` grants nothing meanwhile. */
     accessUnknown?: boolean
+    /** The user's other tenants. */
+    others: readonly Tenant[]
+    /** Shows the current page in another of the user's tenants; the tenant menu opens its list. */
+    openPageIn: (tenantId: string) => void
   }
   api: { baseUrl: string; token?: string; tenantId?: string }
   navigation: {
     viewId: string
+    /** The page that the URL names. */
+    route: PageRoute
+    /**
+     * The query of the current page, such as filters and a page number. A view that keeps its
+     * resources in workspace tabs also finds `resource` and `section` here.
+     */
     search: string
     setSearch: (params: URLSearchParams, options?: { replace?: boolean }) => void
     goTo: (viewId: string) => void
-    openResource: (resource: ResourceIdentity) => void
+    /** The address of a view, or of its resource. A plain `<a href>` with it stays in the console. */
+    href: (viewId: string, resourceId?: string, section?: string) => string
+    /**
+     * Opens a resource. `replace` follows an accepted save: the current page's draft is not asked
+     * about, and Back does not return to the page.
+     */
+    openResource: (resource: ResourceIdentity, options?: { replace?: boolean }) => void
     resourceHref: (resource: ResourceIdentity) => string
     registerUnsavedChanges: (label: string) => () => void
   }
@@ -47,10 +64,30 @@ export interface AppServices {
   resourceTypes: readonly ResourceTypeRegistration[]
 }
 
+export interface ResourcePages {
+  new: ComponentType
+  /** One page for all sections, so drafts survive switching between them. */
+  resource: {
+    component: ComponentType<{ id: string; section: string }>
+    /** The first section opens without a section in the address. */
+    sections: readonly { id: string; label: string }[]
+  }
+}
+
 export interface AppView {
   id: string
   label: string
+  /** The address of the view, such as `/postgres`. It is unique and not reserved; see `routes.ts`. */
+  path: string
+  /** The view itself, or the list when the view has `pages`. */
   component: ComponentType
+  /** The creation and resource pages below `path`: `new`, `<id>` and `<id>/<section>`. */
+  pages?: ResourcePages
+  /**
+   * The view shows its list, creation form and resources itself, in workspace tabs. The shell then
+   * passes the resource of the path through `navigation.search`. New views use `pages`.
+   */
+  workspace?: { defaultSection: string }
   access: 'authenticated' | 'tenant'
   /** Hides a view from navigation when the reader cannot use it; the view and server still check access. */
   available?: (context: Pick<AppServices, 'auth' | 'tenant'>) => boolean
