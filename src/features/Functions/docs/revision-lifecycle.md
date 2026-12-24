@@ -85,6 +85,8 @@ validation as though the revision were new.
 
 If provisioning fails, Pole first attempts to return a provisioning or ready revision to zero, then
 stores `failed` and updates the app. A failed revision is never routable.
+A permanent failure of the resource deployment, or a placement mismatch, only stores `failed`: Pole does not
+scale that revision down, because the deployment gives it no valid placement to act on.
 When the target's configured Function gateway source is temporarily absent, manifest apply or
 positive scaling defers the pending revision without marking it failed. The resource deployment's
 retry or periodic verification emits an applied event after the source is restored; the Function

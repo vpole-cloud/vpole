@@ -518,6 +518,24 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         Assert.Equal(FunctionAppStatus.Ready, (await AppAsync(created)).Status);
     }
 
+    [Fact]
+    public async Task Handlers_that_fail_the_same_revision_together_end_without_an_error()
+    {
+        var created = await CreateAsync("failed-together");
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = Consumer(manager, new FailingTogetherProvisioner(handlers: 2));
+
+        await Task.WhenAll(
+            consumer.HandleAsync(CreatedEvent(created)),
+            consumer.HandleAppliedAsync(AppliedEvent(created)));
+
+        await AssertFailedAsync(created, "activation");
+        Assert.Equal(
+            1L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -828,6 +846,25 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             (await promote(subject.App.TenantId, subject.App.Id, subject.Revision.Id, cancellationToken))
                 .RequireLifecycleSuccess();
             return new FunctionRevisionProvisioningCompleted();
+        }
+    }
+
+    /// <summary>Holds every handler until all of them have the same activation failure.</summary>
+    private sealed class FailingTogetherProvisioner(
+        int handlers
+    ) : IFunctionRevisionProvisioner
+    {
+        private readonly TaskCompletionSource allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int arrived;
+
+        public async Task<FunctionRevisionProvisioningOutcome> ProvisionAsync(
+            FunctionRevisionInKubernetes subject,
+            CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref arrived) == handlers)
+                allArrived.SetResult();
+            await allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            return new FunctionRevisionProvisioningFailed("activation", "The revision did not start.");
         }
     }
 
