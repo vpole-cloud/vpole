@@ -19,6 +19,7 @@ public sealed class ComputeProfileChoiceTests(
     private const string Standard = "standard";
     private const string Closed = "closed-to-tenant";
     private const string Disabled = "disabled";
+    private const string OtherType = "other-resource-type";
 
     [Fact]
     public async Task A_new_workload_gets_the_profile_it_chose()
@@ -43,6 +44,7 @@ public sealed class ComputeProfileChoiceTests(
     [InlineData("unknown")]
     [InlineData(Closed)]
     [InlineData(Disabled)]
+    [InlineData(OtherType)]
     public async Task Every_name_that_the_tenant_cannot_use_gets_the_same_answer(string name)
     {
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
@@ -105,6 +107,10 @@ public sealed class ComputeProfileChoiceTests(
                              [ComputeProfileTestData.OtherTenantId]),
                          technicalName: Closed),
                      ComputeProfileTestData.CreateProfile(target.Id, isEnabled: false, technicalName: Disabled),
+                     ComputeProfileTestData.CreateProfile(
+                         target.Id,
+                         resourceTypes: [ResourceTypeId.Create("pole/redis")],
+                         technicalName: OtherType),
                  })
             ids[profile.TechnicalName] = Assert.IsType<ComputeProfile>(
                     (await host.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User)).Value)

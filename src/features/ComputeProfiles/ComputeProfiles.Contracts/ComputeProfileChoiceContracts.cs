@@ -27,8 +27,8 @@ public sealed record ChooseComputeProfileRequest(
 );
 
 /// <summary>
-///     The name is malformed or unknown, or its profile is closed to the tenant. It is one answer for all of these, so
-///     guessing names reveals nothing about the profiles of other tenants.
+///     The name is malformed or unknown, or its profile is disabled or closed to the tenant or the resource type. It is
+///     one answer for all of these, so guessing names reveals nothing about the profiles of other tenants.
 /// </summary>
 public sealed record NamedComputeProfileUnavailable(
     string TechnicalName

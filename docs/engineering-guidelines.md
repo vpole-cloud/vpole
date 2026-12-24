@@ -182,7 +182,9 @@ it:
 | `ChooseStorageProfile`                         | StorageProfiles     | The same for storage                                                                           |
 
 A shared project cannot hold them, because it must not reference a feature, and a Contracts project cannot use the errors of
-another feature. The feature's own code keeps the order of its references, its quota input and the mapping to its own errors.
+another feature. The feature's own code keeps the order of its references, its quota and the mapping to its own errors.
+Reserve the quota before `IActorCommandTransaction.RunAsync`, and apply it as the last step of the write, so that a refused
+quota aborts the write too.
 Resolve one reference completely before the next one: otherwise the answer for a later reference tells whether the profile
 named by an earlier one exists.
 
