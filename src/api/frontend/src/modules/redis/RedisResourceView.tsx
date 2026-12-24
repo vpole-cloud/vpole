@@ -9,6 +9,7 @@ import { ResourceHealth } from '../../ui/ResourceHealth'
 import { ResourceOperations } from '../../ui/ResourceOperations'
 import { useEffect, useState } from 'react'
 import {
+  ApiError,
   deleteRedisService,
   fetchAvailableComputeProfiles,
   fetchAvailableDeploymentTargets,
@@ -383,6 +384,7 @@ export function RedisResourceView({
               active={active && section === 'configuration'}
               onDirtyChange={setDirty}
               onSaved={afterWrite}
+              onOutdated={details.refresh}
             />
           ) : (
             <EmptyState title="Redis configuration is read-only." />
@@ -429,11 +431,13 @@ function RedisConfiguration({
   active,
   onDirtyChange,
   onSaved,
+  onOutdated,
 }: {
   redis: RedisService
   active: boolean
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => Promise<void>
+  onOutdated: () => Promise<unknown>
 }) {
   const { api, notifications } = useAppServices()
   const origin = useProviderInvalidation(api)
@@ -506,11 +510,10 @@ function RedisConfiguration({
         onSubmit={(event) => {
           event.preventDefault()
           if (mutation.busy || !dirty || conflict || awaitingRefresh) return
-          if (
-            computeId &&
-            (!hasHealthyCurrentQueryData(compute) ||
-              !compute.resource.some((item) => item.id === computeId))
-          ) {
+          const computeProfile = hasHealthyCurrentQueryData(compute)
+            ? compute.resource.find((item) => item.id === computeId)?.technicalName
+            : undefined
+          if (computeId && !computeProfile) {
             setValidation('Choose an available compute profile.')
             return
           }
@@ -521,11 +524,10 @@ function RedisConfiguration({
               (signal) =>
                 updateRedisService(
                   api.baseUrl,
-                  redis.id,
+                  { id: redis.id, name: redis.name, revision: submitted.baseline.revision },
                   {
-                    spec: redis.spec,
                     tags: parseRedisTags(tags),
-                    computeProfileId: computeId || undefined,
+                    ...(computeProfile && { placement: { computeProfile } }),
                   },
                   origin.credential(),
                   api.tenantId,
@@ -538,7 +540,10 @@ function RedisConfiguration({
                 notifications.publish(`Configuration accepted for ${redis.name}.`)
               },
             )
-            .catch(() => {})
+            .catch(async (failure: unknown) => {
+              // Somebody else changed the service: load their version, so the draft can be reviewed against it.
+              if (failure instanceof ApiError && failure.status === 412) await onOutdated()
+            })
         }}
       >
         <fieldset disabled={mutation.busy || awaitingRefresh}>
@@ -551,9 +556,6 @@ function RedisConfiguration({
                 disabled
                 value={redis.spec.storage.sizeGb}
               />
-              {error('Spec.Storage.SizeGb') && (
-                <span className="field-error">{error('Spec.Storage.SizeGb')}</span>
-              )}
             </Field>
             <Field
               label="Compute profile"
@@ -571,9 +573,6 @@ function RedisConfiguration({
                   </option>
                 ))}
               </select>
-              {error('ComputeProfileId') && (
-                <span className="field-error">{error('ComputeProfileId')}</span>
-              )}
             </Field>
             <Field label="Tags" hint="Separate tags with commas.">
               <input
@@ -581,6 +580,7 @@ function RedisConfiguration({
                 value={tags}
                 onChange={(event) => setTags(event.target.value)}
               />
+              {error('Tags') && <span className="field-error">{error('Tags')}</span>}
             </Field>
           </div>
         </fieldset>

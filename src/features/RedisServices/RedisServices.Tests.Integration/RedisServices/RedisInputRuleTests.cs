@@ -3,12 +3,9 @@
 
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using MongoDB.Bson;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.RedisServices.Application.Commands;
-using Pole.Features.RedisServices.Application.Common;
-using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
 using Xunit;
@@ -28,7 +25,7 @@ public sealed class RedisInputRuleTests(
     public void Storage_size(int sizeGb, bool valid)
     {
         Assert.Equal(valid ? [] : ["Storage.SizeGb"], CreationErrors(sizeGb, []));
-        Assert.Equal(valid ? [] : ["Body.Spec.Storage.SizeGb"], UpdateErrors(sizeGb, []));
+        Assert.Equal(valid ? [] : ["Storage.SizeGb"], UpdateErrors(sizeGb, []));
         Assert.Equal(valid ? [] : ["spec.storage.sizeGb"], DeclarationErrors(sizeGb, []));
     }
 
@@ -43,7 +40,7 @@ public sealed class RedisInputRuleTests(
         string[] tags = ["cache", tag];
 
         Assert.Equal(valid ? [] : ["Tags"], CreationErrors(5, tags));
-        Assert.Equal(valid ? [] : ["Body.Tags"], UpdateErrors(5, tags));
+        Assert.Equal(valid ? [] : ["Tags"], UpdateErrors(5, tags));
         Assert.Equal(valid ? [] : ["spec.tags"], DeclarationErrors(5, tags));
     }
 
@@ -60,14 +57,8 @@ public sealed class RedisInputRuleTests(
 
     private static string[] UpdateErrors(int sizeGb, string[] tags) =>
     [
-        .. new UpdateRedisServiceValidator().Validate(
-                new UpdateRedisServiceRequest(
-                    ObjectId.GenerateNewId().ToString(),
-                    new UpdateRedisServiceRequestBody(
-                        new RedisSpecDto(new StorageDto(sizeGb, RedisTestData.DefaultStorageProfileId)),
-                        [.. tags]),
-                    RedisTestData.TenantId,
-                    RedisTestData.User))
+        .. new ConfigureRedisValidator().Validate(
+                RedisTestData.ConfigureRedis(tags: tags) with { Storage = new RedisStorageSpec(sizeGb, "standard") })
             .Errors.Select(error => error.PropertyName),
     ];
 

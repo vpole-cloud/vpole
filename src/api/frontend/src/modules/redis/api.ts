@@ -53,19 +53,26 @@ export async function createRedisService(
   )
 }
 
+/**
+ * Changes the service with this name only while it is still the given one, at the given revision; otherwise the server
+ * answers 412. The value is the `ETag` that a read returns.
+ */
 export async function updateRedisService(
   apiBaseUrl: string,
-  id: string,
+  service: Pick<RedisService, 'id' | 'name' | 'revision'>,
   input: RedisUpdateInput,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   return sendJson<Pick<RedisService, 'id' | 'placement'>>(
-    `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(id)}`,
+    `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(service.name)}`,
     {
       method: 'PUT',
-      headers: buildHeaders(token, tenantId),
+      headers: {
+        ...buildHeaders(token, tenantId),
+        'If-Match': `"${service.id}.${service.revision}"`,
+      },
       body: JSON.stringify(input),
       signal,
     },

@@ -4,9 +4,11 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Outbox.Domain;
 using Pole.Features.Quotas.Application.Common;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Commands;
@@ -19,6 +21,7 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.StorageProfiles.Domain;
+using Pole.Mediator;
 using Pole.ResultType;
 using Xunit;
 
@@ -340,17 +343,7 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
 
-        var updateRequest = new UpdateRedisServiceRequest(
-            Id: created.RedisId,
-            Body: new UpdateRedisServiceRequestBody(
-                Spec: new RedisSpecDto(Storage: new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
-                Tags: ["cache", "prod"]),
-            TenantId: RedisTestData.TenantId,
-            User: RedisTestData.User);
-
-        var updateResult = await Mediator.Send(updateRequest);
-
-        _ = updateResult.AssertSuccess();
+        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: ["cache", "prod"]))).AssertSuccess();
 
         var updated = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).FirstOrDefaultAsync();
         Assert.NotNull(updated);
@@ -366,7 +359,7 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
-    public async Task Update_WithoutComputeProfileId_PreservesExistingSnapshot()
+    public async Task Update_WithoutComputeProfile_PreservesExistingSnapshot()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
@@ -374,15 +367,7 @@ public sealed class RedisIntegrationTests(
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
         await RenameDefaultComputeProfileAsync("Renamed compute");
 
-        var updateResult = await Mediator.Send(
-            new UpdateRedisServiceRequest(
-                created.RedisId,
-                new UpdateRedisServiceRequestBody(
-                    new RedisSpecDto(new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
-                    ImmutableHashSet.Create("updated")),
-                RedisTestData.TenantId, RedisTestData.User));
-
-        updateResult.AssertSuccess();
+        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "updated"))).AssertSuccess();
         var updatedDeployment = await LoadDeploymentAsync(created.RedisId);
         Assert.Equal(
             originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
@@ -390,7 +375,7 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
-    public async Task Update_WithCurrentComputeProfileId_KeepsPlacementValues()
+    public async Task Update_WithCurrentComputeProfile_KeepsPlacementValues()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
@@ -398,16 +383,9 @@ public sealed class RedisIntegrationTests(
         var originalDeployment = await LoadDeploymentAsync(created.RedisId);
         var updatedProfile = await RenameDefaultComputeProfileAsync("Renamed compute");
 
-        var updateResult = await Mediator.Send(
-            new UpdateRedisServiceRequest(
-                created.RedisId,
-                new UpdateRedisServiceRequestBody(
-                    new RedisSpecDto(new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
-                    ImmutableHashSet.Create("updated"),
-                    updatedProfile.Id),
-                RedisTestData.TenantId, RedisTestData.User));
-
-        updateResult.AssertSuccess();
+        (await Mediator.Send(
+                RedisTestData.ConfigureRedis(tags: "updated") with { ComputeProfile = updatedProfile.TechnicalName }))
+            .AssertSuccess();
         var updatedDeployment = await LoadDeploymentAsync(created.RedisId);
         Assert.Equal(
             originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
@@ -444,49 +422,102 @@ public sealed class RedisIntegrationTests(
             profile.UpdatedAtUtc.AddMinutes(1));
         await profiles.ReplaceOneAsync(candidate => candidate.Id == profile.Id, disabled);
 
-        (await Mediator.Send(UpdateRequest(created.RedisId, RedisTestData.TenantId))).AssertSuccess();
+        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "updated"))).AssertSuccess();
         var preservedDeployment = await LoadDeploymentAsync(created.RedisId);
         Assert.Equal(
             originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
             preservedDeployment.ResolvedPlacement.Compute.ToBsonDocument());
 
-        var sameProfile = UpdateRequest(created.RedisId, RedisTestData.TenantId);
-        (await Mediator.Send(sameProfile with { Body = sameProfile.Body with { ComputeProfileId = profile.Id } }))
+        (await Mediator.Send(
+                RedisTestData.ConfigureRedis(tags: "updated") with { ComputeProfile = profile.TechnicalName }))
             .AssertSuccess();
         Assert.Equal(
             originalDeployment.ResolvedPlacement.Compute.ToBsonDocument(),
             (await LoadDeploymentAsync(created.RedisId)).ResolvedPlacement.Compute.ToBsonDocument());
 
-        var otherService = (await Mediator.Send(
-            defaultRequest with { Name = "other-redis" })).AssertSuccess();
-        var selection = UpdateRequest(otherService.RedisId, RedisTestData.TenantId);
+        (await Mediator.Send(defaultRequest with { Name = "other-redis" })).AssertSuccess();
         var rejected = await Mediator.Send(
-            selection with { Body = selection.Body with { ComputeProfileId = profile.Id } });
-        Assert.IsType<ComputeProfileResolutionError>(rejected.AssertSuccess<UpdateRedisServiceOutcome>().Value);
+            RedisTestData.ConfigureRedis("other-redis", "updated") with { ComputeProfile = profile.TechnicalName });
+        Assert.Equal(
+            new RedisReferenceUnavailable(RedisReference.ComputeProfile, profile.TechnicalName),
+            rejected.AssertRefused<RedisReferenceUnavailable>());
     }
 
     [Fact]
-    public async Task Update_ReturnsTypedError_WhenStorageProfileChanges()
+    public async Task Update_KeepsStorage_AndRefusesAnotherOne()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
-        var created = createResult.AssertSuccess();
-        var otherProfileId = ObjectId.GenerateNewId().ToString();
-        await DbContext.StorageProfiles.InsertOneAsync(
-            RedisTestData.SeedStorageProfile(id: otherProfileId, storageClassName: "fast", isDefault: false));
+        (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        var other = RedisTestData.SeedStorageProfile(
+            ObjectId.GenerateNewId().ToString(),
+            storageClassName: "fast",
+            isDefault: false);
+        await DbContext.StorageProfiles.InsertOneAsync(other);
 
-        var updateRequest = new UpdateRedisServiceRequest(
-            Id: created.RedisId,
-            Body: new UpdateRedisServiceRequestBody(
-                Spec: new RedisSpecDto(Storage: new StorageDto(5, otherProfileId)),
-                Tags: []),
-            TenantId: RedisTestData.TenantId,
-            User: RedisTestData.User);
+        (await SendAsync(5, RedisTestData.DefaultStorageProfileName)).AssertSuccess();
+        (await SendAsync(6, RedisTestData.DefaultStorageProfileName)).AssertRefused<RedisStorageResizeUnsupported>();
+        // An existing, an unknown and a malformed name get one answer.
+        foreach (var profile in new[] { other.TechnicalName, "unknown", "Not a name" })
+            (await SendAsync(5, profile)).AssertRefused<RedisStorageProfileChangeNotAllowed>();
 
-        var updateResult = await Mediator.Send(updateRequest);
+        Task<MediatorResult<RedisCommandOutcome>> SendAsync(int sizeGb, string profile) => Mediator.Send(
+            RedisTestData.ConfigureRedis() with { Storage = new RedisStorageSpec(sizeGb, profile) });
+    }
 
-        Assert.IsType<RedisStorageProfileChangeNotAllowed>(
-            updateResult.AssertSuccess<UpdateRedisServiceOutcome>().Value);
+    [Fact]
+    public async Task Update_ChangesOnlyAnExpectedVersion()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        var events = await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty);
+
+        foreach (var stale in new ImmutableHashSet<ResourceVersion>[] { [new(created.RedisId, 1)], [] })
+            (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "stale") with { ExpectedVersions = stale }))
+                .AssertRefused<RedisRevisionChanged>();
+        Assert.Equal(events, await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty));
+
+        (await Mediator.Send(
+                RedisTestData.ConfigureRedis(tags: "current") with
+                {
+                    ExpectedVersions = [new(created.RedisId, 1), new(created.RedisId, 2)],
+                }))
+            .AssertSuccess();
+        var stored = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
+        Assert.Equal(["current"], stored.Tags);
+        Assert.Equal(3, stored.Revision);
+    }
+
+    /// <summary>Every new service gets the same first revisions, so only the ID tells it from its predecessor.</summary>
+    [Fact]
+    public async Task Update_OfARecreatedService_RefusesTheVersionOfItsPredecessor()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        var predecessor = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
+        await DbContext.RedisServices.DeleteOneAsync(redis => redis.Id == predecessor.Id);
+        await DbContext.RedisServices.InsertOneAsync(
+            predecessor with { Id = ObjectId.GenerateNewId().ToString() });
+
+        var result = await Mediator.Send(
+            RedisTestData.ConfigureRedis(tags: "stale") with
+            {
+                ExpectedVersions = [new(predecessor.Id, predecessor.Revision)],
+            });
+
+        result.AssertRefused<RedisRevisionChanged>();
+        Assert.Empty((await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync()).Tags);
+    }
+
+    [Fact]
+    public async Task Update_IsRefused_WhileTheServiceIsBeingDeleted()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId))).AssertSuccess();
+
+        (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "late"))).AssertRefused<RedisUpdateUnavailable>();
+
+        Assert.Empty((await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync()).Tags);
     }
 
     [Fact]
@@ -547,11 +578,10 @@ public sealed class RedisIntegrationTests(
     public async Task Update_ReturnsNotFound_ForAnotherTenantsRedis()
     {
         var foreignRedis = await DbContext.InsertRedisAsync(SeedRedis(OtherTenantId, "foreign-update"));
-        var request = UpdateRequest(foreignRedis.Id, RedisTestData.TenantId);
 
-        var result = await Mediator.Send(request);
+        var result = await Mediator.Send(RedisTestData.ConfigureRedis(foreignRedis.Name, "updated"));
 
-        Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<UpdateRedisServiceOutcome>().Value);
+        Assert.IsType<TenantResourceNotFound>(Assert.IsType<PipelineRejected>(result.Value).Reason);
         var stored = await DbContext.RedisServices.Find(redis => redis.Id == foreignRedis.Id).SingleAsync();
         Assert.Equal(foreignRedis.Revision, stored.Revision);
         Assert.Equal(0L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-updated"));
@@ -561,9 +591,9 @@ public sealed class RedisIntegrationTests(
     public async Task PersistUpdate_ReturnsConflict_ForStaleRevision()
     {
         var current = await DbContext.InsertRedisAsync(SeedRedis(RedisTestData.TenantId, "stale-update"));
-        var concurrent = current.UpdateDesiredState(current.Spec, ImmutableHashSet.Create("concurrent"));
+        var concurrent = current.ActivatePrepared(ImmutableHashSet.Create("concurrent"));
         await DbContext.RedisServices.ReplaceOneAsync(redis => redis.Id == current.Id, concurrent);
-        var intended = current.UpdateDesiredState(current.Spec, ImmutableHashSet.Create("intended"));
+        var intended = current.ActivatePrepared(ImmutableHashSet.Create("intended"));
         var persistUpdatedRedis = Services.GetRequiredService<PersistUpdatedRedis>();
 
         var result = await DbContext.RunOutcomeInTransactionAsync<PersistUpdatedRedisOutcome>(async (
@@ -591,7 +621,7 @@ public sealed class RedisIntegrationTests(
     public async Task BeginDeletion_ReturnsConflict_ForStaleRevision()
     {
         var current = await DbContext.InsertRedisAsync(SeedRedis(RedisTestData.TenantId, "stale-delete"));
-        var concurrent = current.UpdateDesiredState(current.Spec, ImmutableHashSet.Create("concurrent"));
+        var concurrent = current.ActivatePrepared(ImmutableHashSet.Create("concurrent"));
         await DbContext.RedisServices.ReplaceOneAsync(redis => redis.Id == current.Id, concurrent);
         var deleting = current.BeginDeletion(DateTime.UtcNow);
         var beginRedisDeletion = Services.GetRequiredService<BeginRedisDeletion>();
@@ -734,13 +764,8 @@ public sealed class RedisIntegrationTests(
         tenantId,
         name,
         ObjectId.GenerateNewId().ToString(),
-        RedisTestData.ValidRedisSpec().ToDomain(),
+        RedisTestData.ValidRedisSpec(),
         RedisFactory.DefaultCreateOptions);
-
-    private static UpdateRedisServiceRequest UpdateRequest(string redisId, string tenantId) => new(
-        redisId,
-        new UpdateRedisServiceRequestBody(RedisTestData.ValidRedisSpec(), ImmutableHashSet.Create("updated")),
-        tenantId, RedisTestData.User);
 
     private Task<ResourceDeployment> LoadDeploymentAsync(string redisId) => DbContext.ResourceDeployments
         .Find(candidate => candidate.TenantId == RedisTestData.TenantId &&

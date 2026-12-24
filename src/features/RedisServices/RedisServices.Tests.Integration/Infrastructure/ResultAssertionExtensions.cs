@@ -40,9 +40,6 @@ public static class ResultAssertionExtensions
             RedisCommandError error => Assert.IsType<T>(error.Value),
         };
 
-    public static UpdateRedisServiceResponse AssertSuccess(this MediatorResult<UpdateRedisServiceOutcome> result) =>
-        result.AssertSuccess<UpdateRedisServiceOutcome>().AssertSuccess();
-
     public static DeleteRedisServiceResponse AssertSuccess(this MediatorResult<DeleteRedisServiceOutcome> result) =>
         result.AssertSuccess<DeleteRedisServiceOutcome>().AssertSuccess();
 
@@ -51,11 +48,6 @@ public static class ResultAssertionExtensions
 
     public static PaginatedResponse<RedisDto> AssertSuccess(this MediatorResult<GetRedisServicesOutcome> result) =>
         result.AssertSuccess<GetRedisServicesOutcome>().AssertSuccess();
-
-    public static UpdateRedisServiceResponse AssertSuccess(this UpdateRedisServiceOutcome outcome) => outcome switch
-    {
-        UpdateRedisServiceResponse value => value, var error => Fail<UpdateRedisServiceResponse>(error),
-    };
 
     public static DeleteRedisServiceResponse AssertSuccess(this DeleteRedisServiceOutcome outcome) => outcome switch
     {

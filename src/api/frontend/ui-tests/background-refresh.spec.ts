@@ -113,7 +113,7 @@ const actions: Record<
       api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
       api.json(
         'PUT',
-        `/api/v1/redis-services/${redis.id}`,
+        `/api/v1/redis-services/${redis.name}`,
         { id: redis.id, placement: redis.placement },
         202,
       )
@@ -122,7 +122,7 @@ const actions: Record<
       await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
     },
     button: (page) => page.getByRole('button', { name: 'Save changes' }),
-    sends: ['PUT', `/api/v1/redis-services/${redis.id}`],
+    sends: ['PUT', `/api/v1/redis-services/${redis.name}`],
   },
   'creating a Secret': {
     url: `/?view=secrets&resource=create&tenant=${alpha.id}`,

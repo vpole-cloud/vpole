@@ -8986,13 +8986,14 @@
         }
       }
     },
-    "/api/v1/redis-services/{Id}": {
+    "/api/v1/redis-services/{Name}": {
       "put": {
         "tags": ["RedisServices"],
+        "description": "Changes a Redis service by its name. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
         "operationId": "UpdateRedisService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -9003,6 +9004,13 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -9030,7 +9038,9 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/redis-services/{Id}": {
       "delete": {
         "tags": ["RedisServices"],
         "operationId": "DeleteRedisService",
@@ -9060,7 +9070,7 @@
       },
       "get": {
         "tags": ["RedisServices"],
-        "description": "Gets a Redis service by its ID.",
+        "description": "Gets a Redis service by its ID. The ETag is its version, for If-Match in an update.",
         "operationId": "GetRedisServiceById",
         "parameters": [
           {
@@ -20975,21 +20985,43 @@
           }
         }
       },
-      "UpdateRedisServiceRequestBody": {
-        "required": ["spec", "tags"],
+      "UpdateRedisServicePlacement": {
         "type": "object",
         "properties": {
-          "spec": {
-            "$ref": "#/components/schemas/RedisSpecDto"
-          },
+          "computeProfile": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "UpdateRedisServiceRequestBody": {
+        "required": ["tags"],
+        "type": "object",
+        "properties": {
           "tags": {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "computeProfileId": {
-            "type": ["null", "string"]
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateRedisServicePlacement"
+              }
+            ]
+          },
+          "storage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RedisStorageSpec"
+              }
+            ]
           }
         }
       },

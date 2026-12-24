@@ -176,6 +176,21 @@ planned operation to the same command. [`RedisServices`](../src/features/RedisSe
 - Declare the success response on the mapping (`.Produces<T>()`, `.Produces<T>(StatusCodes.Status201Created)`, `.Produces(StatusCodes.Status204NoContent)`) so the OpenAPI document describes it; `scripts/openapi_snapshot.py` rejects an endpoint that does not, and refresh its snapshot with `--write` after changing a route, request or response.
 - Declare the audit behavior of every mutating endpoint with `.WithAuditActions(...)` or `.WithoutAudit(reason)`. A recorded mutation appends its tenant audit record through `AppendTenantAuditRecord`, or a platform operation its record through `AppendPlatformAuditRecord`, in the same transaction, with the actor passed explicitly (bind the signed-in user with `CurrentUser`). A command meant for several entry points does not bind the user: it calls `IActorTransaction.EnterAsync` before its writes and `CompleteAsync` after them, and the scope's actor adds its own records. See the [audit log](../src/features/Audit/README.md).
 
+### Revision conditions
+
+A client that changes a resource by name can require the version it read. The read answers with `WithETag`, and the endpoint
+passes `ResourceETag.ParseIfMatch` to the command as `ExpectedVersions`:
+
+- A version is the ID and the revision. A name can move to a new resource whose revisions start again, so the revision alone
+  would let an old change reach it.
+- Null means that there is no condition. An empty set accepts no version: a header that cannot be read, a weak tag or a
+  foreign tag must refuse the change, never drop the condition.
+- The handler compares the version when it loads the resource and again inside the transaction. Both answers are 412.
+- The tag covers the desired state only. Placement status can change under the same tag, so do not use it for caching.
+
+[`ConfigureRedis`](../src/features/RedisServices/RedisServices.Application/Commands/ConfigureRedis.cs) is the reference. Endpoints
+that still take the expected revision in the body keep it until their feature moves to shared commands.
+
 ## Prefer existing solutions
 
 Before creating a new implementation, check the platform standard library, framework APIs, existing project abstractions, current dependencies, and mature libraries appropriate to the problem.

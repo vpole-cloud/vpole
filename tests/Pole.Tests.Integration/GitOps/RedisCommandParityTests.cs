@@ -19,6 +19,7 @@ using Pole.Features.Quotas.Domain;
 using Pole.Features.Quotas.Primitives;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Domain;
@@ -95,7 +96,9 @@ public sealed class RedisCommandParityTests(
             RepositoryPipelineStatus.ConfigurationApplied,
             (await Apply(Declaration("large", "changed"), commit: "changed")).Status);
         var declared = await UsageAsync();
-        Saved(await SendAsync(new ConfigureRedis(Data.TenantId, Requested, ["changed"], "large")));
+        Saved(
+            await SendAsync(
+                Change(new UpdateRedisServiceRequestBody(["changed"], new UpdateRedisServicePlacement("large")), await ETagAsync())));
 
         await AssertSameStateAsync();
         var requested = await UsageAsync();
@@ -106,6 +109,32 @@ public sealed class RedisCommandParityTests(
         var placement = await PlacementAsync(Requested);
         Assert.Equal(900, placement.ResolvedPlacement.Compute.Requests.CpuMillis);
         Assert.Equal(3, placement.ResourceRevision);
+    }
+
+    /// <summary>Storage is fixed: a user is refused, and Git plans a replacement that somebody has to approve.</summary>
+    [Fact]
+    public async Task Changed_storage_leaves_the_service_as_it_is()
+    {
+        await Apply(Declaration());
+        Saved(await SendAsync(Creation()));
+        var before = await CountsAsync();
+
+        var larger = Declaration()
+            .Select(file => file with { Content = file.Content.Replace("sizeGb: 4", "sizeGb: 5", StringComparison.Ordinal) })
+            .ToArray();
+        Assert.NotEqual(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(larger, commit: "larger")).Status);
+        Assert.IsType<RedisStorageResizeUnsupported>(
+            Refused(
+                await SendAsync(
+                    Change(
+                        new UpdateRedisServiceRequestBody(
+                            ["production", "cache"],
+                            Storage: new RedisStorageSpec(5, "redis-storage"))))));
+
+        Assert.Equal(before, await CountsAsync());
+        await AssertSameStateAsync();
     }
 
     [Fact]
@@ -171,6 +200,16 @@ public sealed class RedisCommandParityTests(
         new RedisStorageSpec(4, "redis-storage"),
         ["production", "cache"],
         new RedisPlacementSpec(NamedCatalogTestData.TargetName, NamedCatalogTestData.ProfileName, "private-cache"));
+
+    /// <summary>What the endpoint sends for a change of the user's service.</summary>
+    private ConfigureRedis Change(UpdateRedisServiceRequestBody body, string? ifMatch = null) =>
+        new UpdateRedisServiceRequest(Requested, body, Data.TenantId, ifMatch).ToCommand();
+
+    private async Task<string> ETagAsync()
+    {
+        var redis = await RedisResources.Find(item => item.Name == Requested).SingleAsync();
+        return $"\"{redis.Id}.{redis.Revision}\"";
+    }
 
     private CreateRedis Creation(string name = Requested) => Creation(Data, name);
 

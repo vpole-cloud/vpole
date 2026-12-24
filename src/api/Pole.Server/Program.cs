@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Net.Http.Headers;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Events;
 using Pole.Features.Telemetry.Application;
@@ -98,7 +99,7 @@ builder.Services.AddCors(options =>
         policy => policy.WithOrigins(frontendOrigin)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .WithExposedHeaders(TraceHeaders.CorrelationId, TraceHeaders.TraceId));
+            .WithExposedHeaders(TraceHeaders.CorrelationId, TraceHeaders.TraceId, HeaderNames.ETag));
 });
 
 // Build-time OpenAPI generation (scripts/openapi_snapshot.py) runs this entry point through app.Run() to
