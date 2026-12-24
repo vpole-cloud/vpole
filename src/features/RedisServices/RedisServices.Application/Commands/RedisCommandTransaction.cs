@@ -3,7 +3,6 @@
 
 using MongoDB.Driver;
 using Pole.Actors;
-using Pole.Database;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Domain;
@@ -16,13 +15,12 @@ internal sealed record RedisUsageChange(
 );
 
 /// <summary>
-///     The transaction every Redis command runs in. Quota is reserved before it. Inside, the actor enters, the command
-///     writes, the reserved usage is applied and the actor completes; a refusal at any point aborts all of it.
+///     The transaction every Redis command runs in. Quota is reserved before it, and the reserved usage is applied after
+///     the command's writes. Who the actor is and what it checks belongs to <see cref="IActorCommandTransaction" />.
 /// </summary>
 internal sealed class RedisCommandTransaction(
     IQuotaUsageReservation quotas,
-    CommandTransactions transactions,
-    IActorTransaction actor
+    IActorCommandTransaction transaction
 )
 {
     public async Task<RedisCommandOutcome> RunAsync(
@@ -40,56 +38,36 @@ internal sealed class RedisCommandTransaction(
             return new RedisCommandError(new QuotaExecutionError(denied));
 
         await using var usage = (ReservedQuotaUsage)reserved.Value;
-        return await transactions.InvokeOutcomeAsync<RedisCommandOutcome>(
-            async (tx, token) => await AttemptAsync(change, write, usage, tx.Session, token) switch
+        return await transaction.RunAsync<RedisCommandOutcome>(
+            async (session, token) =>
             {
-                RedisSaved saved => tx.Commit(saved),
-                RedisCommandError error => tx.Abort(error),
+                var written = await write(session, token);
+                if (written is RedisCommandError error)
+                    return Refused(error);
+                if (await usage.ApplyAsync(session, token) is QuotaReservationCommitError notApplied)
+                    return Refused(new RedisCommandError(new QuotaExecutionError(notApplied)));
+
+                var placed = (PlacedRedis)written.Value;
+                return Saved(
+                    placed,
+                    placed.AuditEntry is { } entry
+                        ? new ActorMutation(change.Redis.TenantId, [entry])
+                        : new ActorMutation(change.Redis.TenantId, [], ChangedWithoutEntry: true));
             },
+            declined => new RedisCommandError(declined),
             cancellationToken);
     }
 
     /// <summary>Checks and records the actor of a repeated command that has nothing left to change.</summary>
     public Task<RedisCommandOutcome> RunUnchangedAsync(PlacedRedis placed, CancellationToken cancellationToken) =>
-        transactions.InvokeOutcomeAsync<RedisCommandOutcome>(
-            async (tx, token) =>
-            {
-                if (await actor.EnterAsync(tx.Session, token) is ActorDeclined notEntered)
-                    return tx.Abort(new RedisCommandError(notEntered));
-                return await actor.CompleteAsync(
-                    new ActorMutation(placed.Redis.TenantId, []),
-                    tx.Session,
-                    token) is ActorDeclined notCompleted
-                    ? tx.Abort(new RedisCommandError(notCompleted))
-                    : tx.Commit(new RedisSaved(placed.Redis.Id, placed.Placement));
-            },
+        transaction.RunAsync<RedisCommandOutcome>(
+            (_, _) => Task.FromResult(Saved(placed, new ActorMutation(placed.Redis.TenantId, []))),
+            declined => new RedisCommandError(declined),
             cancellationToken);
 
-    private async Task<RedisCommandOutcome> AttemptAsync(
-        RedisUsageChange change,
-        Func<IClientSessionHandle, CancellationToken, Task<RedisStepOutcome>> write,
-        ReservedQuotaUsage usage,
-        IClientSessionHandle session,
-        CancellationToken cancellationToken)
-    {
-        if (await actor.EnterAsync(session, cancellationToken) is ActorDeclined notEntered)
-            return new RedisCommandError(notEntered);
+    private static ActorCommandStep<RedisCommandOutcome> Saved(PlacedRedis placed, ActorMutation mutation) =>
+        new ActorCommandWritten<RedisCommandOutcome>(new RedisSaved(placed.Redis.Id, placed.Placement), mutation);
 
-        var written = await write(session, cancellationToken);
-        if (written is RedisCommandError error)
-            return error;
-        var placed = (PlacedRedis)written.Value;
-
-        if (await usage.ApplyAsync(session, cancellationToken) is QuotaReservationCommitError notApplied)
-            return new RedisCommandError(new QuotaExecutionError(notApplied));
-
-        return await actor.CompleteAsync(
-            placed.AuditEntry is { } entry
-                ? new ActorMutation(change.Redis.TenantId, [entry])
-                : new ActorMutation(change.Redis.TenantId, [], ChangedWithoutEntry: true),
-            session,
-            cancellationToken) is ActorDeclined notCompleted
-            ? new RedisCommandError(notCompleted)
-            : new RedisSaved(placed.Redis.Id, placed.Placement);
-    }
+    private static ActorCommandStep<RedisCommandOutcome> Refused(RedisCommandError error) =>
+        new ActorCommandRefused<RedisCommandOutcome>(error);
 }

@@ -56,7 +56,7 @@ internal sealed class DeleteRedisHandler(
     LoadRedisByName loadRedis,
     ReloadRedis reloadRedis,
     LoadResourceDeployment loadPlacement,
-    RedisPlacements placements,
+    LoadSinglePlacement loadSinglePlacement,
     LoadResourceDeletionConfirmation loadConfirmation,
     BeginRedisDeletion beginDeletion,
     RequestResourceDeploymentDeletion deletePlacement,
@@ -80,7 +80,9 @@ internal sealed class DeleteRedisHandler(
                 ? await transaction.RunUnchangedAsync(new PlacedRedis(redis, deleting), cancellationToken)
                 : new RedisCommandError(new RedisDeletionResourceDeploymentMissing(redis.Id));
 
-        if (await placements.LoadAsync(redis, cancellationToken) is not { } placement)
+        if (await loadSinglePlacement(
+                new ResourceDeploymentPlanningRequest(redis.TenantId, RedisResourceDeployment.ResourceType, redis.Id),
+                cancellationToken) is not { } placement)
             return new RedisCommandError(
                 new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(redis.Id)));
 

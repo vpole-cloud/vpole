@@ -646,6 +646,55 @@ public sealed class StorageProfileIntegrationTests(
     }
 
     [Fact]
+    public async Task Choose_GivesEveryNameThatTheTenantCannotUseTheSameAnswer()
+    {
+        var open = CreateProfile(ObjectId.GenerateNewId().ToString(), "Open", "standard", [Widget]);
+        var disabled = CreateProfile(
+            ObjectId.GenerateNewId().ToString(),
+            "Disabled",
+            "standard",
+            [Widget],
+            isEnabled: false);
+        var closed = CreateProfile(
+            ObjectId.GenerateNewId().ToString(),
+            "Closed",
+            "standard",
+            [Widget],
+            tenantAccess: StorageProfileTenantAccess.Create(
+                StorageProfileTenantAccessMode.SelectedTenants,
+                ["507f1f77bcf86cd799439205"]));
+        await DbContext.StorageProfiles.InsertManyAsync([open, disabled, closed]);
+        var choose = Services.GetRequiredService<ChooseStorageProfile>();
+
+        foreach (var name in new[] { "Not a name", "", "unknown", disabled.TechnicalName, closed.TechnicalName })
+            Assert.Equal(
+                new NamedStorageProfileUnavailable(name),
+                (await choose(Request(new NamedStorageProfile(name)))).Value);
+
+        foreach (var choice in new StorageProfileChoice[]
+                 {
+                     new NamedStorageProfile(open.TechnicalName), new AcceptedStorageProfile(open.Id),
+                 })
+            Assert.Equal(
+                open.Id,
+                Assert.IsType<ResolvedStorageProfile>((await choose(Request(choice))).Value).ProfileId);
+
+        Assert.IsType<StorageProfileTenantAccessDenied>(
+            Assert.IsType<StorageProfileResolutionError>(
+                (await choose(Request(new AcceptedStorageProfile(closed.Id)))).Value).Value);
+        Assert.IsType<StorageProfileSizeNotAllowed>(
+            Assert.IsType<StorageProfileResolutionError>(
+                (await choose(Request(new NamedStorageProfile(open.TechnicalName), sizeGb: 101))).Value).Value);
+
+        ChooseStorageProfileRequest Request(StorageProfileChoice choice, int sizeGb = 5) => new(
+            choice,
+            TestData.DefaultDeploymentTargetId,
+            Data.TenantId,
+            Widget,
+            sizeGb);
+    }
+
+    [Fact]
     public async Task Resolve_ThrowsForStructuralContractInput()
     {
         var resolve = Services.GetRequiredService<ResolveStorageProfile>();

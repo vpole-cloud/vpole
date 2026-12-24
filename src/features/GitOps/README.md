@@ -65,7 +65,7 @@ session they receive. A provider that sends a command follows these rules:
 
 - The command implements `ITenantResourceCommand`. Authorization compares its tenant, kind, name and effect with the
   operation or removal that the actor holds. An operation can only apply and a removal can only remove.
-- The handler calls `IActorTransaction`. For an operation, `EnterAsync` runs the checks of `BeginAsync`, and
+- The handler runs its writes in `IActorCommandTransaction`, which calls `IActorTransaction` around them. For an operation, `EnterAsync` runs the checks of `BeginAsync`, and
   `CompleteAsync` writes the audit records, checks the result and stores the receipt. For a removal, `EnterAsync`
   verifies the approved removal and `CompleteAsync` writes only the audit records, because the lifecycle executor
   stores the receipt.
