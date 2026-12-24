@@ -8,27 +8,8 @@ namespace Pole.Features.Functions.Runtime.Gateway;
 
 public static class FunctionGatewayEndpointMapping
 {
-    private static readonly HashSet<string> Methods = new(
-        [
-            HttpMethods.Get,
-            HttpMethods.Post,
-            HttpMethods.Put,
-            HttpMethods.Patch,
-            HttpMethods.Delete,
-            HttpMethods.Head,
-            HttpMethods.Options,
-        ],
-        StringComparer.OrdinalIgnoreCase);
-
     public static async Task DispatchAsync(HttpContext context)
     {
-        if (!Methods.Contains(context.Request.Method))
-        {
-            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-            context.Response.Headers.Allow = string.Join(", ", Methods);
-            return;
-        }
-
         if (!context.Request.Path.StartsWithSegments("/functions", out var remaining))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using k8s.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Functions.Application.Runtime.Gateway;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Activation;
@@ -100,6 +101,29 @@ public sealed class FunctionHttpGatewayTests
             allow is null ? "function_route_not_found" : "function_method_not_allowed",
             await ReadErrorCodeAsync(context));
         Assert.Null(fixture.AdmissionCoordinator.LastAcquireRequest);
+    }
+
+    [Theory]
+    [InlineData("/functions/orders/items/42", "GET, HEAD")]
+    [InlineData("/functions/orders/missing", null)]
+    public async Task Method_that_no_route_can_declare_gets_the_same_answer_as_any_wrong_method(
+        string path,
+        string? allow)
+    {
+        var fixture = new GatewayFixture(
+            routeResolver: RouteResolver(Route("items/{id}", FunctionExposure.Public, "GET", "HEAD")));
+        var context = fixture.CreateContext(HttpMethods.Trace);
+        context.Request.Path = path;
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton<IFunctionHttpGateway>(fixture.Gateway)
+            .BuildServiceProvider();
+
+        await FunctionGatewayEndpointMapping.DispatchAsync(context);
+
+        Assert.Equal(
+            allow is null ? StatusCodes.Status404NotFound : StatusCodes.Status405MethodNotAllowed,
+            context.Response.StatusCode);
+        Assert.Equal(allow, context.Response.Headers.Allow.SingleOrDefault());
     }
 
     [Fact]
