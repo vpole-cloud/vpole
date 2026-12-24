@@ -48,6 +48,8 @@ public static class StorageProfilePersistenceRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoResolveStorageProfile, ResolveStorageProfile>(implementation =>
             implementation.InvokeAsync);
+        services.AddCapability<StorageProfileChooser, ChooseStorageProfile>(implementation =>
+            implementation.ChooseAsync);
         services.AddCapability<MongoFenceStorageProfileResolution, FenceStorageProfileResolution>(implementation =>
             implementation.InvokeAsync);
 

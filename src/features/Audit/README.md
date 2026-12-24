@@ -197,11 +197,12 @@ Actors are a closed hierarchy:
   known, the user who requested it.
 - `AuditSystemActor`: a platform component acting without a request.
 
-A command that several entry points share does not name its actor. It calls `IActorTransaction` in its
-transaction: `EnterAsync` before the writes and `CompleteAsync` after them, with its audit entries. For a
-signed-in user, `CompleteAsync` appends those entries with the user from the scope's `IActorContext`. Either
-call can return `ActorDeclined`; the command then aborts and returns it. Redis deletion and the Telemetry
-writes use this contract.
+A command that several entry points share does not name its actor. It runs its writes in
+`IActorCommandTransaction`, which calls `IActorTransaction` around them: `EnterAsync` before the writes and
+`CompleteAsync` after them, with the command's audit entries. For a signed-in user, `CompleteAsync` appends
+those entries with the user from the scope's `IActorContext`. Either call can return `ActorDeclined`; the
+transaction then aborts and the command returns it. The Redis commands use this block; the Telemetry writes
+call `IActorTransaction` themselves.
 The feature that owns another kind of actor registers an `IActorTransactionFactory` for it. GitOps does so for its
 operations and removals, whose records name the source and run.
 

@@ -33,8 +33,9 @@ its group and its references, as YAML does. This folder is the reference layout 
 | `ConfigureRedis` | `PUT /redis-services/{name}`, GitOps, `Configure` phase | Tags and compute profile applied, placement active               |
 | `DeleteRedis`    | `DELETE /redis-services/{name}`, GitOps removal         | The service, its connections and its placement are deleting      |
 
-- `RedisReferenceResolver` turns names into resources for a user. For GitOps it loads the IDs that the plan accepted, so a
-  name that moved to another resource does not redirect an accepted declaration.
+- `RedisReferenceResolver` turns names into resources for a user, through the contracts of the features that own them. For
+  GitOps it loads the IDs that the plan accepted, so a name that moved to another resource does not redirect an accepted
+  declaration.
 - `RedisProvisioning` owns the two steps. Creation by either route therefore ends in the same state: revision 2, one
   `created` and one `updated` event, and one audit record.
 - `RedisCommandTransaction` reserves the quota, then enters the actor, writes, applies the usage and completes the actor in

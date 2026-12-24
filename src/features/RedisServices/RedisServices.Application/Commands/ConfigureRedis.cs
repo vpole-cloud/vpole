@@ -63,7 +63,7 @@ internal sealed class ConfigureRedisHandler(
     IActorContext actors,
     LoadRedisByName loadRedis,
     ReloadRedis reloadRedis,
-    RedisPlacements placements,
+    LoadSinglePlacement loadSinglePlacement,
     RedisReferenceResolver references,
     RedisProvisioning provisioning,
     RedisCommandTransaction transaction
@@ -93,7 +93,9 @@ internal sealed class ConfigureRedisHandler(
             await references.FindStorageChangeAsync(redis, storage, cancellationToken) is { } storageChange)
             return storageChange;
 
-        if (await placements.LoadAsync(redis, cancellationToken) is not { } placement)
+        if (await loadSinglePlacement(
+                new ResourceDeploymentPlanningRequest(redis.TenantId, RedisResourceDeployment.ResourceType, redis.Id),
+                cancellationToken) is not { } placement)
             return new RedisCommandError(
                 new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(redis.Id)));
 

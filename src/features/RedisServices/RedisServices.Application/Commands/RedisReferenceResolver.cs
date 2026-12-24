@@ -45,17 +45,17 @@ internal sealed record RedisComputeSelection(
 internal union SelectRedisComputeOutcome(ResourceDeploymentComputeConfiguration, RedisCommandError);
 
 /// <summary>
-///     Turns the names or accepted IDs of a command into what the service will use. A name that is malformed, unknown or
-///     closed to the tenant gets one answer, so guessing names reveals nothing about the profiles of other tenants.
+///     Turns the names or accepted IDs of a command into what the service will use. The owners of the references answer
+///     for a name; this class sets the order and turns their answers into those of a Redis command.
 /// </summary>
 internal sealed class RedisReferenceResolver(
     ResolveNamedIsolationScope resolveScope,
     ResolveNamedDeploymentTarget resolveTarget,
     AdmitDeploymentTargetForNewWorkload admitTarget,
-    FindComputeProfileId findCompute,
-    ResolveComputeProfile resolveCompute,
-    FindStorageProfileId findStorage,
-    ResolveStorageProfile resolveStorage
+    ChooseComputeProfile chooseCompute,
+    ChangeComputeProfile changeCompute,
+    ChooseStorageProfile chooseStorage,
+    FindStorageProfileId findStorage
 )
 {
     public async Task<ResolveRedisReferencesOutcome> ResolveAsync(
@@ -91,8 +91,8 @@ internal sealed class RedisReferenceResolver(
                 names.ResourceGroupId,
                 scopeId,
                 targetId,
-                new ProfileChoice(Name: names.Placement.ComputeProfile),
-                new ProfileChoice(Name: names.Storage.Profile),
+                ChooseCompute(null, names.Placement.ComputeProfile),
+                new NamedStorageProfile(names.Storage.Profile),
                 names.Storage.SizeGb),
             cancellationToken);
     }
@@ -107,8 +107,8 @@ internal sealed class RedisReferenceResolver(
             accepted.ResourceGroupId,
             accepted.IsolationScopeId,
             accepted.DeploymentTargetId,
-            new ProfileChoice(accepted.ComputeProfileId),
-            new ProfileChoice(accepted.StorageProfileId),
+            new AcceptedComputeProfile(accepted.ComputeProfileId),
+            new AcceptedStorageProfile(accepted.StorageProfileId),
             storageSizeGb),
         cancellationToken);
 
@@ -118,22 +118,21 @@ internal sealed class RedisReferenceResolver(
         CancellationToken cancellationToken)
     {
         var current = selection.Current;
-        var choice = new ProfileChoice(selection.AcceptedId, selection.Name);
-        var profileId = await FindComputeAsync(choice, cancellationToken);
-        if (choice.IsDefault || profileId == current.Compute.ComputeProfileId)
-            return current.Compute;
-
-        return await ResolveComputeAsync(
-            choice,
-            new ComputeProfileResolutionRequest(
-                profileId,
+        return await changeCompute(
+            current.Compute.ComputeProfileId,
+            new ChooseComputeProfileRequest(
+                ChooseCompute(selection.AcceptedId, selection.Name),
                 current.DeploymentTargetId,
                 selection.TenantId,
                 RedisResourceDeployment.ResourceType),
             cancellationToken) switch
         {
+            ComputeProfileKept => current.Compute,
             ResolvedComputeProfile compute => compute.ToResourceDeploymentConfiguration(),
-            RedisCommandError error => error,
+            NamedComputeProfileUnavailable unavailable => Unavailable(
+                RedisReference.ComputeProfile,
+                unavailable.TechnicalName),
+            ComputeProfileResolutionError error => new RedisCommandError(error),
         };
     }
 
@@ -146,8 +145,8 @@ internal sealed class RedisReferenceResolver(
         RedisStorageSpec storage,
         CancellationToken cancellationToken)
     {
-        if (await FindStorageAsync(new ProfileChoice(Name: storage.Profile), cancellationToken) !=
-            redis.Spec.Storage.StorageProfileId)
+        if (!ResourceTechnicalName.IsValid(storage.Profile) ||
+            await findStorage(storage.Profile, cancellationToken) != redis.Spec.Storage.StorageProfileId)
             return new RedisCommandError(new RedisStorageProfileChangeNotAllowed(redis.Id));
 
         if (storage.SizeGb != redis.Spec.Storage.SizeGb)
@@ -176,82 +175,47 @@ internal sealed class RedisReferenceResolver(
             return new RedisCommandError(targetError);
         var target = (DeploymentTargetLookupDto)admitted.Value;
 
-        var compute = await ResolveComputeAsync(
-            ids.Compute,
-            new ComputeProfileResolutionRequest(
-                await FindComputeAsync(ids.Compute, cancellationToken),
+        var chosenCompute = await chooseCompute(
+            new ChooseComputeProfileRequest(
+                ids.Compute,
                 target.Id,
                 ids.TenantId,
                 RedisResourceDeployment.ResourceType),
             cancellationToken);
-        if (compute is RedisCommandError computeError)
-            return computeError;
+        if (chosenCompute is NamedComputeProfileUnavailable noCompute)
+            return Unavailable(RedisReference.ComputeProfile, noCompute.TechnicalName);
+        if (chosenCompute is ComputeProfileResolutionError computeError)
+            return new RedisCommandError(computeError);
 
-        var storage = await ResolveStorageAsync(ids, target.Id, cancellationToken);
-        if (storage is RedisCommandError storageError)
-            return storageError;
+        var chosenStorage = await chooseStorage(
+            new ChooseStorageProfileRequest(
+                ids.Storage,
+                target.Id,
+                ids.TenantId,
+                RedisResourceDeployment.ResourceType,
+                ids.StorageSizeGb),
+            cancellationToken);
+        if (chosenStorage is NamedStorageProfileUnavailable noStorage)
+            return Unavailable(RedisReference.StorageProfile, noStorage.TechnicalName);
+        if (chosenStorage is StorageProfileResolutionError storageError)
+            return new RedisCommandError(storageError);
 
         return new SelectedRedisReferences(
             ids.ResourceGroupId,
             ids.IsolationScopeId,
             target,
-            (ResolvedComputeProfile)compute.Value,
-            (ResolvedStorageProfile)storage.Value,
+            (ResolvedComputeProfile)chosenCompute.Value,
+            (ResolvedStorageProfile)chosenStorage.Value,
             ids.StorageSizeGb);
     }
 
-    private async Task<string?> FindComputeAsync(ProfileChoice choice, CancellationToken cancellationToken) =>
-        choice.Id ?? (ResourceTechnicalName.IsValid(choice.Name)
-            ? await findCompute(choice.Name!, cancellationToken)
-            : null);
-
-    private async Task<string?> FindStorageAsync(ProfileChoice choice, CancellationToken cancellationToken) =>
-        choice.Id ?? (ResourceTechnicalName.IsValid(choice.Name)
-            ? await findStorage(choice.Name!, cancellationToken)
-            : null);
-
-    private async Task<ComputeOutcome> ResolveComputeAsync(
-        ProfileChoice choice,
-        ComputeProfileResolutionRequest request,
-        CancellationToken cancellationToken)
+    /// <summary>An accepted ID wins over a name.</summary>
+    private static ComputeProfileChoice ChooseCompute(string? acceptedId, string? name) => (acceptedId, name) switch
     {
-        if (request.ComputeProfileId is null && choice.Name is { } unknown)
-            return Unavailable(RedisReference.ComputeProfile, unknown);
-
-        return await resolveCompute(request, cancellationToken) switch
-        {
-            ResolvedComputeProfile compute => compute,
-            ComputeProfileResolutionError error => choice.GuessableName is { } name && error.ConcernsHiddenProfile()
-                ? Unavailable(RedisReference.ComputeProfile, name)
-                : new RedisCommandError(error),
-        };
-    }
-
-    private async Task<StorageOutcome> ResolveStorageAsync(
-        RedisReferenceIds ids,
-        string targetId,
-        CancellationToken cancellationToken)
-    {
-        var choice = ids.Storage;
-        var profileId = await FindStorageAsync(choice, cancellationToken);
-        if (profileId is null)
-            return Unavailable(RedisReference.StorageProfile, choice.Name ?? "");
-
-        return await resolveStorage(
-                new StorageProfileResolutionRequest(
-                    profileId,
-                    targetId,
-                    ids.TenantId,
-                    RedisResourceDeployment.ResourceType,
-                    ids.StorageSizeGb),
-                cancellationToken) switch
-            {
-                ResolvedStorageProfile storage => storage,
-                StorageProfileResolutionError error => choice.GuessableName is { } name && error.ConcernsHiddenProfile()
-                    ? Unavailable(RedisReference.StorageProfile, name)
-                    : new RedisCommandError(error),
-            };
-    }
+        ({ } id, _) => new AcceptedComputeProfile(id),
+        (null, { } technicalName) => new NamedComputeProfile(technicalName),
+        (null, null) => new DefaultComputeProfile(),
+    };
 
     private static RedisCommandError Unavailable(RedisReference reference, string name) =>
         new(new RedisReferenceUnavailable(reference, name));
@@ -261,24 +225,8 @@ internal sealed class RedisReferenceResolver(
         string ResourceGroupId,
         string? IsolationScopeId,
         string? DeploymentTargetId,
-        ProfileChoice Compute,
-        ProfileChoice Storage,
+        ComputeProfileChoice Compute,
+        StorageProfileChoice Storage,
         int StorageSizeGb
     );
-
-    /// <summary>A profile by accepted ID or by name; with neither, the default one. An ID wins over a name.</summary>
-    private sealed record ProfileChoice(
-        string? Id = null,
-        string? Name = null
-    )
-    {
-        public bool IsDefault => Id is null && Name is null;
-
-        /// <summary>The name when it is what selected the profile.</summary>
-        public string? GuessableName => Id is null ? Name : null;
-    }
-
-    private union ComputeOutcome(ResolvedComputeProfile, RedisCommandError);
-
-    private union StorageOutcome(ResolvedStorageProfile, RedisCommandError);
 }

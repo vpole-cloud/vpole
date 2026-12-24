@@ -170,11 +170,29 @@ attributes, and the mapping to the command and from its outcome. The endpoint de
 `.Sends<TCommand>()`, so startup checks its access declarations as for a bound request. The Git adapter only maps a
 planned operation to the same command. [`RedisServices`](../src/features/RedisServices/README.md#shared-commands) is the reference.
 
+What these commands have in common belongs to the feature that owns the rule. It publishes a contract, and each command calls
+it:
+
+| Block                                          | Owner               | What it settles                                                                                |
+| ---------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `IActorCommandTransaction`                     | Audit               | The actor enters, the command writes, the actor completes; a refusal aborts all of it          |
+| `LoadSinglePlacement`                          | ResourceDeployments | The placement of a resource that has exactly one                                               |
+| `ResourceDeploymentRevisionRetry`              | ResourceDeployments | Another attempt when only the reconciler moved the placement                                   |
+| `ChooseComputeProfile`, `ChangeComputeProfile` | ComputeProfiles     | A profile by name, accepted ID or default, and one answer for every name the tenant cannot use |
+| `ChooseStorageProfile`                         | StorageProfiles     | The same for storage                                                                           |
+
+A shared project cannot hold them, because it must not reference a feature, and a Contracts project cannot use the errors of
+another feature. The feature's own code keeps the order of its references, its quota and the mapping to its own errors.
+Reserve the quota before `IActorCommandTransaction.RunAsync`, and apply it as the last step of the write, so that a refused
+quota aborts the write too.
+Resolve one reference completely before the next one: otherwise the answer for a later reference tells whether the profile
+named by an earlier one exists.
+
 - Organize related endpoint files in subfolders under `Endpoints` when that improves discovery.
 - Keep only narrowly shared DTOs, helpers, or mapping extensions outside the endpoint file.
 - Do not separate a route mapping into an aggregator file merely to group several handlers; use one endpoint file per route instead.
 - Declare the success response on the mapping (`.Produces<T>()`, `.Produces<T>(StatusCodes.Status201Created)`, `.Produces(StatusCodes.Status204NoContent)`) so the OpenAPI document describes it; `scripts/openapi_snapshot.py` rejects an endpoint that does not, and refresh its snapshot with `--write` after changing a route, request or response.
-- Declare the audit behavior of every mutating endpoint with `.WithAuditActions(...)` or `.WithoutAudit(reason)`. A recorded mutation appends its tenant audit record through `AppendTenantAuditRecord`, or a platform operation its record through `AppendPlatformAuditRecord`, in the same transaction, with the actor passed explicitly (bind the signed-in user with `CurrentUser`). A command meant for several entry points does not bind the user: it calls `IActorTransaction.EnterAsync` before its writes and `CompleteAsync` after them, and the scope's actor adds its own records. See the [audit log](../src/features/Audit/README.md).
+- Declare the audit behavior of every mutating endpoint with `.WithAuditActions(...)` or `.WithoutAudit(reason)`. A recorded mutation appends its tenant audit record through `AppendTenantAuditRecord`, or a platform operation its record through `AppendPlatformAuditRecord`, in the same transaction, with the actor passed explicitly (bind the signed-in user with `CurrentUser`). A command meant for several entry points does not bind the user: it runs its writes in `IActorCommandTransaction`, and the scope's actor adds its own records. See the [audit log](../src/features/Audit/README.md).
 
 ### Revision conditions
 

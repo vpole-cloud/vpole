@@ -48,6 +48,11 @@ public static class ComputeProfilePersistenceRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoResolveComputeProfile, ResolveComputeProfile>(implementation =>
             implementation.InvokeAsync);
+        services.AddScoped<ComputeProfileChooser>();
+        services.AddScoped<ChooseComputeProfile>(provider =>
+            provider.GetRequiredService<ComputeProfileChooser>().ChooseAsync);
+        services.AddScoped<ChangeComputeProfile>(provider =>
+            provider.GetRequiredService<ComputeProfileChooser>().ChangeAsync);
         services.AddCapability<MongoFenceResolvedComputeProfile, FenceResolvedComputeProfiles>(implementation =>
             implementation.InvokeAsync);
 

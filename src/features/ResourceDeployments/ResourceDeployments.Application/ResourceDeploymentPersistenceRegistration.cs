@@ -56,6 +56,9 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoResourceDeploymentPlanningSnapshots, FenceResourceDeploymentPlanningSnapshot>(
             services,
             implementation => implementation.FenceAsync);
+        AddCapability<SinglePlacementReader, LoadSinglePlacement>(
+            services,
+            implementation => implementation.LoadAsync);
         AddCapability<MongoCreateResourceDeployment, CreateResourceDeployment>(
             services,
             implementation => implementation.InvokeAsync);

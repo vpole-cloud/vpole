@@ -64,6 +64,7 @@ public static class AuditFeatureRegistration
         services.AddActorContext();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IActorTransactionFactory, UserActorTransactions>());
         services.TryAddScoped<IActorTransaction, ScopeActorTransaction>();
+        services.TryAddScoped<IActorCommandTransaction, ActorCommandTransaction>();
         services.TryAddSingleton<LoadAuditRecordPage>();
         services.TryAddSingleton<PlatformAuditActionCatalog>();
         services.TryAddSingleton(serviceProvider => serviceProvider
