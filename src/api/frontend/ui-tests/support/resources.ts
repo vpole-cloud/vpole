@@ -61,6 +61,9 @@ export const placement = (
   ingress: null,
   deploymentRevision: 1,
   desiredOperation: 'Apply',
+  failedAttempts: 0,
+  retryable: false,
+  retryNotBeforeUtc: null,
   isolation: {
     enforcement: 'Enforced',
     readiness: 'Ready',
@@ -132,7 +135,7 @@ export const operation = (
 const operationsPage = (request: RecordedRequest, items: ReturnType<typeof operation>[]) => ({
   body: {
     ...page(request, items),
-    counts: { waiting: 0, accepted: 0, running: 0, applied: items.length, failed: 0 },
+    counts: { waiting: 0, accepted: 0, running: 0, applied: items.length, retrying: 0, failed: 0 },
     checkedAtUtc: created,
   },
 })

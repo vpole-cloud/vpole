@@ -22,6 +22,8 @@ import { serviceSections, type ServiceSection } from './workspaceState'
 import { WebServiceDependencies, type DependencyPermissions } from './WebServiceDependencies'
 import { WebServiceDomains } from './WebServiceDomains'
 import { WebServiceOperations } from './WebServiceOperations'
+import { isUnsettled } from '../operations/deploymentStatus'
+import { PlacementStatus } from '../../ui/PlacementSummary'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { WebServiceReleases } from './WebServiceReleases'
 import { ResourceActivity } from '../audit/ResourceActivity'
@@ -133,8 +135,8 @@ export function WebServiceResourceView({
     if (completedBuild) void refreshDetails()
   }, [completedBuild, refreshDetails])
   const reconciling =
-    service?.deployments.some((deployment) =>
-      ['Prepared', 'WaitingForRuntimeCell', 'Pending', 'Reconciling'].includes(deployment.status),
+    service?.deployments.some(
+      (deployment) => deployment.status === 'Prepared' || isUnsettled(deployment),
     ) ?? false
   useVisibleRefresh(active && reconciling, refreshDetails, 2500, [
     { topic: 'web-services', tenantId: api.tenantId, resourceId: id },
@@ -268,17 +270,7 @@ export function WebServiceResourceView({
                   {deployment.compute.displayName} · {deployment.fixedReplicas} replica
                   {deployment.fixedReplicas === 1 ? '' : 's'}
                 </span>
-                <StatusBadge
-                  tone={
-                    deployment.status === 'Applied'
-                      ? 'success'
-                      : deployment.status.includes('Fail')
-                        ? 'danger'
-                        : 'info'
-                  }
-                >
-                  {deployment.status}
-                </StatusBadge>
+                <PlacementStatus placement={deployment} />
               </div>
             ))}
           </div>

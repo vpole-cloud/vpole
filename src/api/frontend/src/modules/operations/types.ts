@@ -33,6 +33,12 @@ export interface ResourcePlacement {
   ingress?: DeploymentIngress | null
   deploymentRevision: number
   desiredOperation: 'Apply' | 'Delete'
+  /** Attempts that failed in a row; above zero until one succeeds. */
+  failedAttempts: number
+  /** The failed operation can be retried by hand now. */
+  retryable: boolean
+  /** Set only while Pole waits for this time to retry by itself. */
+  retryNotBeforeUtc: string | null
 }
 
 export interface RuntimeDiagnosticInstance {
@@ -111,7 +117,14 @@ export interface ResourceDeploymentOperation {
 }
 
 export interface ResourceDeploymentOperationsPage extends PaginatedResponse<ResourceDeploymentOperation> {
-  counts: { waiting: number; accepted: number; running: number; applied: number; failed: number }
+  counts: {
+    waiting: number
+    accepted: number
+    running: number
+    applied: number
+    retrying: number
+    failed: number
+  }
   checkedAtUtc: string
 }
 

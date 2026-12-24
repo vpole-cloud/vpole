@@ -155,6 +155,9 @@ beforeEach(() => {
         resourceRevision: 13,
         fixedReplicas: 1,
         desiredOperation: 'Apply',
+        failedAttempts: 0,
+        retryable: false,
+        retryNotBeforeUtc: null,
         status: 'Applied',
         endpoints: [],
         compute: {

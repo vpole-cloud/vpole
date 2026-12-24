@@ -8,8 +8,9 @@ import { resourceInterests } from '../../realtime/resourceInterests'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
 import { readResourceRoute } from '../../shell/workspaceState'
-import { Button, DataTable, EmptyState, Notice, StatusBadge } from '../../ui/components'
+import { Button, DataTable, EmptyState, Notice } from '../../ui/components'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
+import { ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewSeaweedFSView } from './SeaweedFSForm'
 import { SeaweedFSResourceView } from './SeaweedFSResourceView'
@@ -169,11 +170,7 @@ function SeaweedFSCatalog({
               id: 'status',
               label: 'Status',
               render: (instance) => (
-                <StatusBadge tone={instance.placement?.failureCode ? 'danger' : 'neutral'}>
-                  {instance.lifecycle === 'Deleting'
-                    ? 'Deleting'
-                    : (instance.placement?.status ?? 'Unavailable')}
-                </StatusBadge>
+                <ResourceStatus lifecycle={instance.lifecycle} placement={instance.placement} />
               ),
             },
           ]}

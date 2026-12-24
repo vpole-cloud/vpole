@@ -45,6 +45,9 @@ const initial: RedisService = {
     resourceRevision: 1,
     deploymentRevision: 1,
     desiredOperation: 'Apply',
+    failedAttempts: 0,
+    retryable: false,
+    retryNotBeforeUtc: null,
     compute: {
       displayName: 'Small',
       profile: { computeProfileId: 'small' },
@@ -175,7 +178,7 @@ beforeEach(() => {
         pageNumber: 1,
         pageSize: 10,
         checkedAtUtc: new Date().toISOString(),
-        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, failed: 0 },
+        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       })
     if (url.pathname.endsWith('/retry')) return json({})
     if (url.pathname.endsWith('/web-services'))
@@ -227,7 +230,7 @@ beforeEach(() => {
         pageNumber: 1,
         pageSize: 10,
         checkedAtUtc: new Date().toISOString(),
-        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, failed: 0 },
+        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       })
     if (url.pathname.endsWith('/observation'))
       return json({
@@ -482,11 +485,16 @@ it('has read-only viewer controls and represents missing placement without fake 
 })
 
 it('retries only failed deployment, including failed deletion, and confirms delete before sending it', async () => {
-  redis.placement!.status = 'Failed'
-  redis.placement!.failureCode = 'TransportFailure'
+  const retried = {
+    status: 'DeleteFailed',
+    failureCode: 'TransportFailure',
+    failedAttempts: 1,
+    retryable: true,
+  }
+  Object.assign(redis.placement!, retried)
   redis.lifecycle = 'Deleting'
   await open()
-  await click('Retry deployment')
+  await click('Retry now')
   expect(
     fetchMock.mock.calls.some(
       ([url, init]) =>
@@ -496,7 +504,7 @@ it('retries only failed deployment, including failed deletion, and confirms dele
   ).toBe(true)
   expect(text()).not.toContain('Delete Redis')
   redis.lifecycle = 'Active'
-  redis.placement!.status = 'Applied'
+  Object.assign(redis.placement!, { status: 'Applied', failedAttempts: 0, retryable: false })
   await click('Refresh Redis')
   await click('Delete Redis')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
@@ -687,11 +695,11 @@ it('keeps Git-owned configuration read-only while allowing deployment retry', as
     pendingRemoval: false,
     configurationApplied: true,
   }
-  redis.placement!.status = 'Failed'
+  Object.assign(redis.placement!, { status: 'Failed', failedAttempts: 1, retryable: true })
   await open()
   expect(text()).toContain('Git manages this configuration.')
   expect(text()).not.toContain('Delete Redis')
-  await click('Retry deployment')
+  await click('Retry now')
   await tab('Configuration')
   expect(text()).toContain('Redis configuration is read-only.')
   expect(text()).not.toContain('Save changes')

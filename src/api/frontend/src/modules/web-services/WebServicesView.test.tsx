@@ -1082,7 +1082,7 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
   await click('Deployments')
   expect(visibleText()).toContain('Physical deployments')
-  expect(button('Retry').disabled).toBe(true)
+  expect(visibleText()).not.toContain('Retry now')
 })
 
 it('does not restore old-tenant tabs or announce an old-tenant creation completion', async () => {
@@ -1629,7 +1629,13 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
   records.set(service.id, {
     ...service,
     deployments: [
-      { ...service.deployments[0], status: 'Failed', failureCode: 'TargetUnavailable' },
+      {
+        ...service.deployments[0],
+        status: 'Failed',
+        failureCode: 'TargetUnavailable',
+        failedAttempts: 1,
+        retryable: true,
+      },
     ],
   })
   const baseline = fetchMock.getMockImplementation()!
@@ -1658,7 +1664,8 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
           accepted: retried ? 1 : 0,
           running: 0,
           applied: 0,
-          failed: retried ? 0 : 1,
+          retrying: retried ? 0 : 1,
+          failed: 0,
         },
       })
     }
@@ -1666,7 +1673,14 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
       retried = true
       records.set(service.id, {
         ...service,
-        deployments: [{ ...service.deployments[0], status: 'Pending', deploymentRevision: 2 }],
+        deployments: [
+          {
+            ...service.deployments[0],
+            status: 'Pending',
+            deploymentRevision: 2,
+            failedAttempts: 1,
+          },
+        ],
       })
       return json({ id: 'deployment' }, 202)
     }
@@ -1675,12 +1689,12 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
   await act(async () => render())
   await click('sample')
   await click('Deployments')
-  expect(container.querySelector('[data-testid="deployment-status"]')?.textContent).toBe('Failed')
+  expect(container.querySelector('[data-testid="deployment-status"]')?.textContent).toBe('Retrying')
   await click('Operations')
   await click('Retry this apply')
   await click('Retry selected operation')
   await click('Deployments')
-  expect(container.querySelector('[data-testid="deployment-status"]')?.textContent).toBe('Pending')
+  expect(visibleText()).toContain('The next attempt is in progress.')
   await click('All services')
   expect(
     fetchMock.mock.calls.some(
@@ -1778,4 +1792,33 @@ it('allows manual Build for a Git-owned service awaiting an artifact while confi
   expect(button('Remove configuration').disabled).toBe(true)
   await click('Configuration')
   expect(container.textContent).toContain('Edit this configuration in Git.')
+})
+
+it('shows by itself that an automatic retry succeeded', async () => {
+  created = true
+  const deployments = (changes: Partial<WebService['deployments'][number]>) =>
+    records.set(service.id, {
+      ...service,
+      deployments: [{ ...service.deployments[0], ...changes }],
+    })
+  deployments({
+    status: 'Failed',
+    failureCode: 'TargetUnavailable',
+    failedAttempts: 1,
+    retryable: true,
+  })
+  vi.useFakeTimers()
+  try {
+    await act(async () => render())
+    await click('sample')
+    const status = () => container.querySelector('[data-testid="deployment-status"]')?.textContent
+    expect(status()).toBe('Retrying')
+    deployments({ status: 'Applied', observedGeneration: 1 })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(status()).toBe('Applied')
+  } finally {
+    vi.useRealTimers()
+  }
 })

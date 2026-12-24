@@ -160,6 +160,7 @@ export const tenantReads = (
         (!type || item.deployment.resourceType === type) &&
         (!group || item.deployment.resourceGroupId === group),
     )
+    const retrying = state.deployments.startsWith('retrying')
     const count = (phase: string) => shown.filter((item) => item.phase === phase).length
     return {
       body: {
@@ -169,7 +170,8 @@ export const tenantReads = (
           accepted: 0,
           running: count('Running'),
           applied: count('Applied'),
-          failed: count('Failed'),
+          retrying: retrying ? shown.length : 0,
+          failed: retrying ? 0 : count('Failed'),
         },
         checkedAtUtc: now,
       },
@@ -201,7 +203,7 @@ export const tenantReads = (
         kind: 'Available',
         instances: [
           runtimeInstance(`${resource.name}-7d9f8c6b5-x2k4p`, [
-            { name: 'main', kind: 'Main', previousAvailable: state.deployments === 'failed' },
+            { name: 'main', kind: 'Main', previousAvailable: deployment.restarted },
           ]),
         ],
         instancesTruncated: false,

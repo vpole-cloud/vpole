@@ -8,8 +8,9 @@ import { useApiScope } from '../../data/useApiScope'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { readResourceRoute } from '../../shell/workspaceState'
-import { Button, DataTable, EmptyState, Notice, StatusBadge } from '../../ui/components'
+import { Button, DataTable, EmptyState, Notice } from '../../ui/components'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
+import { ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewRedisView } from './RedisForm'
 import { RedisResourceView } from './RedisResourceView'
@@ -167,11 +168,7 @@ function RedisCatalog({
               id: 'status',
               label: 'Status',
               render: (redis) => (
-                <StatusBadge tone={redis.placement?.failureCode ? 'danger' : 'neutral'}>
-                  {redis.lifecycle === 'Deleting'
-                    ? 'Deleting'
-                    : (redis.placement?.status ?? 'Unavailable')}
-                </StatusBadge>
+                <ResourceStatus lifecycle={redis.lifecycle} placement={redis.placement ?? null} />
               ),
             },
           ]}

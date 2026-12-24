@@ -21,7 +21,7 @@ The **Sandbox** panel in the corner selects what the console meets:
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Content      | typical, empty, many (lists with several pages)                                                                                                               |
 | User         | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator                                                                         |
-| Deployments  | healthy, progressing, failed                                                                                                                                  |
+| Deployments  | healthy, progressing, retrying, retrying for long, failed                                                                                                     |
 | Requirements | what create forms can choose from: complete, no storage profile, storage profile on another target, no deployment target; empty content has no resource group |
 | API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                            |
 

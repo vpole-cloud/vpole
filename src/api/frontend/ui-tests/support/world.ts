@@ -66,7 +66,7 @@ export const emptyOverview = (api: FakePoleApi) => {
   api.on('GET', '/api/v1/resource-deployments/operations', (request) => ({
     body: {
       ...page(request),
-      counts: { waiting: 0, accepted: 0, running: 0, applied: 0, failed: 0 },
+      counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       checkedAtUtc: '2026-11-01T09:00:00Z',
     },
   }))

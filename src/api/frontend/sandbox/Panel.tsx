@@ -15,6 +15,7 @@ const labels: Record<SandboxOption, string> = {
 }
 const valueLabels: Partial<Record<string, string>> = {
   administrator: 'platform administrator',
+  'retrying-long': 'retrying for long',
   'no-profile': 'no storage profile',
   'other-target': 'storage profile on another target',
   'no-target': 'no deployment target',

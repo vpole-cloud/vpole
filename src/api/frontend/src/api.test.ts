@@ -21,7 +21,6 @@ import {
   fetchSecret,
   SecretApiError,
 } from './api'
-import { retryOperationForStatus } from './components/webServiceDeploymentStatus'
 
 describe('shared inventory API', () => {
   it.each([
@@ -270,12 +269,11 @@ describe('web service placement API', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    expect(retryOperationForStatus('DeleteFailed')).toBe('Delete')
     await retryWebServiceDeployment(
       'https://pole.test',
       '507f1f77bcf86cd799439013',
       '507f1f77bcf86cd799439016',
-      { expectedDeploymentRevision: 4, expectedOperation: retryOperationForStatus('DeleteFailed') },
+      { expectedDeploymentRevision: 4, expectedOperation: 'Delete' },
     )
 
     const request = fetchMock.mock.calls.at(0)?.[1] as RequestInit

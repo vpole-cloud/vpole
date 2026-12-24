@@ -68,6 +68,9 @@ const initial: PostgresCluster = {
     resourceRevision: 1,
     deploymentRevision: 1,
     desiredOperation: 'Apply',
+    failedAttempts: 0,
+    retryable: false,
+    retryNotBeforeUtc: null,
     compute: {
       displayName: 'Small',
       profile: { computeProfileId: 'small' },
@@ -238,7 +241,7 @@ beforeEach(() => {
         pageNumber: 1,
         pageSize: 10,
         checkedAtUtc: new Date().toISOString(),
-        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, failed: 0 },
+        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       })
     if (url.pathname.endsWith('/observation'))
       return json({
@@ -569,10 +572,14 @@ it('confirms deletion before issuing a tenant-scoped mutation', async () => {
 
 it('allows a writer to retry failed deletion without enabling configuration changes', async () => {
   cluster.lifecycle = 'Deleting'
-  cluster.placement.status = 'Failed'
-  cluster.placement.desiredOperation = 'Delete'
+  Object.assign(cluster.placement, {
+    status: 'DeleteFailed',
+    desiredOperation: 'Delete',
+    failedAttempts: 1,
+    retryable: true,
+  })
   await open()
-  await click('Retry deployment')
+  await click('Retry now')
   expect(
     fetchMock.mock.calls.some(
       ([url, init]) =>

@@ -28,6 +28,7 @@ import {
   StatusBadge,
   RequiredFieldsNote,
 } from '../../ui/components'
+import { PlacementStatus } from '../../ui/PlacementSummary'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import { TabPanel, Tabs } from '../../ui/Tabs'
@@ -642,9 +643,11 @@ function HostnameOwner({ item, active }: { item: DomainZoneBindingUsage; active:
         )}
       </div>
       <div className="list-row__secondary">
-        <StatusBadge tone={item.placement?.failureCode ? 'danger' : 'neutral'}>
-          {item.placement?.status ?? 'Deployment unavailable'}
-        </StatusBadge>
+        {item.placement ? (
+          <PlacementStatus placement={item.placement} />
+        ) : (
+          <StatusBadge>Deployment unavailable</StatusBadge>
+        )}
         {item.placement && (
           <span>
             Generation {item.placement.observedGeneration}/{item.placement.desiredGeneration}

@@ -50,6 +50,7 @@ import {
   postgresReplicationLabels,
   reapplyPostgresChanges,
 } from './configurationModel'
+import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { postgresPermissions } from './permissions'
 import { postgresList, postgresSections, postgresType } from './pages'
@@ -155,12 +156,7 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
   // A malformed ID is refused before it is looked up; for the reader it is the same missing page.
   const missing = details.errorStatus === 404 || (!cluster && details.errorStatus === 400)
   const reconciling = Boolean(
-    cluster &&
-    !missing &&
-    (cluster.lifecycle === 'Deleting' ||
-      ['WaitingForRuntimeCell', 'Pending', 'Reconciling', 'Deleting', 'Failed'].includes(
-        cluster.placement.status,
-      )),
+    cluster && !missing && (cluster.lifecycle === 'Deleting' || isUnsettled(cluster.placement)),
   )
   useVisibleRefresh(reconciling, details.refresh, 2500, realtime)
   const afterWrite = async () => {
@@ -177,6 +173,25 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
         ['audit-records'],
       ]),
     ])
+  }
+  const retry = () => {
+    const placement = cluster?.placement
+    if (!placement) return
+    void mutation
+      .run(
+        (signal) =>
+          retryResourceDeployment(
+            api.baseUrl,
+            placement.deploymentId,
+            placement.deploymentRevision,
+            placement.desiredOperation,
+            origin.credential(),
+            api.tenantId,
+            signal,
+          ),
+        afterWrite,
+      )
+      .catch(() => {})
   }
   const parent = { label: postgresList, href: navigation.href('postgres') }
   if (missing)
@@ -316,6 +331,8 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
               targets.resource?.find((target) => target.id === cluster.placement.deploymentTargetId)
                 ?.displayName
             }
+            busy={mutation.busy}
+            onRetry={can.retry ? retry : undefined}
           />
           <ResourceHealth
             active
@@ -326,32 +343,6 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
             )}
           />
           <ResourceEndpoints resourceType={postgresType} resourceId={id} />
-          {can.retry && cluster.placement.status === 'Failed' && (
-            <div className="row-actions">
-              <Button
-                disabled={mutation.busy}
-                onClick={() => {
-                  void mutation
-                    .run(
-                      (signal) =>
-                        retryResourceDeployment(
-                          api.baseUrl,
-                          cluster.placement.deploymentId,
-                          cluster.placement.deploymentRevision ?? 1,
-                          cluster.placement.desiredOperation ?? 'Apply',
-                          origin.credential(),
-                          api.tenantId,
-                          signal,
-                        ),
-                      afterWrite,
-                    )
-                    .catch(() => {})
-                }}
-              >
-                Retry deployment
-              </Button>
-            </div>
-          )}
         </>
       )}
       {section === 'operations' && (

@@ -3,7 +3,7 @@
 
 import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
 import { Field, FieldAction, RequiredFieldsNote } from '../ui/components'
-import { retryOperationForStatus } from './webServiceDeploymentStatus'
+import { PlacementFailure, PlacementStatus } from '../ui/PlacementSummary'
 import { useEffect, useMemo, useState } from 'react'
 import type {
   AvailableComputeProfile,
@@ -33,13 +33,6 @@ interface WebServiceDeploymentsPanelProps {
     expectedOperation?: 'Apply' | 'Delete',
   ) => Promise<unknown>
 }
-
-const statusClass = (status: string) =>
-  status.toLowerCase().includes('fail') || status.toLowerCase().includes('error')
-    ? 'status-pill--danger'
-    : status.toLowerCase().includes('pending')
-      ? 'status-pill--accent'
-      : 'status-pill--success'
 
 export function WebServiceDeploymentsPanel({
   webService,
@@ -130,20 +123,28 @@ export function WebServiceDeploymentsPanel({
                   Generation {deployment.observedGeneration}/{deployment.desiredGeneration} ·{' '}
                   {deployment.fixedReplicas} fixed replicas
                 </p>
-                {deployment.failureCode && (
-                  <p className="form-message form-message--error">{deployment.failureCode}</p>
-                )}
               </div>
               <div className="list-row__secondary">
-                <span
-                  data-testid="deployment-status"
-                  className={`status-pill ${statusClass(deployment.status)}`}
-                >
-                  {deployment.status}
-                </span>
+                <PlacementStatus placement={deployment} />
                 <span className="list-row__meta">{deployment.compute.displayName}</span>
               </div>
 
+              <PlacementFailure
+                placement={deployment}
+                onRetry={
+                  canWrite
+                    ? () =>
+                        run(
+                          onRetryDeployment(
+                            webService.id,
+                            deployment.deploymentId,
+                            deployment.deploymentRevision,
+                            deployment.desiredOperation,
+                          ),
+                        )
+                    : undefined
+                }
+              />
               <div className="form-grid">
                 <Field label="Fixed replicas" required>
                   <input
@@ -194,23 +195,6 @@ export function WebServiceDeploymentsPanel({
               </p>
 
               <div className="row-actions">
-                <button
-                  className="button"
-                  disabled={!canWrite}
-                  type="button"
-                  onClick={() =>
-                    run(
-                      onRetryDeployment(
-                        webService.id,
-                        deployment.deploymentId,
-                        deployment.deploymentRevision,
-                        retryOperationForStatus(deployment.status),
-                      ),
-                    )
-                  }
-                >
-                  Retry
-                </button>
                 <button
                   className="button button--danger"
                   disabled={!canWrite || webService.deployments.length <= 1}

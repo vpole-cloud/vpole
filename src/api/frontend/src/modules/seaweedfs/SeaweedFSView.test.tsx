@@ -9,6 +9,7 @@ import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
+import { webService } from '../../test/fixtures'
 import { seaweedFSModule } from './SeaweedFSModule'
 import { SeaweedFSView } from './SeaweedFSView'
 
@@ -141,7 +142,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   requests.verify()
 })
-async function render(role: 'Owner' | 'Admin' | 'Member') {
+async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
   const tenant = { id: 'alpha', name: 'Alpha', role, isDefault: true }
   await act(async () =>
     root.render(
@@ -285,4 +286,50 @@ it('offers restore only before the stored deletion deadline', async () => {
   root = createRoot(container)
   await render('Owner')
   expect(button('Restore instance')).toBeUndefined()
+})
+it('retries a failed deployment only for a user who may', async () => {
+  const placement = {
+    ...webService().deployments[0],
+    deploymentId: 'deployment',
+    deploymentRevision: 4,
+    status: 'DeleteFailed',
+    desiredOperation: 'Delete' as const,
+    failureCode: 'SeaweedFSNotReady',
+    failedAttempts: 1,
+    retryable: true,
+    retryNotBeforeUtc: '2026-12-24T10:00:00Z',
+  }
+  instanceOverride = { lifecycle: 'Deleting', placement }
+  const baseline = requests.fetch.getMockImplementation()!
+  const retries: URL[] = []
+  requests.fetch.mockImplementation((input, init) => {
+    const url = new URL(String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/resource-deployments/deployment/retry'))
+      return baseline(input, init)
+    retries.push(url)
+    instanceOverride = {
+      lifecycle: 'Deleting',
+      placement: {
+        ...placement,
+        status: 'Deleting',
+        failureCode: null,
+        retryable: false,
+        retryNotBeforeUtc: null,
+      },
+    }
+    return json({})
+  })
+  await render('Viewer')
+  expect(container.textContent).toContain('The last attempt failed: SeaweedFSNotReady.')
+  expect(button('Retry now')).toBeUndefined()
+
+  await act(async () => root.unmount())
+  root = createRoot(container)
+  await render('Owner')
+  await act(async () => button('Retry now')!.click())
+  expect(retries.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+    { expectedRevision: '4', expectedOperation: 'Delete' },
+  ])
+  expect(container.textContent).toContain('The next attempt is in progress.')
+  expect(button('Retry now')).toBeUndefined()
 })

@@ -1220,7 +1220,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .web-service-deployments .list-row > .form-grid,
-.web-service-deployments .list-row > .form-message,
+.web-service-deployments .list-row > .ui-notice,
 .web-service-deployments .list-row > .row-actions {
   grid-column: 1 / -1;
 }
