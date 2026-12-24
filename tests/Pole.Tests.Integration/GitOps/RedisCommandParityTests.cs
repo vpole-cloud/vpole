@@ -266,9 +266,11 @@ public sealed class RedisCommandParityTests(
             item => item.Id == target.Id,
             target with
             {
-                WorkloadConfiguration = target.WorkloadConfiguration.Reconfigure(
-                    DeploymentTargetIngressConfiguration.Create("public", "issuer", "apps.example.test"),
-                    target.WorkloadConfiguration.NetworkSources),
+                WorkloadConfiguration = target.WorkloadConfiguration with
+                {
+                    Revision = target.WorkloadConfiguration.Revision + 1,
+                    Ingress = DeploymentTargetIngressConfiguration.Create("public", "issuer", "apps.example.test"),
+                },
             });
     }
 
