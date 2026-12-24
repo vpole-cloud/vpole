@@ -4,16 +4,23 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Mongo;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
+using Pole.Mediator;
 using static Pole.Features.RedisServices.Application.Declarations.RedisDeclarations;
 using static Pole.Features.RedisServices.Application.Declarations.RedisPlanning;
 
@@ -21,16 +28,10 @@ namespace Pole.Features.RedisServices.Application.Declarations;
 
 internal sealed class RedisDeclarationLifecycle(
     IMongoCollection<Redis> resources,
-    IGitOpsMutations git,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
-    FenceResourceDeploymentPlanningSnapshot fencePlacements,
-    BeginRedisDeletion beginDeletion,
-    RequestResourceDeploymentDeletion deletePlacement,
-    IQuotaUsageRelease releaseQuota,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascade,
-    TimeProvider clock,
-    AppendTenantAuditRecord appendAuditRecord
+    IMediator mediator
 )
 {
     public string DependencyOwner => "RedisServices";
@@ -75,23 +76,10 @@ internal sealed class RedisDeclarationLifecycle(
         var snapshot = (GitLifecycleResourceSnapshot)read.Value;
         if (!SameLifecycleVersions(snapshot.Version, request.Expected))
             return new DeclarationPreconditionsChanged();
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    request.Authority.TenantId,
-                    Kind,
-                    request.Resource.ResourceId,
-                    Lifecycle: request.Authority,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session,
-                ct))
-            return new StaleGitExecution();
-        if (snapshot.Presence == GitLifecyclePresence.Deleting)
-            return new GitLifecycleRemovalRequested();
-
         var scope = await lifecycleGuard.ReadScopeAsync(request.Authority, session, ct);
         if (scope is StaleGitExecution stale)
             return stale;
-        var selected = ((GitLifecycleApprovedScope)scope.Value).Resources
+        var connections = ((GitLifecycleApprovedScope)scope.Value).Resources
             .Where(item => item.Resource.Address.Kind == "ResourceConnection" &&
                 item.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace)
             .Select(item => ResourceConnectionPlanningVersion.FromDocuments(
@@ -101,73 +89,51 @@ internal sealed class RedisDeclarationLifecycle(
                     value => value.Revision,
                     StringComparer.Ordinal)))
             .ToArray();
-        if (selected.Any(item => item is null))
+        if (connections.Any(item => item is null))
             return new DeclarationReadBlocked(new GitLifecycleApprovalStale());
+        // The approved plan may remove connections of other resources too; the command gets those of this one.
         var affected = await loadCascade(
             new LoadResourceConnectionCascadePlanningRequest(
                 request.Authority.TenantId,
-                ResourceType,
+                RedisResourceDeployment.ResourceType,
                 request.Resource.ResourceId),
             session,
             ct);
-        if (affected.Any(item => !selected.Contains(item)))
+        if (snapshot.Presence != GitLifecyclePresence.Deleting && affected.Any(item => !connections.Contains(item)))
             return new DeclarationReadBlocked(new GitLifecycleApprovalStale());
-        var reviewed = affected;
-        var current = await resources.Find(
-                session,
-                RedisFilters.ById(request.Authority.TenantId, request.Resource.ResourceId))
-            .SingleAsync(ct);
-        var placements = await loadPlacements(
-            new ResourceDeploymentPlanningRequest(current.TenantId, RedisResourceDeployment.ResourceType, current.Id),
-            session,
-            ct);
-        if (placements is not ResourceDeploymentPlanningSnapshot { Items.Count: 1 } placed)
-            return Blocked(RedisDeclarationError.PlacementUnavailable);
-        if (await fencePlacements(placed, session, ct) is not ResourceDeploymentPlanningFenced)
-            return new DeclarationPreconditionsChanged();
 
-        var removed = await beginDeletion(
-            new RedisDeletion(
-                current,
-                current.BeginDeletion(clock.GetUtcNow().UtcDateTime),
-                request.Authority,
-                reviewed),
-            session,
-            ct);
-        if (removed is RedisSecretBindingRemovalRequired)
-            return new DeclarationReadBlocked(new GitLifecycleDependencyRetained());
-        if (removed is RedisGitOwnedConfiguration)
-            return new StaleGitExecution();
-        if (removed is RedisDeletionConflict)
-            return new DeclarationPreconditionsChanged();
-
-        var compute = placed.Items[0].Compute;
-        await releaseQuota.ReleaseAsync(
-            new ReleaseQuotaUsageRequest<RedisQuotaInput>(
-                current.TenantId,
-                RedisQuotaInput.Create(compute.Requests.CpuMillis, compute.Requests.MemoryMi)),
-            session,
-            ct);
-        var placement = await deletePlacement(
-            new ResourceDeploymentMutationRequest(
-                current.TenantId,
-                RedisResourceDeployment.ResourceType,
-                current.Id,
-                new ComputeProfileReference(compute.ComputeProfileId)),
-            session,
-            ct);
-        if (placement is not PlacementSummaryDto)
-            return new DeclarationPreconditionsChanged();
-
-        await appendAuditRecord(
-            RedisAudit.Record(
-                current,
-                RedisAudit.DeletionRequested,
-                RedisAudit.GitOps(request.Authority.SourceId, request.Authority.RunId)),
-            session,
-            ct);
-        return new GitLifecycleRemovalRequested();
+        return await mediator.Send(
+            new DeleteRedis(
+                request.Authority.TenantId,
+                request.Resource.Address.Name,
+                Accepted: new AcceptedRedisRemoval(request.Resource.ResourceId, affected)),
+            ct) switch
+        {
+            RedisCommandOutcome outcome => outcome switch
+            {
+                RedisSaved => new GitLifecycleRemovalRequested(),
+                RedisCommandError error => Refused(error),
+            },
+            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+            PipelineRejected => Blocked(RedisDeclarationError.UnexpectedOperation),
+        };
     }
+
+    private static RemoveLifecycleResourceOutcome Refused(RedisCommandError error) => error switch
+    {
+        ActorDeclined or RedisGitOwnedConfiguration => new StaleGitExecution(),
+        RedisSecretBindingRemovalRequired => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
+        ResourceDeploymentMutationError { Value: ResourceDeploymentPlacementUnavailable } or
+            RedisDeletionResourceDeploymentMissing => Blocked(RedisDeclarationError.PlacementUnavailable),
+        RedisNameNotFound or RedisRevisionChanged or RedisDeletionConflict or RedisConnectionsNotConfirmed or
+            ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
+        // Only a creation or a change has these answers.
+        RedisServiceNameAlreadyExists or RedisReferenceUnavailable or DeploymentTargetNewWorkloadAdmissionError or
+            ComputeProfileResolutionError or StorageProfileResolutionError or ResourceRegistrationMutationError or
+            CreateResourceDeploymentError or RedisUpdateConflict or RedisUpdateUnavailable or
+            RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported or QuotaExecutionError =>
+            Blocked(RedisDeclarationError.UnexpectedOperation),
+    };
 
     public async Task<IReadOnlyList<GitLifecycleDependency>> ReadDependenciesAsync(
         ReadLifecycleDependenciesRequest request,

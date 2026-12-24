@@ -171,6 +171,21 @@ transaction before requesting workload deletion. Cleanup uses complete retained 
 snapshots, so it does not need the deleted resource, endpoint catalog, or deployment rows.
 Unavailable targets keep cleanup pending. An absent policy or namespace is already cleaned.
 
+### Deletion confirmation
+
+A user who deletes a resource confirms the connections that go with it. Its feature uses two delegates from
+`ResourceConnections.Contracts`:
+
+- `LoadResourceDeletionConnections` answers what the dialog shows: a confirmation, the connections whose two groups the
+  caller may read, and only the number of the others. The operation that calls it must require the permission to delete the
+  resource, because even the number is a fact about hidden groups.
+- `LoadResourceDeletionConfirmation` reads the current confirmation inside the deletion's transaction. The command
+  refuses when it differs from the one that the user sent, so a connection that appeared or disappeared is reviewed again.
+
+The confirmation is a hash of the resource and its active connections, hidden ones included. It does not change when a
+policy is applied. GitOps keeps its own approval: the plan lists the connections, and the removal checks that list.
+[`DeleteRedis`](../RedisServices/RedisServices.Application/Commands/DeleteRedis.cs) is the reference.
+
 After all cleanup succeeds, the public connection is removed transactionally with a hidden cleanup
 tombstone. Tombstones retain tenant, connection ID, and current plus retired policy locations in a
 separate collection.

@@ -9038,15 +9038,65 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/redis-services/{Id}": {
+      },
       "delete": {
         "tags": ["RedisServices"],
+        "description": "Deletes a Redis service with its data and connections. When it has connections, confirmedConnections must be the confirmation that GET /redis-services/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeleteRedisService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmedConnections",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteRedisServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/redis-services/{Name}/deletion": {
+      "get": {
+        "tags": ["RedisServices"],
+        "description": "The connections that deleting the Redis service removes, and the value that confirms them. Connections of resource groups that the caller cannot read are only counted.",
+        "operationId": "GetRedisServiceDeletion",
+        "parameters": [
+          {
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -9063,11 +9113,20 @@
           }
         ],
         "responses": {
-          "202": {
-            "description": "Accepted"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeletionConnections"
+                }
+              }
+            }
           }
         }
-      },
+      }
+    },
+    "/api/v1/redis-services/{Id}": {
       "get": {
         "tags": ["RedisServices"],
         "description": "Gets a Redis service by its ID. The ETag is its version, for If-Match in an update.",
@@ -11897,6 +11956,21 @@
           }
         }
       },
+      "ConnectedResource": {
+        "required": ["resourceType", "resourceId", "name"],
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "ConnectionEndpointMetadata": {
         "required": ["id", "displayName", "protocol", "transport", "port", "configuration"],
         "type": "object",
@@ -12947,6 +13021,18 @@
         "properties": {
           "id": {
             "type": ["null", "string"]
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
+          }
+        }
+      },
+      "DeleteRedisServiceResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
           },
           "placement": {
             "$ref": "#/components/schemas/PlacementSummaryDto"
@@ -18168,6 +18254,44 @@
           },
           "failureCode": {
             "type": ["null", "string"]
+          }
+        }
+      },
+      "ResourceDeletionConnection": {
+        "required": ["id", "name", "source", "destination"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConnectedResource"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/ConnectedResource"
+          }
+        }
+      },
+      "ResourceDeletionConnections": {
+        "required": ["confirmation", "visible", "hiddenCount"],
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": ["null", "string"]
+          },
+          "visible": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceDeletionConnection"
+            }
+          },
+          "hiddenCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
           }
         }
       },

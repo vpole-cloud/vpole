@@ -71,6 +71,7 @@ const details = [
   '/resource-connections/endpoints?resourceType=pole/postgresql&resourceId=pg-orders',
   '/postgres/pg-orders',
   '/redis-services/rd-sessions',
+  '/redis-services/sessions-cache/deletion',
   '/seaweedfs/sw-media',
   '/seaweedfs/sw-media/buckets',
   '/secrets/secret-db',

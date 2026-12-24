@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.GitOps.Primitives;
 
 namespace Pole.Features.GitOps.Application.Runs;
 
@@ -23,4 +24,21 @@ internal sealed class ActorGitOwnership(
             (actors.Current as GitOperationActor)?.Operation.Context),
         session,
         cancellationToken);
+
+    public Task<bool> AllowsRemovalAsync(
+        GitOwnedResourceRequest resource,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
+        var authority = (actors.Current as GitRemovalActor)?.Authority;
+        return git.AuthorizeAsync(
+            new AuthorizeGitResourceMutationRequest(
+                resource.TenantId,
+                resource.Kind,
+                resource.ResourceId,
+                Lifecycle: authority,
+                LifecycleEffect: authority is null ? null : GitLifecycleMutationEffect.Remove),
+            session,
+            cancellationToken);
+    }
 }

@@ -42,9 +42,9 @@ public sealed class RedisActorTransactionTests(
         _actor.DeclinesEntry = declinesEntry;
         _actor.DeclinesCompletion = !declinesEntry;
 
-        var result = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
+        var result = await Mediator.Send(RedisTestData.DeleteRedis());
 
-        Assert.IsType<TestDeclined>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
+        _ = result.AssertRefused<TestDeclined>();
         Assert.Equal(declinesEntry ? 0 : 1, _actor.Completions - completions);
         var redis = await Fixture.Database.GetCollection<Redis>("RedisServices")
             .Find(item => item.Id == created.RedisId)

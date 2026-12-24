@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse, ResourcePlacement } from '../../types'
 import type { RedisService, RedisInput, RedisUpdateInput } from './types'
 
@@ -53,13 +54,17 @@ export async function createRedisService(
   )
 }
 
+type ReadRedisService = Pick<RedisService, 'id' | 'name' | 'revision'>
+
 /**
- * Changes the service with this name only while it is still the given one, at the given revision; otherwise the server
- * answers 412. The value is the `ETag` that a read returns.
+ * Lets a command change the service with this name only while it is still the given one, at the given revision;
+ * otherwise the server answers 412. The value is the `ETag` that a read returns.
  */
+const ifUnchanged = ({ id, revision }: ReadRedisService) => ({ 'If-Match': `"${id}.${revision}"` })
+
 export async function updateRedisService(
   apiBaseUrl: string,
-  service: Pick<RedisService, 'id' | 'name' | 'revision'>,
+  service: ReadRedisService,
   input: RedisUpdateInput,
   token?: string,
   tenantId?: string,
@@ -69,26 +74,43 @@ export async function updateRedisService(
     `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(service.name)}`,
     {
       method: 'PUT',
-      headers: {
-        ...buildHeaders(token, tenantId),
-        'If-Match': `"${service.id}.${service.revision}"`,
-      },
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(service) },
       body: JSON.stringify(input),
       signal,
     },
   )
 }
 
-export async function deleteRedisService(
+/** What the user must confirm before the service is deleted. */
+export async function fetchRedisServiceDeletion(
   apiBaseUrl: string,
-  id: string,
+  name: string,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  return sendWithoutResponse(`${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: buildHeaders(token, tenantId),
-    signal,
-  })
+  return fetchJson<ResourceDeletionConnections>(
+    `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(name)}/deletion`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+}
+
+/** The server answers 409 when `confirmedConnections` no longer covers exactly the service's connections. */
+export async function deleteRedisService(
+  apiBaseUrl: string,
+  service: ReadRedisService,
+  confirmedConnections: string | null,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const query = confirmedConnections ? `?${new URLSearchParams({ confirmedConnections })}` : ''
+  return sendWithoutResponse(
+    `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(service.name)}${query}`,
+    {
+      method: 'DELETE',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(service) },
+      signal,
+    },
+  )
 }

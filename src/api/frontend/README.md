@@ -69,6 +69,8 @@ Redis owns a paginated/searchable catalog and URL-backed create, overview and co
 Its single-target forms use backend-eligible storage/compute profiles and send `spec.storage` and
 tags. Updates preserve the existing compute snapshot unless a replacement profile is selected.
 Deletion is confirmed, deleting resources are read-only, and failed reconciliation can be retried.
+The Redis dialog lists the connections that go with the service, and only counts those in groups the
+user cannot see. It sends back the confirmation of that list; after a 409 it shows the new list.
 Native StatefulSet storage size is fixed after creation; Redis updates only compute and tags.
 `Applied` describes reconciliation; application connectivity is verified separately. Resource
 catalog links on Overview are rendered from module registrations, including PostgreSQL and Redis.
@@ -155,7 +157,7 @@ exiting its last active owner cancels it without interrupting other active consu
 Feature hooks own queries and mutations, `useWorkspaceController` owns tabs/history/persistence,
 and form models own baseline/draft/revision. Background reads do not replace dirty fields.
 WebService configuration and PostgreSQL updates send the draft's expected revision. Redis sends it as
-`If-Match`; after a 412 it loads the current revision, so the draft can be reviewed. PostgreSQL
+`If-Match`, for a deletion too; after a 412 it loads the current revision, so the draft can be reviewed. PostgreSQL
 sends only changed fields and requires explicit discard or review/reapply against a newer revision.
 An accepted write whose refresh fails is not a failed write: retain the accepted state and retry
 its read before permitting another save.

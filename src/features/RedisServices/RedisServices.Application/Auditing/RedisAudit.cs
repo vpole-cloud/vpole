@@ -35,19 +35,6 @@ internal static class RedisAudit
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
         ]);
 
-    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
-
-    public static AppendTenantAuditRecordRequest Record(
-        Redis redis,
-        string actionId,
-        AuditActor actor,
-        IReadOnlyList<AuditChange>? changes = null) => new(
-        redis.TenantId,
-        actionId,
-        actor,
-        [Subject(redis)],
-        changes ?? []);
-
     /// <summary>A record whose actor the command's scope supplies through <see cref="IActorTransaction" />.</summary>
     public static ActorAuditEntry Entry(
         Redis redis,

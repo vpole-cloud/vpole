@@ -4,7 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
-using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -513,7 +513,7 @@ public sealed class RedisIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
-        (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId))).AssertSuccess();
+        (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
 
         (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "late"))).AssertRefused<RedisUpdateUnavailable>();
 
@@ -655,10 +655,10 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
 
-        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
+        var deleteResult = await Mediator.Send(RedisTestData.DeleteRedis());
 
         var response = deleteResult.AssertSuccess();
-        Assert.Equal(created.RedisId, response.Id);
+        Assert.Equal(created.RedisId, response.RedisId);
 
         var deleting = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
         Assert.IsType<DeletingRedisLifecycle>(deleting.Lifecycle);
@@ -670,22 +670,16 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
-    public async Task Delete_ReturnsNotFound_WhenRedisDoesNotExist()
-    {
-        var result = await Mediator.Send(
-            new DeleteRedisServiceRequest("507f1f77bcf86cd799439012", RedisTestData.TenantId));
-
-        Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
-    }
+    public async Task Delete_ReturnsNotFound_WhenRedisDoesNotExist() =>
+        AssertNotFound(await Mediator.Send(RedisTestData.DeleteRedis("absent")));
 
     [Fact]
     public async Task Delete_ReturnsNotFound_ForAnotherTenantsRedis()
     {
         var foreignRedis = await DbContext.InsertRedisAsync(SeedRedis(OtherTenantId, "foreign-delete"));
 
-        var result = await Mediator.Send(new DeleteRedisServiceRequest(foreignRedis.Id, RedisTestData.TenantId));
+        AssertNotFound(await Mediator.Send(RedisTestData.DeleteRedis("foreign-delete")));
 
-        Assert.IsType<RedisServiceNotFound>(result.AssertSuccess<DeleteRedisServiceOutcome>().Value);
         var stored = await DbContext.RedisServices.Find(redis => redis.Id == foreignRedis.Id).SingleAsync();
         Assert.IsType<ActiveRedisLifecycle>(stored.Lifecycle);
         Assert.Equal(
@@ -695,13 +689,52 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
+    public async Task Delete_RemovesOnlyAnExpectedVersion()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+
+        foreach (var stale in new ImmutableHashSet<ResourceVersion>[]
+                 {
+                     [new(created.RedisId, 1)], [new(ObjectId.GenerateNewId().ToString(), 2)], [],
+                 })
+            (await Mediator.Send(RedisTestData.DeleteRedis() with { ExpectedVersions = stale }))
+                .AssertRefused<RedisRevisionChanged>();
+        Assert.IsType<ActiveRedisLifecycle>((await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId)
+            .SingleAsync()).Lifecycle);
+
+        (await Mediator.Send(RedisTestData.DeleteRedis() with { ExpectedVersions = [new(created.RedisId, 2)] }))
+            .AssertSuccess();
+    }
+
+    /// <summary>The repeated command answers with the running deletion and changes nothing, also its events.</summary>
+    [Fact]
+    public async Task Delete_ThatIsRepeated_ChangesNothing()
+    {
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        var first = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
+        var stored = await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync();
+        var events = await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty);
+
+        var repeated = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
+
+        Assert.Equal(first.RedisId, repeated.RedisId);
+        Assert.Equal(first.Placement.DeploymentRevision, repeated.Placement.DeploymentRevision);
+        Assert.Equal(
+            stored.ToBsonDocument(),
+            (await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync()).ToBsonDocument());
+        Assert.Equal(events, await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty));
+    }
+
+    [Fact]
     public async Task FinalizeDeletion_IsTenantScoped_AtomicAndIdempotent()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(
             RedisTestData.CreateRedis(resourceGroup.Name, "finalize-redis"));
         var created = createResult.AssertSuccess();
-        var deleteResult = await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId));
+        var deleteResult = await Mediator.Send(RedisTestData.DeleteRedis("finalize-redis"));
         _ = deleteResult.AssertSuccess();
 
         var deployment = await DbContext.ResourceDeployments
@@ -759,6 +792,9 @@ public sealed class RedisIntegrationTests(
             .SingleAsync();
         Assert.Equal(RedisTestData.TenantId, outbox.TenantId);
     }
+
+    private static void AssertNotFound(MediatorResult<RedisCommandOutcome> result) =>
+        Assert.IsType<TenantResourceNotFound>(Assert.IsType<PipelineRejected>(result.Value).Reason);
 
     private static Redis SeedRedis(string tenantId, string name) => RedisFactory.Create(
         tenantId,

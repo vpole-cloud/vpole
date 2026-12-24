@@ -10,9 +10,13 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Features.GitOps.Application.Jobs;
+using Pole.Features.GitOps.Application.Lifecycle;
+using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
+using Pole.Features.GitOps.Primitives;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
@@ -21,7 +25,11 @@ using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Services;
+using Pole.Features.RedisServices.Contracts;
 using Pole.Features.RedisServices.Domain;
+using Pole.Features.ResourceConnections.Application.Connections;
+using Pole.Features.ResourceConnections.Contracts;
+using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Contracts;
@@ -205,6 +213,152 @@ public sealed class RedisCommandParityTests(
     private ConfigureRedis Change(UpdateRedisServiceRequestBody body, string? ifMatch = null) =>
         new UpdateRedisServiceRequest(Requested, body, Data.TenantId, ifMatch).ToCommand();
 
+    /// <summary>
+    ///     Git removes a declared connection by an operation of its own and waits for its cleanup; a user removes it with
+    ///     the service. After that cleanup both services must be in the same state.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deletion_ends_in_the_same_state(bool connected)
+    {
+        ManifestFile[] files = connected ? [.. Declaration(), DeclaredConnection()] : Declaration();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        Saved(await SendAsync(Creation()));
+        if (connected)
+            await ConnectAsync(Requested, "manual");
+
+        var run = await RemoveFromRepositoryAsync(files);
+        if (connected)
+        {
+            await CleanUpConnectionAsync(Declared);
+            await ResumeConnectionLifecycleAsync(run);
+        }
+
+        var confirmation = (await DeletionAsync()).Confirmation;
+        Assert.Equal(connected, confirmation is not null);
+        Saved(await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: confirmation)));
+        if (connected)
+            await CleanUpConnectionAsync(Requested);
+
+        await AssertSameStateAsync();
+        Assert.All(await UsageAsync(), item => Assert.Equal(0, item.Value));
+        Assert.All(
+            await RedisResources.Find(FilterDefinition<Redis>.Empty).ToListAsync(),
+            redis => Assert.IsType<DeletingRedisLifecycle>(redis.Lifecycle));
+        Assert.Equal(0, await Connections.CountDocumentsAsync(FilterDefinition<ResourceConnection>.Empty));
+    }
+
+    [Fact]
+    public async Task A_user_deletes_only_the_connections_that_they_confirmed()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        await ConnectAsync(Requested, "first");
+        var first = await DeletionAsync();
+        await ConnectAsync(Requested, "second");
+        var both = await DeletionAsync();
+        var before = await CountsAsync();
+        var usage = await UsageAsync();
+
+        foreach (var outdated in new[] { null, first.Confirmation, "invented" })
+            Assert.IsType<RedisConnectionsNotConfirmed>(
+                Refused(
+                    await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: outdated))));
+
+        Assert.Equal(before, await CountsAsync());
+        Assert.Equal(usage, await UsageAsync());
+        Assert.All(
+            await Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync(),
+            item => Assert.IsType<ActiveResourceConnection>(item.Lifecycle));
+        Assert.Equal(["first", "second"], both.Visible.Select(item => item.Name));
+        Assert.All(both.Visible, item => Assert.Equal((Requested, Requested), (item.Source.Name, item.Destination.Name)));
+        Assert.Equal(0, both.HiddenCount);
+        Saved(
+            await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: both.Confirmation)));
+    }
+
+    private static ManifestFile DeclaredConnection() => new(
+        "connection.yaml",
+        $$"""
+          apiVersion: pole.io/v1alpha1
+          kind: ResourceConnection
+          metadata:
+            name: declared
+          spec:
+            source: { kind: RedisService, name: {{Declared}} }
+            destination: { kind: RedisService, name: {{Declared}} }
+            endpoint: {{RedisConnectionEndpoints.Redis.Id}}
+          """);
+
+    /// <summary>A user connects the service to itself: the smallest connection that its deletion must remove.</summary>
+    private async Task ConnectAsync(string service, string name)
+    {
+        var redis = await RedisResources.Find(item => item.Name == service).SingleAsync();
+        Assert.IsType<ResourceConnection>(
+            (await Services.GetRequiredService<PersistResourceConnectionCreation>()(
+                new CreateResourceConnectionCommand(
+                    Data.TenantId,
+                    name,
+                    RedisResourceDeployment.ResourceType,
+                    redis.Id,
+                    RedisResourceDeployment.ResourceType,
+                    redis.Id,
+                    RedisConnectionEndpoints.Redis.Id),
+                Data.Actor)).Value);
+    }
+
+    private async Task<ResourceDeletionConnections> DeletionAsync() => Assert.IsType<ResourceDeletionConnections>(
+        Assert.IsType<GetRedisServiceDeletionOutcome>(
+                (await SendAsync(new GetRedisServiceDeletionRequest(Requested, Data.TenantId))).Value)
+            .Value);
+
+    /// <summary>Records what the reconciler does when the network policy of the service's connection is gone.</summary>
+    private async Task CleanUpConnectionAsync(string service)
+    {
+        var redis = await RedisResources.Find(item => item.Name == service).SingleAsync();
+        var connection = await Connections.Find(item => item.DestinationResourceId == redis.Id).SingleAsync();
+        foreach (var target in Assert.IsType<DeletingResourceConnection>(connection.Lifecycle).Targets)
+            await Services.GetRequiredService<RecordResourceConnectionCleanup>()(
+                connection.TenantId,
+                connection.Id,
+                target.Snapshot.PolicyLocation,
+                connection.Generation,
+                null);
+    }
+
+    /// <summary>Removes the service and its connection from the repository, and approves that plan.</summary>
+    private async Task<GitReconciliationRun> RemoveFromRepositoryAsync(ManifestFile[] files)
+    {
+        var sources = Services.GetRequiredService<GitRepositorySources>();
+        var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
+        var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
+        repository.Publish(
+            owner.Repository.ExternalRepositoryId,
+            [AdoptionManifest("ResourceGroup", files), AdoptionManifest("IsolationScope", files)],
+            "removed");
+        var previews = Services.GetRequiredService<GitLifecyclePreviews>();
+        var reviewed = (await previews.CreateAsync(
+            new CreateLifecyclePreview(
+                identity,
+                owner.Revision,
+                new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
+            default)).Value;
+        Assert.True(
+            reviewed is GitOperationPreview,
+            reviewed is GitPreviewRejected rejected ? rejected.Failure.ToString() : reviewed.ToString());
+        var preview = (GitOperationPreview)reviewed;
+        var scheduled = Assert.IsType<GitLifecycleScheduled>(
+            (await previews.ConfirmAsync(
+                new ConfirmLifecyclePreview(identity, preview.Id, preview.Revision, Data.UserId),
+                TestAuditActors.User,
+                default)).Value);
+        await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
+        var run = (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
+        Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
+        return run;
+    }
+
     private async Task<string> ETagAsync()
     {
         var redis = await RedisResources.Find(item => item.Name == Requested).SingleAsync();
@@ -234,7 +388,8 @@ public sealed class RedisCommandParityTests(
     }
 
     /// <summary>Sends the command as a signed-in member of the tenant, in the scope of one request.</summary>
-    private async Task<MediatorResult<RedisCommandOutcome>> SendAsync(IMediatorRequest<RedisCommandOutcome> command)
+    private async Task<MediatorResult<TOutcome>> SendAsync<TOutcome>(IMediatorRequest<TOutcome> command)
+        where TOutcome : notnull
     {
         await using var request = Services.CreateAsyncScope();
         request.ServiceProvider.GetRequiredService<ActorContext>()
@@ -357,9 +512,12 @@ public sealed class RedisCommandParityTests(
             "Events",
             string.Join(
                 "\n",
-                messages.Where(item => item.PayloadJson.Contains(redis.Id, StringComparison.Ordinal))
+                messages.Where(item => item.PayloadJson.Contains(redis.Id, StringComparison.Ordinal) &&
+                        !item.EventType.StartsWith("pole.resource-connections/", StringComparison.Ordinal))
                     .Select(item => $"{item.TenantId} {item.EventType} {NormalizedJson(item.PayloadJson)}")));
-        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, redis.Id);
+        // The records and events of a connection differ: Git removes it by an operation of its own.
+        var records = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, redis.Id))
+            .Where(item => item.ActionId.StartsWith("pole/redis.", StringComparison.Ordinal));
         state.Add(
             "Audit",
             string.Join(

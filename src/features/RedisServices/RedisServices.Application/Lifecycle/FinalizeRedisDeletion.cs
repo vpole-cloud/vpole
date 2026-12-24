@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MassTransit;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.RedisServices.Application.Common;
@@ -8,6 +9,7 @@ using Pole.Features.RedisServices.Application.Mongo;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Contracts;
 
 namespace Pole.Features.RedisServices.Application.Lifecycle;
@@ -91,4 +93,23 @@ internal sealed class MongoFinalizeRedisDeletion(
             return transaction.Commit(new RedisDeletionFinalized());
         },
         cancellationToken);
+}
+
+public sealed class FinalizeRedisServiceDeletionConsumer(
+    FinalizeRedisDeletion finalizeRedisDeletion
+) : IConsumer<ResourceDeploymentDeletedEvent>
+{
+    public async Task Consume(ConsumeContext<ResourceDeploymentDeletedEvent> context)
+    {
+        var message = context.Message;
+        if (!string.Equals(message.ResourceType, RedisResourceDeployment.ResourceType.Value, StringComparison.Ordinal))
+            return;
+
+        var result = await finalizeRedisDeletion(
+            message.EventCore.TenantId,
+            message.ResourceId,
+            context.CancellationToken);
+        if (result is RedisDeletionFinalizationConflict conflict)
+            throw new InvalidOperationException($"Redis deletion finalization conflicted for '{conflict.RedisId}'.");
+    }
 }

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
+using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
@@ -19,7 +21,7 @@ public sealed class RedisServicesReadScopeContractTests(
     private const string Route = "/api/v1/redis-services";
     private static readonly string StorageProfileId = ObjectId.GenerateNewId().ToString();
 
-    // An update addresses the service by its name.
+    // Changes and deletions address the service by its name.
     private readonly Dictionary<string, string> _names = [];
 
     protected override string CollectionRoute => Route;
@@ -52,7 +54,7 @@ public sealed class RedisServicesReadScopeContractTests(
         new GuardedAction(
             "delete",
             "DELETE",
-            $"{Route}/{resourceId}",
+            $"{Route}/{_names[resourceId]}",
             RedisServicesPermissions.Delete,
             TenantRole.Member),
     ];
@@ -83,6 +85,33 @@ public sealed class RedisServicesReadScopeContractTests(
             storage = new { sizeGb = 1, profile = "standard" },
             tags = Array.Empty<string>(),
         });
+
+    /// <summary>Whoever may delete the service learns only how many connections they cannot see.</summary>
+    [Fact]
+    public async Task Connections_to_a_hidden_group_are_only_counted_before_a_deletion()
+    {
+        var id = await SeedResourceAsync(Data.TenantId, VisibleA.Id, "connected");
+        foreach (var (name, group) in new[] { ("seen-link", VisibleA), ("secret-link", Hidden) })
+            await Fixture.Database.InsertResourceConnectionAsync(
+                Data.TenantId,
+                name,
+                ObjectId.GenerateNewId().ToString(),
+                group.Id,
+                id,
+                VisibleA.Id);
+        GroupAccess.Select(Data.TenantId, VisibleA.Id);
+
+        using var response = await Client.GetAsync($"{Route}/connected/deletion");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        var deletion = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("seen-link", Assert.Single(deletion.GetProperty("visible").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(1, deletion.GetProperty("hiddenCount").GetInt32());
+        Assert.False(string.IsNullOrEmpty(deletion.GetProperty("confirmation").GetString()));
+        Assert.DoesNotContain("secret-link", body);
+        Assert.DoesNotContain(Hidden.Id, body);
+    }
 
     protected override bool CreatesByGroupName => true;
 }

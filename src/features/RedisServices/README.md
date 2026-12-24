@@ -31,6 +31,7 @@ its group and its references, as YAML does. This folder is the reference layout 
 | `CreateRedis`    | `POST /redis-services`                                  | An active service. It takes both steps below in one transaction. |
 | `PrepareRedis`   | GitOps, `Prepare` phase                                 | The service, its registration and an inactive placement          |
 | `ConfigureRedis` | `PUT /redis-services/{name}`, GitOps, `Configure` phase | Tags and compute profile applied, placement active               |
+| `DeleteRedis`    | `DELETE /redis-services/{name}`, GitOps removal         | The service, its connections and its placement are deleting      |
 
 - `RedisReferenceResolver` turns names into resources for a user. For GitOps it loads the IDs that the plan accepted, so a
   name that moved to another resource does not redirect an accepted declaration.
@@ -42,7 +43,7 @@ its group and its references, as YAML does. This folder is the reference layout 
   the diagnostic of a run.
 
 `RedisCommandParityTests` compares the stored state, events and audit records of both routes, and their refusals.
-`DELETE` does not use these commands yet; it addresses the service by ID.
+`ResourceCommandBoundaryTests` rejects an endpoint or a declaration that changes a service without a command.
 
 `POST` returns 404 for a group that is missing or hidden from the caller, and 422
 `redis-services.reference-unavailable` with `field` and `name` for any other name that is malformed, unknown, disabled or
@@ -52,8 +53,18 @@ closed to the tenant. Names can be guessed, so these cases share one answer.
 Storage is fixed after creation, so any other size or profile gets 422. GitOps plans a replacement for that change instead.
 
 `GET /redis-services/{id}` returns the ID and revision as `ETag`. `PUT` accepts it in `If-Match` and answers 412
-`redis-services.revision-changed` when the service has another revision by then, or was replaced by another one with its name. Without the header the change applies to
-the current revision. The console always sends it. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
+`redis-services.revision-changed` when the service has another revision by then, or was replaced by another one with its
+name. Without the header the change applies to the current revision. `DELETE` accepts the header too, and the console
+always sends it. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
+
+`DELETE` also removes the service's connections, so a user confirms them first. `GET /redis-services/{name}/deletion`
+lists them and returns a `confirmation`; `DELETE` takes it as `confirmedConnections` and answers 409
+`redis-services.connections-not-confirmed` when the connections are not exactly those by then. A service without
+connections needs no confirmation. GitOps sends the connections that the approved plan listed instead. See
+[deletion confirmation](../ResourceConnections/README.md#deletion-confirmation).
+
+Repeating a deletion changes nothing and answers 202 again. A service that GitOps prepared but never configured can be
+deleted as well.
 
 ## Repository declarations
 
@@ -91,8 +102,8 @@ replacement that moves it.
 - `GET /` declares `ITenantReadScopedOperation`. `RedisListQuery` takes `ReadScopeFor(request)`,
   narrowed by the optional `resourceGroupId`, and items and `TotalCount` use one `ForReadScope`
   filter ordered by the tenant-unique name.
-- Reads, updates and deletes by ID declare `ITenantResourceByIdOperation<Redis>`. `RedisGroupLocator`
-  answers 404 `redis-services.not-found` outside the scope; a role without the permission in the
+- The read by ID declares `ITenantResourceByIdOperation<Redis>`; updates and deletion name the service and declare
+  `ITenantResourceByNameOperation<Redis>`. `RedisGroupLocator` answers 404 `redis-services.not-found` outside the scope; a role without the permission in the
   service's group gets the standard 403. Creation names its group
   and declares `ITenantResourceGroupByNameTarget`: a hidden group is a 404, as a missing one.
 - `AddRedisServicesAuthorization` registers the permission set and the locator together, also under the

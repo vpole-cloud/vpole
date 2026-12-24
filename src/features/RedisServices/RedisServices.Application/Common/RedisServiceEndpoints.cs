@@ -20,7 +20,8 @@ public static class RedisServiceEndpoints
                 .WithTags("RedisServices")
                 .MapCreateRedisServiceEndpoint()
                 .MapUpdateRedisServiceEndpoint()
-                .MapDeleteRedisServiceEndpoints()
+                .MapDeleteRedisServiceEndpoint()
+                .MapGetRedisServiceDeletionEndpoint()
                 .MapGetRedisServiceByIdEndpoint()
                 .MapGetRedisServicesEndpoint();
 

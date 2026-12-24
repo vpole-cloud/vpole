@@ -86,6 +86,13 @@ public static class ResourceConnectionsFeature
         services.TryAddScoped<CascadeConnectionsForResourceDeletion>(provider => provider
             .GetRequiredService<MongoResourceConnectionMutationProvider>()
             .CascadeAsync);
+        services.TryAddScoped<MongoResourceDeletionConnections>();
+        services.TryAddScoped<LoadResourceDeletionConnections>(provider => provider
+            .GetRequiredService<MongoResourceDeletionConnections>()
+            .LoadAsync);
+        services.TryAddScoped<LoadResourceDeletionConfirmation>(provider => provider
+            .GetRequiredService<MongoResourceDeletionConnections>()
+            .ConfirmationAsync);
         services.TryAddScoped<RunMongoOutcomeTransaction<CreateResourceConnectionPersistenceOutcome>>(provider =>
             provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         services.TryAddScoped<PersistResourceConnectionCreation>(provider => provider

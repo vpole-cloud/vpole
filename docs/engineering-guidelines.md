@@ -188,8 +188,11 @@ passes `ResourceETag.ParseIfMatch` to the command as `ExpectedVersions`:
 - The handler compares the version when it loads the resource and again inside the transaction. Both answers are 412.
 - The tag covers the desired state only. Placement status can change under the same tag, so do not use it for caching.
 
-[`ConfigureRedis`](../src/features/RedisServices/RedisServices.Application/Commands/ConfigureRedis.cs) is the reference. Endpoints
-that still take the expected revision in the body keep it until their feature moves to shared commands.
+[`ConfigureRedis`](../src/features/RedisServices/RedisServices.Application/Commands/ConfigureRedis.cs) is the reference.
+`ResourceVersion` is in `Pole.Features.Core.Multitenancy`, so commands do not depend on HTTP. Endpoints that still take the expected revision in the body keep it until their feature moves to shared commands.
+
+A deletion that also removes connections needs one more condition, because a new connection does not change the resource's
+revision. See [deletion confirmation](../src/features/ResourceConnections/README.md#deletion-confirmation).
 
 ## Prefer existing solutions
 

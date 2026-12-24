@@ -77,6 +77,14 @@ internal static class ResourceConnectionFilters
         ByTenantAndId(tenantId, connectionId),
         Builders<ResourceConnection>.Filter.Eq(item => item.Revision, revision));
 
+    /// <summary>The connections that deleting the resource removes.</summary>
+    public static FilterDefinition<ResourceConnection> ActiveByResource(
+        string tenantId,
+        ResourceTypeId resourceType,
+        string resourceId) => ByResource(tenantId, resourceType, resourceId) &
+        Builders<ResourceConnection>.Filter.OfType<ResourceConnectionLifecycle, ActiveResourceConnection>(item =>
+            item.Lifecycle);
+
     public static FilterDefinition<ResourceConnection> ByResource(
         string tenantId,
         ResourceTypeId resourceType,

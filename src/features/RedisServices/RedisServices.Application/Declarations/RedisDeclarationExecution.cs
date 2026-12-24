@@ -10,7 +10,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Commands;
-using Pole.Features.RedisServices.Application.Endpoints;
+using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -106,6 +106,9 @@ internal sealed class RedisDeclarationExecution(
             new GitDeclarationOwnershipConflict()),
         RedisServiceNameAlreadyExists => Rejected(operation, RedisDeclarationError.ExplicitAdoptionRequired),
         RedisUpdateUnavailable => Rejected(operation, RedisDeclarationError.ResourceDeleting),
+        // Only a removal has these answers.
+        RedisConnectionsNotConfirmed or RedisSecretBindingRemovalRequired or RedisDeletionConflict or
+            RedisDeletionResourceDeploymentMissing => Rejected(operation, RedisDeclarationError.UnexpectedOperation),
         // The plan compares the storage and replaces the service, so the command does not carry it.
         RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported => Rejected(
             operation,

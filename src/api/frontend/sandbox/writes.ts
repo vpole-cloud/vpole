@@ -303,7 +303,12 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       (r) => ({ id: at(known.redis, r).id, placement: pending(at(known.redis, r).id) }),
     ],
-    ['DELETE', '/redis-services/*', 202],
+    [
+      'DELETE',
+      '/redis-services/*',
+      202,
+      (r) => ({ id: at(known.redis, r).id, placement: pending(at(known.redis, r).id) }),
+    ],
     [
       'POST',
       '/seaweedfs',
