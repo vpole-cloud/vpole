@@ -22,6 +22,9 @@ public sealed record PrivateAccessGatewayTargetUnavailable;
 
 public sealed record PrivateAccessGatewayIsolationUnavailable;
 
+/// <summary>The isolation check got no answer, and the gateway may stay until the next one.</summary>
+public sealed record PrivateAccessGatewayIsolationUnverified;
+
 public sealed record PrivateAccessGatewayOwnershipConflict;
 
 public sealed record PrivateAccessGatewayCredentialMissing;
@@ -34,6 +37,7 @@ public union EnsurePrivateAccessGatewayOutcome(
     PrivateAccessGatewayReady,
     PrivateAccessGatewayTargetUnavailable,
     PrivateAccessGatewayIsolationUnavailable,
+    PrivateAccessGatewayIsolationUnverified,
     PrivateAccessGatewayOwnershipConflict,
     PrivateAccessGatewayCredentialMissing);
 
@@ -45,7 +49,8 @@ public union DeletePrivateAccessGatewayOutcome(
 public sealed class PrivateAccessGatewayResources(
     IKubernetesClientProvider clients,
     LookupDeploymentTarget lookupTarget,
-    EnsureRuntimeCellIngressBaseline ensureBaseline
+    EnsureRuntimeCellIngressBaseline ensureBaseline,
+    PrivateAccessIsolationGrace grace
 )
 {
     public async Task<EnsurePrivateAccessGatewayOutcome> EnsureAsync(
@@ -65,10 +70,18 @@ public sealed class PrivateAccessGatewayResources(
 
         var target = await lookupTarget(identity.DeploymentTargetId, cancellationToken);
         if (target is not DeploymentTargetLookupDto { Enabled: true, DeletionRequested: false } found)
+        {
+            grace.Withdraw(identity);
             return new PrivateAccessGatewayTargetUnavailable();
-        if (found.NetworkPolicy.Readiness != NetworkPolicyReadiness.EnforcementAttested)
-            return new PrivateAccessGatewayIsolationUnavailable();
+        }
 
+        if (found.NetworkPolicy.Readiness != NetworkPolicyReadiness.EnforcementAttested)
+        {
+            grace.Withdraw(identity);
+            return new PrivateAccessGatewayIsolationUnavailable();
+        }
+
+        var verified = true;
         foreach (var endpoint in endpoints)
         {
             var baseline = await ensureBaseline(
@@ -78,9 +91,30 @@ public sealed class PrivateAccessGatewayResources(
                     DeploymentTargetId: identity.DeploymentTargetId,
                     KubernetesNamespace: endpoint.KubernetesNamespace),
                 cancellationToken: cancellationToken);
-            if (baseline is not RuntimeCellIngressBaselineReady)
-                return new PrivateAccessGatewayIsolationUnavailable();
+            switch (baseline)
+            {
+                case RuntimeCellIngressBaselineReady:
+                    break;
+                case RuntimeCellIngressBaselineNotReady or RuntimeCellIngressBaselinePlacementMismatch
+                    or RuntimeCellIngressBaselineNamespaceOwnershipConflict
+                    or RuntimeCellIngressBaselinePolicyOwnershipConflict or RuntimeCellIngressBaselineTargetNotFound
+                    or RuntimeCellIngressBaselineTargetDisabled:
+                    grace.Withdraw(identity);
+                    return new PrivateAccessGatewayIsolationUnavailable();
+                case RuntimeCellIngressBaselineNamespaceUnavailable or RuntimeCellIngressBaselinePolicyUnavailable
+                    or RuntimeCellIngressBaselineDefaultTargetNotConfigured
+                    or RuntimeCellIngressBaselineTargetConnectionUnavailable:
+                    // Another endpoint can still give a clear answer, so the check goes on.
+                    verified = false;
+                    break;
+            }
         }
+
+        if (!verified)
+            return grace.AllowsFailedCheck(identity)
+                ? new PrivateAccessGatewayIsolationUnverified()
+                : new PrivateAccessGatewayIsolationUnavailable();
+        grace.Reset(identity);
 
         var client = await clients.GetAsync(identity.DeploymentTargetId, cancellationToken);
         var desiredNamespace = PrivateAccessGatewayManifest.BuildNamespace(identity);
@@ -464,9 +498,10 @@ public sealed class PrivateAccessGatewayResources(
 
         if (results.Contains(DeleteResult.OwnershipConflict))
             return new PrivateAccessGatewayOwnershipConflict();
-        return results.Contains(DeleteResult.Pending)
-            ? new PrivateAccessGatewayCleanupPending()
-            : new PrivateAccessGatewayDeleted();
+        if (results.Contains(DeleteResult.Pending))
+            return new PrivateAccessGatewayCleanupPending();
+        grace.Reset(identity);
+        return new PrivateAccessGatewayDeleted();
     }
 
     private static async Task<DeleteResult> DeleteOwnedAsync<T>(
