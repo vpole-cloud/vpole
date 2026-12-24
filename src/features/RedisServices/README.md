@@ -55,7 +55,8 @@ Storage is fixed after creation, so any other size or profile gets 422. GitOps p
 `GET /redis-services/{id}` returns the ID and revision as `ETag`. `PUT` accepts it in `If-Match` and answers 412
 `redis-services.revision-changed` when the service has another revision by then, or was replaced by another one with its
 name. Without the header the change applies to the current revision. `DELETE` accepts the header too, and the console
-always sends it. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
+always sends it. When only the reconciler moved the placement in the meantime, a `PUT` makes up to three attempts, and
+every attempt checks the header again; a GitOps run plans again instead. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
 
 `DELETE` also removes the service's connections, so a user confirms them first. `GET /redis-services/{name}/deletion`
 lists them and returns a `confirmation`; `DELETE` takes it as `confirmedConnections` and answers 409

@@ -108,8 +108,10 @@ public sealed class SeaweedFSInstanceChanges(
                 ResourceRevision: replacement.Revision),
             session,
             ct);
-        if (applied is ResourceDeploymentMutationError)
-            return SeaweedFSConflict.DeploymentChanged;
+        if (applied is ResourceDeploymentMutationError error)
+            return error.Value is ResourceDeploymentChanged
+                ? SeaweedFSConflict.DeploymentChanged
+                : SeaweedFSConflict.PlacementUnavailable;
 
         await outbox(session, [Changed(replacement, operation, bucketId)], ct);
         return (PlacementSummaryDto)applied.Value;

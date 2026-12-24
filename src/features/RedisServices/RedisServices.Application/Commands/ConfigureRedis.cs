@@ -69,7 +69,16 @@ internal sealed class ConfigureRedisHandler(
     RedisCommandTransaction transaction
 ) : IMediatorOutcomeHandler<ConfigureRedis, RedisCommandOutcome>
 {
-    public async Task<RedisCommandOutcome> HandleAsync(ConfigureRedis command, CancellationToken cancellationToken)
+    public Task<RedisCommandOutcome> HandleAsync(ConfigureRedis command, CancellationToken cancellationToken) =>
+        ResourceDeploymentRevisionRetry.RunAsync(
+            ct => AttemptAsync(command, ct),
+            outcome => outcome.Value is RedisCommandError
+            {
+                Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+            },
+            cancellationToken);
+
+    private async Task<RedisCommandOutcome> AttemptAsync(ConfigureRedis command, CancellationToken cancellationToken)
     {
         var expectedId = authorizedNames.IdOf(command, actors.Current) ?? command.Accepted?.RedisId ??
             throw new InvalidOperationException("An automation actor configures only a service that it accepted.");
