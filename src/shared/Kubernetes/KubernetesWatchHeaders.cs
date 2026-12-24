@@ -29,7 +29,7 @@ public sealed class KubernetesWatchHeaders : DelegatingHandler
         return response;
     }
 
-    private static bool IsWatch(Uri? uri) => uri?.Query
+    internal static bool IsWatch(Uri? uri) => uri?.Query
         .TrimStart('?')
         .Split('&')
         .Any(parameter =>

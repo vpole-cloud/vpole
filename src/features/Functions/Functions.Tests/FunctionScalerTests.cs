@@ -485,6 +485,46 @@ public sealed class FunctionScalerTests
                 completion.Outcome == FunctionCoordinationCompletionOutcome.Applied);
     }
 
+    [Fact]
+    public async Task Stalled_target_does_not_keep_other_targets_waiting()
+    {
+        var harness = CreateHarness(
+            scaling: new FunctionScalingPolicy(0, 4, 2, 8, 30, 30),
+            replicaState: new FunctionReplicaState(0, 0, 0));
+        harness.Coordinator.AdmissionRequests = 2;
+        var stalled = OnTarget(harness.Target, "507f1f77bcf86cd799439094");
+        harness.TargetSource.Targets = [stalled, stalled, harness.Target];
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scaled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Kubernetes.Reading = async revision =>
+        {
+            if (revision.App.Placement.DeploymentTargetId != stalled.App.Placement.DeploymentTargetId)
+                return;
+            // The fake coordinator knows only one revision, and the real one has a lease for each.
+            harness.Coordinator.ForgetOwnership();
+            await release.Task;
+        };
+        harness.Kubernetes.Scaled = scaled.SetResult;
+
+        var pass = harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        await scaled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(pass.IsCompleted);
+        harness.Kubernetes.Scaled = () => { };
+        harness.Coordinator.AdmissionRequests = 0;
+        release.SetResult();
+        await pass.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private static FunctionScaleTarget OnTarget(FunctionScaleTarget target, string deploymentTargetId) => target with
+    {
+        App = target.App with
+        {
+            Placement = target.App.Placement with { DeploymentTargetId = deploymentTargetId },
+        },
+        Revision = target.Revision with { Id = "507f1f77bcf86cd799439013" },
+    };
+
     private static Harness CreateHarness(
         FunctionScalingPolicy scaling,
         FunctionReplicaState replicaState,
@@ -609,10 +649,11 @@ public sealed class FunctionScalerTests
         FunctionScaleTarget target
     ) : IFunctionScaleTargetSource
     {
+        public IReadOnlyList<FunctionScaleTarget> Targets { get; set; } = [target];
         public List<FunctionScaleTarget> Retired { get; } = [];
 
         public Task<IReadOnlyList<FunctionScaleTarget>> ListAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<FunctionScaleTarget>>([target]);
+            Task.FromResult(Targets);
 
         public Task<FunctionRevisionLifecycleOutcome> MarkRetiredAsync(
             FunctionScaleTarget retired,
@@ -688,6 +729,8 @@ public sealed class FunctionScalerTests
         public List<FunctionScaleBeginRequest> ScaleRequests { get; } = [];
         public List<FunctionScaleCompleteRequest> ScaleCompletions { get; } = [];
         public List<FunctionQuiescingCompletionOutcome> QuiescingCompletions { get; } = [];
+
+        public void ForgetOwnership() => ownership = null;
 
         public Task<FunctionScalerOwnershipDecision> TryAcquireOwnershipAsync(
             FunctionRevisionCoordinationKey key,
@@ -942,6 +985,8 @@ public sealed class FunctionScalerTests
             = new FunctionRevisionKubernetesMutationCompleted();
 
         public bool ApplyScaleBeforeFailure { get; set; }
+        public Func<FunctionRevisionInKubernetes, Task> Reading { get; set; } = _ => Task.CompletedTask;
+        public Action Scaled { get; set; } = () => { };
 
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
@@ -972,13 +1017,17 @@ public sealed class FunctionScalerTests
                     GenerationObserved = false,
                     CoordinationGeneration = coordinationGeneration,
                 };
+            Scaled();
             return Task.FromResult(ScaleResult);
         }
 
-        public Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
+        public async Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<FunctionReplicaStateOutcome>(ReplicaState);
+            CancellationToken cancellationToken = default)
+        {
+            await Reading(revision);
+            return ReplicaState;
+        }
     }
 
     private sealed class FakeAgentClient : IFunctionAgentClient

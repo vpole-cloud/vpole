@@ -275,6 +275,154 @@ public sealed class PrivateAccessGatewayReconcilerTests
         Assert.Equal("redis-a", Assert.Single(Assert.Single(ensured)).ServiceName);
     }
 
+    [Fact]
+    public async Task StalledTarget_DoesNotKeepOtherTargetsWaiting()
+    {
+        var stalled = new string('b', 24);
+        var stalledStates = Enumerable.Range(0, 5).Select(index => State(index, stalled)).ToArray();
+        var revoked = Gateway(9, new string('c', 24));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var withdrawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reconciler = Reconciler(
+            stalledStates,
+            [revoked],
+            ensure: async (identity, _) =>
+            {
+                await release.Task;
+                return new PrivateAccessGatewayTargetUnavailable();
+            },
+            delete: identity =>
+            {
+                if (identity == revoked.Identity)
+                    withdrawn.TrySetResult();
+            });
+
+        var pass = reconciler.RunAsync(CancellationToken.None);
+
+        await withdrawn.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(pass.IsCompleted);
+        release.SetResult();
+        await pass.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task EveryRemovalOfAccess_ComesBeforeAnyEnsureOnTheTarget()
+    {
+        var targetId = new string('b', 24);
+        var kept = Endpoint(6379);
+        var stale = Endpoint(5432);
+        // Many gateways, because the order within a group is random.
+        var states = Enumerable.Range(0, 8).Select(index => State(index, targetId, kept)).ToArray();
+        var registered = Enumerable.Range(4, 8)
+            .Select(index => Gateway(index, targetId, index < 8 ? [stale, kept] : [kept]))
+            .ToArray();
+        var steps = new List<string>();
+        var reconciler = Reconciler(
+            states,
+            registered,
+            ensure: (_, _) =>
+            {
+                steps.Add("ensure");
+                return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
+            },
+            delete: _ => steps.Add("withdraw"),
+            deleteEndpoint: port =>
+            {
+                Assert.Equal(5432, port);
+                steps.Add("stale");
+                return new PrivateAccessGatewayDeleted();
+            });
+
+        await reconciler.RunAsync(CancellationToken.None);
+
+        Assert.Equal(4, steps.Count(step => step == "withdraw"));
+        Assert.Equal(4, steps.Count(step => step == "stale"));
+        Assert.DoesNotContain("ensure", steps.Take(8));
+        Assert.Equal(8, steps.Count(step => step == "ensure"));
+    }
+
+    [Fact]
+    public async Task GatewayWithAStaleEndpointThatIsStillThere_IsNotEnsured()
+    {
+        var targetId = new string('b', 24);
+        var ensured = false;
+        var reconciler = Reconciler(
+            [State(1, targetId, Endpoint(6379))],
+            [Gateway(1, targetId, [Endpoint(5432)])],
+            ensure: (_, _) =>
+            {
+                ensured = true;
+                return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
+            },
+            delete: _ => { },
+            deleteEndpoint: _ => new PrivateAccessGatewayCleanupPending());
+
+        await reconciler.RunAsync(CancellationToken.None);
+
+        Assert.False(ensured);
+    }
+
+    private static PrivateAccessGatewayReconciler Reconciler(
+        IReadOnlyList<PrivateAccessGatewayDesiredState> desired,
+        IReadOnlyList<PersistedGateway> registered,
+        Func<PrivateAccessGatewayIdentity, CancellationToken, Task<EnsurePrivateAccessGatewayOutcome>> ensure,
+        Action<PrivateAccessGatewayIdentity> delete,
+        Func<int, DeletePrivateAccessGatewayOutcome>? deleteEndpoint = null) => new(
+        _ => Task.FromResult(desired),
+        _ => Task.FromResult(registered),
+        (_, _) => Task.FromResult(true),
+        (_, _) => Task.FromResult(true),
+        (identity, _, _, _, ct) => ensure(identity, ct),
+        (_, endpoint, _) => Task.FromResult(deleteEndpoint!(endpoint.ServicePort.Value)),
+        (identity, _, _) =>
+        {
+            delete(identity);
+            return Task.FromResult<DeletePrivateAccessGatewayOutcome>(new PrivateAccessGatewayDeleted());
+        },
+        Options.Create(
+            new PrivateAccessBrokerOptions
+            {
+                Enabled = true,
+                GatewayImage = "test/gateway:1",
+                BrokerUri = "https://broker.example",
+                BrokerAddresses = ["192.0.2.8"],
+            }),
+        TimeProvider.System,
+        NullLogger<PrivateAccessGatewayReconciler>.Instance);
+
+    private static string TenantId(int index) => index.ToString("x24");
+
+    private static PrivateAccessGatewayDesiredState State(
+        int tenant,
+        string targetId,
+        PrivateAccessGatewayEndpointSnapshot? endpoint = null) => new(
+        TenantId(tenant),
+        targetId,
+        [endpoint ?? Endpoint(6379)]);
+
+    private static PersistedGateway Gateway(
+        int tenant,
+        string targetId,
+        IReadOnlyList<PrivateAccessGatewayEndpointSnapshot>? endpoints = null) => new(
+        new PrivateAccessGatewayIdentity(
+            TenantId(tenant),
+            targetId,
+            PrivateAccessGatewayIds.StableId(TenantId(tenant), targetId),
+            1,
+            1),
+        new string('a', 64),
+        DateTime.UtcNow.AddDays(20),
+        endpoints ?? [Endpoint(6379)]);
+
+    private static PrivateAccessGatewayEndpointSnapshot Endpoint(int port) => new(
+        $"endpoint-{port}",
+        new string('c', 24),
+        new string('d', 24),
+        "runtime-a",
+        "service",
+        port,
+        port);
+
     private static string CertificatePin(byte[] pfx)
     {
         using var certificate = X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.EphemeralKeySet);

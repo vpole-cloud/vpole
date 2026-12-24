@@ -34,7 +34,7 @@ public sealed class PostgresNativeObservationKubernetesTests(
     public async Task CNPG_source_verifies_inherited_labels_direct_instance_UIDs_and_controller_fence()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(6));
-        using var client = new KubernetesClient(Target.CreateConfiguration(), new KubernetesWatchHeaders());
+        using var client = new KubernetesClient(Target.CreateConfiguration(), KubernetesAnswerLimits.CreateHandlers());
         var cluster = PostgresCluster.Create(
             PostgresTestData.TenantId,
             "postgres-observation",

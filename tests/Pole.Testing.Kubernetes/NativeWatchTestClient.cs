@@ -11,8 +11,7 @@ public static class NativeWatchTestClient
 {
     public static k8s.Kubernetes Create(DelegatingHandler terminal) => new(
         new KubernetesClientConfiguration { Host = "http://native-watch.test" },
-        new KubernetesWatchHeaders(),
-        terminal);
+        [.. KubernetesAnswerLimits.CreateHandlers(), terminal]);
 
     public static bool IsWatch(Uri uri) => uri.Query.Contains("watch=true", StringComparison.OrdinalIgnoreCase);
 

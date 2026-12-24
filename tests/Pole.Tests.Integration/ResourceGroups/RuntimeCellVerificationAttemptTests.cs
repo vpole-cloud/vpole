@@ -220,9 +220,15 @@ public sealed class RuntimeCellVerificationAttemptTests(
     public async Task Unfinished_check_is_a_failed_attempt()
     {
         var cell = await VerifyingCellAsync();
-        var never = new TaskCompletionSource<RuntimeCellEnsureOutcome>();
 
-        await CreateReconciliationProgress(VerifiedAt, (_, _) => never.Task, TimeSpan.FromMilliseconds(100))
+        await CreateReconciliationProgress(
+                VerifiedAt,
+                async (_, ct) =>
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                    return Unit.Value;
+                },
+                TimeSpan.FromMilliseconds(100))
             .HandleAsync(ReconciliationEvent(cell))
             .WaitAsync(TimeSpan.FromSeconds(20));
 

@@ -61,7 +61,7 @@ public sealed class RuntimeCellReconciliationProgress(
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            return await ensureRuntimeCellNamespace(runtimeCell, attempt.Token).WaitAsync(attempt.Token);
+            return await ensureRuntimeCellNamespace(runtimeCell, attempt.Token);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException
                                               or KubernetesException || (exception is OperationCanceledException &&
