@@ -8,6 +8,7 @@ using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
+using Pole.Features.GitOps.Compiler;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -182,6 +183,86 @@ public sealed class SeaweedFSCommandTests(
         // An active instance has its database, so its tags change without the cluster.
         Saved(await SendAsync(new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"])));
         await AssertUsesAsync(cluster.Id, Requested);
+    }
+
+    [Fact]
+    public async Task Creation_uses_the_isolation_scope_that_the_user_names()
+    {
+        ManifestFile[] files =
+        [
+            new(
+                "groups.yaml",
+                """
+                apiVersion: pole.io/v1alpha1
+                kind: ResourceGroup
+                metadata: {name: objects}
+                spec: {description: Object storage}
+                ---
+                apiVersion: pole.io/v1alpha1
+                kind: IsolationScope
+                metadata: {name: private}
+                spec: {resourceGroup: objects}
+                """),
+        ];
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var group = await GroupAsync();
+        var command = Creation();
+
+        Saved(await SendAsync(command with { Placement = command.Placement! with { IsolationScope = "private" } }));
+
+        var instance = await InstanceAsync(Requested);
+        var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == instance.Id).SingleAsync();
+        var scope = await DbContext.IsolationScopes.Find(item => item.Id == placement.IsolationScopeId).SingleAsync();
+        Assert.Equal((group.Id, "private"), (scope.ResourceGroupId, scope.Name));
+        Assert.NotEqual(group.DefaultIsolationScopeId, scope.Id);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("Not a name")]
+    public async Task Creation_names_the_reference_that_does_not_exist(string name)
+    {
+        await ApplyGroupsAsync();
+        var command = Creation();
+        foreach (var (reference, refused) in new[]
+                 {
+                     (SeaweedFSReference.IsolationScope,
+                         command with { Placement = new SeaweedFSPlacementSpec(IsolationScope: name) }),
+                     (SeaweedFSReference.DeploymentTarget,
+                         command with { Placement = new SeaweedFSPlacementSpec(DeploymentTarget: name) }),
+                     (SeaweedFSReference.ComputeProfile,
+                         command with { Placement = new SeaweedFSPlacementSpec(ComputeProfile: name) }),
+                     (SeaweedFSReference.StorageProfile,
+                         command with { Storage = new SeaweedFSStorageSpec(10, name) }),
+                 })
+            Assert.Equal(new SeaweedFSReferenceUnavailable(reference, name), Refused(await SendAsync(refused)));
+
+        await AssertNoInstanceAsync();
+    }
+
+    /// <summary>Another instance takes the name between the check of the role and the handler.</summary>
+    [Fact]
+    public async Task A_change_does_not_reach_the_instance_that_took_the_name()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var original = await InstanceAsync(Requested);
+        var successor = original with { Id = Id() };
+        _interruption.AfterAuthorization = async _ =>
+        {
+            await SeaweedFSInstances.DeleteOneAsync(item => item.Id == original.Id);
+            await SeaweedFSInstances.InsertOneAsync(successor);
+            await DbContext.ResourceDeployments.UpdateOneAsync(
+                item => item.ResourceId == original.Id,
+                Builders<ResourceDeployment>.Update.Set(item => item.ResourceId, successor.Id));
+        };
+
+        Assert.IsType<SeaweedFSNameNotFound>(
+            Refused(await SendAsync(new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"]))));
+
+        var current = await InstanceAsync(Requested);
+        Assert.Equal((successor.Id, original.Revision), (current.Id, current.Revision));
+        Assert.DoesNotContain("changed", current.Tags);
     }
 
     [Theory]

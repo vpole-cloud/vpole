@@ -201,7 +201,7 @@ A command that several entry points share does not name its actor. It runs its w
 `IActorCommandTransaction`, which calls `IActorTransaction` around them: `EnterAsync` before the writes and
 `CompleteAsync` after them, with the command's audit entries. For a signed-in user, `CompleteAsync` appends
 those entries with the user from the scope's `IActorContext`. Either call can return `ActorDeclined`; the
-transaction then aborts and the command returns it. The Redis commands use this block; the Telemetry writes
+transaction then aborts and the command returns it. The Redis and SeaweedFS commands use this block; the Telemetry writes
 call `IActorTransaction` themselves.
 The feature that owns another kind of actor registers an `IActorTransactionFactory` for it. GitOps does so for its
 operations and removals, whose records name the source and run.
