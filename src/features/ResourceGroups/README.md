@@ -70,9 +70,15 @@ account does not mount an API token; each reconciliation restores both. It also 
 NetworkPolicies in every RuntimeCell namespace before marking the cell Ready or allowing workload
 application: one denies all ingress, the other all egress except cluster DNS. They select all pods in
 the cell, including pods introduced later by other controllers. Reconciliation checks policy ownership
-before repairing it; a conflicting owner or failed policy write keeps the cell unavailable for
-new workload application. Ready cells are requeued for baseline verification after five minutes,
-including cells with no deployments. This is bounded repair of recorded desired state, not a
+before repairing it. It does not write a policy that is already correct, and repeats a write that
+conflicts with another check of the same cell. A conflicting owner or failed policy write keeps a new
+cell unavailable for workload application.
+
+Ready cells are checked again after five minutes, including cells with no deployments. This verification
+(`RuntimeCell.RequestVerification`) keeps the generation, and `RuntimeCell.ServesObservedGeneration` stays
+true, so workloads do not wait for it. Three failed attempts in a row, or one conclusive answer such as a
+foreign namespace, make the cell failed. Retry delays count consecutive failures, not generations. See
+[workload placement](../../../docs/workload-placement.md) for the times. This is bounded repair of recorded desired state, not a
 claim that CNI enforcement converges synchronously or that externally deleted policies are
 repaired before any packet can arrive.
 

@@ -75,7 +75,18 @@ remains separate. Audit records never contain tickets, destination credentials, 
 An active grant and a placement that serves its applied generation make its endpoint part of the
 desired Access Gateway for that tenant and deployment target. A placement serves while it is applied
 and while the periodic verification of that same generation is pending or running; a failure, a new
-generation or a deletion withdraws it. Reconciliation installs or updates a single restricted gateway
+generation or a deletion withdraws it.
+
+Every 5 seconds, reconciliation also checks the isolation of each destination's runtime cell. A clear
+answer withdraws the gateway at once: the cell does not serve, its namespace or policy belongs to someone
+else, or the target is removed, disabled or no longer attested. When Kubernetes refuses or fails the check, an
+existing gateway stays, nothing new is created, and the gateway is withdrawn when no check has succeeded
+for about 90 seconds and at least three attempts. A success starts this limit again. The count is kept in the
+memory of each server process, so a restart or another replica may start it again. An attempt that ends without any
+response, such as a refused connection or a timeout, does not count and leaves the gateway in place; the
+[runtime cell's own check](../../../docs/workload-placement.md) counts it, and a failed cell withdraws the gateway.
+
+Reconciliation installs or updates a single restricted gateway
 Deployment and exact NetworkPolicies before registering its certificate pin. Revoked or expired
 grants remove their routes; when no routes remain, the owned gateway resources and registration
 are removed. The gateway opens one outbound mTLS control connection plus one outbound stream
