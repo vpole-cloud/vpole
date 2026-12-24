@@ -171,6 +171,17 @@ transaction before requesting workload deletion. Cleanup uses complete retained 
 snapshots, so it does not need the deleted resource, endpoint catalog, or deployment rows.
 Unavailable targets keep cleanup pending. An absent policy or namespace is already cleaned.
 
+After all cleanup succeeds, the public connection is removed transactionally with a hidden cleanup
+tombstone. Tombstones retain tenant, connection ID, and current plus retired policy locations in a
+separate collection.
+They are retained for periodic repair of an older in-flight write or a crash between a policy
+write and its authority recheck. They do not reserve the public name, and cannot affect a new
+connection that reuses that name with a different ID. This currently has no time-based retention
+limit. Successful cleanup and deletion do not promise immediate termination of established TCP
+sessions or eliminate the temporary interval before CNI convergence or recovery.
+Each recovery cycle revisits these tombstones, so historical deletions retain Mongo metadata and
+generate cleanup reads; there is currently no garbage-collection policy.
+
 ### Deletion confirmation
 
 A user who deletes a resource confirms the connections that go with it. Its feature uses two delegates from
@@ -185,17 +196,6 @@ A user who deletes a resource confirms the connections that go with it. Its feat
 The confirmation is a hash of the resource and its active connections, hidden ones included. It does not change when a
 policy is applied. GitOps keeps its own approval: the plan lists the connections, and the removal checks that list.
 [`DeleteRedis`](../RedisServices/RedisServices.Application/Commands/DeleteRedis.cs) is the reference.
-
-After all cleanup succeeds, the public connection is removed transactionally with a hidden cleanup
-tombstone. Tombstones retain tenant, connection ID, and current plus retired policy locations in a
-separate collection.
-They are retained for periodic repair of an older in-flight write or a crash between a policy
-write and its authority recheck. They do not reserve the public name, and cannot affect a new
-connection that reuses that name with a different ID. This currently has no time-based retention
-limit. Successful cleanup and deletion do not promise immediate termination of established TCP
-sessions or eliminate the temporary interval before CNI convergence or recovery.
-Each recovery cycle revisits these tombstones, so historical deletions retain Mongo metadata and
-generate cleanup reads; there is currently no garbage-collection policy.
 
 ## Ownership and verification
 
