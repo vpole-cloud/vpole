@@ -15,14 +15,14 @@ App status summarizes the user-visible operation (`Provisioning`, `Ready`, `Upda
 `Suspended`, `Failed`, or `Deleting`). Detailed revision state uses a polymorphic
 `FunctionRevisionStatus` hierarchy:
 
-| Status | Required data | Meaning |
-| --- | --- | --- |
-| `provisioning` | none | Kubernetes and Agent contract are not yet validated |
-| `ready` | `readyAtUtc` | Agent metadata is valid; revision may be promoted |
-| `active` | `readyAtUtc` | New traffic is pinned to this revision |
-| `draining` | `readyAtUtc` | No new traffic is assigned; durable work may still finish |
-| `retired` | `readyAtUtc` | Revision is at zero and has no durable work |
-| `failed` | failure code and message | Provisioning or pre-promotion validation failed |
+| Status         | Required data            | Meaning                                                   |
+| -------------- | ------------------------ | --------------------------------------------------------- |
+| `provisioning` | none                     | Kubernetes and Agent contract are not yet validated       |
+| `ready`        | `readyAtUtc`             | Agent metadata is valid; revision may be promoted         |
+| `active`       | `readyAtUtc`             | New traffic is pinned to this revision                    |
+| `draining`     | `readyAtUtc`             | No new traffic is assigned; durable work may still finish |
+| `retired`      | `readyAtUtc`             | Revision is at zero and has no durable work               |
+| `failed`       | failure code and message | Provisioning or pre-promotion validation failed           |
 
 The explicit hierarchy prevents invalid combinations such as a provisioning revision with a ready
 timestamp or a failed revision without failure details. API JSON uses the `type` discriminator on
@@ -56,6 +56,13 @@ Creating an app runs one Mongo transaction that:
 3. stores revision 1 as `provisioning`;
 4. admits the peak revision quota;
 5. writes app-created and revision-created events to the outbox.
+
+The revision starts when the current generation of its `ResourceDeployment` is applied. The revision
+and that generation are saved in one transaction, so the order of their events does not matter: if the
+revision-created event arrives first, the consumer defers the revision, and the applied event starts it.
+A periodic verification of an applied generation does not delay the start. The revision becomes `failed`
+when waiting cannot help: `placement-mismatch` when the deployment is missing or belongs to another
+placement, and `resource-deployment` when the deployment failed and cannot be retried.
 
 The revision-created consumer is idempotent. It creates or replaces the revision Deployment and
 Service without overwriting an existing replica count or newer scale-generation annotation.
@@ -105,6 +112,10 @@ allowing a stale promotion to overwrite a newer revision.
 HTTP route resolution and timer reconciliation read the active revision pointer, so new work cannot
 be split between revision specs during the transaction.
 
+The previous revision keeps serving until this transaction, also while the app is `Updating` and its
+deployment applies the new generation. It stops when the deployment has failed. Each automatic retry of a
+failed deployment is an ordinary attempt, so the active revision serves again during it.
+
 ## Draining and retirement
 
 The scaler treats the active revision as serving and the previous revision as non-serving. A
@@ -125,10 +136,9 @@ Deleting an app marks its desired state and status as `Deleting`, disables its r
 writes a deletion-requested event in one transaction. This immediately stops new route resolution,
 and repeated delete requests are idempotent.
 
-The current slice stops at that durable intent: no consumer handles the deletion-requested event to
-remove revision Services, Deployments, or Mongo documents yet. Until that worker is implemented, an
-app remains in `Deleting` and its runtime resources require separate cleanup. This is a known
-feature gap, not a completed lifecycle transition.
+The app's `ResourceDeployment` is deleted with it: the reconciler removes the Services and Deployments of
+every revision and closes the gateway's access to the app. After that a consumer deletes the stored
+documents of the app, including its revisions, route binding, timers, invocations and usage.
 
 ## Persistence representation and migration
 
