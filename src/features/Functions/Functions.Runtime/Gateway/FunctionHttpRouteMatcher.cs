@@ -1,13 +1,26 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Pole.Features.Functions.Domain;
 
 namespace Pole.Features.Functions.Runtime.Gateway;
 
+public sealed record FunctionHttpRouteNotFound;
+
+/// <summary>The path exists on this listener, but only for other methods.</summary>
+public sealed record FunctionHttpMethodNotAllowed(
+    ImmutableArray<string> AllowedMethods
+);
+
+public union FunctionHttpRouteMatch(FunctionHttpRouteBinding, FunctionHttpMethodNotAllowed, FunctionHttpRouteNotFound);
+
 public static class FunctionHttpRouteMatcher
 {
-    public static FunctionHttpRouteBinding? Match(
+    /// <summary>
+    ///     A route with the other exposure counts as not found, so a listener never reveals what the other one serves.
+    /// </summary>
+    public static FunctionHttpRouteMatch Match(
         IEnumerable<FunctionHttpRouteBinding> routes,
         string handlerPath,
         string method,
@@ -16,13 +29,29 @@ public static class FunctionHttpRouteMatcher
         ArgumentNullException.ThrowIfNull(routes);
         var requestSegments = TrySplitRequest(handlerPath);
         if (requestSegments is null)
-            return null;
-        return routes
-            .Where(route => route.Exposure == exposure && route.Methods.Any(candidate =>
-                string.Equals(candidate, method, StringComparison.OrdinalIgnoreCase)))
+            return new FunctionHttpRouteNotFound();
+
+        var onPath = routes
+            .Where(route => route.Exposure == exposure && Matches(Split(route.HandlerRoute), requestSegments))
+            .ToArray();
+        if (onPath.Length == 0)
+            return new FunctionHttpRouteNotFound();
+
+        var match = onPath
+            .Where(route => route.Methods.Contains(method, StringComparer.OrdinalIgnoreCase))
             .OrderBy(route => Specificity(route.HandlerRoute), StringComparer.Ordinal)
             .ThenBy(route => route.HandlerRoute, StringComparer.Ordinal)
-            .FirstOrDefault(route => Matches(Split(route.HandlerRoute), requestSegments));
+            .FirstOrDefault();
+        if (match is not null)
+            return match;
+
+        return new FunctionHttpMethodNotAllowed(
+        [
+            .. onPath.SelectMany(route => route.Methods)
+                .Select(allowed => allowed.ToUpperInvariant())
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal),
+        ]);
     }
 
     private static bool Matches(string[] template, string[] request)
