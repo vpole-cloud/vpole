@@ -133,6 +133,30 @@ Development defaults for MongoDB, RabbitMQ and Keycloak credentials are in
 `src/api/Pole.AppHost/appsettings.Development.json`. Override them with AppHost user secrets
 before you expose anything beyond your machine.
 
+### MongoDB databases
+
+vPole reads its MongoDB connection from the connection string `pole-database`
+(`ConnectionStrings__pole-database` as an environment variable). The string can also name the
+database, as in `mongodb://mongo.example:27017/vpole?replicaSet=rs0`. Without a name, vPole uses
+`pole-database`. MongoDB also looks for the user in the named database, so add `authSource=admin` if the
+user is defined in `admin`.
+
+| Data                                                   | Database                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------ |
+| Everything vPole stores, and Hangfire's jobs and locks | The one the connection string names                                |
+| Orleans cluster membership and Functions coordination  | `Functions:Orleans:DatabaseName`, `pole-orleans` unless you set it |
+
+**Upgrading an installation whose connection string names another database.** Earlier versions kept
+the Hangfire data in `pole-database` even then.
+
+- **Stop the old version before you start the new one, this one time.** Hangfire also holds the lock
+  for each SeaweedFS bucket. Side by side, the two versions would lock in different databases, and the
+  old one could recreate a bucket that the new one has just purged.
+- Hangfire starts empty in the configured database. vPole registers its recurring jobs again, and they
+  repeat the source builds, GitOps synchronizations, backups and runtime cell checks that were waiting.
+- The `hangfire.*` collections in `pole-database` are no longer used. Delete them if no other
+  installation uses them.
+
 ## Optional features
 
 - **Source builds** (GitHub → BuildKit → Harbor) need the explicit-start `pole-harbor` and
