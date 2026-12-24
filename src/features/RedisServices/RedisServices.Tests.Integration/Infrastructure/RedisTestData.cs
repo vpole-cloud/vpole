@@ -5,7 +5,7 @@ using System.Collections.Immutable;
 using Pole.ASP.Helpers;
 using MongoDB.Bson;
 using Pole.Features.ComputeProfiles.Domain;
-using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Domain;
@@ -32,7 +32,10 @@ public static class RedisTestData
 
     public static CurrentUser User { get; } = new(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail);
 
-    public static RedisSpecDto ValidRedisSpec() => new(new StorageDto(5, DefaultStorageProfileId));
+    public static ConfigureRedis ConfigureRedis(string name = "redis-main", params string[] tags) =>
+        new(TenantId, name, [.. tags]);
+
+    public static RedisSpec ValidRedisSpec() => new(new Storage(5, DefaultStorageProfileId));
 
     public static StorageProfile SeedStorageProfile(
         string id = DefaultStorageProfileId,

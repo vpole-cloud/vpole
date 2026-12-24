@@ -1,12 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.ComputeProfiles.Domain;
-using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
 using Xunit;
@@ -28,15 +27,13 @@ public sealed class RedisAuditTests(
         await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(large);
         var created = (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess();
 
-        var resize = await Mediator.Send(Update(created.RedisId, new StorageDto(10, RedisTestData.DefaultStorageProfileId)));
-        Assert.IsType<RedisStorageResizeUnsupported>(resize.AssertSuccess<UpdateRedisServiceOutcome>().Value);
-        _ = (await Mediator.Send(
-                Update(created.RedisId, new StorageDto(5, RedisTestData.DefaultStorageProfileId), large.Id)))
-            .AssertSuccess();
+        var update = RedisTestData.ConfigureRedis(tags: "audited") with { ComputeProfile = large.TechnicalName };
+        var resize = await Mediator.Send(
+            update with { Storage = new RedisStorageSpec(10, RedisTestData.DefaultStorageProfileName) });
+        resize.AssertRefused<RedisStorageResizeUnsupported>();
+        _ = (await Mediator.Send(update)).AssertSuccess();
         // Accepted and re-applied, but it changes no field: no record.
-        _ = (await Mediator.Send(
-                Update(created.RedisId, new StorageDto(5, RedisTestData.DefaultStorageProfileId), large.Id)))
-            .AssertSuccess();
+        _ = (await Mediator.Send(update)).AssertSuccess();
         _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
             .AssertSuccess();
         _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
@@ -74,11 +71,4 @@ public sealed class RedisAuditTests(
             records[1].Changes);
         Assert.Empty(records[2].Changes);
     }
-
-    private static UpdateRedisServiceRequest Update(string redisId, StorageDto storage, string? computeProfileId = null) =>
-        new(
-            redisId,
-            new UpdateRedisServiceRequestBody(new RedisSpecDto(storage), ImmutableHashSet.Create("audited"), computeProfileId),
-            RedisTestData.TenantId,
-            RedisTestData.User);
 }

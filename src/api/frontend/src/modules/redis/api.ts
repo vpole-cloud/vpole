@@ -53,19 +53,20 @@ export async function createRedisService(
   )
 }
 
+/** Changes the service only while it has the given revision; otherwise the server answers 412. */
 export async function updateRedisService(
   apiBaseUrl: string,
-  id: string,
+  service: Pick<RedisService, 'name' | 'revision'>,
   input: RedisUpdateInput,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   return sendJson<Pick<RedisService, 'id' | 'placement'>>(
-    `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(id)}`,
+    `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(service.name)}`,
     {
       method: 'PUT',
-      headers: buildHeaders(token, tenantId),
+      headers: { ...buildHeaders(token, tenantId), 'If-Match': `"${service.revision}"` },
       body: JSON.stringify(input),
       signal,
     },

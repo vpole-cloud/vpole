@@ -49,9 +49,17 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
   const [policy] = known.backups.policies
   const [backup] = known.backups.operations
 
-  const at = <T extends { id: string }>(items: readonly T[], request: RecordedRequest) => {
+  /** The resource whose ID or, where the server addresses it by name, whose name is in the path. */
+  const at = <T extends { id: string; name?: string }>(
+    items: readonly T[],
+    request: RecordedRequest,
+  ) => {
     const segments = request.path.split('/')
-    return items.find((item) => segments.includes(item.id)) ?? items[0]
+    return (
+      items.find((item) => segments.includes(item.id)) ??
+      items.find((item) => item.name && segments.includes(item.name)) ??
+      items[0]
+    )
   }
   const updated = <T extends { revision: number }>(item: T) => ({
     ...item,

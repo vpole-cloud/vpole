@@ -91,13 +91,13 @@ internal sealed class RedisDeclarationExecution(
                 name,
                 tags,
                 spec.Placement.ComputeProfile,
-                new AcceptedRedisConfiguration(operation.ResourceId, accepted.Compute.ComputeProfileId));
+                Accepted: new AcceptedRedisConfiguration(operation.ResourceId, accepted.Compute.ComputeProfileId));
     }
 
     private static GitOperationResult Failed(GitOperation operation, RedisCommandError error) => error switch
     {
         ActorDeclined declined => ((GitActorDeclined)declined).Result,
-        RedisNameNotFound or RedisUpdateConflict or ResourceDeploymentMutationError
+        RedisNameNotFound or RedisRevisionChanged or RedisUpdateConflict or ResourceDeploymentMutationError
         {
             Value: ResourceDeploymentChanged or ResourceDeploymentComputeConfigurationChanged,
         } => new GitOperationResult(operation.ResourceId, new DeclarationPreconditionsChanged()),
@@ -106,6 +106,10 @@ internal sealed class RedisDeclarationExecution(
             new GitDeclarationOwnershipConflict()),
         RedisServiceNameAlreadyExists => Rejected(operation, RedisDeclarationError.ExplicitAdoptionRequired),
         RedisUpdateUnavailable => Rejected(operation, RedisDeclarationError.ResourceDeleting),
+        // The plan compares the storage and replaces the service, so the command does not carry it.
+        RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported => Rejected(
+            operation,
+            RedisDeclarationError.UnexpectedOperation),
         RedisReferenceUnavailable unavailable => Rejected(operation, Unavailable(unavailable.Reference)),
         DeploymentTargetNewWorkloadAdmissionError => Rejected(
             operation,

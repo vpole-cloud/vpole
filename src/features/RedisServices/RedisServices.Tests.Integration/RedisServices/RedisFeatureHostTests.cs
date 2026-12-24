@@ -100,47 +100,39 @@ public sealed class RedisFeatureHostTests(
         var metadata = await details.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Active", metadata.GetProperty("lifecycle").GetString());
         Assert.Equal(2, metadata.GetProperty("revision").GetInt64());
-        using var resize = await client.PutAsJsonAsync(
-            route + creation.GetProperty("redisId").GetString(),
-            new
-            {
-                spec = new
-                {
-                    storage = new
-                    {
-                        sizeGb = 2,
-                        storageProfileId = metadata.GetProperty("spec")
-                            .GetProperty("storage")
-                            .GetProperty("storageProfileId")
-                            .GetString(),
-                    },
-                },
-                tags = Array.Empty<string>(),
-            });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, resize.StatusCode);
-        Assert.Contains("redis-services.storage-resize-unsupported", await resize.Content.ReadAsStringAsync());
-        using var grow = await client.PutAsJsonAsync(
-            route + creation.GetProperty("redisId").GetString(),
-            new
-            {
-                spec = new
-                {
-                    storage = new
-                    {
-                        sizeGb = 10,
-                        storageProfileId = metadata.GetProperty("spec")
-                            .GetProperty("storage")
-                            .GetProperty("storageProfileId")
-                            .GetString(),
-                    },
-                },
-                tags = Array.Empty<string>(),
-            });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, grow.StatusCode);
+        Assert.Equal("\"2\"", details.Headers.ETag!.ToString());
+        foreach (var sizeGb in new[] { 2, 10 })
+        {
+            using var resize = await UpdateAsync(
+                "\"2\"",
+                new { tags = Array.Empty<string>(), storage = new { sizeGb, profile = RedisTestData.DefaultStorageProfileName } });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, resize.StatusCode);
+            Assert.Contains("redis-services.storage-resize-unsupported", await resize.Content.ReadAsStringAsync());
+        }
+
+        foreach (var stale in new[] { "\"1\"", "W/\"2\"", "\"other\"", "2" })
+        {
+            using var refused = await UpdateAsync(stale, new { tags = new[] { "stale" } });
+            Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
+            Assert.Contains("redis-services.revision-changed", await refused.Content.ReadAsStringAsync());
+        }
+
         using var unchanged = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
         var unchangedMetadata = await unchanged.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(2, unchangedMetadata.GetProperty("revision").GetInt64());
         Assert.Equal(5, unchangedMetadata.GetProperty("spec").GetProperty("storage").GetProperty("sizeGb").GetInt32());
+
+        using var matching = await UpdateAsync("\"2\"", new { tags = new[] { "first" } });
+        Assert.True(matching.StatusCode == HttpStatusCode.Accepted, await matching.Content.ReadAsStringAsync());
+        using var unconditional = await UpdateAsync(null, new { tags = new[] { "second" } });
+        Assert.Equal(HttpStatusCode.Accepted, unconditional.StatusCode);
+        using var changed = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
+        Assert.Equal("\"4\"", changed.Headers.ETag!.ToString());
+        using var byId = await client.PutAsJsonAsync(
+            route + creation.GetProperty("redisId").GetString(),
+            new { tags = Array.Empty<string>() });
+        Assert.Equal(HttpStatusCode.NotFound, byId.StatusCode);
+
         const string eventName = "pole.redis/v1/redis-service-created";
         var outbox = await fixture.Database
             .GetCollection<BsonDocument>("OutboxMessages")
@@ -157,5 +149,14 @@ public sealed class RedisFeatureHostTests(
         Assert.Equal(
             ["pole.redis/6a700001b213917a38c38001", "pole.redis/6a700002b213917a38c38001"],
             history.Select(item => item["_id"].AsString).Order(StringComparer.Ordinal));
+
+        async Task<HttpResponseMessage> UpdateAsync(string? ifMatch, object body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, route + "redis-main");
+            request.Content = JsonContent.Create(body);
+            if (ifMatch is not null)
+                Assert.True(request.Headers.TryAddWithoutValidation("If-Match", ifMatch));
+            return await client.SendAsync(request);
+        }
     }
 }

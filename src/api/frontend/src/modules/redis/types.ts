@@ -25,8 +25,8 @@ export interface RedisInput {
   tags: string[]
 }
 
+/** What can change after creation. Without a compute profile the service keeps the current one. */
 export interface RedisUpdateInput {
-  spec: RedisService['spec']
   tags: string[]
-  computeProfileId?: string
+  placement?: { computeProfile: string }
 }

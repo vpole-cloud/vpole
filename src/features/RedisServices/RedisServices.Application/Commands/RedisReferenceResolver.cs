@@ -4,6 +4,7 @@
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
@@ -137,6 +138,25 @@ internal sealed class RedisReferenceResolver(
     }
 
     /// <summary>
+    ///     Why the service cannot have this storage, or null when it already has it. A name that is unknown gets the
+    ///     answer of any other profile, so it reveals nothing.
+    /// </summary>
+    public async Task<RedisCommandError?> FindStorageChangeAsync(
+        Redis redis,
+        RedisStorageSpec storage,
+        CancellationToken cancellationToken)
+    {
+        if (await FindStorageAsync(new ProfileChoice(Name: storage.Profile), cancellationToken) !=
+            redis.Spec.Storage.StorageProfileId)
+            return new RedisCommandError(new RedisStorageProfileChangeNotAllowed(redis.Id));
+
+        if (storage.SizeGb != redis.Spec.Storage.SizeGb)
+            return new RedisCommandError(new RedisStorageResizeUnsupported(redis.Id));
+
+        return null;
+    }
+
+    /// <summary>
     ///     Finishes each reference before it looks at the next one. Otherwise the answer for a later reference would tell
     ///     whether the profile named by an earlier one exists.
     /// </summary>
@@ -185,6 +205,11 @@ internal sealed class RedisReferenceResolver(
             ? await findCompute(choice.Name!, cancellationToken)
             : null);
 
+    private async Task<string?> FindStorageAsync(ProfileChoice choice, CancellationToken cancellationToken) =>
+        choice.Id ?? (ResourceTechnicalName.IsValid(choice.Name)
+            ? await findStorage(choice.Name!, cancellationToken)
+            : null);
+
     private async Task<ComputeOutcome> ResolveComputeAsync(
         ProfileChoice choice,
         ComputeProfileResolutionRequest request,
@@ -208,9 +233,7 @@ internal sealed class RedisReferenceResolver(
         CancellationToken cancellationToken)
     {
         var choice = ids.Storage;
-        var profileId = choice.Id ?? (ResourceTechnicalName.IsValid(choice.Name)
-            ? await findStorage(choice.Name!, cancellationToken)
-            : null);
+        var profileId = await FindStorageAsync(choice, cancellationToken);
         if (profileId is null)
             return Unavailable(RedisReference.StorageProfile, choice.Name ?? "");
 

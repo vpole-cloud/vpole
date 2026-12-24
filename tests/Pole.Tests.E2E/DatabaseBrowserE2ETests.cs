@@ -303,7 +303,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                         new LocatorGetByRoleOptions { Name = "Save changes", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath.EndsWith(
-                    $"/redis-services/{id}",
+                    $"/redis-services/{name}",
                     StringComparison.Ordinal));
             Assert.Equal(202, updated.Status);
             await page.ReloadAsync();

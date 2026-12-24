@@ -127,22 +127,33 @@ beforeEach(() => {
         pageSize: Number(url.searchParams.get('pageSize')),
       })
     }
-    if (url.pathname.endsWith('/redis-services/database')) {
-      if (init?.method === 'PUT') {
-        if (failUpdate)
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                title: 'Validation failed',
-                errors: { 'Body.Spec.Storage.SizeGb': ['Invalid capacity.'] },
-              }),
-              { status: 400 },
-            ),
-          )
-        redis = { ...redis, ...JSON.parse(init.body as string), revision: redis.revision + 1 }
-      }
-      return pendingDetails ?? json(redis)
+    if (url.pathname.endsWith('/redis-services/orders') && init?.method === 'PUT') {
+      const expected = new Headers(init.headers).get('If-Match')
+      if (expected !== `"${redis.revision}"`)
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              title: 'Redis service changed after you read it',
+              code: 'redis-services.revision-changed',
+            }),
+            { status: 412 },
+          ),
+        )
+      if (failUpdate)
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              title: 'Validation failed',
+              errors: { Tags: ['Tags must not be blank.'] },
+            }),
+            { status: 400 },
+          ),
+        )
+      const { tags } = JSON.parse(init.body as string)
+      redis = { ...redis, tags, revision: redis.revision + 1 }
+      return json({ id: redis.id, placement: redis.placement })
     }
+    if (url.pathname.endsWith('/redis-services/database')) return pendingDetails ?? json(redis)
     if (url.pathname.endsWith('/resource-deployments/operations'))
       return json({
         items: [],
@@ -408,7 +419,7 @@ it('preserves drafts and typed errors, keeps compute snapshot on update and conf
       .closest('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   )
-  expect(text()).toContain('Invalid capacity.')
+  expect(text()).toContain('Tags must not be blank.')
   expect(field('Tags').value).toBe('cache, updated')
   failUpdate = false
   await act(async () =>
@@ -417,10 +428,7 @@ it('preserves drafts and typed errors, keeps compute snapshot on update and conf
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   )
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
-  expect(JSON.parse(put[1]!.body as string)).toEqual({
-    spec: { storage: { sizeGb: 1, storageProfileId: 'disk' } },
-    tags: ['cache', 'updated'],
-  })
+  expect(JSON.parse(put[1]!.body as string)).toEqual({ tags: ['cache', 'updated'] })
 })
 
 it('pages and searches on the server while preserving rows after a failed refresh', async () => {
@@ -542,7 +550,47 @@ it('reviews a known concurrent Redis revision before reapplying its draft', asyn
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   )
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
-  expect(JSON.parse(put[1]!.body as string)).toEqual({ spec: redis.spec, tags: ['local-draft'] })
+  expect(JSON.parse(put[1]!.body as string)).toEqual({ tags: ['local-draft'] })
+})
+
+it('loads the other change after a refused save, so that the draft can be reviewed and saved', async () => {
+  const save = () =>
+    act(async () =>
+      field('Tags')
+        .closest('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    )
+  await open()
+  await tab('Configuration')
+  await fill('Tags', 'local-draft')
+  // Somebody else saves, and this page has not heard about it.
+  redis = { ...redis, revision: 2, tags: ['server-tags'] }
+  await save()
+  expect(redis.tags).toEqual(['server-tags'])
+  expect(text()).toContain('Redis service changed after you read it')
+  expect(text()).toContain('The Redis configuration changed since revision 1')
+  expect(text()).toContain('Server tags: server-tags')
+  expect(field('Tags').value).toBe('local-draft')
+  await click('Review and reapply draft')
+  await click('Reapply changes')
+  await save()
+  expect(redis).toMatchObject({ revision: 3, tags: ['local-draft'] })
+})
+
+it('sends a changed compute profile by its name', async () => {
+  await open()
+  await tab('Configuration')
+  await fill('Compute profile', 'small')
+  await act(async () =>
+    field('Tags')
+      .closest('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
+  expect(JSON.parse(put[1]!.body as string)).toEqual({
+    tags: ['cache'],
+    placement: { computeProfile: 'small-name' },
+  })
 })
 
 it('keeps Git-owned configuration read-only while allowing deployment retry', async () => {

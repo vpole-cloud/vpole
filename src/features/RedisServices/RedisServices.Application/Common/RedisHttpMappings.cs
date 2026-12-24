@@ -26,7 +26,7 @@ namespace Pole.Features.RedisServices.Application.Common;
 
 public static class RedisHttpMappings
 {
-    public static HttpProblem MapNameAlreadyExists(RedisServiceNameAlreadyExists error) => Problem(
+    private static HttpProblem MapNameAlreadyExists(RedisServiceNameAlreadyExists error) => Problem(
         HttpStatusCode.Conflict,
         "redis.name-already-exists",
         "Redis service name already exists in this tenant",
@@ -38,13 +38,13 @@ public static class RedisHttpMappings
         RedisGroupLocator.NotFound.Title,
         (RedisGroupLocator.NotFound.ResourceIdName, error.RedisId));
 
-    public static HttpProblem MapUpdateUnavailable(RedisUpdateUnavailable unavailable) => Problem(
+    private static HttpProblem MapUpdateUnavailable(RedisUpdateUnavailable unavailable) => Problem(
         HttpStatusCode.Conflict,
         "redis-services.update-unavailable",
         "Redis service cannot be updated in its current lifecycle",
         ("redisId", unavailable.RedisId));
 
-    public static HttpProblem MapStorageProfileChangeNotAllowed(RedisStorageProfileChangeNotAllowed rejected) =>
+    private static HttpProblem MapStorageProfileChangeNotAllowed(RedisStorageProfileChangeNotAllowed rejected) =>
         Problem(
             HttpStatusCode.UnprocessableEntity,
             "redis-services.storage-profile-change-not-allowed",
@@ -58,17 +58,23 @@ public static class RedisHttpMappings
             "Deleting Redis service has no resource deployment",
             ("redisId", missing.RedisId));
 
-    public static HttpProblem MapStorageResizeUnsupported(RedisStorageResizeUnsupported rejected) => Problem(
+    private static HttpProblem MapStorageResizeUnsupported(RedisStorageResizeUnsupported rejected) => Problem(
         HttpStatusCode.UnprocessableEntity,
         "redis-services.storage-resize-unsupported",
         "Native Redis storage size is fixed after creation",
         ("redisId", rejected.RedisId));
 
-    public static HttpProblem MapUpdateConflict(RedisUpdateConflict error) => Problem(
+    private static HttpProblem MapUpdateConflict(RedisUpdateConflict error) => Problem(
         HttpStatusCode.Conflict,
         "redis-services.update.concurrent-change",
         "Redis service changed concurrently",
         ("redisId", error.RedisId));
+
+    private static HttpProblem MapRevisionChanged(RedisRevisionChanged changed) => Problem(
+        HttpStatusCode.PreconditionFailed,
+        "redis-services.revision-changed",
+        "Redis service changed after you read it",
+        ("redisId", changed.RedisId));
 
     public static HttpProblem MapDeletionConflict(RedisDeletionConflict error) => Problem(
         HttpStatusCode.Conflict,
@@ -103,8 +109,11 @@ public static class RedisHttpMappings
         ResourceRegistrationMutationError registration => MapRegistrationMutationError(registration),
         CreateResourceDeploymentError placement => MapDeploymentError(placement),
         ResourceDeploymentMutationError placement => MapMutationError(placement),
+        RedisRevisionChanged changed => MapRevisionChanged(changed),
         RedisUpdateConflict conflict => MapUpdateConflict(conflict),
         RedisUpdateUnavailable unavailable => MapUpdateUnavailable(unavailable),
+        RedisStorageProfileChangeNotAllowed rejected => MapStorageProfileChangeNotAllowed(rejected),
+        RedisStorageResizeUnsupported rejected => MapStorageResizeUnsupported(rejected),
         RedisGitOwnedConfiguration owned => MapGitOwned(owned),
         QuotaExecutionError quota => MapExecutionError(quota),
         ActorDeclined declined => MapActorDeclined(declined),

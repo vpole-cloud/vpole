@@ -5,7 +5,6 @@ using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Quotas.Contracts;
-using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -50,6 +49,23 @@ public sealed record RedisNameNotFound(
     string Name
 );
 
+/// <summary>The service has another revision than the ones the command accepts.</summary>
+public sealed record RedisRevisionChanged(
+    string RedisId
+);
+
+public sealed record RedisUpdateUnavailable(
+    string RedisId
+);
+
+public sealed record RedisStorageProfileChangeNotAllowed(
+    string RedisId
+);
+
+public sealed record RedisStorageResizeUnsupported(
+    string RedisId
+);
+
 /// <summary>Everything a Redis command can be refused for. REST and GitOps translate it to their own answers.</summary>
 public union RedisCommandError(
     RedisNameNotFound,
@@ -61,8 +77,11 @@ public union RedisCommandError(
     ResourceRegistrationMutationError,
     CreateResourceDeploymentError,
     ResourceDeploymentMutationError,
+    RedisRevisionChanged,
     RedisUpdateConflict,
     RedisUpdateUnavailable,
+    RedisStorageProfileChangeNotAllowed,
+    RedisStorageResizeUnsupported,
     RedisGitOwnedConfiguration,
     QuotaExecutionError,
     ActorDeclined);

@@ -24,19 +24,6 @@ public sealed record Redis(
     RedisLifecycle Lifecycle
 ) : IResourceGroupOwned
 {
-    public Redis UpdateDesiredState(RedisSpec spec, ImmutableHashSet<string> tags)
-    {
-        EnsureActive();
-        ArgumentNullException.ThrowIfNull(spec);
-        ArgumentNullException.ThrowIfNull(tags);
-        return this with
-        {
-            Spec = spec,
-            Tags = tags,
-            Revision = checked(Revision + 1),
-        };
-    }
-
     public Redis ActivatePrepared(ImmutableHashSet<string> tags)
     {
         ArgumentNullException.ThrowIfNull(tags);
@@ -67,12 +54,6 @@ public sealed record Redis(
             Lifecycle = new DeletingRedisLifecycle(normalizedRequestedAtUtc),
             Revision = checked(Revision + 1),
         };
-    }
-
-    private void EnsureActive()
-    {
-        if (Lifecycle is not ActiveRedisLifecycle)
-            throw new InvalidOperationException("A deleting Redis service cannot be updated.");
     }
 }
 

@@ -19,12 +19,19 @@ public sealed class RedisServicesReadScopeContractTests(
     private const string Route = "/api/v1/redis-services";
     private static readonly string StorageProfileId = ObjectId.GenerateNewId().ToString();
 
+    // An update addresses the service by its name.
+    private readonly Dictionary<string, string> _names = [];
+
     protected override string CollectionRoute => Route;
 
     protected override string ResourceNotFoundCode => "redis-services.not-found";
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name) =>
-        (await Fixture.Database.InsertRedisAsync(tenantId, resourceGroupId, name, StorageProfileId)).Id;
+    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
+    {
+        var redis = await Fixture.Database.InsertRedisAsync(tenantId, resourceGroupId, name, StorageProfileId);
+        _names.Add(redis.Id, name);
+        return redis.Id;
+    }
 
     protected override Task<long> CountResourcesAsync(string tenantId) =>
         Fixture.Database.RedisServices().CountDocumentsAsync(redis => redis.TenantId == tenantId);
@@ -54,13 +61,13 @@ public sealed class RedisServicesReadScopeContractTests(
     protected override GuardedAction ProbeWrite(string resourceId) => new(
         "update",
         "PUT",
-        $"{Route}/{resourceId}",
+        $"{Route}/{_names[resourceId]}",
         RedisServicesPermissions.Write,
         TenantRole.Member,
         new
         {
-            spec = new { storage = new { sizeGb = 1, storageProfileId = ObjectId.GenerateNewId().ToString() } },
             tags = Array.Empty<string>(),
+            storage = new { sizeGb = 1, profile = "another" },
         });
 
     protected override GuardedAction Create(string resourceGroupId) => new(

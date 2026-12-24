@@ -35,8 +35,6 @@ internal static class RedisAudit
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
         ]);
 
-    public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
-
     public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
 
     public static AppendTenantAuditRecordRequest Record(

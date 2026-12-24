@@ -35,6 +35,18 @@ public sealed class RedisServicesRoleMatrixTests(
                 storage = new { sizeGb = 1, profile = "missing" },
                 tags = Array.Empty<string>(),
             }),
+        // The storage profile is not the one of the service, so a permitted change is refused and changes nothing.
+        new GuardedAction(
+            "update Redis service",
+            "PUT",
+            "/api/v1/redis-services/role-matrix",
+            RedisServicesPermissions.Write,
+            TenantRole.Member,
+            new
+            {
+                tags = Array.Empty<string>(),
+                storage = new { sizeGb = 1, profile = "missing" },
+            }),
         new GuardedAction(
             "delete Redis service",
             "DELETE",

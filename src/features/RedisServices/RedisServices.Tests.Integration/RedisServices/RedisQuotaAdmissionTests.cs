@@ -77,13 +77,7 @@ public sealed class RedisQuotaAdmissionTests(
                     isDefault: false));
 
         _ = (await Mediator.Send(
-            new UpdateRedisServiceRequest(
-                created.RedisId,
-                new UpdateRedisServiceRequestBody(
-                    new RedisSpecDto(new StorageDto(5, RedisTestData.DefaultStorageProfileId)),
-                    [],
-                    replacementComputeId),
-                RedisTestData.TenantId, RedisTestData.User))).AssertSuccess();
+            RedisTestData.ConfigureRedis() with { ComputeProfile = "profile-" + replacementComputeId })).AssertSuccess();
 
         var updatedUsage = await GetUsageAsync(RedisTestData.TenantId);
         Assert.Equal(2000, QuotaValues.GetValue(updatedUsage.Values, CpuQuota.QuotaKey));

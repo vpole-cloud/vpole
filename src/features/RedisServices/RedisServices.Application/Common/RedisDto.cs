@@ -53,8 +53,4 @@ public static class RedisDtoExtensions
     private static RedisSpecDto ToDto(this RedisSpec spec) => new(spec.Storage.ToDto());
 
     private static StorageDto ToDto(this Storage storage) => new(storage.SizeGb, storage.StorageProfileId);
-
-    public static RedisSpec ToDomain(this RedisSpecDto dto) => new(dto.Storage.ToDomain());
-
-    private static Storage ToDomain(this StorageDto dto) => new(dto.SizeGb, dto.StorageProfileId);
 }

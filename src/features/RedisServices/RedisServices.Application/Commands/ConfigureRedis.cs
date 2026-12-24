@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using FluentValidation;
 using Pole.Actors;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Declarations;
-using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -24,7 +24,8 @@ public sealed record AcceptedRedisConfiguration(
 
 /// <summary>
 ///     Changes what may change after creation and activates a prepared service. Without a compute profile the placement
-///     keeps its current one.
+///     keeps its current one. Storage is fixed after creation: when the command gives it, it must be the current one. With
+///     expected revisions, the service changes only while it has one of them.
 /// </summary>
 [RequiresTenantPermission(RedisServicesPermissions.Write)]
 public sealed record ConfigureRedis(
@@ -32,6 +33,8 @@ public sealed record ConfigureRedis(
     string Name,
     ImmutableHashSet<string> Tags,
     string? ComputeProfile = null,
+    RedisStorageSpec? Storage = null,
+    ImmutableHashSet<long>? ExpectedRevisions = null,
     AcceptedRedisConfiguration? Accepted = null
 ) : IMediatorRequest<RedisCommandOutcome>, ITenantResourceCommand, ITenantResourceByNameOperation<Redis>
 {
@@ -39,6 +42,21 @@ public sealed record ConfigureRedis(
     string ITenantResourceCommand.ResourceName => Name;
     ResourceCommandEffect ITenantResourceCommand.Effect => ResourceCommandEffect.Apply;
     string ITenantResourceByNameOperation.ResourceName => Name;
+}
+
+public sealed class ConfigureRedisValidator : AbstractValidator<ConfigureRedis>
+{
+    public ConfigureRedisValidator()
+    {
+        RuleFor(command => command.Tags).RedisTags();
+        When(
+            command => command.Storage is not null,
+            () =>
+            {
+                RuleFor(command => command.Storage!.SizeGb).RedisStorageSize();
+                RuleFor(command => command.Storage!.Profile).NotEmpty();
+            });
+    }
 }
 
 internal sealed class ConfigureRedisHandler(
@@ -60,8 +78,13 @@ internal sealed class ConfigureRedisHandler(
         var redis = await loadRedis(command.TenantId, command.Name, cancellationToken);
         if (redis is null || redis.Id != expectedId)
             return new RedisCommandError(new RedisNameNotFound(command.Name));
+        if (command.ExpectedRevisions?.Contains(redis.Revision) == false)
+            return new RedisCommandError(new RedisRevisionChanged(redis.Id));
         if (redis.Lifecycle is DeletingRedisLifecycle)
             return new RedisCommandError(new RedisUpdateUnavailable(redis.Id));
+        if (command.Storage is { } storage &&
+            await references.FindStorageChangeAsync(redis, storage, cancellationToken) is { } storageChange)
+            return storageChange;
 
         if (await LoadPlacementAsync(redis, cancellationToken) is not { } placement)
             return new RedisCommandError(
@@ -87,7 +110,9 @@ internal sealed class ConfigureRedisHandler(
             async (session, token) =>
             {
                 if (await reloadRedis(redis, session, token) is not { } current)
-                    return new RedisCommandError(new RedisUpdateConflict(redis.Id));
+                    return command.ExpectedRevisions is null
+                        ? new RedisCommandError(new RedisUpdateConflict(redis.Id))
+                        : new RedisCommandError(new RedisRevisionChanged(redis.Id));
 
                 var activated = await provisioning.ActivateAsync(
                     new RedisActivation(

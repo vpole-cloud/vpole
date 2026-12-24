@@ -26,11 +26,11 @@ deployment snapshot.
 `RedisServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service,
 its group and its references, as YAML does. This folder is the reference layout for the other features.
 
-| Command          | Sent by                   | Result                                                           |
-| ---------------- | ------------------------- | ---------------------------------------------------------------- |
-| `CreateRedis`    | `POST /redis-services`    | An active service. It takes both steps below in one transaction. |
-| `PrepareRedis`   | GitOps, `Prepare` phase   | The service, its registration and an inactive placement          |
-| `ConfigureRedis` | GitOps, `Configure` phase | Tags and compute profile applied, placement active               |
+| Command          | Sent by                                                 | Result                                                           |
+| ---------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| `CreateRedis`    | `POST /redis-services`                                  | An active service. It takes both steps below in one transaction. |
+| `PrepareRedis`   | GitOps, `Prepare` phase                                 | The service, its registration and an inactive placement          |
+| `ConfigureRedis` | `PUT /redis-services/{name}`, GitOps, `Configure` phase | Tags and compute profile applied, placement active               |
 
 - `RedisReferenceResolver` turns names into resources for a user. For GitOps it loads the IDs that the plan accepted, so a
   name that moved to another resource does not redirect an accepted declaration.
@@ -42,11 +42,18 @@ its group and its references, as YAML does. This folder is the reference layout 
   the diagnostic of a run.
 
 `RedisCommandParityTests` compares the stored state, events and audit records of both routes, and their refusals.
-`PUT` and `DELETE` do not use these commands yet; they address the service by ID.
+`DELETE` does not use these commands yet; it addresses the service by ID.
 
 `POST` returns 404 for a group that is missing or hidden from the caller, and 422
 `redis-services.reference-unavailable` with `field` and `name` for any other name that is malformed, unknown, disabled or
 closed to the tenant. Names can be guessed, so these cases share one answer.
+
+`PUT` takes `tags`, an optional `placement.computeProfile` and an optional `storage`; what is left out stays as it is.
+Storage is fixed after creation, so any other size or profile gets 422. GitOps plans a replacement for that change instead.
+
+`GET /redis-services/{id}` returns the revision as `ETag`. `PUT` accepts it in `If-Match` and answers 412
+`redis-services.revision-changed` when the service has another revision by then. Without the header the change applies to
+the current revision. The console always sends it. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
 
 ## Repository declarations
 

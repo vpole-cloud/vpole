@@ -15,6 +15,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Services;
@@ -22,6 +23,7 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.StorageProfiles.Domain;
+using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -105,14 +107,10 @@ public sealed class RedisDriftTests(
         Assert.NotNull(Assert.IsType<RedisDto>(detail.Value).GitOps);
         Services.GetRequiredService<ActorContext>()
             .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
-        var update = await ActivatorUtilities.CreateInstance<UpdateRedisServiceHandler>(Services)
-            .HandleAsync(
-                new UpdateRedisServiceRequest(
-                    resource.Id,
-                    new UpdateRedisServiceRequestBody(resource.ToDto().Spec, ImmutableHashSet.Create("manual")),
-                    resource.TenantId,
-                    Data.User));
-        Assert.IsType<RedisGitOwnedConfiguration>(update.Value);
+        var update = await Services.GetRequiredService<IMediator>()
+            .Send(new ConfigureRedis(resource.TenantId, resource.Name, ["manual"]));
+        Assert.IsType<RedisGitOwnedConfiguration>(
+            Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(update.Value).Value).Value);
         var delete = await ActivatorUtilities.CreateInstance<DeleteRedisServiceHandler>(Services)
             .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId));
         Assert.IsType<RedisGitOwnedConfiguration>(delete.Value);
