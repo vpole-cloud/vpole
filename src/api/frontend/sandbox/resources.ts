@@ -271,7 +271,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     ...(state.deployments === 'progressing'
       ? [
           buildJob('build-running', configuration, repository, {
-            status: 'Running',
+            status: 'building',
             phase: 'Building',
             completedAtUtc: null,
             imageReference: null,
@@ -282,7 +282,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       : []),
     buildJob('build-ok', configuration, repository),
     buildJob('build-failed', configuration, repository, {
-      status: 'Failed',
+      status: 'failed',
       imageReference: null,
       imageDigest: null,
       releaseId: null,

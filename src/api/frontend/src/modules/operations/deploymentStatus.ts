@@ -13,7 +13,12 @@ export const persistentFailures = 5
 
 type Placement = Pick<
   ResourcePlacement,
-  'status' | 'desiredGeneration' | 'observedGeneration' | 'failedAttempts' | 'retryable'
+  | 'desiredOperation'
+  | 'status'
+  | 'desiredGeneration'
+  | 'observedGeneration'
+  | 'failedAttempts'
+  | 'retryable'
 >
 
 export interface DeploymentStatus {
@@ -29,7 +34,7 @@ export interface DeploymentStatus {
  * server use the same rule. "Deployed" says nothing about the pods: this status never observes them.
  */
 export function deploymentStatus(placement: Placement): DeploymentStatus {
-  const { status, desiredGeneration, observedGeneration } = placement
+  const { status, desiredOperation, desiredGeneration, observedGeneration } = placement
   if ((status === 'Failed' || status === 'DeleteFailed') && !placement.retryable)
     return {
       kind: 'failed',
@@ -42,9 +47,10 @@ export function deploymentStatus(placement: Placement): DeploymentStatus {
       label: 'Retrying',
       tone: placement.failedAttempts >= persistentFailures ? 'warning' : 'info',
     }
-  if (status === 'Deleting') return { kind: 'normal', label: 'Deleting', tone: 'info' }
-  if (status === 'Prepared' || status === 'Deleted')
-    return { kind: 'normal', label: status, tone: 'neutral' }
+  if (status === 'Deleted') return { kind: 'normal', label: 'Deleted', tone: 'neutral' }
+  // A deletion requested during another attempt waits for it, so the status does not say it yet.
+  if (desiredOperation === 'Delete') return { kind: 'normal', label: 'Deleting', tone: 'info' }
+  if (status === 'Prepared') return { kind: 'normal', label: 'Prepared', tone: 'neutral' }
   // The server observes a generation when it finished deploying it, so none means the first time. It also
   // checks an unchanged deployment from time to time; that check is pending or runs like a change.
   if (observedGeneration === 0) return { kind: 'normal', label: 'Creating', tone: 'info' }
@@ -55,6 +61,8 @@ export function deploymentStatus(placement: Placement): DeploymentStatus {
 
 /** The words of an operation's phase, for the operations and for their totals. */
 export const operationPhases: Record<ResourceDeploymentOperation['phase'], string> = {
+  // The server counts a prepared deployment as waiting.
+  Prepared: 'Waiting',
   Waiting: 'Waiting',
   Accepted: 'Accepted',
   Running: 'Running',

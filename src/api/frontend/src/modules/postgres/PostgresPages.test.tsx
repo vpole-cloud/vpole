@@ -799,7 +799,12 @@ it('shows the deployment status once, and the state of the resource only when it
   cluster = {
     ...cluster,
     lifecycle: 'Deleting',
-    placement: { ...cluster.placement, status: 'Deleting', desiredOperation: 'Delete' },
+    placement: {
+      ...cluster.placement,
+      status: 'Reconciling',
+      desiredGeneration: 2,
+      desiredOperation: 'Delete',
+    },
   }
   await click('Refresh database')
   expect(status()).toBe('ordersDeleting')

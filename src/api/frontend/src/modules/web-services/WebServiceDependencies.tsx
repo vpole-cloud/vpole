@@ -920,7 +920,7 @@ function DependencySecretAccess({
                         item.health === 'Failed'
                           ? 'danger'
                           : item.health === 'Ready' && item.appliedVersion === secret.currentVersion
-                            ? 'success'
+                            ? 'done'
                             : 'info'
                       }
                     >

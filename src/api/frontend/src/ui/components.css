@@ -90,6 +90,9 @@ a.button {
 .segmented-control button:focus-visible {
   outline-offset: -4px;
 }
+.segmented-control button.is-active:focus-visible {
+  outline-color: var(--color-on-action);
+}
 .segmented-control button.is-active {
   color: var(--color-on-action);
   background: var(--color-action);
@@ -230,7 +233,7 @@ form:not([class]) > * + * {
   color: var(--color-attention);
 }
 .ui-notice--success > .ui-icon {
-  color: var(--color-ready);
+  color: var(--color-text-soft);
 }
 .ui-notification {
   display: flex;
@@ -372,6 +375,10 @@ form:not([class]) > * + * {
   color: var(--color-text-soft);
 }
 
+/* A failure stands between the head of an operation and its target. */
+.operation-target > .ui-notice {
+  margin-block: var(--space-3);
+}
 /* Blocks that follow each other in a panel without a grid of their own */
 .panel
   :where(

@@ -130,7 +130,8 @@ function ResourceOperationsContent({
       </div>
       <p className="field__hint">
         Operations come from saved server state. Closing this view stops observations; server work
-        continues. Deployed confirms the configuration, Ready confirms observed pods.
+        continues. Waiting, Accepted and Running are the steps before Deployed. Deployed confirms
+        the configuration, Ready confirms observed pods.
       </p>
       {operations.error && (
         <Notice tone="error">

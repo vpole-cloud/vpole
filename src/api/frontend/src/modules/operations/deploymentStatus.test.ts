@@ -9,6 +9,7 @@ type Phase = Operation['phase']
 
 const placement = {
   status: 'Applied',
+  desiredOperation: 'Apply' as 'Apply' | 'Delete',
   desiredGeneration: 2,
   observedGeneration: 2,
   failedAttempts: 0,
@@ -44,8 +45,34 @@ describe('deploymentStatus', () => {
       'Creating',
       'info',
     ],
-    ['a deletion', { status: 'Deleting', desiredGeneration: 3 }, 'normal', 'Deleting', 'info'],
-    ['a deleted deployment', { status: 'Deleted' }, 'normal', 'Deleted', 'neutral'],
+    [
+      'a deletion',
+      { status: 'Deleting', desiredOperation: 'Delete', desiredGeneration: 3 },
+      'normal',
+      'Deleting',
+      'info',
+    ],
+    [
+      'a deletion requested during a change',
+      { status: 'Reconciling', desiredOperation: 'Delete', desiredGeneration: 3 },
+      'normal',
+      'Deleting',
+      'info',
+    ],
+    [
+      'a deletion requested during the first attempt',
+      { status: 'Reconciling', desiredOperation: 'Delete', observedGeneration: 0 },
+      'normal',
+      'Deleting',
+      'info',
+    ],
+    [
+      'a deleted deployment',
+      { status: 'Deleted', desiredOperation: 'Delete' },
+      'normal',
+      'Deleted',
+      'neutral',
+    ],
     [
       'a deployment that has not started',
       { status: 'Prepared', observedGeneration: 0 },
@@ -103,7 +130,7 @@ describe('deploymentStatus', () => {
       'Deletion failed',
       'danger',
     ],
-  ])('shows %s', (_, changes, kind, label, tone) => {
+  ] as const)('shows %s', (_, changes, kind, label, tone) => {
     expect(status(changes)).toEqual({ kind, label, tone })
   })
 })
@@ -128,6 +155,7 @@ it('names the operations in the words of their totals', () => {
       deployment: { placement: { ...placement, ...changes } } as Operation['deployment'],
     }).label
   expect(operation('Applied')).toBe('Deployed')
+  expect(operation('Prepared', { status: 'Prepared', observedGeneration: 0 })).toBe('Waiting')
   expect(operation('Running', { status: 'Reconciling', observedGeneration: 1 })).toBe('Running')
   expect(operation('Failed', { status: 'Failed', failedAttempts: 1, retryable: true })).toBe(
     'Retrying',

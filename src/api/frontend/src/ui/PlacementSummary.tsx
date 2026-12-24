@@ -99,16 +99,23 @@ export function PlacementSummary({
   onRetry?: () => void
   busy?: boolean
 }) {
+  // The server's own word appears only where it adds the step of the work. Beside "Retrying" it would
+  // name the failure of the last attempt, which reads as a second status; `PlacementFailure` explains that.
+  const step =
+    deploymentStatus(placement).kind === 'normal' &&
+    ['WaitingForRuntimeCell', 'Pending', 'Reconciling'].includes(placement.status)
   return (
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Deployment</h2>
       </div>
       <dl className="web-service-facts">
-        <div>
-          <dt>State</dt>
-          <dd>{placement.status}</dd>
-        </div>
+        {step && (
+          <div>
+            <dt>Last recorded server state</dt>
+            <dd>{placement.status}</dd>
+          </div>
+        )}
         <div>
           <dt>Target</dt>
           <dd>{targetName ?? placement.deploymentTargetId}</dd>

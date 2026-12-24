@@ -51,7 +51,7 @@ const job = (id: string, state: Record<string, unknown>) =>
     ...state,
   })
 const failed = job('build-failed', {
-  status: 'Failed',
+  status: 'failed',
   imageReference: null,
   imageDigest: null,
   releaseId: null,

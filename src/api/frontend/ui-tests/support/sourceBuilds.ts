@@ -79,7 +79,7 @@ export const buildJob = (
   commitSha: 'c'.repeat(40),
   recipe: configuration.recipe,
   state: {
-    status: 'Succeeded',
+    status: 'succeeded',
     phase: null,
     startedAtUtc: created,
     completedAtUtc: created,

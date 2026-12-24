@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createTestApp } from '../test/TestApp'
 import type { ResourcePlacement } from '../types'
 import { webService } from '../test/fixtures'
-import { PlacementFailure, ResourceStatus } from './PlacementSummary'
+import { PlacementFailure, PlacementSummary, ResourceStatus } from './PlacementSummary'
 
 let app: ReturnType<typeof createTestApp>
 beforeEach(() => {
@@ -92,6 +92,20 @@ it('shows nothing for a deployment that does not fail', async () => {
   expect(app.container.textContent).toBe('')
 })
 
+it('adds the state of the server only as a step of the work, never as a second status', async () => {
+  const facts = async (changes: Partial<ResourcePlacement>) => {
+    await act(async () => app.root.render(<PlacementSummary placement={failing(changes)} />))
+    return app.container.querySelector('dl')!.textContent
+  }
+  const healthy = { failedAttempts: 0, retryable: false, failureCode: null }
+  for (const status of ['Failed', 'Pending', 'Reconciling'])
+    expect(await facts({ status })).not.toContain(status)
+  expect(await facts({ retryable: false })).not.toContain('Failed')
+  expect(await facts({ ...healthy, status: 'Applied' })).not.toContain('Applied')
+  for (const status of ['Pending', 'Reconciling'])
+    expect(await facts({ ...healthy, status })).toContain(`Last recorded server state${status}`)
+})
+
 it('shows the state of the resource only when it says something else', async () => {
   const badges = async (lifecycle: string, placement: ResourcePlacement | null) => {
     await act(async () =>
@@ -104,8 +118,11 @@ it('shows the state of the resource only when it says something else', async () 
     'Deleting',
     'Retrying',
   ])
-  expect(await badges('Deleting', failing({ status: 'Deleting', failedAttempts: 0 }))).toEqual([
-    'Deleting',
-  ])
+  expect(
+    await badges(
+      'Deleting',
+      failing({ status: 'Deleting', desiredOperation: 'Delete', failedAttempts: 0 }),
+    ),
+  ).toEqual(['Deleting'])
   expect(await badges('Active', null)).toEqual(['Deployment unavailable'])
 })
