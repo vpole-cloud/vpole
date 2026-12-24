@@ -12,12 +12,7 @@ export const persistentFailures = 5
 
 type Placement = Pick<
   ResourcePlacement,
-  | 'status'
-  | 'desiredGeneration'
-  | 'observedGeneration'
-  | 'failureCode'
-  | 'failedAttempts'
-  | 'retryable'
+  'status' | 'desiredGeneration' | 'observedGeneration' | 'failedAttempts' | 'retryable'
 >
 
 export interface DeploymentStatus {

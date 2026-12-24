@@ -8,7 +8,6 @@ const placement = {
   status: 'Applied',
   desiredGeneration: 2,
   observedGeneration: 2,
-  failureCode: null as string | null,
   failedAttempts: 0,
   retryable: false,
 }

@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { postgresModule } from '../modules/postgres/PostgresModule'
 import { resourceGroupsModule, storageModule } from '../modules/platform/PlatformModules'
 import { redisModule } from '../modules/redis/RedisModule'
@@ -39,6 +39,14 @@ let answers: Record<string, (query: URLSearchParams) => Response | Promise<Respo
 let sent: unknown[]
 const requests = strictFetch()
 
+// The pages load on demand. On a busy computer the first load alone can take longer than `open` waits.
+beforeAll(async () => {
+  await Promise.all([
+    import('../modules/postgres/NewPostgresPage'),
+    import('../modules/redis/RedisView'),
+    import('../modules/seaweedfs/SeaweedFSView'),
+  ])
+}, 60_000)
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
