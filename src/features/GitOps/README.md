@@ -59,9 +59,9 @@ time; local scheduling uses `TimeProvider`.
 The worker opens one dependency-injection scope for each applied operation and for each removal, and establishes its
 actor there: `GitOperationActor` or `GitRemovalActor`. It resolves the provider from that scope, so a provider can
 change its resource with the same code as the API. The Telemetry providers do so: they call the feature's write
-services, which use `CommandTransactions` and `IActorTransaction`. The other providers still write through
-`IGitOpsMutations.ExecuteAsync` or the session they receive. No production provider sends a Mediator command yet; one
-that does follows these rules:
+services, which use `CommandTransactions` and `IActorTransaction`. The Redis provider sends the Mediator commands of its
+feature to create and configure a service. The other providers still write through `IGitOpsMutations.ExecuteAsync` or the
+session they receive. A provider that sends a command follows these rules:
 
 - The command implements `ITenantResourceCommand`. Authorization compares its tenant, kind, name and effect with the
   operation or removal that the actor holds. An operation can only apply and a removal can only remove.
@@ -69,6 +69,10 @@ that does follows these rules:
   `CompleteAsync` writes the audit records, checks the result and stores the receipt. For a removal, `EnterAsync`
   verifies the approved removal and `CompleteAsync` writes only the audit records, because the lifecycle executor
   stores the receipt.
+- `ActorMutation` lists the audit entries. A change without an entry, such as an activation, sets `ChangedWithoutEntry`,
+  so that the receipt still records a change.
+- `IGitOwnership.AllowsApplyAsync` tells the command whether its actor may change a resource that a repository may own:
+  only the operation of the owning repository may change an owned one.
 - `GitActorDeclined` carries the operation's result. It is an applied result when an earlier attempt already committed.
 - `ApplyAsync` sends the command inside `IGitOperationCommands.RunAsync`, which stores the diagnostic of a failure in a
   new transaction.

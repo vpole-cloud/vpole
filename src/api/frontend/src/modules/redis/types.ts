@@ -16,13 +16,17 @@ export interface RedisService {
   placement: ResourcePlacement | null
 }
 
+/** A new service. It refers to its group, placement and profiles by name, like a declaration. */
 export interface RedisInput {
   name: string
-  resourceGroupId: string
+  resourceGroup: string
+  placement: { isolationScope?: string; deploymentTarget?: string; computeProfile?: string }
+  storage: { sizeGb: number; profile: string }
+  tags: string[]
+}
+
+export interface RedisUpdateInput {
   spec: RedisService['spec']
   tags: string[]
   computeProfileId?: string
-  placement: { isolationScopeId?: string; deploymentTargetId: string }
 }
-
-export type RedisUpdateInput = Pick<RedisInput, 'spec' | 'tags' | 'computeProfileId'>

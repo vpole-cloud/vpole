@@ -12,25 +12,28 @@ namespace Pole.Testing;
 ///     the test already set for the request's tenant is kept.
 /// </summary>
 public class FakeAuthBehaviour<TRequest, TResponse>(
-    ITenantContextAccessor tenantContextAccessor
+    ITenantContextAccessor tenantContextAccessor,
+    IServiceProvider services
 ) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IMediatorRequest<TResponse>
     where TResponse : notnull
 {
     public static readonly Dictionary<TRequest, MediatorResult<TResponse>> Mocks = new();
 
-    public Task<MediatorResult<TResponse>> Handle(
+    public async Task<MediatorResult<TResponse>> Handle(
         TRequest request,
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
         if (Mocks.TryGetValue(request, out var response))
-            return Task.FromResult(response);
+            return response;
 
         if (request is ITenantOperation { TenantId: { Length: > 0 } tenantId } &&
             tenantContextAccessor.Current?.TenantId != tenantId)
             tenantContextAccessor.Current = new TenantContext(tenantId, "Test tenant", TenantRole.Owner, ResourceGroupRoles.None);
 
-        return next();
+        return await NamedTargetAuthorization.ResolveAsync(request, services, cancellationToken) is { } rejected
+            ? rejected
+            : await next();
     }
 }

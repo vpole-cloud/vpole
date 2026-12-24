@@ -2,250 +2,134 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using MongoDB.Bson;
-using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Database;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
-using Pole.Features.RedisServices.Application.Common;
-using Pole.Features.RedisServices.Application.Mongo;
+using Pole.Features.RedisServices.Application.Commands;
+using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Services;
-using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
+using Pole.Mediator;
 using static Pole.Features.RedisServices.Application.Declarations.RedisPlanning;
 
 namespace Pole.Features.RedisServices.Application.Declarations;
 
+/// <summary>
+///     Sends the command of a planned operation, with the IDs that Git accepted for its names, and translates the
+///     outcome. The command itself decides and writes; it runs as the scope's Git actor.
+/// </summary>
 internal sealed class RedisDeclarationExecution(
-    IMongoCollection<Redis> resources,
-    IGitOpsMutations git,
+    IGitOperationCommands commands,
     MongoRunTransaction transactions,
     RedisDeclarationPlanner planner,
-    IQuotaAdmissionExecutor quotas,
-    IResourceRegistrar registrar,
-    CreateResourceDeployment createPlacement,
-    RequestResourceDeploymentSetApply applyPlacements,
-    PersistCreatedRedis persistCreated,
-    PersistUpdatedRedis persistUpdated,
-    AppendTenantAuditRecord appendAuditRecord
+    IMediator mediator
 )
 {
-    public async Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct)
+    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) =>
+        commands.RunAsync(operation, token => SendAsync(operation, token), ct);
+
+    private async Task<GitOperationResult> SendAsync(GitOperation operation, CancellationToken ct)
     {
         if (operation.Phase is not (DeclarationPhase.Prepare or DeclarationPhase.Configure) ||
             operation.Plan.Decision is not (CreateDeclarationPlan or UpdateDeclarationPlan))
-            return await BlockAsync(
-                operation,
-                new RedisDeclarationRejected(RedisDeclarationError.UnexpectedOperation),
-                ct);
+            return Rejected(operation, RedisDeclarationError.UnexpectedOperation);
 
         var loaded = await transactions.InvokeOutcomeAsync<ReadRedisPlanningOutcome>(
             async (tx, token) => tx.Commit(await planner.ReadPlanningAsync(operation.Input, tx.Session, token)),
             ct);
         if (loaded is DeclarationReadBlocked blocked)
-            return await BlockAsync(operation, blocked.Failure, ct);
+            return new GitOperationResult(operation.ResourceId, blocked.Failure);
+        var accepted = (RedisPlanningDependencies)loaded.Value;
 
-        var dependencies = (RedisPlanningDependencies)loaded.Value;
-        var current = dependencies.Current;
-        var compute = dependencies.Compute;
-        var nextQuota = RedisQuotaInput.Create(compute.Requests.CpuMillis, compute.Requests.MemoryMi);
-        var previousCompute = dependencies.Placements?.Items[0].Compute;
-        QuotaMutation<RedisQuotaInput> mutation = current is null
-            ? new CreateQuotaMutation<RedisQuotaInput>(nextQuota)
-            : new UpdateQuotaMutation<RedisQuotaInput>(
-                RedisQuotaInput.Create(previousCompute!.Requests.CpuMillis, previousCompute.Requests.MemoryMi),
-                nextQuota);
-        var result = await quotas.ExecuteOutcomeAsync(
-            new ExecuteQuotaAdmissionRequest<RedisQuotaInput, GitOperationResult>(
-                TenantId: operation.Context.TenantId,
-                ResourceKey: RedisQuotaResourceKey.Create(operation.ResourceId),
-                Mutation: mutation,
-                QuotaError: _ => new GitOperationResult(
-                    operation.ResourceId,
-                    new RedisDeclarationRejected(RedisDeclarationError.QuotaUnavailable)),
-                MutationCallback: async (tx, token) =>
-                {
-                    var rejected = await git.BeginAsync(operation, tx.Session, token);
-                    if (rejected is not null)
-                        return tx.Abort(rejected);
+        // The service appeared or disappeared after the plan was made.
+        if (operation.Phase == DeclarationPhase.Prepare != accepted.Current is null)
+            return new GitOperationResult(operation.ResourceId, new DeclarationPreconditionsChanged());
 
-                    // Begin increments the technical fence; retain that authoritative value on replacement.
-                    var authoritative = await resources.Find(
-                            tx.Session,
-                            RedisFilters.ById(operation.Context.TenantId, operation.ResourceId))
-                        .FirstOrDefaultAsync(token);
-                    if (authoritative?.Revision != current?.Revision)
-                        return tx.Abort(
-                            new GitOperationResult(operation.ResourceId, new DeclarationPreconditionsChanged()));
-
-                    var execution = new RedisExecution(operation, dependencies with { Current = authoritative });
-                    var outcome = operation.Phase == DeclarationPhase.Prepare && authoritative is null
-                        ?
-                        await PrepareAsync(execution, tx.Session, token)
-                        : operation.Phase == DeclarationPhase.Configure && authoritative is not null
-                            ? await ConfigureAsync(execution, tx.Session, token)
-                            : new GitOperationResult(operation.ResourceId, new DeclarationPreconditionsChanged());
-                    if (!outcome.Applied)
-                        return tx.Abort(outcome);
-
-                    var completed = await git.CompleteAsync(
-                        new CompleteGitOperationRequest(operation, outcome),
-                        tx.Session,
-                        token);
-                    return completed.Applied ? tx.Commit(completed) : tx.Abort(completed);
-                }),
-            cancellationToken: ct);
-
-        return result.Applied || result.Failure is DeclarationPreconditionsChanged or StaleGitExecution
-            ? result
-            : await BlockAsync(operation, result.Failure!, ct);
-    }
-
-    private async Task<GitOperationResult> PrepareAsync(
-        RedisExecution execution,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var (operation, dependencies) = execution;
-        var spec = DeclarationJson.Read<RedisDeclaration>(operation.Declaration.Spec);
-        var resource = RedisFactory.Create(
-            operation.Context.TenantId,
-            operation.Declaration.Address.Name,
-            dependencies.Scope.ResourceGroupId,
-            new RedisSpec(new Storage(spec.Storage.SizeGb, dependencies.Storage.Configuration.StorageProfileId)),
-            RedisFactory.DefaultCreateOptions with
+        var sent = await mediator.Send(ToCommand(operation, accepted), ct);
+        return sent switch
+        {
+            RedisCommandOutcome outcome => outcome switch
             {
-                Id = operation.ResourceId,
-                Tags = spec.Tags.ToImmutableHashSet(StringComparer.Ordinal),
-                Lifecycle = new PreparedRedisLifecycle(),
-            });
-        if (await persistCreated(session, resource, ct) is RedisServiceNameAlreadyExists)
-            return new GitOperationResult(
-                resource.Id,
-                new RedisDeclarationRejected(RedisDeclarationError.ExplicitAdoptionRequired));
-
-        if (await registrar.RegisterAsync(
-                new RegisterResourceRequest(
-                    resource.TenantId,
-                    resource.ResourceGroupId,
-                    new ResourceRegistrationDescriptor(
-                        RedisResourceDeployment.ResourceType,
-                        resource.Id,
-                        resource.Name)),
-                session,
-                ct) is ResourceRegistrationMutationError)
-            return new GitOperationResult(
-                resource.Id,
-                new RedisDeclarationRejected(RedisDeclarationError.ResourceRegistrationUnavailable));
-
-        var target = dependencies.Target.Target;
-        var created = await createPlacement(
-            new CreateResourceDeploymentRequest(
-                ObjectId.GenerateNewId().ToString(),
-                resource.TenantId,
-                RedisResourceDeployment.ResourceType,
-                resource.Id,
-                resource.ResourceGroupId,
-                dependencies.Scope.IsolationScopeId,
-                new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
-                dependencies.Compute,
-                dependencies.Storage.Configuration,
-                ResourcePlacementCapability.SingleTarget,
-                DeferredActivation: true,
-                StorageSizeGb: spec.Storage.SizeGb),
-            session,
-            ct);
-        if (created is not PlacementSummaryDto)
-            return new GitOperationResult(
-                resource.Id,
-                new RedisDeclarationRejected(RedisDeclarationError.PlacementUnavailable));
-
-        await appendAuditRecord(
-            RedisAudit.Record(
-                resource,
-                RedisAudit.Created,
-                GitOpsActor(operation),
-                RedisAudit.CreationChanges(
-                    resource,
-                    dependencies.Storage.DisplayName ?? spec.Storage.Profile,
-                    dependencies.Compute.DisplayName)),
-            session,
-            ct);
-        return new GitOperationResult(resource.Id, Changed: true);
+                RedisSaved => new GitOperationResult(operation.ResourceId, Changed: true),
+                RedisCommandError error => Failed(operation, error),
+            },
+            // The operation's actor covers exactly this command, so the pipeline has no reason to refuse it.
+            PipelineRejected => Rejected(operation, RedisDeclarationError.UnexpectedOperation),
+        };
     }
 
-    private async Task<GitOperationResult> ConfigureAsync(
-        RedisExecution execution,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var (operation, dependencies) = execution;
-        var current = dependencies.Current!;
-        var spec = DeclarationJson.Read<RedisDeclaration>(operation.Declaration.Spec);
-        var next = current.ActivatePrepared(spec.Tags.ToImmutableHashSet(StringComparer.Ordinal));
-        var placement = dependencies.Placements!.Items[0];
-        var applied = await applyPlacements(
-            new ResourceDeploymentSetApplyRequest(
-                current.TenantId,
-                RedisResourceDeployment.ResourceType,
-                current.Id,
-                next.Revision,
-                [
-                    new ResourceDeploymentSetApplyItem(
-                        placement.DeploymentId,
-                        placement.Revision,
-                        new ComputeProfileReference(placement.Compute.ComputeProfileId),
-                        new PreserveIngress(),
-                        dependencies.Compute,
-                        FixedReplicas: 1),
-                ]),
-            session,
-            ct);
-        if (applied is ResourceDeploymentMutationError
-            {
-                Value: ResourceDeploymentChanged or ResourceDeploymentComputeConfigurationChanged,
-            })
-            return new GitOperationResult(current.Id, new DeclarationPreconditionsChanged());
-
-        if (applied is not MutatedResourceDeployments)
-            return new GitOperationResult(
-                current.Id,
-                new RedisDeclarationRejected(RedisDeclarationError.PlacementUnavailable));
-
-        var persisted = await persistUpdated(new RedisUpdate(current, next, operation.Context), session, ct);
-        if (persisted is RedisUpdateConflict)
-            return new GitOperationResult(current.Id, new DeclarationPreconditionsChanged());
-        if (persisted is RedisGitOwnedConfiguration)
-            return new GitOperationResult(current.Id, new GitDeclarationOwnershipConflict());
-
-        var changes = RedisAudit.UpdateChanges(
-            current,
-            next,
-            (placement.Compute.ComputeProfileId, placement.Compute.DisplayName),
-            (dependencies.Compute.ComputeProfileId, dependencies.Compute.DisplayName));
-        if (changes.Count > 0)
-            await appendAuditRecord(
-                RedisAudit.Record(next, RedisAudit.Updated, GitOpsActor(operation), changes),
-                session,
-                ct);
-        return new GitOperationResult(current.Id, Changed: true);
-    }
-
-    private static AuditActor GitOpsActor(GitOperation operation) =>
-        RedisAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
-
-    private Task<GitOperationResult> BlockAsync(
+    private static IMediatorRequest<RedisCommandOutcome> ToCommand(
         GitOperation operation,
-        IDeclarationFailure failure,
-        CancellationToken ct) => git.ExecuteAsync(
-        operation,
-        (_, _) => Task.FromResult(new GitOperationResult(operation.ResourceId, failure)),
-        ct);
+        RedisPlanningDependencies accepted)
+    {
+        var tenantId = operation.Context.TenantId;
+        var name = operation.Declaration.Address.Name;
+        var spec = DeclarationJson.Read<RedisDeclaration>(operation.Declaration.Spec);
+        var tags = spec.Tags.ToImmutableHashSet(StringComparer.Ordinal);
+        return operation.Phase == DeclarationPhase.Prepare
+            ? new PrepareRedis(
+                tenantId,
+                name,
+                spec.ResourceGroup,
+                spec.Storage.SizeGb,
+                tags,
+                new AcceptedRedisReferences(
+                    operation.ResourceId,
+                    accepted.Scope.ResourceGroupId,
+                    accepted.Scope.IsolationScopeId,
+                    accepted.Target.Target.Id,
+                    accepted.Compute.ComputeProfileId,
+                    accepted.Storage.Configuration.StorageProfileId))
+            : new ConfigureRedis(
+                tenantId,
+                name,
+                tags,
+                spec.Placement.ComputeProfile,
+                new AcceptedRedisConfiguration(operation.ResourceId, accepted.Compute.ComputeProfileId));
+    }
 
-    private sealed record RedisExecution(
-        GitOperation Operation,
-        RedisPlanningDependencies Dependencies
-    );
+    private static GitOperationResult Failed(GitOperation operation, RedisCommandError error) => error switch
+    {
+        ActorDeclined declined => ((GitActorDeclined)declined).Result,
+        RedisNameNotFound or RedisUpdateConflict or ResourceDeploymentMutationError
+        {
+            Value: ResourceDeploymentChanged or ResourceDeploymentComputeConfigurationChanged,
+        } => new GitOperationResult(operation.ResourceId, new DeclarationPreconditionsChanged()),
+        RedisGitOwnedConfiguration => new GitOperationResult(
+            operation.ResourceId,
+            new GitDeclarationOwnershipConflict()),
+        RedisServiceNameAlreadyExists => Rejected(operation, RedisDeclarationError.ExplicitAdoptionRequired),
+        RedisUpdateUnavailable => Rejected(operation, RedisDeclarationError.ResourceDeleting),
+        RedisReferenceUnavailable unavailable => Rejected(operation, Unavailable(unavailable.Reference)),
+        DeploymentTargetNewWorkloadAdmissionError => Rejected(
+            operation,
+            RedisDeclarationError.DeploymentTargetUnavailable),
+        ComputeProfileResolutionError => Rejected(operation, RedisDeclarationError.ComputeProfileUnavailable),
+        StorageProfileResolutionError => Rejected(operation, RedisDeclarationError.StorageProfileUnavailable),
+        ResourceRegistrationMutationError => Rejected(
+            operation,
+            RedisDeclarationError.ResourceRegistrationUnavailable),
+        CreateResourceDeploymentError or ResourceDeploymentMutationError => Rejected(
+            operation,
+            RedisDeclarationError.PlacementUnavailable),
+        QuotaExecutionError => Rejected(operation, RedisDeclarationError.QuotaUnavailable),
+    };
+
+    private static RedisDeclarationError Unavailable(RedisReference reference) => reference switch
+    {
+        RedisReference.IsolationScope => RedisDeclarationError.IsolationScopeUnavailable,
+        RedisReference.DeploymentTarget => RedisDeclarationError.DeploymentTargetUnavailable,
+        RedisReference.ComputeProfile => RedisDeclarationError.ComputeProfileUnavailable,
+        RedisReference.StorageProfile => RedisDeclarationError.StorageProfileUnavailable,
+        _ => throw new ArgumentOutOfRangeException(nameof(reference)),
+    };
+
+    private static GitOperationResult Rejected(GitOperation operation, RedisDeclarationError reason) =>
+        new(operation.ResourceId, new RedisDeclarationRejected(reason));
 }

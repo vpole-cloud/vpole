@@ -25,10 +25,12 @@ them in its own Application project:
 `QuotaCatalog` collects these registrations. The host fails to start when two features register the same key
 or the same profile input, or when a profile names a key that nobody registered.
 
-Other features use two contracts from `Quotas.Contracts`:
+Other features use three contracts from `Quotas.Contracts`:
 
 - `IQuotaAdmissionExecutor` runs a create, update or delete together with its quota change. The caller stores
   its resource and outbox records in the callback, inside the same Mongo transaction.
+- `IQuotaUsageReservation` reserves the growth first and applies the change later, inside the caller's transaction. A
+  command that owns its transaction uses it. Disposing the reservation gives back what was not applied.
 - `IQuotaUsageRelease` only gives usage back. The caller passes its own active transaction and must make sure
   that a repeated run does not release the same usage twice. Declarative (GitOps) deletions and the SeaweedFS
   retention job use it.

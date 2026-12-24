@@ -103,6 +103,8 @@ public sealed class RedisDriftTests(
         var detail = await ActivatorUtilities.CreateInstance<GetRedisServiceByIdHandler>(Services)
             .HandleAsync(new GetRedisServiceByIdRequest(resource.Id, resource.TenantId));
         Assert.NotNull(Assert.IsType<RedisDto>(detail.Value).GitOps);
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         var update = await ActivatorUtilities.CreateInstance<UpdateRedisServiceHandler>(Services)
             .HandleAsync(
                 new UpdateRedisServiceRequest(
@@ -111,8 +113,6 @@ public sealed class RedisDriftTests(
                     resource.TenantId,
                     Data.User));
         Assert.IsType<RedisGitOwnedConfiguration>(update.Value);
-        Services.GetRequiredService<ActorContext>()
-            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         var delete = await ActivatorUtilities.CreateInstance<DeleteRedisServiceHandler>(Services)
             .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId));
         Assert.IsType<RedisGitOwnedConfiguration>(delete.Value);
@@ -195,83 +195,6 @@ public sealed class RedisDriftTests(
             .Plan!;
         Assert.Equal(2, plan.Revision);
         Assert.Equal(GitPlannedAction.Update, plan.Action);
-    }
-
-    [Fact]
-    public async Task RedisPrepareRollsBackRootPlacementRegistrationQuotaAndEventsOnPlacementFailure()
-    {
-        await SeedRedisPlanningCatalog();
-        var original = Services.GetRequiredService<CreateResourceDeployment>();
-        var called = false;
-        CreateResourceDeployment rejectAfterCreate = async (
-            request, session,
-            ct) =>
-        {
-            var result = await original(request, session, ct);
-            Assert.IsType<PlacementSummaryDto>(result.Value);
-            var prepared = await RedisResources.Find(session, item => item.Id == request.ResourceId).SingleAsync(ct);
-            Assert.IsType<PreparedRedisLifecycle>(prepared.Lifecycle);
-            var placement = await DbContext.ResourceDeployments
-                .Find(session, item => item.Id == request.DeploymentId)
-                .SingleAsync(ct);
-            Assert.IsType<PreparedResourceDeploymentState>(placement.State);
-            called = true;
-            return new CreateResourceDeploymentError(new ResourcePlacementUnavailable(request.ResourceGroupId));
-        };
-        var providers = Services.GetServices<IDeclarativeResourceProvider>().ToArray();
-        var redisProvider = providers.Single(item => item.Kind == "RedisService");
-        var executionType = redisProvider.GetType()
-            .Assembly
-            .GetType(
-                "Pole.Features.RedisServices.Application.Declarations.RedisDeclarationExecution",
-                throwOnError: true)!;
-        var execution = ActivatorUtilities.CreateInstance(Services, executionType, rejectAfterCreate);
-        var failing = (IDeclarativeResourceProvider)ActivatorUtilities.CreateInstance(
-            Services,
-            redisProvider.GetType(),
-            execution);
-        var registry
-            = new DeclarativeProviderRegistry(providers.Select(item => item.Kind == "RedisService" ? failing : item));
-        var result = await new RepositoryPipelineDriver(Services, Fixture, Data, repository, customProviders: registry)
-            .SubmitAsync(new GitSourceIdentity(Data.TenantId, source), RedisSnapshot());
-        Assert.True(called);
-        Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
-        Assert.Equal(
-            0,
-            await RedisResources.CountDocumentsAsync(Builders<Redis>.Filter.Eq(item => item.TenantId, Data.TenantId)));
-        Assert.Equal(
-            0,
-            await DbContext.ResourceDeployments.CountDocumentsAsync(item =>
-                item.TenantId == Data.TenantId && item.ResourceType == "pole/redis"));
-        Assert.Equal(
-            0,
-            await DbContext.ResourceRegistrations.CountDocumentsAsync(item =>
-                item.TenantId == Data.TenantId && item.DisplayName == "cache"));
-        Assert.Equal(
-            0,
-            await DbContext.OutboxMessages.CountDocumentsAsync(item =>
-                item.TenantId == Data.TenantId && item.EventType == "pole.redis/v1/redis-service-created"));
-        Assert.False(
-            await Fixture.Database.TenantAuditRecords()
-                .Find(item => item.TenantId == Data.TenantId && item.ActionId.StartsWith("pole/redis."))
-                .AnyAsync());
-        var owned = await Inventory.Find(item => item.TenantId == Data.TenantId && item.Kind == "RedisService")
-            .SingleAsync();
-        Assert.Equal(GitResourceMaterialization.Allocated, owned.Materialization);
-        Assert.Null(owned.Projections.Applied);
-        var receipt = await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
-            .Find(item => item.RunId == result.Context!.RunId && item.Kind == "RedisService" &&
-                item.Phase == nameof(DeclarationPhase.Prepare))
-            .SingleAsync();
-        var usages = await Fixture.Database
-            .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
-            .Find(item => item.TenantId == Data.TenantId)
-            .ToListAsync();
-        Assert.DoesNotContain(
-            usages.SelectMany(item => item.Values),
-            item => item.Key.Value == "RedisServiceCount" && item.Value != 0);
-        Assert.False(receipt.Changed);
-        Assert.Equal("PlacementUnavailable", receipt.Blocker);
     }
 }
 

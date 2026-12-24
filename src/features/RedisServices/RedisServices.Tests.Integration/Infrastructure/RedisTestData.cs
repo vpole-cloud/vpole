@@ -6,7 +6,7 @@ using Pole.ASP.Helpers;
 using MongoDB.Bson;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.RedisServices.Application.Common;
-using Pole.Features.RedisServices.Application.Endpoints;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Domain;
 
@@ -17,15 +17,18 @@ public static class RedisTestData
     public const string TenantId = "507f1f77bcf86cd799439011";
     public const string DefaultDeploymentTargetId = "507f1f77bcf86cd799439098";
     public const string DefaultStorageProfileId = "507f1f77bcf86cd799439099";
+    public const string DefaultStorageProfileName = "storage-" + DefaultStorageProfileId;
     public const string DefaultComputeProfileId = "507f1f77bcf86cd799439097";
 
-    public static CreateRedisServiceRequest CreateRedisServiceRequest(
-        string resourceGroupId,
+    public static CreateRedis CreateRedis(
+        string resourceGroup,
         string name = "redis-main",
         string? tenantId = null) => new(
-        new CreateRedisServiceRequestBody(name, resourceGroupId, ValidRedisSpec(), ImmutableHashSet<string>.Empty),
         tenantId ?? TenantId,
-        User);
+        name,
+        resourceGroup,
+        new RedisStorageSpec(5, DefaultStorageProfileName),
+        []);
 
     public static CurrentUser User { get; } = new(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail);
 
@@ -36,7 +39,7 @@ public static class RedisTestData
         string storageClassName = "standard",
         bool isEnabled = true,
         bool isDefault = true) => StorageProfileFactory.Create(
-        technicalName: "storage-" + ObjectId.GenerateNewId(),
+        technicalName: "storage-" + id,
         "Standard",
         "Default test storage",
         StorageMediaType.SSD,

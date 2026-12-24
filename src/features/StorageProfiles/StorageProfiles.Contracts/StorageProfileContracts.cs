@@ -96,6 +96,23 @@ public union StorageProfileResolutionError(
     StorageProfileStorageClassUnavailable,
     StorageProfileDiscoveryUnavailable);
 
+public static class StorageProfileResolutionErrorExtensions
+{
+    /// <summary>
+    ///     Whether the refused profile may be closed to the tenant. A caller that chose it by name, which can be guessed,
+    ///     must then get the answer for a missing profile.
+    /// </summary>
+    public static bool ConcernsHiddenProfile(this StorageProfileResolutionError error) => error switch
+    {
+        StorageProfileNotFound or StorageProfileDisabled or StorageProfileTenantAccessDenied => true,
+        StorageProfileResourceTypeNotAllowed
+            or StorageProfileSizeNotAllowed
+            or StorageProfileDeploymentTargetNotConfigured
+            or StorageProfileStorageClassUnavailable
+            or StorageProfileDiscoveryUnavailable => false,
+    };
+}
+
 /// <summary>
 ///     Resolves a storage profile into the immutable storage-class snapshot used by
 ///     a workload deployment. Structural request violations throw; expected

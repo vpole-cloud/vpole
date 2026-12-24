@@ -182,17 +182,25 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 },
                 "cleanup.group.delete-and-wait");
             var redisCleanup = resources.CreateConcurrentCleanupGroup("delete independent runtime Redis services");
-            var first = await CreateRedisAsync($"runtime-a-{suffix}", targetId, storageId, computeId, groupId, ct);
+            var storageName = Text(storage, "technicalName");
+            var computeName = Text(compute, "technicalName");
+            var first = await CreateRedisAsync(
+                $"runtime-a-{suffix}",
+                Text(target, "technicalName"),
+                storageName,
+                computeName,
+                groupName,
+                ct);
             redisCleanup.Defer(
                 "delete relay target Redis",
                 cleanup => DeleteRedisAsync(Text(first, "redisId"), cleanup),
                 "cleanup.redis.relay");
             var healthy = await CreateRedisAsync(
                 $"runtime-b-{suffix}",
-                defaultTargetId,
-                storageId,
-                computeId,
-                groupId,
+                Text(defaultTarget, "technicalName"),
+                storageName,
+                computeName,
+                groupName,
                 ct);
             redisCleanup.Defer(
                 "delete healthy target Redis",
@@ -558,9 +566,8 @@ public sealed class RuntimeLogsBrowserE2ETests(
         "/api/v1/redis-services",
         new
         {
-            name, resourceGroupId = group, computeProfileId = compute,
-            spec = new { storage = new { sizeGb = 1, storageProfileId = storage } }, tags = new[] { "e2e" },
-            placement = new { deploymentTargetId = target },
+            name, resourceGroup = group, storage = new { sizeGb = 1, profile = storage }, tags = new[] { "e2e" },
+            placement = new { deploymentTarget = target, computeProfile = compute },
         },
         ct);
 

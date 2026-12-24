@@ -164,6 +164,12 @@ configuration and serialization verification.
 
 Keep each Minimal API endpoint with its application boundary in one file: the route mapping, request/response types, request validator, and Mediator handler belong together. A file may contain one endpoint-handler pair.
 
+A command that REST and GitOps share (`ITenantResourceCommand`) is the exception. The command, its validator, outcome and
+handler live in the feature's `Commands` folder. The endpoint file keeps the route, the HTTP request with its binding
+attributes, and the mapping to the command and from its outcome. The endpoint declares the command with
+`.Sends<TCommand>()`, so startup checks its access declarations as for a bound request. The Git adapter only maps a
+planned operation to the same command. [`RedisServices`](../src/features/RedisServices/README.md#shared-commands) is the reference.
+
 - Organize related endpoint files in subfolders under `Endpoints` when that improves discovery.
 - Keep only narrowly shared DTOs, helpers, or mapping extensions outside the endpoint file.
 - Do not separate a route mapping into an aggregator file merely to group several handlers; use one endpoint file per route instead.

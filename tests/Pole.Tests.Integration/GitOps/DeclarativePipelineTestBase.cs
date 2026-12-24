@@ -57,6 +57,7 @@ public abstract partial class DeclarativePipelineTestBase(
     {
         services.AddSingleton<IRepositorySnapshotProvider>(repository);
         ConfigureSourceDeliveryServices(services);
+        NamedCatalogTestData.UseStoredDeploymentTargets(services);
         var originalPersistence = services.Last(item => item.ServiceType == typeof(PersistUpdatedWebServiceOutcome))
             .ImplementationFactory!;
         services.AddScoped<PersistUpdatedWebServiceOutcome>(provider =>

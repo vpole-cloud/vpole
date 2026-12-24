@@ -22,8 +22,7 @@ public sealed record RedisGitOwnedConfiguration(
 
 public sealed record RedisUpdate(
     Redis Current,
-    Redis Replacement,
-    GitMutationContext? Context
+    Redis Replacement
 );
 
 public union PersistUpdatedRedisOutcome(
@@ -39,7 +38,7 @@ public delegate Task<PersistUpdatedRedisOutcome> PersistUpdatedRedis(
 internal sealed class MongoPersistUpdatedRedis(
     IMongoCollection<Redis> redisServices,
     StoreOutboxWrites storeOutboxWrites,
-    IGitOpsMutations git
+    IGitOwnership git
 )
 {
     public async Task<PersistUpdatedRedisOutcome> InvokeAsync(
@@ -48,15 +47,11 @@ internal sealed class MongoPersistUpdatedRedis(
         CancellationToken cancellationToken = default)
     {
         RedisPersistenceGuards.EnsureTransaction(session, "Redis update");
-        var (current, replacement, context) = request;
+        var (current, replacement) = request;
         RedisPersistenceGuards.EnsureActiveUpdate(current, replacement);
 
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    current.TenantId,
-                    DeclarativeRedisProvider.ResourceKind,
-                    current.Id,
-                    context),
+        if (!await git.AllowsApplyAsync(
+                new GitOwnedResourceRequest(current.TenantId, DeclarativeRedisProvider.ResourceKind, current.Id),
                 session,
                 cancellationToken))
             return new RedisGitOwnedConfiguration(current.Id);

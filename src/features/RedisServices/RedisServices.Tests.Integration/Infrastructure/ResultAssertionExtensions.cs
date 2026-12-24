@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.Json;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.Request;
 using Pole.Mediator;
+using Xunit;
 using Xunit.Sdk;
 
 namespace Pole.Features.RedisServices.Tests.Integration.Infrastructure;
@@ -24,8 +26,19 @@ public static class ResultAssertionExtensions
         rejected => rejected.Reason as RequestValidationRejected ?? throw new XunitException(
             $"Expected validation rejection, but received '{rejected.Reason.GetType().Name}'."));
 
-    public static CreateRedisServiceResponse AssertSuccess(this MediatorResult<CreateRedisServiceOutcome> result) =>
-        result.AssertSuccess<CreateRedisServiceOutcome>().AssertSuccess();
+    public static RedisSaved AssertSuccess(this MediatorResult<RedisCommandOutcome> result) =>
+        result.AssertSuccess<RedisCommandOutcome>() switch
+        {
+            RedisSaved saved => saved,
+            RedisCommandError error => Fail<RedisSaved>(error.Value),
+        };
+
+    public static T AssertRefused<T>(this MediatorResult<RedisCommandOutcome> result) =>
+        result.AssertSuccess<RedisCommandOutcome>() switch
+        {
+            RedisSaved saved => Fail<T>(saved),
+            RedisCommandError error => Assert.IsType<T>(error.Value),
+        };
 
     public static UpdateRedisServiceResponse AssertSuccess(this MediatorResult<UpdateRedisServiceOutcome> result) =>
         result.AssertSuccess<UpdateRedisServiceOutcome>().AssertSuccess();
@@ -38,11 +51,6 @@ public static class ResultAssertionExtensions
 
     public static PaginatedResponse<RedisDto> AssertSuccess(this MediatorResult<GetRedisServicesOutcome> result) =>
         result.AssertSuccess<GetRedisServicesOutcome>().AssertSuccess();
-
-    public static CreateRedisServiceResponse AssertSuccess(this CreateRedisServiceOutcome outcome) => outcome switch
-    {
-        CreateRedisServiceResponse value => value, var error => Fail<CreateRedisServiceResponse>(error),
-    };
 
     public static UpdateRedisServiceResponse AssertSuccess(this UpdateRedisServiceOutcome outcome) => outcome switch
     {

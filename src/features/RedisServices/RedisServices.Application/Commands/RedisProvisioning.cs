@@ -1,0 +1,161 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Services;
+using Pole.Features.RedisServices.Domain;
+using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+
+namespace Pole.Features.RedisServices.Application.Commands;
+
+/// <summary>A service written in the open transaction. Without an audit entry, no recorded field changed.</summary>
+internal sealed record PlacedRedis(
+    Redis Redis,
+    PlacementSummaryDto Placement,
+    ActorAuditEntry? AuditEntry = null
+);
+
+internal union RedisStepOutcome(PlacedRedis, RedisCommandError);
+
+/// <summary>Without a replacement, the placement keeps its compute profile.</summary>
+internal sealed record RedisActivation(
+    Redis Current,
+    ImmutableHashSet<string> Tags,
+    string DeploymentId,
+    long DeploymentRevision,
+    string ComputeProfileId,
+    ResourceDeploymentComputeConfiguration? ReplacementCompute = null
+);
+
+/// <summary>
+///     The two steps of a new service. Each writes the service, its registration, its placement and its event in the
+///     caller's transaction.
+/// </summary>
+internal sealed class RedisProvisioning(
+    PersistCreatedRedis persistCreated,
+    PersistUpdatedRedis persistUpdated,
+    IResourceRegistrar registrar,
+    CreateResourceDeployment createPlacement,
+    RequestResourceDeploymentSetApply applyPlacements
+)
+{
+    public Redis New(
+        string tenantId,
+        string name,
+        string redisId,
+        ImmutableHashSet<string> tags,
+        SelectedRedisReferences selected) => RedisFactory.Create(
+        tenantId,
+        name,
+        selected.ResourceGroupId,
+        new RedisSpec(new Storage(selected.StorageSizeGb, selected.Storage.ProfileId)),
+        RedisFactory.DefaultCreateOptions with
+        {
+            Id = redisId,
+            Tags = tags,
+            Lifecycle = new PreparedRedisLifecycle(),
+        });
+
+    /// <summary>The service exists and may be referred to, but its placement stays inactive.</summary>
+    public async Task<RedisStepOutcome> PrepareAsync(
+        Redis prepared,
+        SelectedRedisReferences selected,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
+        if (await persistCreated(session, prepared, cancellationToken) is RedisServiceNameAlreadyExists nameExists)
+            return new RedisCommandError(nameExists);
+
+        if (await registrar.RegisterAsync(
+                new RegisterResourceRequest(
+                    prepared.TenantId,
+                    prepared.ResourceGroupId,
+                    new ResourceRegistrationDescriptor(
+                        RedisResourceDeployment.ResourceType,
+                        prepared.Id,
+                        prepared.Name)),
+                session,
+                cancellationToken) is ResourceRegistrationMutationError registrationError)
+            return new RedisCommandError(registrationError);
+
+        var target = selected.Target;
+        var created = await createPlacement(
+            new CreateResourceDeploymentRequest(
+                ObjectId.GenerateNewId().ToString(),
+                prepared.TenantId,
+                RedisResourceDeployment.ResourceType,
+                prepared.Id,
+                prepared.ResourceGroupId,
+                selected.IsolationScopeId,
+                new ResolvedResourceDeploymentTarget(
+                    target.Id,
+                    target.WorkloadConfiguration.Revision,
+                    target.WorkloadConfiguration.Ingress is { } ingress
+                        ? ResourceDeploymentIngressConfiguration.Create(
+                            ingress.IngressClassName,
+                            ingress.ClusterIssuerName,
+                            ingress.PublicBaseDomain,
+                            [])
+                        : null),
+                selected.Compute.ToResourceDeploymentConfiguration(),
+                new ResourceDeploymentStorageConfiguration(
+                    selected.Storage.ProfileId,
+                    selected.Storage.StorageClassName),
+                ResourcePlacementCapability.SingleTarget,
+                ResourceRevision: prepared.Revision,
+                DeferredActivation: true,
+                StorageSizeGb: selected.StorageSizeGb),
+            session,
+            cancellationToken);
+        if (created is CreateResourceDeploymentError placementError)
+            return new RedisCommandError(placementError);
+
+        return new PlacedRedis(
+            prepared,
+            (PlacementSummaryDto)created.Value,
+            RedisAudit.Entry(
+                prepared,
+                RedisAudit.Created,
+                RedisAudit.CreationChanges(prepared, selected.Storage.DisplayName, selected.Compute.DisplayName)));
+    }
+
+    /// <summary>The service gets its tags and compute profile, and its placement is reconciled.</summary>
+    public async Task<RedisStepOutcome> ActivateAsync(
+        RedisActivation activation,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
+        var current = activation.Current;
+        var active = current.ActivatePrepared(activation.Tags);
+        var applied = await applyPlacements(
+            new ResourceDeploymentSetApplyRequest(
+                current.TenantId,
+                RedisResourceDeployment.ResourceType,
+                current.Id,
+                active.Revision,
+                [
+                    new ResourceDeploymentSetApplyItem(
+                        activation.DeploymentId,
+                        activation.DeploymentRevision,
+                        new ComputeProfileReference(activation.ComputeProfileId),
+                        new PreserveIngress(),
+                        activation.ReplacementCompute,
+                        FixedReplicas: 1),
+                ]),
+            session,
+            cancellationToken);
+        if (applied is ResourceDeploymentMutationError placementError)
+            return new RedisCommandError(placementError);
+
+        return await persistUpdated(new RedisUpdate(current, active), session, cancellationToken) switch
+        {
+            RedisUpdated => new PlacedRedis(active, ((MutatedResourceDeployments)applied.Value).Placements.Single()),
+            RedisUpdateConflict conflict => new RedisCommandError(conflict),
+            RedisGitOwnedConfiguration owned => new RedisCommandError(owned),
+        };
+    }
+}

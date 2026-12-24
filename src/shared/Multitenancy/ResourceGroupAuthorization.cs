@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Reflection;
+using Pole.Actors;
 using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.Core.Multitenancy;
@@ -341,10 +342,18 @@ public sealed class AuthorizedNames
     private readonly Dictionary<ITenantOperation, string> ids = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
-    ///     The resource ID, or for a creation the group ID, that was authorized for this operation instance. Null when
-    ///     no user was authorized by name, as for an automation actor, whose authority covers the name itself.
+    ///     The resource ID, or for a creation the group ID, that <paramref name="actor" /> was authorized for with this
+    ///     operation instance. Null only for an automation actor, whose authority covers the name itself.
     /// </summary>
-    public string? IdOf(ITenantOperation operation) => ids.GetValueOrDefault(operation);
+    /// <exception cref="InvalidOperationException">
+    ///     Another actor sent an instance that the pipeline did not authorize by name, such as a copy of the command.
+    /// </exception>
+    public string? IdOf(ITenantOperation operation, Actor actor) => ids.TryGetValue(operation, out var id)
+        ? id
+        : actor is AutomationActor
+            ? null
+            : throw new InvalidOperationException(
+                $"Operation '{operation.GetType().FullName}' was not authorized by name in this scope.");
 
     internal void Record(ITenantOperation operation, string id) => ids[operation] = id;
 }

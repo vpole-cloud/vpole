@@ -15,11 +15,38 @@ capacity changes, avoiding an accepted request which cannot be applied to an imm
 
 CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 [`ComputeProfile`](../ComputeProfiles/README.md) and stored in the resource's immutable
-`ResourceDeployment` snapshot. Create uses the default profile when no ID is supplied. Update
+`ResourceDeployment` snapshot. Create uses the default profile when no name is supplied. Update
 without an ID, or with the ID already in use, preserves that snapshot; another ID selects that
 profile, which must be available. Quota
 admission uses resolved requests, and StatefulSet manifests are rendered from the persisted
 deployment snapshot.
+
+## Shared commands
+
+`RedisServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service,
+its group and its references, as YAML does. This folder is the reference layout for the other features.
+
+| Command          | Sent by                   | Result                                                           |
+| ---------------- | ------------------------- | ---------------------------------------------------------------- |
+| `CreateRedis`    | `POST /redis-services`    | An active service. It takes both steps below in one transaction. |
+| `PrepareRedis`   | GitOps, `Prepare` phase   | The service, its registration and an inactive placement          |
+| `ConfigureRedis` | GitOps, `Configure` phase | Tags and compute profile applied, placement active               |
+
+- `RedisReferenceResolver` turns names into resources for a user. For GitOps it loads the IDs that the plan accepted, so a
+  name that moved to another resource does not redirect an accepted declaration.
+- `RedisProvisioning` owns the two steps. Creation by either route therefore ends in the same state: revision 2, one
+  `created` and one `updated` event, and one audit record.
+- `RedisCommandTransaction` reserves the quota, then enters the actor, writes, applies the usage and completes the actor in
+  one transaction. A refusal at any point aborts all of it.
+- `RedisCommandError` lists every refusal. `RedisHttpMappings` translates it to a problem, `RedisDeclarationExecution` to
+  the diagnostic of a run.
+
+`RedisCommandParityTests` compares the stored state, events and audit records of both routes, and their refusals.
+`PUT` and `DELETE` do not use these commands yet; they address the service by ID.
+
+`POST` returns 404 for a group that is missing or hidden from the caller, and 422
+`redis-services.reference-unavailable` with `field` and `name` for any other name that is malformed, unknown, disabled or
+closed to the tenant. Names can be guessed, so these cases share one answer.
 
 ## Repository declarations
 
@@ -39,7 +66,8 @@ Root, quota, registration, placement, ownership, receipt and outbox changes comm
 
 `RedisName` in the Domain is the only name rule: a technical name of at most 30 characters that begins with
 a letter and ends with a letter or digit. REST, declarations and the Mongo schema accept the same names;
-`RedisNameRuleTests` checks them against one table.
+`RedisNameRuleTests` checks them against one table. `RedisStorageSize` and `RedisTag` next to it do the same for the
+storage size and for tags, which must not be blank; `RedisInputRuleTests` checks both entries.
 
 Reads require `pole/redis.read` (Viewer). Create and update require `pole/redis.write`; delete
 requires `pole/redis.delete` (both Member).
@@ -58,7 +86,8 @@ replacement that moves it.
   filter ordered by the tenant-unique name.
 - Reads, updates and deletes by ID declare `ITenantResourceByIdOperation<Redis>`. `RedisGroupLocator`
   answers 404 `redis-services.not-found` outside the scope; a role without the permission in the
-  service's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
+  service's group gets the standard 403. Creation names its group
+  and declares `ITenantResourceGroupByNameTarget`: a hidden group is a 404, as a missing one.
 - `AddRedisServicesAuthorization` registers the permission set and the locator together, also under the
   resource type `pole/redis`, so a Secret binding can target the service as its consumer.
   Reconciliation, GitOps and search paths stay tenant-scoped. The `redis` realtime topic is
@@ -102,6 +131,8 @@ The current capability surface is:
 | Capability              | Responsibility                                                  | Mongo dependencies                                              |
 | ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
 | `LoadRedisById`         | Tenant-scoped lookup by resource ID                             | Redis collection                                                |
+| `LoadRedisByName`       | Tenant-scoped lookup by technical name                          | Redis collection                                                |
+| `ReloadRedis`           | The same revision again, inside the command's transaction       | Redis collection                                                |
 | `LoadRedisPage`         | Read-scope filtering and pagination                             | Redis collection                                                |
 | `PersistCreatedRedis`   | Insert resource and enqueue its created event                   | Redis collection, outbox writer                                 |
 | `PersistUpdatedRedis`   | Revision-fenced replacement and updated event                   | Redis collection, outbox writer                                 |
@@ -166,7 +197,7 @@ the collection is absent and uses `collMod` when it already exists. The validato
 The migration is a self-contained historical artifact: its collection name, BSON field names,
 types, and discriminators are frozen in the migration file. It depends only on the migration
 contract and MongoDB driver, not on current Redis domain types or persistence registration. A
-future persistence rename therefore requires a new migration instead of rewriting this one.
+persistence rename therefore needs a new migration; only until Pole is first deployed may it change this file instead.
 Small BSON schema helpers are nested in the migration for readability and are not shared with
 future migrations, so changing a common helper cannot alter this historical contract.
 

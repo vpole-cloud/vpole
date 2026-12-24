@@ -8,6 +8,7 @@ using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Realtime.Contracts;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Application.Lifecycle;
@@ -43,6 +44,9 @@ public static class RedisServicesFeatureRegistration
         services.AddSingleton(RealtimeTopic.GroupScoped<Redis>("redis", RedisServicesPermissions.Read));
         services.AddSingleton<SearchSourceType>(RedisServiceSearchProjection.SourceType);
         services.AddRedisPersistence();
+        services.AddScoped<RedisReferenceResolver>();
+        services.AddScoped<RedisProvisioning>();
+        services.AddScoped<RedisCommandTransaction>();
         services.AddSingleton(
             new ResourceConnectionDeclarationKind("RedisService", RedisResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(RedisResourceDeployment.ResourceType));

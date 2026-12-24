@@ -140,6 +140,15 @@ export function useResourceChoices(
     Boolean(targets.resource?.some((item) => item.id === target)) &&
     Boolean(compute.resource?.some((item) => item.id === computeProfile)) &&
     profiles.some((item) => item.id === storageProfile)
+  /** The same selection for requests that refer to resources by name; set when `allowed`. */
+  const names = {
+    resourceGroup: groups.items.find((item) => item.id === group)?.name ?? '',
+    isolationScope: scopes.items.find((item) => item.id === isolation)?.name ?? '',
+    deploymentTarget: targets.resource?.find((item) => item.id === target)?.technicalName ?? '',
+    computeProfile:
+      compute.resource?.find((item) => item.id === computeProfile)?.technicalName ?? '',
+    storageProfile: profiles.find((item) => item.id === storageProfile)?.technicalName ?? '',
+  }
   return {
     groups,
     scopes,
@@ -152,6 +161,7 @@ export function useResourceChoices(
     computeProfile,
     storageProfile,
     profiles,
+    names,
     allowed,
   }
 }

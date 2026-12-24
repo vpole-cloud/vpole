@@ -110,6 +110,7 @@ public static class GitOpsFeature
         services.AddScoped<MongoGitOpsMutations>();
         services.AddScoped<IGitOpsMutations>(sp => sp.GetRequiredService<MongoGitOpsMutations>());
         services.AddScoped<IGitOperationCommands>(sp => sp.GetRequiredService<MongoGitOpsMutations>());
+        services.AddScoped<IGitOwnership, ActorGitOwnership>();
         services.AddActorContext();
         services.TryAddScoped<CommandTransactions>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IActorTransactionFactory, GitActorTransactions>());

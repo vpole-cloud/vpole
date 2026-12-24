@@ -2,10 +2,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using Pole.Actors;
 using Pole.ASP.Helpers;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
+using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
+using static Pole.ASP.Helpers.ActorHttpProblemMappings;
+using static Pole.Features.DeploymentTargets.Contracts.HttpMapping.DeploymentTargetContractHttpMappings;
+using static Pole.Features.Quotas.Contracts.HttpMapping.QuotaContractHttpMappings;
+using static Pole.Features.ResourceDeployments.Contracts.HttpMapping.ResourceDeploymentContractHttpMappings;
+using static Pole.Features.ResourceGroups.Contracts.HttpMapping.ResourceGroupContractHttpMappings;
+using ComputeHttpMappings = Pole.Features.ComputeProfiles.Contracts.HttpMapping.ComputeProfileContractHttpMappings;
+using StorageHttpMappings = Pole.Features.StorageProfiles.Contracts.HttpMapping.StorageProfileContractHttpMappings;
 
 namespace Pole.Features.RedisServices.Application.Common;
 
@@ -72,6 +87,42 @@ public static class RedisHttpMappings
         "redis-services.git-owned-configuration",
         "Redis configuration is managed by GitOps",
         ("redisId", error.RedisId));
+
+    public static HttpProblem MapCommandError(RedisCommandError error) => error switch
+    {
+        RedisNameNotFound missing => Problem(
+            HttpStatusCode.NotFound,
+            RedisGroupLocator.NotFound.Code,
+            RedisGroupLocator.NotFound.Title,
+            ("name", missing.Name)),
+        RedisServiceNameAlreadyExists exists => MapNameAlreadyExists(exists),
+        RedisReferenceUnavailable unavailable => MapReferenceUnavailable(unavailable),
+        DeploymentTargetNewWorkloadAdmissionError target => MapNewWorkloadAdmissionError(target),
+        ComputeProfileResolutionError compute => ComputeHttpMappings.MapResolutionError(compute),
+        StorageProfileResolutionError storage => StorageHttpMappings.MapResolutionError(storage),
+        ResourceRegistrationMutationError registration => MapRegistrationMutationError(registration),
+        CreateResourceDeploymentError placement => MapDeploymentError(placement),
+        ResourceDeploymentMutationError placement => MapMutationError(placement),
+        RedisUpdateConflict conflict => MapUpdateConflict(conflict),
+        RedisUpdateUnavailable unavailable => MapUpdateUnavailable(unavailable),
+        RedisGitOwnedConfiguration owned => MapGitOwned(owned),
+        QuotaExecutionError quota => MapExecutionError(quota),
+        ActorDeclined declined => MapActorDeclined(declined),
+    };
+
+    private static HttpProblem MapReferenceUnavailable(RedisReferenceUnavailable unavailable) => Problem(
+        HttpStatusCode.UnprocessableEntity,
+        "redis-services.reference-unavailable",
+        "The Redis service refers to something that does not exist or that it cannot use",
+        ("field", unavailable.Reference switch
+        {
+            RedisReference.IsolationScope => "placement.isolationScope",
+            RedisReference.DeploymentTarget => "placement.deploymentTarget",
+            RedisReference.ComputeProfile => "placement.computeProfile",
+            RedisReference.StorageProfile => "storage.profile",
+            _ => throw new ArgumentOutOfRangeException(nameof(unavailable)),
+        }),
+        ("name", unavailable.Name));
 
     private static HttpProblem Problem(
         HttpStatusCode status,

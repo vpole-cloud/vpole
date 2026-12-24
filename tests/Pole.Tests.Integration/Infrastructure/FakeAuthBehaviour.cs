@@ -3,6 +3,7 @@
 
 using Pole.Features.Core.Multitenancy;
 using Pole.Mediator;
+using Pole.Testing;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
@@ -12,12 +13,13 @@ namespace Pole.Tests.Integration.Infrastructure;
 ///     the test already set is kept; one for a different tenant than the request fails the test.
 /// </summary>
 public class FakeAuthBehaviour<TRequest, TResponse>(
-    ITenantContextAccessor tenantContextAccessor
+    ITenantContextAccessor tenantContextAccessor,
+    IServiceProvider services
 ) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IMediatorRequest<TResponse>
     where TResponse : notnull
 {
-    public Task<MediatorResult<TResponse>> Handle(
+    public async Task<MediatorResult<TResponse>> Handle(
         TRequest request,
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
@@ -32,6 +34,8 @@ public class FakeAuthBehaviour<TRequest, TResponse>(
                     $"active tenant is '{tenantContextAccessor.Current.TenantId}'. Send it from a new service scope.");
         }
 
-        return next();
+        return await NamedTargetAuthorization.ResolveAsync(request, services, cancellationToken) is { } rejected
+            ? rejected
+            : await next();
     }
 }

@@ -12293,17 +12293,17 @@
         }
       },
       "CreateRedisServiceRequestBody": {
-        "required": ["name", "resourceGroupId", "spec", "tags"],
+        "required": ["name", "resourceGroup", "storage", "tags"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": "string"
           },
-          "spec": {
-            "$ref": "#/components/schemas/RedisSpecDto"
+          "storage": {
+            "$ref": "#/components/schemas/RedisStorageSpec"
           },
           "tags": {
             "type": "array",
@@ -12311,16 +12311,13 @@
               "type": "string"
             }
           },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          },
           "placement": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/PlacementRequest"
+                "$ref": "#/components/schemas/RedisPlacementSpec"
               }
             ]
           }
@@ -17246,12 +17243,40 @@
           }
         }
       },
+      "RedisPlacementSpec": {
+        "type": "object",
+        "properties": {
+          "deploymentTarget": {
+            "type": ["null", "string"]
+          },
+          "computeProfile": {
+            "type": ["null", "string"]
+          },
+          "isolationScope": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "RedisSpecDto": {
         "required": ["storage"],
         "type": "object",
         "properties": {
           "storage": {
             "$ref": "#/components/schemas/StorageDto"
+          }
+        }
+      },
+      "RedisStorageSpec": {
+        "required": ["sizeGb", "profile"],
+        "type": "object",
+        "properties": {
+          "sizeGb": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "profile": {
+            "type": "string"
           }
         }
       },

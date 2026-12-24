@@ -51,6 +51,7 @@ export function NewRedisView({
     computeProfile,
     storageProfile,
     profiles,
+    names,
     allowed,
   } = useResourceChoices(
     api,
@@ -118,11 +119,14 @@ export function NewRedisView({
                   api.baseUrl,
                   {
                     name: name.trim(),
-                    resourceGroupId: group,
+                    resourceGroup: names.resourceGroup,
+                    placement: {
+                      isolationScope: names.isolationScope,
+                      deploymentTarget: names.deploymentTarget,
+                      computeProfile: names.computeProfile,
+                    },
+                    storage: { sizeGb: size, profile: names.storageProfile },
                     tags: parseRedisTags(tags),
-                    spec: { storage: { sizeGb: size, storageProfileId: storageProfile } },
-                    computeProfileId: computeProfile,
-                    placement: { isolationScopeId: isolation, deploymentTargetId: target },
                   },
                   origin.credential(),
                   api.tenantId,
@@ -173,8 +177,8 @@ export function NewRedisView({
               >
                 <GroupOptions groups={groups.items} selected={group} />
               </select>
-              {error('ResourceGroupId') && (
-                <span className="field-error">{error('ResourceGroupId')}</span>
+              {error('ResourceGroup') && (
+                <span className="field-error">{error('ResourceGroup')}</span>
               )}
             </Field>
             <Field
@@ -200,8 +204,8 @@ export function NewRedisView({
                     </option>
                   ))}
               </select>
-              {error('Placement.IsolationScopeId') && (
-                <span className="field-error">{error('Placement.IsolationScopeId')}</span>
+              {error('Placement.IsolationScope') && (
+                <span className="field-error">{error('Placement.IsolationScope')}</span>
               )}
             </Field>
             <Field label="Deployment target">
@@ -222,8 +226,8 @@ export function NewRedisView({
                   </option>
                 ))}
               </select>
-              {error('Placement.DeploymentTargetId') && (
-                <span className="field-error">{error('Placement.DeploymentTargetId')}</span>
+              {error('Placement.DeploymentTarget') && (
+                <span className="field-error">{error('Placement.DeploymentTarget')}</span>
               )}
             </Field>
             <Field label="Storage (GiB)">
@@ -237,8 +241,8 @@ export function NewRedisView({
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
               />
-              {error('Spec.Storage.SizeGb') && (
-                <span className="field-error">{error('Spec.Storage.SizeGb')}</span>
+              {error('Storage.SizeGb') && (
+                <span className="field-error">{error('Storage.SizeGb')}</span>
               )}
             </Field>
             <Field label="Storage profile">
@@ -256,8 +260,8 @@ export function NewRedisView({
                   </option>
                 ))}
               </select>
-              {error('Spec.Storage.StorageProfileId') && (
-                <span className="field-error">{error('Spec.Storage.StorageProfileId')}</span>
+              {error('Storage.Profile') && (
+                <span className="field-error">{error('Storage.Profile')}</span>
               )}
             </Field>
             <Field label="Compute profile">
@@ -275,8 +279,8 @@ export function NewRedisView({
                   </option>
                 ))}
               </select>
-              {error('ComputeProfileId') && (
-                <span className="field-error">{error('ComputeProfileId')}</span>
+              {error('Placement.ComputeProfile') && (
+                <span className="field-error">{error('Placement.ComputeProfile')}</span>
               )}
             </Field>
             <Field label="Tags" hint="Separate tags with commas.">
