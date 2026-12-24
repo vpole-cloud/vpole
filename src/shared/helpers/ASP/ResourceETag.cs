@@ -5,14 +5,9 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
+using Pole.Features.Core.Multitenancy;
 
 namespace Pole.ASP.Helpers;
-
-/// <summary>One revision of one resource. The ID tells it from another resource that later gets the same name.</summary>
-public sealed record ResourceVersion(
-    string Id,
-    long Revision
-);
 
 /// <summary>
 ///     A resource's version as an HTTP entity tag. A client sends the tag it read back in <c>If-Match</c>, so its change is

@@ -37,7 +37,7 @@ public static class GetRedisServices
                 .WithName("GetRedisServices")
                 .WithSummary("Retrieves all Redis services.")
                 .WithDescription("Fetches a list of all Redis services available in the system.")
-                .Produces<List<RedisDto>>();
+                .Produces<PaginatedResponse<RedisDto>>();
 
             return app;
         }

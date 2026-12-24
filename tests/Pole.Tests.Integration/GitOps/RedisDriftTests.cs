@@ -107,13 +107,17 @@ public sealed class RedisDriftTests(
         Assert.NotNull(Assert.IsType<RedisDto>(detail.Value).GitOps);
         Services.GetRequiredService<ActorContext>()
             .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
-        var update = await Services.GetRequiredService<IMediator>()
-            .Send(new ConfigureRedis(resource.TenantId, resource.Name, ["manual"]));
-        Assert.IsType<RedisGitOwnedConfiguration>(
-            Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(update.Value).Value).Value);
-        var delete = await ActivatorUtilities.CreateInstance<DeleteRedisServiceHandler>(Services)
-            .HandleAsync(new DeleteRedisServiceRequest(resource.Id, resource.TenantId));
-        Assert.IsType<RedisGitOwnedConfiguration>(delete.Value);
+        foreach (var manual in new IMediatorRequest<RedisCommandOutcome>[]
+                 {
+                     new ConfigureRedis(resource.TenantId, resource.Name, ["manual"]),
+                     new DeleteRedis(resource.TenantId, resource.Name),
+                 })
+        {
+            var refused = await Services.GetRequiredService<IMediator>().Send(manual);
+            Assert.IsType<RedisGitOwnedConfiguration>(
+                Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(refused.Value).Value).Value);
+        }
+
         Assert.Equal(events, await BusinessEvents());
 
         // Prepare records the creation; the first configuration changes no recorded field and records

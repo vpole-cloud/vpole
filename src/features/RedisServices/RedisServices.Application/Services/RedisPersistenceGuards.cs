@@ -74,8 +74,10 @@ internal static class RedisPersistenceGuards
     public static void EnsureDeletionTransition(Redis current, Redis replacement)
     {
         EnsureSameIdentity(current, replacement);
-        if (current.Lifecycle is not ActiveRedisLifecycle || replacement.Lifecycle is not DeletingRedisLifecycle)
-            throw new InvalidOperationException("Redis deletion must transition an active Redis service to deleting.");
+        if (current.Lifecycle is not (PreparedRedisLifecycle or ActiveRedisLifecycle) ||
+            replacement.Lifecycle is not DeletingRedisLifecycle)
+            throw new InvalidOperationException(
+                "Redis deletion must transition a prepared or active Redis service to deleting.");
     }
 
     public static void EnsureTransaction(IClientSessionHandle session, string operation)

@@ -103,7 +103,7 @@ public sealed class DependencyBrowserE2ETests(
             var redisId = Text(redis, "redisId");
             resources.Defer(
                 "delete dependency Redis",
-                cleanup => DeleteResourceAsync("redis-services", redisId, cleanup));
+                cleanup => DeleteResourceAsync("redis-services", redisId, cleanup, redisName));
             var pgReady = await WaitDatabaseAsync("postgres", pgId, ct);
             var redisReady = await WaitDatabaseAsync("redis-services", redisId, ct);
             var pgEndpoint = pgReady.GetProperty("placement").GetProperty("endpoints")[0];
@@ -404,10 +404,11 @@ public sealed class DependencyBrowserE2ETests(
     private async Task DeleteResourceAsync(
         string route,
         string id,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? name = null)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteResourceAsync");
-        await DeleteIfPresentAsync($"/api/v1/{route}/{id}", ct);
+        await DeleteIfPresentAsync($"/api/v1/{route}/{name ?? id}", ct);
         await TestWait.UntilAsync(
             async probeToken =>
             {

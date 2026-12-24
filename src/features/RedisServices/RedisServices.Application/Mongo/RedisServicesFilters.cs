@@ -57,13 +57,6 @@ internal static class RedisFilters
         AtRevision(redis),
         Builders<Redis>.Filter.Eq(candidate => candidate.PlanningFence, redis.PlanningFence));
 
-    public static FilterDefinition<Redis> ActiveAtRevision(Redis redis) => Builders<Redis>.Filter.And(
-        AtRevision(redis),
-        Builders<Redis>.Filter.OfType<RedisLifecycle, ActiveRedisLifecycle>(candidate => candidate.Lifecycle));
-
-    public static FilterDefinition<Redis> ActiveAtPlanningVersion(Redis redis) =>
-        ActiveAtRevision(redis) & AtPlanningVersion(redis);
-
     public static FilterDefinition<Redis> InLifecycle<TLifecycle>(string tenantId, string redisId)
         where TLifecycle : RedisLifecycle => Builders<Redis>.Filter.And(
         ById(tenantId, redisId),

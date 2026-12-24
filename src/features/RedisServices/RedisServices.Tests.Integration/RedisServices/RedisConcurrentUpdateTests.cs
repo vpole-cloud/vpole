@@ -3,7 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
-using Pole.ASP.Helpers;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;

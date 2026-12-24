@@ -5,6 +5,7 @@ using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -66,6 +67,15 @@ public sealed record RedisStorageResizeUnsupported(
     string RedisId
 );
 
+public sealed record RedisDeletionResourceDeploymentMissing(
+    string RedisId
+);
+
+/// <summary>The connections that the deletion removes were not confirmed, or changed since they were.</summary>
+public sealed record RedisConnectionsNotConfirmed(
+    string RedisId
+);
+
 /// <summary>Everything a Redis command can be refused for. REST and GitOps translate it to their own answers.</summary>
 public union RedisCommandError(
     RedisNameNotFound,
@@ -83,6 +93,10 @@ public union RedisCommandError(
     RedisStorageProfileChangeNotAllowed,
     RedisStorageResizeUnsupported,
     RedisGitOwnedConfiguration,
+    RedisConnectionsNotConfirmed,
+    RedisSecretBindingRemovalRequired,
+    RedisDeletionConflict,
+    RedisDeletionResourceDeploymentMissing,
     QuotaExecutionError,
     ActorDeclined);
 

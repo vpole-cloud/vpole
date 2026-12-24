@@ -28,7 +28,6 @@ public sealed record RedisSecretBindingRemovalRequired(
 public sealed record RedisDeletion(
     Redis Current,
     Redis Replacement,
-    GitLifecycleAuthority? Authority = null,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
 
@@ -47,7 +46,7 @@ internal sealed class MongoBeginRedisDeletion(
     FenceRegisteredResource fenceRegisteredResource,
     CascadeConnectionsForResourceDeletion cascadeConnections,
     IMongoCollection<Redis> redisServices,
-    IGitOpsMutations git,
+    IGitOwnership git,
     EnsureConsumerSecretBindingRemoval ensureBindingsRemovable
 )
 {
@@ -60,16 +59,8 @@ internal sealed class MongoBeginRedisDeletion(
         var replacement = request.Replacement;
         RedisPersistenceGuards.EnsureTransaction(session, "Redis deletion start");
         RedisPersistenceGuards.EnsureSameIdentity(current, replacement);
-        if (request.Authority is not null && request.ReviewedConnections is null)
-            return new RedisDeletionConflict(current.Id);
-
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    current.TenantId,
-                    DeclarativeRedisProvider.ResourceKind,
-                    current.Id,
-                    Lifecycle: request.Authority,
-                    LifecycleEffect: request.Authority is null ? null : GitLifecycleMutationEffect.Remove),
+        if (!await git.AllowsRemovalAsync(
+                new GitOwnedResourceRequest(current.TenantId, DeclarativeRedisProvider.ResourceKind, current.Id),
                 session,
                 cancellationToken))
             return new RedisGitOwnedConfiguration(current.Id);
@@ -114,7 +105,7 @@ internal sealed class MongoBeginRedisDeletion(
 
         var replace = await redisServices.ReplaceOneAsync(
             session,
-            RedisFilters.ActiveAtPlanningVersion(current),
+            RedisFilters.AtPlanningVersion(current),
             replacement,
             cancellationToken: cancellationToken);
         return replace.ModifiedCount == 1 ? new RedisDeletionStarted() : new RedisDeletionConflict(current.Id);

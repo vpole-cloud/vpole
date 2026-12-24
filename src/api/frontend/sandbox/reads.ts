@@ -372,11 +372,34 @@ export const tenantReads = (
         replicationMode: cluster.spec.replicationMode,
       })),
   )
-  // Redis answers a plain array instead of a page.
-  api.on('GET', `${v1}/redis-services`, (request) => ({
-    body: listing(request, listed.redis).items,
-  }))
+  api.on('GET', `${v1}/redis-services`, (request) => ({ body: listing(request, listed.redis) }))
   byId(api, `${v1}/redis-services`, known.redis)
+  const deletion = `${v1}/redis-services/`
+  api.on('GET', new RegExp(`^${deletion}[^/]+/deletion$`), (request) => {
+    const redis = known.redis.find((item) => `${deletion}${item.name}/deletion` === request.path)
+    if (!redis) return notFound
+    // Only the first service has connections, so both forms of the deletion dialog can be seen.
+    if (redis !== known.redis[0])
+      return { body: { confirmation: null, visible: [], hiddenCount: 0 } }
+    return {
+      body: {
+        confirmation: 'sandbox-connections',
+        visible: [
+          {
+            id: 'connection-sessions',
+            name: 'checkout-sessions',
+            source: {
+              resourceType: 'pole/web-service',
+              resourceId: checkout.id,
+              name: checkout.name,
+            },
+            destination: { resourceType: 'pole/redis', resourceId: redis.id, name: redis.name },
+          },
+        ],
+        hiddenCount: 2,
+      },
+    }
+  })
   api.on('GET', `${v1}/seaweedfs`, (request) => ({ body: listing(request, listed.seaweedFS) }))
   byId(api, `${v1}/seaweedfs`, known.seaweedFS)
   byId(

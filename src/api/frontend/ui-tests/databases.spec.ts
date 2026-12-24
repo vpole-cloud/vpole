@@ -125,6 +125,14 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       heading: 'Redis configuration',
     },
     'redis activity': { url: workspace('redis', redis.id, 'activity'), heading: 'Activity' },
+    'redis deletion': {
+      url: workspace('redis', redis.id, 'overview'),
+      heading: `Delete ${redis.name}?`,
+      open: async (page) => {
+        await page.getByRole('button', { name: 'Delete Redis' }).click()
+        await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
+      },
+    },
   }
 
   const world = (api: FakePoleApi) => {
@@ -133,8 +141,18 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [postgres]) }))
     api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
     api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
-    api.json('GET', '/api/v1/redis-services', [redis])
+    api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
     api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
+    api.json('GET', `/api/v1/redis-services/${redis.name}/deletion`, {
+      confirmation: 'reviewed',
+      visible: Array.from({ length: 12 }, (_, index) => ({
+        id: `connection-${index}`,
+        name: `sessions-of-${'the-storefront-'.repeat(3)}${index}`,
+        source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'storefront' },
+        destination: { resourceType: 'pole/redis', resourceId: redis.id, name: redis.name },
+      })),
+      hiddenCount: 3,
+    })
     running(
       api,
       'pole/postgresql',
@@ -230,6 +248,19 @@ test.describe('a PostgreSQL database that is still being created fits desktop an
     })
 })
 
+test('the Redis list shows its services', async ({ page, api }) => {
+  const group = resourceGroup('group-data', { name: 'Customer data' })
+  const redis = redisService('rd-sessions', group, { name: 'sessions-cache' })
+  memberOf(api, alpha)
+  serviceWorkspace(api, group, [])
+  api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
+
+  await page.goto('/?view=redis')
+
+  await expect(page.getByRole('main').getByText('sessions-cache')).toBeVisible()
+  await expect(page.getByText('Page 1 of 1').first()).toBeVisible()
+})
+
 test.describe('Redis runtime logs fit desktop and phone', () => {
   const group = resourceGroup('group-data', { name: 'Customer data' })
   const redis = redisService('rd-sessions', group, { name: 'sessions-cache' })
@@ -282,7 +313,7 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
         await useTheme(page, theme)
         memberOf(api, alpha)
         serviceWorkspace(api, group, [])
-        api.json('GET', '/api/v1/redis-services', [redis])
+        api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
         api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
         api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
         running(api, 'pole/redis', redis, group.id, [redis.placement])

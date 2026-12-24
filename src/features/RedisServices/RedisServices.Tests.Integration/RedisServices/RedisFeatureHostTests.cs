@@ -75,7 +75,7 @@ public sealed class RedisFeatureHostTests(
         const string absentId = "507f1f77bcf86cd799439012";
         using var missingRedis = await client.GetAsync(route + absentId);
         Assert.Equal(HttpStatusCode.NotFound, missingRedis.StatusCode);
-        using var missingDelete = await client.DeleteAsync(route + absentId);
+        using var missingDelete = await client.DeleteAsync(route + "absent");
         Assert.Equal(HttpStatusCode.NotFound, missingDelete.StatusCode);
         var store = new RedisTestStore(fixture.Client, fixture.Database);
         await store.StorageProfiles.InsertOneAsync(RedisTestData.SeedStorageProfile());
@@ -136,6 +136,27 @@ public sealed class RedisFeatureHostTests(
             new { tags = Array.Empty<string>() });
         Assert.Equal(HttpStatusCode.NotFound, byId.StatusCode);
 
+        using var deletion = await client.GetAsync(route + "redis-main/deletion");
+        Assert.Equal(HttpStatusCode.OK, deletion.StatusCode);
+        var confirmation = await deletion.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, confirmation.GetProperty("confirmation").ValueKind);
+        foreach (var (ifMatch, query, status, code) in new[]
+                 {
+                     (currentTag, "", HttpStatusCode.PreconditionFailed, "redis-services.revision-changed"),
+                     ($"\"{redisId}.4\"", "?confirmedConnections=removed-meanwhile", HttpStatusCode.Conflict,
+                         "redis-services.connections-not-confirmed"),
+                 })
+        {
+            using var refused = await DeleteAsync(ifMatch, query);
+            Assert.Equal(status, refused.StatusCode);
+            Assert.Contains(code, await refused.Content.ReadAsStringAsync());
+        }
+
+        using var deleted = await DeleteAsync($"\"{redisId}.4\"", "");
+        Assert.True(deleted.StatusCode == HttpStatusCode.Accepted, await deleted.Content.ReadAsStringAsync());
+        using var repeated = await DeleteAsync(null, "");
+        Assert.Equal(HttpStatusCode.Accepted, repeated.StatusCode);
+
         const string eventName = "pole.redis/v1/redis-service-created";
         var outbox = await fixture.Database
             .GetCollection<BsonDocument>("OutboxMessages")
@@ -153,10 +174,20 @@ public sealed class RedisFeatureHostTests(
             ["pole.redis/6a700001b213917a38c38001", "pole.redis/6a700002b213917a38c38001"],
             history.Select(item => item["_id"].AsString).Order(StringComparer.Ordinal));
 
-        async Task<HttpResponseMessage> UpdateAsync(string? ifMatch, object body)
+        Task<HttpResponseMessage> UpdateAsync(string? ifMatch, object body) =>
+            SendAsync(HttpMethod.Put, ifMatch, "", JsonContent.Create(body));
+
+        Task<HttpResponseMessage> DeleteAsync(string? ifMatch, string query) =>
+            SendAsync(HttpMethod.Delete, ifMatch, query);
+
+        async Task<HttpResponseMessage> SendAsync(
+            HttpMethod method,
+            string? ifMatch,
+            string query,
+            HttpContent? content = null)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Put, route + "redis-main");
-            request.Content = JsonContent.Create(body);
+            using var request = new HttpRequestMessage(method, route + "redis-main" + query);
+            request.Content = content;
             if (ifMatch is not null)
                 Assert.True(request.Headers.TryAddWithoutValidation("If-Match", ifMatch));
             return await client.SendAsync(request);

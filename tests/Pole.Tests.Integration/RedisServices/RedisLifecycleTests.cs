@@ -5,12 +5,16 @@ using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Database;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Domain;
@@ -58,6 +62,8 @@ public sealed class RedisLifecycleTests(
         if (gitOwned)
             authorization.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var events = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var result = await Services.GetRequiredService<BeginRedisDeletion>()(
@@ -66,7 +72,7 @@ public sealed class RedisLifecycleTests(
         if (gitOwned)
         {
             var required = Assert.IsType<RedisSecretBindingRemovalRequired>(result.Value);
-            Assert.Equal(409, RedisHttpMappings.MapSecretBindingRemovalRequired(required).StatusCode);
+            Assert.Equal(409, RedisHttpMappings.MapCommandError(new RedisCommandError(required)).StatusCode);
         }
         else
         {
@@ -90,31 +96,10 @@ public sealed class RedisLifecycleTests(
                     new ReadLifecycleResourceRequest(current.TenantId, resource),
                     session,
                     default)).Value);
-            Assert.IsType<GitLifecycleDependencyRetained>(
-                Assert.IsType<DeclarationReadBlocked>(
-                        (await provider.RemoveAsync(
-                            new RemoveLifecycleResourceRequest(authorization.Authority, resource, snapshot.Version),
-                            session,
-                            default)).Value)
-                    .Failure);
             await session.AbortTransactionAsync();
+            Assert.IsType<GitLifecycleDependencyRetained>(
+                Assert.IsType<DeclarationReadBlocked>((await RemoveAsync(resource, snapshot.Version)).Value).Failure);
         }
-    }
-
-    [Fact]
-    public async Task Lifecycle_deletion_requires_an_explicit_reviewed_connection_set()
-    {
-        var resource = await Seed("RedisService");
-        var current = await Services.GetRequiredService<IMongoCollection<Redis>>()
-            .Find(item => item.Id == resource.ResourceId)
-            .SingleAsync();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var result = await Services.GetRequiredService<BeginRedisDeletion>()(
-            new RedisDeletion(current, current.BeginDeletion(DateTime.UtcNow), authorization.Authority),
-            session);
-        Assert.IsType<RedisDeletionConflict>(result.Value);
-        await session.AbortTransactionAsync();
     }
 
     [Theory]
@@ -140,9 +125,9 @@ public sealed class RedisLifecycleTests(
                 session,
                 default)).Value);
         Assert.Equal(GitLifecycleProtection.ProtectedData, snapshot.Protection);
-        var request = new RemoveLifecycleResourceRequest(authorization.Authority, resource, snapshot.Version);
-        Assert.IsType<GitLifecycleRemovalRequested>((await provider.RemoveAsync(request, session, default)).Value);
         await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>(
+            (await RemoveAsync(resource, snapshot.Version, commit: false)).Value);
         Assert.Equal(baselineEvents, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
         Assert.Equal(initial.Values, (await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Values);
         session.StartTransaction();
@@ -154,8 +139,8 @@ public sealed class RedisLifecycleTests(
                         session,
                         default)).Value)
                 .Presence);
-        Assert.IsType<GitLifecycleRemovalRequested>((await provider.RemoveAsync(request, session, default)).Value);
-        await session.CommitTransactionAsync();
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, snapshot.Version)).Value);
         Assert.True(await DbContext.OutboxMessages.CountDocumentsAsync(_ => true) > baselineEvents);
         var released = await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         Assert.Equal(0, QuotaValues.GetValue(released.Values, CpuQuota.QuotaKey));
@@ -167,19 +152,35 @@ public sealed class RedisLifecycleTests(
                 session,
                 default)).Value);
         Assert.Equal(GitLifecyclePresence.Deleting, pending.Presence);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await provider.RemoveAsync(
-                request with
-                {
-                    Expected = pending.Version,
-                },
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, pending.Version)).Value);
         Assert.Equal(eventCount, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
         Assert.Equal(
             released.AdmissionRevision,
             (await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync()).AdmissionRevision);
+    }
+
+    [Fact]
+    public async Task A_service_that_was_prepared_but_never_configured_is_removed()
+    {
+        var resource = await Seed("RedisService", prepared: true);
+        var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>()
+            .Single(item => item.Kind == resource.Address.Kind);
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>(
+            (await provider.ReadLifecycleAsync(
+                new ReadLifecycleResourceRequest(Data.TenantId, resource),
+                session,
+                default)).Value);
+
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, snapshot.Version)).Value);
+
+        var stored = await Services.GetRequiredService<IMongoCollection<Redis>>()
+            .Find(item => item.Id == resource.ResourceId)
+            .SingleAsync();
+        Assert.IsType<DeletingRedisLifecycle>(stored.Lifecycle);
     }
 
     [Theory]
@@ -206,12 +207,8 @@ public sealed class RedisLifecycleTests(
                         ? item with { Revision = item.Revision + 1 }
                         : item)
                 .ToArray());
-        Assert.IsType<DeclarationPreconditionsChanged>(
-            (await provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authorization.Authority, resource, changed),
-                session,
-                default)).Value);
         await session.AbortTransactionAsync();
+        Assert.IsType<DeclarationPreconditionsChanged>((await RemoveAsync(resource, changed)).Value);
     }
 
     [Fact]
@@ -235,12 +232,8 @@ public sealed class RedisLifecycleTests(
                 new ReadLifecycleResourceRequest(Data.TenantId, resource),
                 session,
                 default)).Value);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authorization.Authority, resource, active.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, active.Version)).Value);
 
         async Task<DeclarationVersionToken> Read()
         {
@@ -368,7 +361,28 @@ public sealed class RedisLifecycleTests(
             (await collection.Find(item => item.Id == before.Id).SingleAsync()).ToBsonDocument());
     }
 
-    private async Task<GitLifecycleResourceReference> Seed(string kind)
+    /// <summary>Removes as the lifecycle executor does: the command joins a transaction that somebody else commits.</summary>
+    private Task<RemoveLifecycleResourceOutcome> RemoveAsync(
+        GitLifecycleResourceReference resource,
+        DeclarationVersionToken expected,
+        bool commit = true) => Services.GetRequiredService<MongoRunTransaction>()
+        .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
+        {
+            await using var scope = Services.GetRequiredService<GitActorScopes>()
+                .Create(new GitRemovalActor(authorization.Authority, resource), transaction.AllowJoin());
+            var outcome = await scope.ServiceProvider
+                .GetServices<IDeclarativeResourceLifecycleProvider>()
+                .Single(item => item.Kind == resource.Address.Kind)
+                .RemoveAsync(
+                    new RemoveLifecycleResourceRequest(authorization.Authority, resource, expected),
+                    transaction.Session,
+                    ct);
+            return commit && outcome is GitLifecycleRemovalRequested
+                ? transaction.Commit(outcome)
+                : transaction.Abort(outcome);
+        });
+
+    private async Task<GitLifecycleResourceReference> Seed(string kind, bool prepared = false)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var target = TestData.SeedDeploymentTarget().AttestForTests() with { TechnicalName = "lab" };
@@ -392,7 +406,11 @@ public sealed class RedisLifecycleTests(
                     "lifecycle-workload",
                     group.Id,
                     new RedisSpec(new Storage(10, TestData.DefaultStorageProfileId)),
-                    RedisFactory.DefaultCreateOptions with { Id = id }));
+                    RedisFactory.DefaultCreateOptions with
+                    {
+                        Id = id,
+                        Lifecycle = prepared ? new PreparedRedisLifecycle() : new ActiveRedisLifecycle(),
+                    }));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         Assert.IsType<RegisteredResource>(
@@ -432,6 +450,7 @@ public sealed class RedisLifecycleTests(
                     compute,
                     new ResourceDeploymentStorageConfiguration(TestData.DefaultStorageProfileId, "standard"),
                     ResourcePlacementCapability.SingleTarget,
+                    DeferredActivation: prepared,
                     StorageSizeGb: 10),
                 session)).Value);
         await session.CommitTransactionAsync();

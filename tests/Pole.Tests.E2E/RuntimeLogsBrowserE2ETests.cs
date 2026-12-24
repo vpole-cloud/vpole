@@ -193,7 +193,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 ct);
             redisCleanup.Defer(
                 "delete relay target Redis",
-                cleanup => DeleteRedisAsync(Text(first, "redisId"), cleanup),
+                cleanup => DeleteRedisAsync($"runtime-a-{suffix}", Text(first, "redisId"), cleanup),
                 "cleanup.redis.relay");
             var healthy = await CreateRedisAsync(
                 $"runtime-b-{suffix}",
@@ -204,7 +204,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 ct);
             redisCleanup.Defer(
                 "delete healthy target Redis",
-                cleanup => DeleteRedisAsync(Text(healthy, "redisId"), cleanup),
+                cleanup => DeleteRedisAsync($"runtime-b-{suffix}", Text(healthy, "redisId"), cleanup),
                 "cleanup.redis.healthy");
             resources.Defer(
                 "restore test target transport before cleanup",
@@ -702,10 +702,10 @@ public sealed class RuntimeLogsBrowserE2ETests(
         }
     }
 
-    private async Task DeleteRedisAsync(string id, CancellationToken ct)
+    private async Task DeleteRedisAsync(string name, string id, CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteRedisAsync");
-        await DeleteAsync($"/api/v1/redis-services/{id}", ct);
+        await DeleteAsync($"/api/v1/redis-services/{name}", ct);
         while (true)
         {
             using var request = fixture.CreateAuthenticatedRequest(

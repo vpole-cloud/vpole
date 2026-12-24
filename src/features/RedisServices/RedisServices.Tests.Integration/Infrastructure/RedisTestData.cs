@@ -35,6 +35,8 @@ public static class RedisTestData
     public static ConfigureRedis ConfigureRedis(string name = "redis-main", params string[] tags) =>
         new(TenantId, name, [.. tags]);
 
+    public static DeleteRedis DeleteRedis(string name = "redis-main") => new(TenantId, name);
+
     public static RedisSpec ValidRedisSpec() => new(new Storage(5, DefaultStorageProfileId));
 
     public static StorageProfile SeedStorageProfile(

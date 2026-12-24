@@ -4,8 +4,6 @@
 using System.Collections.Immutable;
 using FluentValidation;
 using Pole.Actors;
-using Pole.ASP.Helpers;
-using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Common;
@@ -65,8 +63,7 @@ internal sealed class ConfigureRedisHandler(
     IActorContext actors,
     LoadRedisByName loadRedis,
     ReloadRedis reloadRedis,
-    LoadResourceDeploymentPlanningSnapshot loadPlacements,
-    CommandTransactions transactions,
+    RedisPlacements placements,
     RedisReferenceResolver references,
     RedisProvisioning provisioning,
     RedisCommandTransaction transaction
@@ -87,7 +84,7 @@ internal sealed class ConfigureRedisHandler(
             await references.FindStorageChangeAsync(redis, storage, cancellationToken) is { } storageChange)
             return storageChange;
 
-        if (await LoadPlacementAsync(redis, cancellationToken) is not { } placement)
+        if (await placements.LoadAsync(redis, cancellationToken) is not { } placement)
             return new RedisCommandError(
                 new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(redis.Id)));
 
@@ -139,27 +136,4 @@ internal sealed class ConfigureRedisHandler(
             },
             cancellationToken);
     }
-
-    private async Task<ResourceDeploymentPlanningItem?> LoadPlacementAsync(
-        Redis redis,
-        CancellationToken cancellationToken) => await transactions.InvokeOutcomeAsync<LoadedPlacement>(
-        async (tx, token) => tx.Commit(
-            new LoadedPlacement(
-                await loadPlacements(
-                    new ResourceDeploymentPlanningRequest(
-                        redis.TenantId,
-                        RedisResourceDeployment.ResourceType,
-                        redis.Id),
-                    tx.Session,
-                    token) is ResourceDeploymentPlanningSnapshot { Items: [var item] } &&
-                item.State != ResourceDeploymentPlanningState.Deleting
-                    ? item
-                    : null)),
-        cancellationToken) is { Item: { } placement }
-        ? placement
-        : null;
-
-    private sealed record LoadedPlacement(
-        ResourceDeploymentPlanningItem? Item
-    );
 }

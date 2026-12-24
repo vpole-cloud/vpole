@@ -51,7 +51,7 @@ public static class RedisHttpMappings
             "Storage profile cannot be changed for an existing Redis service",
             ("redisId", rejected.RedisId));
 
-    public static HttpProblem MapDeletionResourceDeploymentMissing(RedisDeletionResourceDeploymentMissing missing) =>
+    private static HttpProblem MapDeletionResourceDeploymentMissing(RedisDeletionResourceDeploymentMissing missing) =>
         Problem(
             HttpStatusCode.Conflict,
             "redis-services.deletion-deployment-missing",
@@ -76,19 +76,25 @@ public static class RedisHttpMappings
         "Redis service changed after you read it",
         ("redisId", changed.RedisId));
 
-    public static HttpProblem MapDeletionConflict(RedisDeletionConflict error) => Problem(
+    private static HttpProblem MapDeletionConflict(RedisDeletionConflict error) => Problem(
         HttpStatusCode.Conflict,
         "redis-services.deletion.concurrent-change",
         "Redis service changed concurrently while deletion was being accepted",
         ("redisId", error.RedisId));
 
-    public static HttpProblem MapSecretBindingRemovalRequired(RedisSecretBindingRemovalRequired error) => Problem(
+    private static HttpProblem MapConnectionsNotConfirmed(RedisConnectionsNotConfirmed error) => Problem(
+        HttpStatusCode.Conflict,
+        "redis-services.connections-not-confirmed",
+        "Read and confirm the connections that this deletion removes",
+        ("redisId", error.RedisId));
+
+    private static HttpProblem MapSecretBindingRemovalRequired(RedisSecretBindingRemovalRequired error) => Problem(
         HttpStatusCode.Conflict,
         "redis-services.secret-bindings-removal-required",
         "Remove Git-owned Secret bindings before deleting the Redis service",
         ("redisId", error.RedisId));
 
-    public static HttpProblem MapGitOwned(RedisGitOwnedConfiguration error) => Problem(
+    private static HttpProblem MapGitOwned(RedisGitOwnedConfiguration error) => Problem(
         HttpStatusCode.Conflict,
         "redis-services.git-owned-configuration",
         "Redis configuration is managed by GitOps",
@@ -115,6 +121,10 @@ public static class RedisHttpMappings
         RedisStorageProfileChangeNotAllowed rejected => MapStorageProfileChangeNotAllowed(rejected),
         RedisStorageResizeUnsupported rejected => MapStorageResizeUnsupported(rejected),
         RedisGitOwnedConfiguration owned => MapGitOwned(owned),
+        RedisConnectionsNotConfirmed unconfirmed => MapConnectionsNotConfirmed(unconfirmed),
+        RedisSecretBindingRemovalRequired bindings => MapSecretBindingRemovalRequired(bindings),
+        RedisDeletionConflict conflict => MapDeletionConflict(conflict),
+        RedisDeletionResourceDeploymentMissing missing => MapDeletionResourceDeploymentMissing(missing),
         QuotaExecutionError quota => MapExecutionError(quota),
         ActorDeclined declined => MapActorDeclined(declined),
     };

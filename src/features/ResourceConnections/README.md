@@ -182,6 +182,21 @@ sessions or eliminate the temporary interval before CNI convergence or recovery.
 Each recovery cycle revisits these tombstones, so historical deletions retain Mongo metadata and
 generate cleanup reads; there is currently no garbage-collection policy.
 
+### Deletion confirmation
+
+A user who deletes a resource confirms the connections that go with it. Its feature uses two delegates from
+`ResourceConnections.Contracts`:
+
+- `LoadResourceDeletionConnections` answers what the dialog shows: a confirmation, the connections whose two groups the
+  caller may read, and only the number of the others. The operation that calls it must require the permission to delete the
+  resource, because even the number is a fact about hidden groups.
+- `LoadResourceDeletionConfirmation` reads the current confirmation inside the deletion's transaction. The command
+  refuses when it differs from the one that the user sent, so a connection that appeared or disappeared is reviewed again.
+
+The confirmation is a hash of the resource and its active connections, hidden ones included. It does not change when a
+policy is applied. GitOps keeps its own approval: the plan lists the connections, and the removal checks that list.
+[`DeleteRedis`](../RedisServices/RedisServices.Application/Commands/DeleteRedis.cs) is the reference.
+
 ## Ownership and verification
 
 `ResourceConnections.Domain` owns lifecycle and generation transitions. `ResourceConnections.Contracts`

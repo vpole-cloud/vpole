@@ -49,6 +49,22 @@ internal sealed class RedisCommandTransaction(
             cancellationToken);
     }
 
+    /// <summary>Checks and records the actor of a repeated command that has nothing left to change.</summary>
+    public Task<RedisCommandOutcome> RunUnchangedAsync(PlacedRedis placed, CancellationToken cancellationToken) =>
+        transactions.InvokeOutcomeAsync<RedisCommandOutcome>(
+            async (tx, token) =>
+            {
+                if (await actor.EnterAsync(tx.Session, token) is ActorDeclined notEntered)
+                    return tx.Abort(new RedisCommandError(notEntered));
+                return await actor.CompleteAsync(
+                    new ActorMutation(placed.Redis.TenantId, []),
+                    tx.Session,
+                    token) is ActorDeclined notCompleted
+                    ? tx.Abort(new RedisCommandError(notCompleted))
+                    : tx.Commit(new RedisSaved(placed.Redis.Id, placed.Placement));
+            },
+            cancellationToken);
+
     private async Task<RedisCommandOutcome> AttemptAsync(
         RedisUsageChange change,
         Func<IClientSessionHandle, CancellationToken, Task<RedisStepOutcome>> write,

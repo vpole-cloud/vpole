@@ -34,10 +34,8 @@ public sealed class RedisAuditTests(
         _ = (await Mediator.Send(update)).AssertSuccess();
         // Accepted and re-applied, but it changes no field: no record.
         _ = (await Mediator.Send(update)).AssertSuccess();
-        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
-            .AssertSuccess();
-        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
-            .AssertSuccess();
+        _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
+        _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
 
         var records = await DbContext.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
             .Find(record => record.TenantId == RedisTestData.TenantId)

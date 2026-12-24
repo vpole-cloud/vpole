@@ -273,7 +273,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             var created = await accepted.JsonAsync() ??
                 throw new InvalidOperationException("Redis response is missing.");
             var id = created.GetProperty("redisId").GetString()!;
-            resources.Defer("delete browser Redis", token => DeleteDatabaseAsync("redis-services", id, token));
+            resources.Defer("delete browser Redis", token => DeleteDatabaseAsync("redis-services", id, token, name));
             await fixture.WaitForNamespaceCreationAsync(group, timeout.Token);
             await WaitForAppliedAsync("redis-services", id, timeout.Token);
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
@@ -326,7 +326,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                     .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete Redis", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "DELETE" && new Uri(response.Url).AbsolutePath.EndsWith(
-                    $"/redis-services/{id}",
+                    $"/redis-services/{name}",
                     StringComparison.Ordinal));
             Assert.Equal(202, deleted.Status);
         });
@@ -485,14 +485,15 @@ public sealed partial class DatabaseBrowserE2ETests(
     private async Task DeleteDatabaseAsync(
         string route,
         string id,
-        CancellationToken token)
+        CancellationToken token,
+        string? name = null)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteDatabaseAsync");
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
         bounded.CancelAfter(TimeSpan.FromMinutes(1));
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Delete,
-            $"/api/v1/{route}/{id}",
+            $"/api/v1/{route}/{name ?? id}",
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
         using var response = await fixture.Api.SendAsync(request, bounded.Token);

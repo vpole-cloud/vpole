@@ -85,8 +85,7 @@ public sealed class RedisQuotaAdmissionTests(
         Assert.Equal(1, QuotaValues.GetValue(updatedUsage.Values, WorkloadInstancesQuota.QuotaKey));
         Assert.Equal(1, QuotaValues.GetValue(updatedUsage.Values, RedisServiceCountQuota.QuotaKey));
 
-        _ = (await Mediator.Send(new DeleteRedisServiceRequest(created.RedisId, RedisTestData.TenantId)))
-            .AssertSuccess();
+        _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
         var releasedUsage = await GetUsageAsync(RedisTestData.TenantId);
         Assert.Equal(0, QuotaValues.GetValue(releasedUsage.Values, CpuQuota.QuotaKey));
         Assert.Equal(0, QuotaValues.GetValue(releasedUsage.Values, RamQuota.QuotaKey));

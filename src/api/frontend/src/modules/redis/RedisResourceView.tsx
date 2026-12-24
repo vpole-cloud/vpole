@@ -10,7 +10,6 @@ import { ResourceOperations } from '../../ui/ResourceOperations'
 import { useEffect, useState } from 'react'
 import {
   ApiError,
-  deleteRedisService,
   fetchAvailableComputeProfiles,
   fetchAvailableDeploymentTargets,
   fetchAvailableStorageProfiles,
@@ -51,6 +50,7 @@ import {
 } from './configurationModel'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { redisPermissions } from './permissions'
+import { RedisDeletionDialog } from './RedisDeletionDialog'
 
 export function RedisResourceView({
   id,
@@ -211,7 +211,7 @@ export function RedisResourceView({
   const canWrite =
     canEditDesiredConfiguration(can.write, redis.gitOps) && redis.lifecycle === 'Active'
   const canDelete =
-    canEditDesiredConfiguration(can.delete, redis.gitOps) && redis.lifecycle === 'Active'
+    canEditDesiredConfiguration(can.delete, redis.gitOps) && redis.lifecycle !== 'Deleting'
   const panelId = `redis-${id}`
   return (
     <div>
@@ -401,26 +401,13 @@ export function RedisResourceView({
       </TabPanel>
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
       {deleting && canDelete && (
-        <ConfirmationDialog
-          title={`Delete ${redis.name}?`}
-          confirmLabel="Delete Redis"
-          busy={mutation.busy}
-          onCancel={() => setDeleting(false)}
-          onConfirm={() => {
-            void mutation
-              .run(
-                (signal) =>
-                  deleteRedisService(api.baseUrl, id, origin.credential(), api.tenantId, signal),
-                async () => {
-                  setDeleting(false)
-                  await afterWrite()
-                },
-              )
-              .catch(() => {})
-          }}
-        >
-          This removes the Redis workload and its storage. Applications using it will lose access.
-        </ConfirmationDialog>
+        <RedisDeletionDialog
+          redis={redis}
+          scopeKey={scopeKey}
+          onClose={() => setDeleting(false)}
+          onDeleted={afterWrite}
+          onOutdated={details.refresh}
+        />
       )}
     </div>
   )

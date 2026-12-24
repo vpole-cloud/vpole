@@ -47,6 +47,7 @@ public static class RedisServicesFeatureRegistration
         services.AddScoped<RedisReferenceResolver>();
         services.AddScoped<RedisProvisioning>();
         services.AddScoped<RedisCommandTransaction>();
+        services.AddScoped<RedisPlacements>();
         services.AddSingleton(
             new ResourceConnectionDeclarationKind("RedisService", RedisResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(RedisResourceDeployment.ResourceType));

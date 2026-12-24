@@ -11,6 +11,7 @@ import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import type { RedisService } from '../../types'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { redisModule } from './RedisModule'
 import { overviewModule } from '../platform/PlatformModules'
 import { RedisView } from './RedisView'
@@ -57,6 +58,8 @@ const initial: RedisService = {
 let root: Root
 let container: HTMLDivElement
 let redis: RedisService
+let deletion: ResourceDeletionConnections
+let deletionRefusal: { status: number; code: string; title: string } | undefined
 let failUpdate: boolean
 let failList: boolean
 let pendingDetails: Promise<Response> | undefined
@@ -89,6 +92,8 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
   redis = structuredClone(initial)
+  deletion = { confirmation: null, visible: [], hiddenCount: 0 }
+  deletionRefusal = undefined
   failUpdate = false
   failList = false
   pendingDetails = undefined
@@ -151,6 +156,15 @@ beforeEach(() => {
         )
       const { tags } = JSON.parse(init.body as string)
       redis = { ...redis, tags, revision: redis.revision + 1 }
+      return json({ id: redis.id, placement: redis.placement })
+    }
+    if (url.pathname.endsWith('/redis-services/orders/deletion')) return json(deletion)
+    if (url.pathname.endsWith('/redis-services/orders') && init?.method === 'DELETE') {
+      if (deletionRefusal)
+        return Promise.resolve(
+          new Response(JSON.stringify(deletionRefusal), { status: deletionRefusal.status }),
+        )
+      redis = { ...redis, lifecycle: 'Deleting', revision: redis.revision + 1 }
       return json({ id: redis.id, placement: redis.placement })
     }
     if (url.pathname.endsWith('/redis-services/database')) return pendingDetails ?? json(redis)
@@ -489,10 +503,83 @@ it('retries only failed deployment, including failed deletion, and confirms dele
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   await click('Cancel')
   await click('Delete Redis')
-  await click('Delete Redis')
-  expect(fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[1]?.headers).toEqual(
-    expect.objectContaining({ 'X-Pole-Tenant-ID': 'alpha' }),
+  await confirmDeletion()
+  const [sent] = deletions()
+  expect(sent.url.search).toBe('')
+  expect(sent.headers).toEqual(
+    expect.objectContaining({ 'X-Pole-Tenant-ID': 'alpha', 'If-Match': '"database.1"' }),
   )
+  expect(text()).toContain('This service is being deleted.')
+})
+
+const deletions = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === 'DELETE')
+    .map(([url, init]) => ({ url: new URL(String(url)), headers: init?.headers }))
+const dialog = () => container.querySelector('dialog')!
+const confirmDeletion = async () => {
+  const button = [...dialog().querySelectorAll('button')].find(
+    (item) => item.textContent === 'Delete Redis',
+  )!
+  expect(button.disabled).toBe(false)
+  await act(async () => button.click())
+}
+const connection = (name: string) => ({
+  id: `${name}-id`,
+  name,
+  source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'checkout' },
+  destination: { resourceType: 'pole/redis', resourceId: 'database', name: 'orders' },
+})
+
+it('confirms the connections on the screen, and shows the new list when they changed', async () => {
+  deletion = { confirmation: 'first', visible: [connection('sessions')], hiddenCount: 2 }
+  await open()
+  await click('Delete Redis')
+  expect(dialog().textContent).toContain('sessions · checkout → orders')
+  expect(dialog().textContent).toContain('and 2 connections in groups you cannot see.')
+
+  deletionRefusal = {
+    status: 409,
+    code: 'redis-services.connections-not-confirmed',
+    title: 'The connections changed',
+  }
+  deletion = {
+    confirmation: 'second',
+    visible: [connection('sessions'), connection('jobs')],
+    hiddenCount: 1,
+  }
+  await confirmDeletion()
+  expect(dialog().textContent).toContain('The connections changed')
+  expect(dialog().textContent).toContain('jobs · checkout → orders')
+  expect(dialog().textContent).toContain('and 1 connection in groups you cannot see.')
+
+  deletionRefusal = undefined
+  await confirmDeletion()
+  expect(deletions().map((item) => item.url.searchParams.get('confirmedConnections'))).toEqual([
+    'first',
+    'second',
+  ])
+  expect(container.querySelector('dialog')).toBeNull()
+})
+
+it('deletes a service that changed only after the user confirms its current revision', async () => {
+  redis.lifecycle = 'Prepared'
+  await open()
+  await click('Delete Redis')
+  redis = { ...redis, revision: 2 }
+  deletionRefusal = {
+    status: 412,
+    code: 'redis-services.revision-changed',
+    title: 'Redis service changed after you read it',
+  }
+  await confirmDeletion()
+  expect(dialog().textContent).toContain('Redis service changed after you read it')
+  deletionRefusal = undefined
+  await confirmDeletion()
+  expect(deletions().map((item) => item.headers)).toEqual([
+    expect.objectContaining({ 'If-Match': '"database.1"' }),
+    expect.objectContaining({ 'If-Match': '"database.2"' }),
+  ])
 })
 
 it('aborts detail reads on tenant change and suppresses their late metadata', async () => {
