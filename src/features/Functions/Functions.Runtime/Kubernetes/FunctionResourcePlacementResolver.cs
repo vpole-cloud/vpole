@@ -7,7 +7,13 @@ using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.Functions.Runtime.Kubernetes;
 
-public sealed record FunctionResourcePlacementUnavailable(
+/// <summary>The deployment belongs to the Function App, but does not allow this use of it now. It can later.</summary>
+public sealed record FunctionResourcePlacementNotReady(
+    string FunctionAppId
+);
+
+/// <summary>The deployment does not exist or belongs to another placement. Waiting does not change that.</summary>
+public sealed record FunctionResourcePlacementMismatch(
     string FunctionAppId
 );
 
@@ -19,13 +25,25 @@ public sealed record FunctionResourcePlacement(
     string IsolationScopeId
 );
 
-public union FunctionResourcePlacementOutcome(FunctionResourcePlacement, FunctionResourcePlacementUnavailable);
+public union FunctionResourcePlacementOutcome(
+    FunctionResourcePlacement,
+    FunctionResourcePlacementNotReady,
+    FunctionResourcePlacementMismatch);
 
 public interface IFunctionResourcePlacementResolver
 {
-    Task<FunctionResourcePlacementOutcome> ResolveAsync(
+    /// <summary>Where a new revision may start: the current deployment generation, policies included, is applied.</summary>
+    Task<FunctionResourcePlacementOutcome> ResolveForStartAsync(
         FunctionApp app,
-        bool requireReady = true,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Where a revision that was already promoted takes traffic and scales. It does so while the deployment is only
+    ///     being verified or updated, but not after the deployment failed. A retry of a failed deployment looks like any
+    ///     other attempt, so the revision serves during it.
+    /// </summary>
+    Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
+        FunctionApp app,
         CancellationToken cancellationToken = default);
 }
 
@@ -33,10 +51,25 @@ public sealed class FunctionResourcePlacementResolver(
     LoadExactResourceDeploymentRuntimePlacement loadPlacement
 ) : IFunctionResourcePlacementResolver
 {
-    public async Task<FunctionResourcePlacementOutcome> ResolveAsync(
+    public Task<FunctionResourcePlacementOutcome> ResolveForStartAsync(
         FunctionApp app,
-        bool requireReady = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ResolveAsync(
+        app,
+        placement => placement.ServesAppliedGeneration,
+        cancellationToken);
+
+    public Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
+        FunctionApp app,
+        CancellationToken cancellationToken = default) => ResolveAsync(
+        app,
+        placement => placement.Status is ResourceDeploymentStatus.Applied or ResourceDeploymentStatus.Pending
+            or ResourceDeploymentStatus.Reconciling,
+        cancellationToken);
+
+    private async Task<FunctionResourcePlacementOutcome> ResolveAsync(
+        FunctionApp app,
+        Func<ResourceDeploymentRuntimePlacementDto, bool> isReady,
+        CancellationToken cancellationToken)
     {
         var placement = await loadPlacement(
             new LoadExactResourceDeploymentRuntimePlacementRequest(
@@ -47,10 +80,10 @@ public sealed class FunctionResourcePlacementResolver(
             cancellationToken: cancellationToken);
         if (placement is null ||
             !string.Equals(placement.RuntimeCellId, app.Placement.RuntimeCellId, StringComparison.Ordinal) ||
-            !string.Equals(placement.DeploymentTargetId, app.Placement.DeploymentTargetId, StringComparison.Ordinal) ||
-            placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply ||
-            (requireReady && placement.Status != ResourceDeploymentStatus.Applied))
-            return new FunctionResourcePlacementUnavailable(app.Id);
+            !string.Equals(placement.DeploymentTargetId, app.Placement.DeploymentTargetId, StringComparison.Ordinal))
+            return new FunctionResourcePlacementMismatch(app.Id);
+        if (placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply || !isReady(placement))
+            return new FunctionResourcePlacementNotReady(app.Id);
 
         return new FunctionResourcePlacement(
             placement.DeploymentId,

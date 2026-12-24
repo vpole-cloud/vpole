@@ -25,13 +25,17 @@ public sealed class FunctionRevisionCreatedConsumer(
     FailFunctionRevision failFunctionRevision,
     IEnumerable<IFunctionRevisionProvisioner> provisioners,
     ILogger<FunctionRevisionCreatedConsumer> logger
-) : IConsumer<FunctionRevisionCreatedEvent>, IConsumer<ResourceDeploymentAppliedEvent>
+) : IConsumer<FunctionRevisionCreatedEvent>, IConsumer<ResourceDeploymentAppliedEvent>,
+    IConsumer<ResourceDeploymentFailedEvent>
 {
     public Task Consume(ConsumeContext<FunctionRevisionCreatedEvent> context) =>
         HandleAsync(context.Message, context.CancellationToken);
 
     public Task Consume(ConsumeContext<ResourceDeploymentAppliedEvent> context) =>
         HandleAppliedAsync(context.Message, context.CancellationToken);
+
+    public Task Consume(ConsumeContext<ResourceDeploymentFailedEvent> context) =>
+        HandleFailedAsync(context.Message, context.CancellationToken);
 
     public async Task
         HandleAsync(FunctionRevisionCreatedEvent message, CancellationToken cancellationToken = default) =>
@@ -46,42 +50,97 @@ public sealed class FunctionRevisionCreatedConsumer(
         ResourceDeploymentAppliedEvent message,
         CancellationToken cancellationToken = default)
     {
-        if (!string.Equals(
+        var pending = await LoadPendingAsync(
+            new DeploymentIdentity(
+                message.EventCore.TenantId,
                 message.ResourceType,
-                FunctionResourceDeployment.ResourceType.Value,
+                message.ResourceId,
+                message.ResourceDeploymentId,
+                message.RuntimeCellId,
+                message.Generation),
+            cancellationToken);
+        // A verification of this generation may have begun since the event. It does not stop a revision from starting.
+        if (pending is null || !pending.Deployment.ServesAppliedGeneration)
+            return;
+
+        await HandleRevisionAsync(
+            pending.App.TenantId,
+            pending.App.Id,
+            pending.RevisionId,
+            expectedPlacement: null,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     A deployment that cannot be retried never sends the applied event that a deferred revision waits for. Without
+    ///     a failed revision the Function App would also reject every further update.
+    /// </summary>
+    public async Task HandleFailedAsync(
+        ResourceDeploymentFailedEvent message,
+        CancellationToken cancellationToken = default)
+    {
+        if (message.Retryable || !string.Equals(
+                message.Operation,
+                nameof(ResourceDeploymentDesiredOperation.Apply),
                 StringComparison.Ordinal))
             return;
 
-        var tenantId = message.EventCore.TenantId;
-        var app = await loadFunctionAppById(tenantId, message.ResourceId, cancellationToken);
+        var pending = await LoadPendingAsync(
+            new DeploymentIdentity(
+                message.EventCore.TenantId,
+                message.ResourceType,
+                message.ResourceId,
+                message.ResourceDeploymentId,
+                message.RuntimeCellId,
+                message.Generation),
+            cancellationToken);
+        if (pending is null || pending.Deployment.Status != ResourceDeploymentStatus.Failed)
+            return;
+
+        await FailAsync(
+            pending.App.TenantId,
+            pending.App.Id,
+            pending.RevisionId,
+            "resource-deployment",
+            $"The resource deployment failed and cannot be retried ({message.FailureCode}).",
+            cancellationToken);
+    }
+
+    /// <summary>The revision that waits for exactly this deployment generation, if there is one.</summary>
+    private async Task<PendingRevision?> LoadPendingAsync(
+        DeploymentIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(
+                identity.ResourceType,
+                FunctionResourceDeployment.ResourceType.Value,
+                StringComparison.Ordinal))
+            return null;
+
+        var app = await loadFunctionAppById(identity.TenantId, identity.ResourceId, cancellationToken);
         if (app is null || app.DesiredState != FunctionAppDesiredState.Enabled ||
             app.PendingRevisionId is not { } pendingRevisionId ||
-            !string.Equals(
-                app.Placement.ResourceDeploymentId,
-                message.ResourceDeploymentId,
-                StringComparison.Ordinal) || !string.Equals(
-                app.Placement.RuntimeCellId,
-                message.RuntimeCellId,
-                StringComparison.Ordinal))
-            return;
+            !string.Equals(app.Placement.ResourceDeploymentId, identity.DeploymentId, StringComparison.Ordinal) ||
+            !string.Equals(app.Placement.RuntimeCellId, identity.RuntimeCellId, StringComparison.Ordinal))
+            return null;
 
         var deployment = await loadDeploymentPlacement(
             new LoadExactResourceDeploymentRuntimePlacementRequest(
-                TenantId: tenantId,
+                TenantId: identity.TenantId,
                 ResourceType: FunctionResourceDeployment.ResourceType,
                 ResourceId: app.Id,
-                DeploymentId: message.ResourceDeploymentId),
+                DeploymentId: identity.DeploymentId),
             cancellationToken: cancellationToken);
-        if (deployment is null || deployment.Status != ResourceDeploymentStatus.Applied ||
-            deployment.DesiredOperation != ResourceDeploymentDesiredOperation.Apply ||
-            deployment.DesiredGeneration != message.Generation ||
-            !string.Equals(deployment.RuntimeCellId, message.RuntimeCellId, StringComparison.Ordinal) || !string.Equals(
+        if (deployment is null || deployment.DesiredOperation != ResourceDeploymentDesiredOperation.Apply ||
+            deployment.DesiredGeneration != identity.Generation ||
+            !string.Equals(deployment.RuntimeCellId, identity.RuntimeCellId, StringComparison.Ordinal) ||
+            !string.Equals(
                 deployment.DeploymentTargetId,
                 app.Placement.DeploymentTargetId,
                 StringComparison.Ordinal))
-            return;
+            return null;
 
-        await HandleRevisionAsync(tenantId, app.Id, pendingRevisionId, null, cancellationToken);
+        return new PendingRevision(app, pendingRevisionId, deployment);
     }
 
     private async Task HandleRevisionAsync(
@@ -105,10 +164,30 @@ public sealed class FunctionRevisionCreatedConsumer(
 
         if (expectedPlacement is not null && !Matches(expectedPlacement, app.Placement))
             throw new InvalidOperationException("Function revision event placement does not match the Function App.");
-        var placementResult = await placementResolver.ResolveAsync(app, cancellationToken: cancellationToken);
-        if (placementResult is FunctionResourcePlacementUnavailable)
-            throw new InvalidOperationException("Function resource deployment placement is not ready.");
-        var placement = (FunctionResourcePlacement)placementResult.Value;
+        var placementResult = await placementResolver.ResolveForStartAsync(app, cancellationToken);
+        if (placementResult is FunctionResourcePlacementNotReady)
+        {
+            // The revision and its deployment generation are saved together, so the applied event of that generation
+            // starts the revision, whichever event arrives first.
+            logger.LogInformation(
+                "[function-revision-deferred] Revision {RevisionId}, app {FunctionAppId}: the resource deployment is not applied yet",
+                revision.Id,
+                app.Id);
+            return;
+        }
+
+        if (placementResult is not FunctionResourcePlacement placement)
+        {
+            await FailAsync(
+                tenantId,
+                app.Id,
+                revision.Id,
+                "placement-mismatch",
+                "The resource deployment does not match the placement of the Function App.",
+                cancellationToken);
+            return;
+        }
+
         var kubernetesRevision = new FunctionRevisionInKubernetes(app, revision, placement);
 
         if (revision.Status is ProvisioningFunctionRevisionStatus)
@@ -132,7 +211,13 @@ public sealed class FunctionRevisionCreatedConsumer(
                     revision.Id,
                     app.Id,
                     applyFailure.Message());
-                await FailAsync(tenantId, app, revision, "kubernetes-apply", applyFailure.Message(), cancellationToken);
+                await FailAsync(
+                    tenantId,
+                    app.Id,
+                    revision.Id,
+                    "kubernetes-apply",
+                    applyFailure.Message(),
+                    cancellationToken);
                 return;
             }
         }
@@ -152,8 +237,8 @@ public sealed class FunctionRevisionCreatedConsumer(
 
             await FailAsync(
                 tenantId,
-                app,
-                revision,
+                app.Id,
+                revision.Id,
                 "runtime-auth-unconfigured",
                 "Function runtime authentication is not configured.",
                 cancellationToken);
@@ -167,8 +252,8 @@ public sealed class FunctionRevisionCreatedConsumer(
             FunctionRevisionProvisioningDeferred deferred => DeferProvisioningAsync(app, revision, deferred),
             FunctionRevisionProvisioningFailed failed => FailAsync(
                 tenantId,
-                app,
-                revision,
+                app.Id,
+                revision.Id,
                 failed.Code,
                 failed.Message,
                 cancellationToken),
@@ -197,21 +282,46 @@ public sealed class FunctionRevisionCreatedConsumer(
 
     private async Task FailAsync(
         string tenantId,
-        FunctionApp app,
-        FunctionRevision revision,
+        string functionAppId,
+        string revisionId,
         string code,
         string message,
         CancellationToken cancellationToken)
     {
         var failed = await failFunctionRevision(
             tenantId,
-            app.Id,
-            revision.Id,
+            functionAppId,
+            revisionId,
             new FunctionRevisionFailure(code, message),
             cancellationToken);
-        if (failed is not FunctionRevisionLifecycleCompleted)
+        if (failed is FunctionRevisionLifecycleCompleted)
+            return;
+        if (failed.Value is not (FunctionRevisionNotPending or FunctionAppIsNotEnabled or FunctionAppNotFound
+            or FunctionRevisionNotFound))
             throw new InvalidOperationException(failed.FailureMessage());
+
+        // Another handler finished this revision, or the app is being deleted.
+        logger.LogInformation(
+            "[function-revision-already-settled] Revision {RevisionId}, app {FunctionAppId}: ignored failure {FailureCode}",
+            revisionId,
+            functionAppId,
+            code);
     }
+
+    private sealed record DeploymentIdentity(
+        string TenantId,
+        string ResourceType,
+        string ResourceId,
+        string DeploymentId,
+        string RuntimeCellId,
+        long Generation
+    );
+
+    private sealed record PendingRevision(
+        FunctionApp App,
+        string RevisionId,
+        ResourceDeploymentRuntimePlacementDto Deployment
+    );
 }
 
 public static class FunctionRuntimeFeature;

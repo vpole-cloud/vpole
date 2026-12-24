@@ -68,7 +68,7 @@ flowchart LR
 | `ResourceDeploymentAppliedEvent` | ResourceDeployments | Functions, Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentDeletedEvent` | ResourceDeployments | Backups, Functions, Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentDeletionRequestedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
-| `ResourceDeploymentFailedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
+| `ResourceDeploymentFailedEvent` | ResourceDeployments | Functions, Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentReconciliationRequestedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentReconciliationStartedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceGroupDeletedEvent` | ResourceGroups | Telemetry, Tenants |

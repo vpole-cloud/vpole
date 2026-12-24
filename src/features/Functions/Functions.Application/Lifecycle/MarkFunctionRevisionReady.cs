@@ -41,7 +41,8 @@ internal sealed class MongoMarkFunctionRevisionReady(
                 throw new InvalidOperationException("Unsupported Function revision lifecycle state.");
         }
 
-        if (state.Revision.Status is ReadyFunctionRevisionStatus)
+        // Another handler of the same revision may already have promoted it.
+        if (state.Revision.Status is ReadyFunctionRevisionStatus or ActiveFunctionRevisionStatus)
             return new FunctionRevisionLifecycleCompleted();
         if (state.Revision.Status is not ProvisioningFunctionRevisionStatus)
             return new FunctionRevisionNotProvisioning(revisionId);

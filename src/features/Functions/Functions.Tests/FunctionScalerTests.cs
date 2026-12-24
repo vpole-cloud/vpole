@@ -12,6 +12,7 @@ using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Scaling;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
 using Xunit;
 
@@ -36,6 +37,25 @@ public sealed class FunctionScalerTests
         await harness.Scaler.RunOnceAsync(CancellationToken.None);
 
         Assert.Equal([expectedReplicas], harness.Kubernetes.ScaleRequests);
+    }
+
+    [Theory]
+    [InlineData(ResourceDeploymentStatus.Pending, true)]
+    [InlineData(ResourceDeploymentStatus.Reconciling, true)]
+    [InlineData(ResourceDeploymentStatus.Failed, false)]
+    public async Task Demand_scales_up_while_the_deployment_reconciles_but_not_after_it_failed(
+        ResourceDeploymentStatus status,
+        bool scales)
+    {
+        var harness = CreateHarness(
+            scaling: new FunctionScalingPolicy(0, 4, 2, 8, 30, 30),
+            replicaState: new FunctionReplicaState(0, 0, 0),
+            placementResolver: DeploymentPlacements.Resolver(status));
+        harness.Coordinator.AdmissionRequests = 2;
+
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(scales ? [1] : [], harness.Kubernetes.ScaleRequests);
     }
 
     [Fact]
@@ -472,7 +492,8 @@ public sealed class FunctionScalerTests
         FunctionRevisionStatus? status = null,
         bool isServing = true,
         IReadOnlyList<FunctionEndpoint>? endpoints = null,
-        IReadOnlyDictionary<string, int>? durableDemand = null)
+        IReadOnlyDictionary<string, int>? durableDemand = null,
+        IFunctionResourcePlacementResolver? placementResolver = null)
     {
         var target = CreateTarget(scaling, handlerConcurrency, status, isServing, durableDemand);
         var targetSource = new FakeTargetSource(target);
@@ -492,7 +513,7 @@ public sealed class FunctionScalerTests
             endpointRegistry,
             agent,
             coordinator,
-            new FixedPlacementResolver(),
+            placementResolver ?? new FixedPlacementResolver(),
             kubernetes,
             new FunctionScalerOptions { AgentStatusTimeoutSeconds = 1 },
             time,
@@ -623,9 +644,12 @@ public sealed class FunctionScalerTests
 
     private sealed class FixedPlacementResolver : IFunctionResourcePlacementResolver
     {
-        public Task<FunctionResourcePlacementOutcome> ResolveAsync(
+        public Task<FunctionResourcePlacementOutcome> ResolveForStartAsync(
             FunctionApp app,
-            bool requireReady = true,
+            CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
+
+        public Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
+            FunctionApp app,
             CancellationToken cancellationToken = default) => Task.FromResult<FunctionResourcePlacementOutcome>(
             new FunctionResourcePlacement(
                 app.Placement.ResourceDeploymentId,

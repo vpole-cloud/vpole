@@ -183,10 +183,10 @@ public sealed class FunctionInvocationDispatcher(
                     return;
                 invocation = renewedForActivation;
 
-                var resolvedPlacement = await placementResolver.ResolveAsync(
+                var resolvedPlacement = await placementResolver.ResolveForServingAsync(
                     app,
                     cancellationToken: admissionOwnership.Token);
-                if (resolvedPlacement is FunctionResourcePlacementUnavailable)
+                if (resolvedPlacement is not FunctionResourcePlacement placement)
                 {
                     await DeferDispatchAsync(
                         invocation,
@@ -199,7 +199,6 @@ public sealed class FunctionInvocationDispatcher(
                     return;
                 }
 
-                var placement = (FunctionResourcePlacement)resolvedPlacement.Value;
                 var subject = new FunctionRevisionInKubernetes(app, revision, placement);
                 var service = new FunctionServiceKey(
                     placement.DeploymentTargetId,

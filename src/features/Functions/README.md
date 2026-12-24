@@ -55,7 +55,7 @@ builder.Services
         ValueTask.FromResult(PoleHttpResponse.Text("Hello")))
     .AddTimerHandler("heartbeat", (timer, context, cancellationToken) =>
     {
-        Console.WriteLine("Heartbeat at {ScheduledForUtc:O}", timer.ScheduledForUtc);
+        Console.WriteLine($"Heartbeat at {timer.ScheduledForUtc:O}");
         return ValueTask.CompletedTask;
     });
 
@@ -155,7 +155,8 @@ Every permission applies in the app's resource group, following the
 
 Create and update return `202 Accepted` because Kubernetes provisioning happens asynchronously
 through the outbox and a MassTransit consumer. Delete also returns `202 Accepted` after persisting
-the deletion intent and event; runtime cleanup for that event is not implemented yet.
+the deletion intent and event. The app's `ResourceDeployment` then removes the Kubernetes objects, and
+the stored documents of the app are deleted after that.
 
 Accepted creation, updates, deletion requests and invocation retries, from the API or GitOps,
 append one `pole/function-app` audit record in the same transaction. Image tag, compute profile
@@ -258,8 +259,9 @@ keys; the runtime waits for those projections and retains previous references un
   the selected Pod and does not retry user code after an ambiguous start.
 - Cold starts add activation and image startup latency. A request fails when the configured
   activation or execution deadline is exceeded.
-- Delete records and publishes the deletion request, but Kubernetes and Mongo cleanup for that event
-  is not implemented yet. Suspend/resume also has no public API.
+- Suspend/resume has no public API.
+- An active revision serves while its `ResourceDeployment` is applied, verified or updated, and stops
+  when that deployment has failed. During each automatic retry of a failed deployment it serves again.
 - Scaling is owned by the Pole runtime; KEDA, Knative, and Kubernetes HPA are not integrated.
 - There is no Functions UI yet; the feature is exposed through the API.
 

@@ -342,7 +342,7 @@ internal static class FunctionRuntimeRouteTargetFilters
             Builders<FunctionApp>.Filter.Eq(app => app.FunctionRoute, binding.NormalizedRoute),
             Builders<FunctionApp>.Filter.Eq(app => app.ActiveRevisionId, revisionId),
             Builders<FunctionApp>.Filter.Eq(app => app.DesiredState, FunctionAppDesiredState.Enabled),
-            Builders<FunctionApp>.Filter.Eq(app => app.Status, FunctionAppStatus.Ready));
+            Builders<FunctionApp>.Filter.In(app => app.Status, FunctionAppServing.Statuses));
 
     public static FilterDefinition<FunctionRevision> ActiveRevision(FunctionRouteBinding binding, string revisionId) =>
         Builders<FunctionRevision>.Filter.And(

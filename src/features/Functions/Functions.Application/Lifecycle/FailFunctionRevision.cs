@@ -58,7 +58,7 @@ internal sealed class MongoFailFunctionRevision(
         var targetAllocation = state.ActiveRevision is null
             ? new FunctionQuotaAllocation(1, 0, 0, 0)
             : FunctionQuotaAllocation.FromRevision(state.ActiveRevision.Spec);
-        return await
+        var failing = await
             quotaAdmissionExecutor.ExecuteOutcomeAsync<FunctionQuotaAllocation, FunctionRevisionLifecycleOutcome>(
                 new ExecuteQuotaAdmissionRequest<FunctionQuotaAllocation, FunctionRevisionLifecycleOutcome>(
                     TenantId: tenantId,
@@ -108,5 +108,14 @@ internal sealed class MongoFailFunctionRevision(
                         return transaction.Commit(new FunctionRevisionLifecycleCompleted());
                     }),
                 cancellationToken: cancellationToken);
+        if (failing is FunctionRevisionLifecycleCompleted)
+            return failing;
+
+        // Another handler may have failed or promoted the revision after this one loaded it.
+        var concurrent = await lifecycleStore.LoadAsync(tenantId, functionAppId, revisionId, cancellationToken);
+        return concurrent is FunctionRevisionLifecycleState currentState &&
+            currentState.App.PendingRevisionId != revisionId
+                ? new FunctionRevisionNotPending(functionAppId, revisionId)
+                : failing;
     }
 }
