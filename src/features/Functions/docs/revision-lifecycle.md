@@ -93,12 +93,12 @@ scale that revision down, because the deployment gives it no valid placement to 
 A temporary error while Pole applies or scales the revision does not fail it.
 `FunctionRevisionKubernetesFailures` decides which errors are temporary:
 
-| Temporary                                                                    | Final                              |
-| ---------------------------------------------------------------------------- | ---------------------------------- |
-| No connection, no answer in time, unusable answer                            | HTTP 400, 403, 422, any other status |
+| Temporary                                                                    | Final                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------- |
+| No connection, no answer in time, unusable answer                            | HTTP 400, 403, 422, any other status  |
 | HTTP 401, 404, 408, 429, 5xx, and 409 after the normal conflict handling     | Network baseline of another placement |
-| Target or its NetworkPolicy enforcement, or the network baseline unavailable | Invalid replica count              |
-| Function gateway source missing, Secret projections not ready                | Unexpected exceptions              |
+| Target or its NetworkPolicy enforcement, or the network baseline unavailable | Invalid replica count                 |
+| Function gateway source missing, Secret projections not ready                | Unexpected exceptions                 |
 
 The consumer first handles the same event again after 2, 10 and 30 seconds, only for these errors. If the last
 attempt fails too, the revision stays `provisioning` and stores one failed check in `startFailures`: how many checks failed in a
