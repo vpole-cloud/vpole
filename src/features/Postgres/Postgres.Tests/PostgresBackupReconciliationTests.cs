@@ -604,7 +604,10 @@ public sealed class PostgresBackupReconciliationTests
             null,
             1,
             ResourceDeploymentDesiredOperation.Apply,
-            new("None", "Ready", "Test placement", DateTime.UtcNow));
+            new("None", "Ready", "Test placement", DateTime.UtcNow),
+            FailedAttempts: 0,
+            Retryable: false,
+            RetryNotBeforeUtc: null);
         LoadPostgresClusterById load = (
             tenant, resource,
             _) =>

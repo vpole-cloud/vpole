@@ -12,11 +12,16 @@ using Pole.Features.ResourceGroups.Contracts;
 
 namespace Pole.Features.ResourceDeployments.Application.Reconciliation;
 
+/// <summary>
+///     Every deployment is counted once. <paramref name="Retrying" /> holds those whose last attempt failed and that Pole
+///     repeats, also while the next attempt waits or runs, so <paramref name="Failed" /> holds only final failures.
+/// </summary>
 public sealed record ResourceDeploymentOperationCounts(
     long Waiting,
     long Accepted,
     long Running,
     long Applied,
+    long Retrying,
     long Failed
 );
 
@@ -105,18 +110,20 @@ public sealed class ResourceDeploymentOperationsPersistence(
                     });
         }
 
+        var retrying = ResourceDeploymentFilters.ForRetryingOperations();
         var counts = new ResourceDeploymentOperationCounts(
             await CountAsync<WaitingForRuntimeCellResourceDeploymentState>() +
             await CountAsync<PreparedResourceDeploymentState>(),
-            await CountAsync<PendingResourceDeploymentState>(),
-            await CountAsync<ReconcilingResourceDeploymentState>(),
+            await CountAsync<PendingResourceDeploymentState>(excluded: retrying),
+            await CountAsync<ReconcilingResourceDeploymentState>(excluded: retrying),
             await CountAsync<AppliedResourceDeploymentState>(),
-            await CountAsync<FailedResourceDeploymentState>());
+            await deployments.CountDocumentsAsync(filter & retrying, cancellationToken: cancellationToken),
+            await CountAsync<FailedResourceDeploymentState>(excluded: retrying));
         return new ResourceDeploymentOperationsPage(items, count, page, size, counts, clock.GetUtcNow().UtcDateTime);
 
-        Task<long> CountAsync<TState>()
+        Task<long> CountAsync<TState>(FilterDefinition<ResourceDeployment>? excluded = null)
             where TState : ResourceDeploymentState => deployments.CountDocumentsAsync(
-            ResourceDeploymentFilters.ForOperationState<TState>(filter),
+            ResourceDeploymentFilters.ForOperationState<TState>(excluded is null ? filter : filter & !excluded),
             cancellationToken: cancellationToken);
     }
 
@@ -172,7 +179,7 @@ public sealed class ResourceDeploymentOperationsPersistence(
             state.AttemptCount,
             state.FailedAtUtc,
             state.Retryable,
-            state.RetryNotBeforeUtc),
+            state.Retryable ? state.RetryNotBeforeUtc : null),
         DeletedResourceDeploymentState state => new ResourceDeploymentOperationDto(
             deployment.ToDto(isolation),
             name,

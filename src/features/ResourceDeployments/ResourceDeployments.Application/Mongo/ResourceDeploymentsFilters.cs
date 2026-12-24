@@ -46,6 +46,20 @@ internal static class ResourceDeploymentFilters
         Builders<ResourceDeployment>.Filter.OfType<ResourceDeploymentState, TState>(deployment => deployment.State);
 
     /// <summary>
+    ///     Deployments whose last attempt failed and that Pole repeats: waiting for the time of the next attempt, waiting
+    ///     for a worker, or running that attempt, which is already part of its count.
+    /// </summary>
+    public static FilterDefinition<ResourceDeployment> ForRetryingOperations() =>
+        Builders<ResourceDeployment>.Filter.Or(
+            IsRetryableFailure(),
+            IsPending() & Builders<ResourceDeployment>.Filter.Gt(
+                deployment => ((PendingResourceDeploymentState)deployment.State).AttemptCount,
+                0),
+            IsReconciling() & Builders<ResourceDeployment>.Filter.Gt(
+                deployment => ((ReconcilingResourceDeploymentState)deployment.State).AttemptCount,
+                1));
+
+    /// <summary>
     ///     The one base filter of the operations view: unfinished deployments in the read scope, optionally of one
     ///     resource. Its page, total and state counts all derive from it.
     /// </summary>

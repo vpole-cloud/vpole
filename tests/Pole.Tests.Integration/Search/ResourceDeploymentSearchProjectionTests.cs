@@ -269,7 +269,10 @@ public sealed class ResourceDeploymentSearchProjectionTests(
             "Unknown",
             "EnforcementRequired",
             "EnforcementNotEstablished",
-            null));
+            null),
+        FailedAttempts: 0,
+        Retryable: false,
+        RetryNotBeforeUtc: null);
 
     private sealed class StubResourceDeploymentQueryService(
         IReadOnlyList<PlacementSummaryDto> current

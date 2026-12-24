@@ -875,6 +875,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                     "Unknown",
                     "EnforcementRequired",
                     "EnforcementNotEstablished",
-                    null)));
+                    null),
+                FailedAttempts: 0,
+                Retryable: false,
+                RetryNotBeforeUtc: null));
     }
 }

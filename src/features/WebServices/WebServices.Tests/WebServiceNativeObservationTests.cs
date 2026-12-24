@@ -168,7 +168,10 @@ public sealed class WebServiceNativeObservationTests
                         "Unknown",
                         "EnforcementRequired",
                         "EnforcementNotEstablished",
-                        null)),
+                        null),
+                    FailedAttempts: 0,
+                    Retryable: false,
+                    RetryNotBeforeUtc: null),
             ]),
             (request, _) => Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
                 new ResourceDeploymentRuntimePlacementDto(

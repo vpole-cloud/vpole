@@ -346,7 +346,10 @@ public sealed class WebServiceSourceBuildDeploymentTests(
             "Unknown",
             "EnforcementRequired",
             "EnforcementNotEstablished",
-            null));
+            null),
+        FailedAttempts: 0,
+        Retryable: false,
+        RetryNotBeforeUtc: null);
 
     private sealed class SuccessfulSetMutationWriter(
         IReadOnlyList<PlacementSummaryDto> deployments
