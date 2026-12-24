@@ -12,6 +12,7 @@ using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Kubernetes.Infrastructure;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Workloads;
 using StackExchange.Redis;
 using Xunit;
 using RedisEntity = Pole.Features.RedisServices.Domain.Redis;
@@ -65,6 +66,37 @@ public sealed class RedisKubernetesTests(
     }
 
     [KubernetesFact]
+    public async Task Pod_survives_a_release_without_changes_and_is_replaced_by_other_compute()
+    {
+        var (redis, storage, compute) = BuildTestRedis("redis-restarts");
+        var manifest = redis.ToKubernetes(
+            NamespaceName,
+            storage,
+            compute,
+            new WorkloadIdentityLabels(
+                redis.TenantId,
+                redis.ResourceGroupId,
+                "scope-44",
+                "cell-44",
+                "target-44",
+                "Redis",
+                redis.Id,
+                "deployment-44"));
+
+        var original = await ApplyAndWaitForPodAsync(manifest, generation: 1);
+        var repeated = await ApplyAndWaitForPodAsync(manifest, generation: 2);
+        var resized = await ApplyAndWaitForPodAsync(
+            manifest with
+            {
+                ComputeConfiguration = compute with { Limits = new ResourceDeploymentComputeResourceValues(500, 256) },
+            },
+            generation: 3);
+
+        Assert.Equal(original, repeated);
+        Assert.NotEqual(original, resized);
+    }
+
+    [KubernetesFact]
     public async Task Deletion_releases_the_claim_after_a_graceful_Pod_shutdown_longer_than_thirty_seconds()
     {
         var (redis, storage, compute) = BuildTestRedis("redis-graceful-delete");
@@ -104,6 +136,42 @@ public sealed class RedisKubernetesTests(
         await AssertResourceDeletedAsync(
             $"Pod/{redis.Name}-0",
             () => Kubernetes.CoreV1.ReadNamespacedPodAsync($"{redis.Name}-0", NamespaceName));
+    }
+
+    /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>
+    private async Task<string> ApplyAndWaitForPodAsync(RedisInKubernetes manifest, long generation)
+    {
+        Assert.IsType<RedisKubernetesApplied>(
+            (await RedisKubernetesResourceManager.ApplyAsync(
+                Kubernetes,
+                manifest,
+                RedisResourceDeploymentMetadata.Create(
+                    "deployment-44",
+                    "cell-44",
+                    "target-44",
+                    generation,
+                    DateTime.UtcNow))).Value);
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(180))
+        {
+            var observed = Assert.IsType<ObservedWorkload>(
+                await KubernetesWorkloadObservation.StatefulSetAsync(
+                    Kubernetes,
+                    manifest.StatefulSetName,
+                    NamespaceName,
+                    manifest.PlacementIdentity,
+                    generation,
+                    CancellationToken.None));
+            if (observed.Ready)
+            {
+                var current = Assert.Single(observed.Pods, pod => pod.CurrentGeneration);
+                return (await Kubernetes.CoreV1.ReadNamespacedPodAsync(current.Name, NamespaceName)).Metadata.Uid;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync($"Generation {generation} was not reported as ready.");
     }
 
     private ( RedisEntity Redis, ResourceDeploymentStorageConfiguration Storage, ResourceDeploymentComputeConfiguration

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using k8s;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
@@ -152,16 +153,15 @@ public sealed class RedisManifestTests
         Assert.Equal("node.kubernetes.io/instance-type", Assert.Single(preferredTerm.Preference.MatchExpressions).Key);
         Assert.Equal("pole-server", statefulSet.Spec.Template.Metadata.Annotations["app.kubernetes.io/managed-by"]);
         Assert.Equal("redis-1", statefulSet.Spec.Template.Metadata.Annotations["pole.server/redisId"]);
+        var release = statefulSet.Metadata.Annotations;
+        Assert.Equal("507f1f77bcf86cd799439031", release["pole.server/resourceDeploymentId"]);
+        Assert.Equal("507f1f77bcf86cd799439032", release["pole.server/runtimeCellId"]);
+        Assert.Equal("507f1f77bcf86cd799439033", release["pole.server/deploymentTargetId"]);
+        Assert.Equal("4", release["pole.server/deploymentGeneration"]);
+        // A release that leaves the pod alone must not change its template.
         Assert.Equal(
-            "507f1f77bcf86cd799439031",
-            statefulSet.Spec.Template.Metadata.Annotations["pole.server/resourceDeploymentId"]);
-        Assert.Equal(
-            "507f1f77bcf86cd799439032",
-            statefulSet.Spec.Template.Metadata.Annotations["pole.server/runtimeCellId"]);
-        Assert.Equal(
-            "507f1f77bcf86cd799439033",
-            statefulSet.Spec.Template.Metadata.Annotations["pole.server/deploymentTargetId"]);
-        Assert.Equal("4", statefulSet.Spec.Template.Metadata.Annotations["pole.server/deploymentGeneration"]);
+            KubernetesJson.Serialize(manifest.ToStatefulSet().Spec.Template),
+            KubernetesJson.Serialize(statefulSet.Spec.Template));
     }
 
     [Fact]

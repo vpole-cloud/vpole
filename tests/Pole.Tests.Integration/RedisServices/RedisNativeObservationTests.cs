@@ -591,6 +591,13 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
             ],
     };
 
+    private V1ObjectMeta PodMetadata(string uid, string parent)
+    {
+        var metadata = Metadata(uid, uid, parent);
+        metadata.Labels["controller-revision-hash"] = "current";
+        return metadata;
+    }
+
     internal V1StatefulSet Controller()
     {
         var meta = Metadata("cache", ControllerUid);
@@ -629,7 +636,7 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
     {
         ApiVersion = "v1",
         Kind = "Pod",
-        Metadata = Metadata(uid, uid, parent ?? ControllerUid),
+        Metadata = PodMetadata(uid, parent ?? ControllerUid),
         Spec = new V1PodSpec { Containers = [new V1Container { Name = "redis", Image = "native-canary-image" }] },
         Status = new V1PodStatus
         {

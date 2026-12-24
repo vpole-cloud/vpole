@@ -103,7 +103,7 @@ public readonly record struct RedisInKubernetes(
                 Name = StatefulSetName,
                 NamespaceProperty = Namespace,
                 Labels = new Dictionary<string, string>(BuildLabels()),
-                Annotations = DefaultAnnotations,
+                Annotations = BuildReleaseAnnotations(deploymentMetadata),
             },
             Spec = new V1StatefulSetSpec
             {
@@ -126,7 +126,8 @@ public readonly record struct RedisInKubernetes(
                     Metadata = new V1ObjectMeta
                     {
                         Labels = new Dictionary<string, string>(BuildLabels()),
-                        Annotations = BuildPodTemplateAnnotations(deploymentMetadata),
+                        // Everything here restarts the pod when it changes, so nothing about the release belongs here.
+                        Annotations = DefaultAnnotations,
                     },
                     Spec = BuildPodSpec(),
                 },
@@ -200,7 +201,7 @@ public readonly record struct RedisInKubernetes(
             throw new InvalidOperationException("Redis runtime objects require an activated resource.");
     }
 
-    private Dictionary<string, string> BuildPodTemplateAnnotations(RedisResourceDeploymentMetadata? deploymentMetadata)
+    private Dictionary<string, string> BuildReleaseAnnotations(RedisResourceDeploymentMetadata? deploymentMetadata)
     {
         var annotations = new Dictionary<string, string>(DefaultAnnotations);
         if (deploymentMetadata is null)

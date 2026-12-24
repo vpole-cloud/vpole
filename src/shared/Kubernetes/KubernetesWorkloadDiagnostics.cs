@@ -94,8 +94,6 @@ public static class KubernetesWorkloadDiagnostics
         string namespaceName,
         WorkloadIdentityLabels identity,
         long generation,
-        string generationKey,
-        bool generationLabel,
         CancellationToken ct)
     {
         var controller = await client.AppsV1.ReadNamespacedStatefulSetAsync(name, namespaceName, cancellationToken: ct);
@@ -105,9 +103,7 @@ public static class KubernetesWorkloadDiagnostics
             identity,
             controller.Metadata,
             "StatefulSet",
-            generation,
-            generationKey,
-            generationLabel);
+            KubernetesWorkloadObservation.CurrentPods(controller, generation));
     }
 
     public static OwnedKubernetesWorkload? Controller(
@@ -116,9 +112,7 @@ public static class KubernetesWorkloadDiagnostics
         WorkloadIdentityLabels identity,
         V1ObjectMeta controller,
         string kind,
-        long generation,
-        string generationKey,
-        bool generationLabel) => KubernetesWorkloadObservation.Owns(controller, identity)
+        Func<V1Pod, bool> isCurrentPod) => KubernetesWorkloadObservation.Owns(controller, identity)
         ? new OwnedKubernetesWorkload(
             client,
             namespaceName,
@@ -128,7 +122,7 @@ public static class KubernetesWorkloadDiagnostics
             [],
             new HashSet<string>([controller.Uid], StringComparer.Ordinal),
             false,
-            pod => KubernetesWorkloadObservation.Generation(pod.Metadata, generationKey, generationLabel) == generation)
+            isCurrentPod)
         : null;
 
     private static async Task<(V1Pod[] Pods, bool Truncated)> PodsAsync(
