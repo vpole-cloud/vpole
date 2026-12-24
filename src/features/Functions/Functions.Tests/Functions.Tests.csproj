@@ -24,6 +24,7 @@
         <ProjectReference Include="..\Functions.Runtime\Functions.Runtime.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts\DeploymentTargets.Contracts.csproj"/>
         <ProjectReference Include="..\..\ResourceDeployments\ResourceDeployments.Contracts\ResourceDeployments.Contracts.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
     </ItemGroup>
 
 </Project>

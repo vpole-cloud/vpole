@@ -36,6 +36,7 @@ public sealed class FunctionResourceDeploymentAdapterTests
             (_, _) => throw new XunitException("No revisions should be loaded."),
             (_, _) => throw new XunitException("No revisions should be loaded."),
             null!,
+            null!,
             (request, _) =>
             {
                 requests.Add(request);
@@ -80,6 +81,7 @@ public sealed class FunctionResourceDeploymentAdapterTests
             (_, _, _) => Task.FromResult<FunctionApp?>(App()),
             (_, _) => throw new XunitException("Resolving egress must not load every revision."),
             (_, _) => Task.FromResult(references),
+            null!,
             null!,
             (_, _) => throw new XunitException("Resolving egress must not write ingress policies."));
 
