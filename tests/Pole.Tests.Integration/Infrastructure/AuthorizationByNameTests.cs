@@ -173,7 +173,7 @@ public sealed class AuthorizationByNameTests
     }
 
     [Fact]
-    public async Task The_authorized_ID_of_another_resource_belongs_to_one_command_and_one_name()
+    public async Task The_authorized_ID_of_another_resource_belongs_to_one_command_name_and_access()
     {
         var command = new CreateWithGadget(Tenant, "a", "a");
         Assert.Null(await SendAsync(command, Roles((GroupA, TenantRole.Owner))));
@@ -181,6 +181,7 @@ public sealed class AuthorizationByNameTests
         Assert.Equal("gadget-a", authorized.TargetIdOf(command, command.Target, User));
         AssertTargetNotAuthorized(command with { }, command.Target);
         AssertTargetNotAuthorized(command, GadgetNamed("b"));
+        AssertTargetNotAuthorized(command, GadgetNamed("a", ResourceAccess.Read));
         Assert.Throws<ArgumentException>(() => authorized.TargetIdOf(
             command,
             ResourceTarget.KnownNamed(
@@ -217,10 +218,8 @@ public sealed class AuthorizationByNameTests
         Assert.Throws<InvalidOperationException>(() => authorized.TargetIdOf(command, target, new AnonymousActor()));
     }
 
-    private static ResourceTarget GadgetNamed(string name) => ResourceTarget.KnownByName(
-        TenantAuthorizationPipeline.GadgetLocator.TypeName,
-        name,
-        ResourceAccess.Write);
+    private static ResourceTarget GadgetNamed(string name, ResourceAccess access = ResourceAccess.Write) =>
+        ResourceTarget.KnownByName(TenantAuthorizationPipeline.GadgetLocator.TypeName, name, access);
 
     [Fact]
     public void Startup_requires_a_locator_by_name()

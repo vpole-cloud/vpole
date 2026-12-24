@@ -98,9 +98,8 @@ public sealed class MetadataPostgresByNameTests(
         var claimedId = _authorized.TargetIdOf(command, command.Postgres, User);
         Assert.Equal(authorized.Id, claimedId);
         Assert.IsType<PostgresManagedDatabaseUnavailable>(await ClaimAsync(claimedId!));
-        Assert.Equal(
-            successor.PlanningFence,
-            (await clusters.Find(item => item.Id == successor.Id).SingleAsync()).PlanningFence);
+        // A claim that followed the name would reach the successor, which gives another answer.
+        Assert.IsType<PostgresManagedDatabaseIneligible>(await ClaimAsync(successor.Id));
         Assert.IsType<TenantResourceNotFound>(await SendAsync(Command("metadata"), roles));
     }
 

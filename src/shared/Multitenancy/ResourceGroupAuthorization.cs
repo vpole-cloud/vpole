@@ -355,7 +355,7 @@ public sealed class AuthorizedNames
 {
     private readonly Dictionary<ITenantOperation, string> ids = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<ITenantOperation, Dictionary<(string Type, string Name), string>> targetIds =
+    private readonly Dictionary<ITenantOperation, Dictionary<NamedTargetKey, string>> targetIds =
         new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
@@ -370,9 +370,11 @@ public sealed class AuthorizedNames
 
     /// <summary>
     ///     The ID of the additional target <paramref name="target" />, given by <see cref="ResourceTarget.KnownByName" />,
-    ///     that <paramref name="actor" /> was authorized for with this operation instance. Null and the exception mean
-    ///     the same as for <see cref="IdOf" />.
+    ///     that <paramref name="actor" /> was authorized for with this operation instance and this access. Null only for
+    ///     an automation actor. Its authority covers the resource of the command, not this one, so the handler takes the
+    ///     ID that the actor's accepted plan contains and never looks the name up.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The same as for <see cref="IdOf" />, or another access.</exception>
     public string? TargetIdOf(ITenantOperation operation, ResourceTarget target, Actor actor)
     {
         var key = KeyOf(target);
@@ -390,17 +392,23 @@ public sealed class AuthorizedNames
         targets[KeyOf(target)] = id;
     }
 
-    private static (string Type, string Name) KeyOf(ResourceTarget target) => target is
+    private static NamedTargetKey KeyOf(ResourceTarget target) => target is
     {
-        ResourceTypeName: { } type, ResourceName: { } name,
+        ResourceTypeName: { } type, ResourceName: { } name, Access: { } access,
     }
-        ? (type, name)
+        ? new NamedTargetKey(type, name, access)
         : throw new ArgumentException("The target is not given by name.", nameof(target));
 
     private static string? Unauthorized(ITenantOperation operation, Actor actor) => actor is AutomationActor
         ? null
         : throw new InvalidOperationException(
             $"Operation '{operation.GetType().FullName}' was not authorized by name in this scope.");
+
+    private readonly record struct NamedTargetKey(
+        string Type,
+        string Name,
+        ResourceAccess Access
+    );
 }
 
 /// <summary>

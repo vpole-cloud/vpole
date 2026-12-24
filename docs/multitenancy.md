@@ -377,7 +377,9 @@ A command can also name another resource that it uses, such as the existing Post
 metadata. It declares `ResourceTarget.KnownByName(type, name, access)` as an
 [additional target](#multi-resource-operations). The check is the same as by ID: the permission of that type, in the
 group of the resource that has the name. The handler reads the authorized ID from
-`AuthorizedNames.TargetIdOf(command, target, actor)` and uses that ID, never the name, when it writes.
+`AuthorizedNames.TargetIdOf(command, target, actor)` and uses that ID, never the name, when it writes. For an automation
+actor the value is null, and its authority does not cover this second resource: the handler takes the ID from the
+actor's accepted plan.
 
 ##### Documents of two groups
 
