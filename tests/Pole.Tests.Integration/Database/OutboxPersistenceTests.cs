@@ -166,7 +166,7 @@ public sealed class OutboxPersistenceTests(
     }
 
     private OutboxWrite CreateWrite(string runtimeCellId, string? pendingKey) => OutboxWrite.Create(
-        new RuntimeCellReconciliationRequestedEvent(runtimeCellId, "group", 1)
+        new RuntimeCellReconciliationRequestedEvent(runtimeCellId, "group", 1, null, 0)
         {
             EventCore = EventCore.Create(Data.TenantId),
         },

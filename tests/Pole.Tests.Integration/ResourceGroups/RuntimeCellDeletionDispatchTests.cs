@@ -72,6 +72,27 @@ public sealed class RuntimeCellDeletionDispatchTests
         Assert.Equal(enqueueAt, persistedScheduleScore);
     }
 
+    [Fact]
+    public async Task VerificationRetry_IsScheduledForItsDueTime()
+    {
+        var due = new DateTime(2026, 11, 9, 12, 0, 30, DateTimeKind.Utc);
+        var request = new RuntimeCellReconciliationRequestedEvent("cell", "group", 7, due, 1)
+            { EventCore = EventCore.Create("tenant") };
+        var jobs = new RecordingJobs();
+        using var provider = new ServiceCollection().AddSingleton<IBackgroundJobClient>(jobs)
+            .AddResourceGroupsFeature(new ConfigurationBuilder().Build())
+            .BuildServiceProvider();
+
+        await new ReconcileRuntimeCellOnReconciliationRequestedConsumer(
+            null!,
+            provider.GetRequiredService<ScheduleRuntimeCellReconciliationAt>()).Consume(Context(request));
+
+        var (job, state) = Assert.Single(jobs.Recorded);
+        Assert.Equal(typeof(RuntimeCellReconciliationJob), job.Type);
+        Assert.Same(request, job.Args[0]);
+        Assert.Equal(due, Assert.IsType<ScheduledState>(state).EnqueueAt);
+    }
+
     [Theory]
     [InlineData(null, 5)]
     [InlineData("1", 1)]
@@ -104,16 +125,17 @@ public sealed class RuntimeCellDeletionDispatchTests
             .BuildServiceProvider();
     }
 
-    private static ConsumeContext<RuntimeCellDeletionRequestedEvent> Context(RuntimeCellDeletionRequestedEvent message)
+    private static ConsumeContext<TMessage> Context<TMessage>(TMessage message)
+        where TMessage : class
     {
-        var context = DispatchProxy.Create<ConsumeContext<RuntimeCellDeletionRequestedEvent>, RequestContext>();
+        var context = DispatchProxy.Create<ConsumeContext<TMessage>, RequestContext>();
         ((RequestContext)context).Message = message;
         return context;
     }
 
     public class RequestContext : DispatchProxy
     {
-        public RuntimeCellDeletionRequestedEvent Message { get; set; } = null!;
+        public object Message { get; set; } = null!;
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
             targetMethod?.Name == "get_Message" ? Message : throw new NotSupportedException(targetMethod?.Name);

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Database;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.ResourceGroups.Events;
@@ -11,12 +12,28 @@ internal static class RuntimeCellEventExtensions
 {
     public static RuntimeCellReconciliationRequestedEvent ToReconciliationRequestedEvent(this RuntimeCell cell)
     {
-        var state = RequiredState<ProvisioningRuntimeCellState>(cell);
-        return new RuntimeCellReconciliationRequestedEvent(cell.Id, cell.ResourceGroupId, state.Generation)
+        var state = RequiredState<RuntimeCellState>(cell);
+        var notBeforeUtc = state switch
+        {
+            ProvisioningRuntimeCellState => null,
+            VerifyingRuntimeCellState verifying => verifying.NextCheckAtUtc,
+            _ => throw new InvalidOperationException(
+                $"Runtime cell '{cell.Id}' does not wait for a reconciliation or verification."),
+        };
+        return new RuntimeCellReconciliationRequestedEvent(
+            cell.Id,
+            cell.ResourceGroupId,
+            state.Generation,
+            notBeforeUtc,
+            cell.ConsecutiveFailures)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };
     }
+
+    public static OutboxWrite ToVerificationWrite(this RuntimeCell cell) => OutboxWrite.Create(
+        cell.ToReconciliationRequestedEvent(),
+        RuntimeCellPendingKey.Verification(cell.Id, cell.DesiredGeneration, cell.ConsecutiveFailures));
 
     public static RuntimeCellReadyEvent ToReadyEvent(this RuntimeCell cell)
     {

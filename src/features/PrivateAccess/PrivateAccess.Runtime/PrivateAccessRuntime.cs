@@ -33,6 +33,7 @@ public static class PrivateAccessRuntime
         services.AddScoped<PrivateAccessBrokerRouting>();
         if (configuration.GetValue<bool>($"{PrivateAccessBrokerOptions.Section}:Enabled"))
             services.AddScoped<PrivateAccessPeerRelay>();
+        services.AddSingleton<PrivateAccessIsolationGrace>();
         services.AddScoped<PrivateAccessGatewayResources>();
         services.AddScoped<EnsurePrivateAccessGateway>(provider =>
             provider.GetRequiredService<PrivateAccessGatewayResources>().EnsureAsync);

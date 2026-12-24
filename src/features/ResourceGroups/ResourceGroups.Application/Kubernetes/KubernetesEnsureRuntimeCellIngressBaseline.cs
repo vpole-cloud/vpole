@@ -26,7 +26,7 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
             cell.KubernetesNamespace != kubernetesNamespace)
             return new RuntimeCellIngressBaselinePlacementMismatch(runtimeCellId);
 
-        if (cell.State is not ReadyRuntimeCellState)
+        if (!cell.ServesObservedGeneration)
             return new RuntimeCellIngressBaselineNotReady(runtimeCellId);
 
         var result = await ensureNamespace(cell, cancellationToken);

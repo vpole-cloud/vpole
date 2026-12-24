@@ -252,8 +252,16 @@ sources fail closed. Policy ownership labels and independent deployment-generati
 configuration revisions fence retries and source rotations. A bounded recovery scan selects
 Applied deployments for verification after five minutes; the existing outbox, claim, and retry
 path re-applies the same desired generation and logical resource revision. Ready RuntimeCells
-are likewise requeued for baseline repair after five minutes, including empty cells. This is
+are likewise checked for baseline repair after five minutes, including empty cells. This is
 scheduled repair, not an immediate revocation or convergence guarantee.
+
+A RuntimeCell keeps its generation and stays usable while it is checked. New, changed and failed cells
+block their workloads. A failed check is repeated after 30 seconds and again after 60 seconds; the third
+failure in a row makes the cell `failed`, about 1.5 minutes after the first one, or about 3 minutes when the
+Kubernetes API hangs until each attempt times out. Until then the cell API still reports `ready`, together with the
+failure code and the time of the next attempt. The cell fails at once when its namespace or a baseline policy belongs to
+someone else, or when its target was removed or disabled. Every deployment, policy write and Function start also
+checks the namespace and the baseline itself, so a cell that is being checked opens nothing on its own.
 
 WebServices default to `Private`. A Private service has no public hostname reservation,
 Ingress, or public endpoint, and its pods remain behind the RuntimeCell ingress deny rule.

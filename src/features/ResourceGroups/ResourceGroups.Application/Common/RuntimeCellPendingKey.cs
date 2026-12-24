@@ -8,6 +8,18 @@ public static class RuntimeCellPendingKey
     public static string Reconciliation(string runtimeCellId, long generation) =>
         Create(runtimeCellId, generation, "reconciliation");
 
+    /// <summary>
+    ///     A verification keeps its generation, so each retry needs its own key: the request of the failed attempt can
+    ///     still be pending when the next one is written.
+    /// </summary>
+    public static string Verification(string runtimeCellId, long generation, int failedAttempts)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(failedAttempts);
+        return failedAttempts == 0
+            ? Reconciliation(runtimeCellId, generation)
+            : $"{Reconciliation(runtimeCellId, generation)}:retry:{failedAttempts}";
+    }
+
     public static string Deletion(string runtimeCellId, long generation) =>
         Create(runtimeCellId, generation, "deletion");
 

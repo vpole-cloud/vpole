@@ -134,6 +134,10 @@ address changes. The target must attest NetworkPolicy enforcement, and the desti
 must have the matching runtime-cell isolation baseline. An isolation override alone does not
 qualify.
 
+Pole checks that baseline every 5 seconds. If the check fails without a clear answer, for example because the Kubernetes
+API returns errors, an existing gateway stays for about 90 seconds and is then withdrawn until a check succeeds. It is
+withdrawn at once when the baseline or its namespace belongs to someone else, or when the target is no longer usable.
+
 Pole uses the deployment target's Kubernetes API credentials for provisioning. Gateway pods run
 as non-root, with a read-only root filesystem, no mounted ServiceAccount token, and no cluster
 RBAC. Secrets contain gateway identity only; database credentials are never put in grants,

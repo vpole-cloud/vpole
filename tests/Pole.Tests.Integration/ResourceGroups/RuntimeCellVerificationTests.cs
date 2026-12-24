@@ -38,8 +38,9 @@ public sealed class RuntimeCellVerificationTests(
         await persistence.RecoverAsync(oldest.Id, now);
 
         var saved = await DbContext.RuntimeCells.Find(cell => cell.Id == oldest.Id).SingleAsync();
-        Assert.IsType<ProvisioningRuntimeCellState>(saved.State);
-        Assert.Equal(oldest.DesiredGeneration + 1, saved.DesiredGeneration);
+        Assert.IsType<VerifyingRuntimeCellState>(saved.State);
+        Assert.True(saved.ServesObservedGeneration);
+        Assert.Equal(oldest.DesiredGeneration, saved.DesiredGeneration);
         Assert.Equal(oldest.KubernetesNamespace, saved.KubernetesNamespace);
         Assert.Equal(
             1,

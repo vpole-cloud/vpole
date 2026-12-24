@@ -244,6 +244,18 @@ internal static class RuntimeCellFilters
         Builders<RuntimeCell>.Filter.Eq(cell => cell.DesiredGeneration, generation),
         Builders<RuntimeCell>.Filter.OfType<RuntimeCellState, TState>(cell => cell.State));
 
+    /// <summary>
+    ///     The attempt that this cell was loaded for. A verification keeps the generation, so the generation alone would
+    ///     let a late result settle a newer attempt.
+    /// </summary>
+    public static FilterDefinition<RuntimeCell> AtReconciliationAttempt(RuntimeCell runtimeCell) =>
+        Builders<RuntimeCell>.Filter.And(
+            runtimeCell.State is VerifyingRuntimeCellState
+                ? AtDesiredGenerationAndState<VerifyingRuntimeCellState>(runtimeCell, runtimeCell.DesiredGeneration)
+                : AtDesiredGenerationAndState<ProvisioningRuntimeCellState>(runtimeCell, runtimeCell.DesiredGeneration),
+            Builders<RuntimeCell>.Filter.Eq(cell => cell.ConsecutiveFailures, runtimeCell.ConsecutiveFailures),
+            Builders<RuntimeCell>.Filter.Eq(cell => cell.UpdatedAtUtc, runtimeCell.UpdatedAtUtc));
+
     public static FilterDefinition<RuntimeCell> AtDeletionCheck(RuntimeCell runtimeCell)
     {
         var deleting = (DeletingRuntimeCellState)runtimeCell.State;
@@ -286,6 +298,17 @@ internal static class RuntimeCellFilters
             Builders<RuntimeCell>.Filter.And(
                 Builders<RuntimeCell>.Filter.OfType<RuntimeCellState, ProvisioningRuntimeCellState>(cell => cell.State),
                 Builders<RuntimeCell>.Filter.Lte(cell => cell.UpdatedAtUtc, staleBefore)),
+            // A retry has its own scheduled dispatch, so recovery waits until that is overdue.
+            Builders<RuntimeCell>.Filter.And(
+                Builders<RuntimeCell>.Filter.OfType<RuntimeCellState, VerifyingRuntimeCellState>(cell => cell.State),
+                Builders<RuntimeCell>.Filter.Lte(cell => cell.UpdatedAtUtc, staleBefore),
+                Builders<RuntimeCell>.Filter.Or(
+                    Builders<RuntimeCell>.Filter.Eq(
+                        cell => ((VerifyingRuntimeCellState)cell.State).NextCheckAtUtc,
+                        null),
+                    Builders<RuntimeCell>.Filter.Lte(
+                        cell => ((VerifyingRuntimeCellState)cell.State).NextCheckAtUtc,
+                        staleBefore))),
             Builders<RuntimeCell>.Filter.And(
                 Builders<RuntimeCell>.Filter.OfType<RuntimeCellState, DeletingRuntimeCellState>(cell => cell.State),
                 Builders<RuntimeCell>.Filter.Or(

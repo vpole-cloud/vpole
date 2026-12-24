@@ -30,7 +30,12 @@ public sealed class RuntimeCellLifecycleEventTests
         {
             {
                 typeof(RuntimeCellReconciliationRequestedEvent),
-                new RuntimeCellReconciliationRequestedEvent(RuntimeCellId, ResourceGroupId, Generation) { EventCore = Core },
+                new RuntimeCellReconciliationRequestedEvent(
+                    RuntimeCellId,
+                    ResourceGroupId,
+                    Generation,
+                    new DateTime(2026, 7, 27, 12, 0, 30, DateTimeKind.Utc),
+                    1) { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-reconciliation-requested"
             },
             {

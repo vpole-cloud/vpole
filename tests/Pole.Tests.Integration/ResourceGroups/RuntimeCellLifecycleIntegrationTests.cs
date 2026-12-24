@@ -4,7 +4,6 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.ResourceGroups.Application.Common;
-using Pole.Features.ResourceGroups.Application.Consumers;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Application.RuntimeCells;
 using Pole.Features.ResourceGroups.Domain;
@@ -24,9 +23,7 @@ public sealed class RuntimeCellLifecycleIntegrationTests(
     {
         var cell = await InsertCellAsync();
         var manager = new RecordingNamespaceManager(Unit.Value, Unit.Value);
-        var consumer = new ReconcileRuntimeCellOnReconciliationRequestedConsumer(
-            CreateLifecyclePersistence(InitialTime.AddMinutes(1)),
-            manager.EnsureCreatedAsync);
+        var consumer = CreateReconciliationProgress(InitialTime.AddMinutes(1), manager.EnsureCreatedAsync);
 
         await consumer.HandleAsync(ReconciliationEvent(cell));
         await consumer.HandleAsync(ReconciliationEvent(cell));
@@ -48,9 +45,7 @@ public sealed class RuntimeCellLifecycleIntegrationTests(
         var manager = new RecordingNamespaceManager(
             new RuntimeCellNamespaceOwnershipConflict(providerSecret),
             Unit.Value);
-        var consumer = new ReconcileRuntimeCellOnReconciliationRequestedConsumer(
-            CreateLifecyclePersistence(InitialTime.AddMinutes(1)),
-            manager.EnsureCreatedAsync);
+        var consumer = CreateReconciliationProgress(InitialTime.AddMinutes(1), manager.EnsureCreatedAsync);
 
         await consumer.HandleAsync(ReconciliationEvent(cell));
 
@@ -73,9 +68,7 @@ public sealed class RuntimeCellLifecycleIntegrationTests(
         var manager = new RecordingNamespaceManager(
             new RuntimeCellNetworkPolicyUnavailable(cell.KubernetesNamespace),
             Unit.Value);
-        var consumer = new ReconcileRuntimeCellOnReconciliationRequestedConsumer(
-            CreateLifecyclePersistence(InitialTime.AddMinutes(1)),
-            manager.EnsureCreatedAsync);
+        var consumer = CreateReconciliationProgress(InitialTime.AddMinutes(1), manager.EnsureCreatedAsync);
 
         await consumer.HandleAsync(ReconciliationEvent(cell));
 

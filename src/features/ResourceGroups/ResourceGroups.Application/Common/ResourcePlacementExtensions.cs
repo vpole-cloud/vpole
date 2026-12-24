@@ -15,10 +15,10 @@ internal static class ResourcePlacementExtensions
         runtimeCell.DeploymentTargetId,
         runtimeCell.KubernetesNamespace,
         runtimeCell.DesiredGeneration,
-        runtimeCell.State switch
+        // A cell that is only being verified serves its generation, so readers do not see the verification.
+        runtimeCell.ServesObservedGeneration ? ResourcePlacementState.Ready : runtimeCell.State switch
         {
             ProvisioningRuntimeCellState => ResourcePlacementState.Provisioning,
-            ReadyRuntimeCellState => ResourcePlacementState.Ready,
             FailedRuntimeCellState => ResourcePlacementState.Failed,
             DeletingRuntimeCellState => ResourcePlacementState.Deleting,
             DeletedRuntimeCellState => ResourcePlacementState.Deleted,

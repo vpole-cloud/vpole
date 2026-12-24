@@ -335,6 +335,7 @@ internal sealed class MongoResourcePlacementResolver(
                 .SetOnInsert(cell => cell.KubernetesNamespace, candidate.KubernetesNamespace)
                 .SetOnInsert(cell => cell.DesiredGeneration, candidate.DesiredGeneration)
                 .SetOnInsert(cell => cell.ObservedGeneration, candidate.ObservedGeneration)
+                .SetOnInsert(cell => cell.ConsecutiveFailures, candidate.ConsecutiveFailures)
                 .SetOnInsert(cell => cell.State, candidate.State)
                 .SetOnInsert(cell => cell.CreatedAtUtc, candidate.CreatedAtUtc)
                 .SetOnInsert(cell => cell.UpdatedAtUtc, candidate.UpdatedAtUtc),

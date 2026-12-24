@@ -48,6 +48,14 @@ public abstract class RuntimeCellLifecycleTestBase(
         new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
         new FixedTimeProvider(utcNow));
 
+    private protected RuntimeCellReconciliationProgress CreateReconciliationProgress(
+        DateTime utcNow,
+        EnsureRuntimeCellNamespace ensureNamespace,
+        TimeSpan? timerDelay = null) => new(
+        CreateLifecyclePersistence(utcNow),
+        ensureNamespace,
+        new FixedTimeProvider(utcNow, timerDelay));
+
     private protected RuntimeCellRecoveryJob CreateRecoveryJob(DateTime utcNow)
     {
         var transaction = new MongoRunTransaction(Fixture.Client);
@@ -74,7 +82,12 @@ public abstract class RuntimeCellLifecycleTestBase(
         Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged());
 
     private protected static RuntimeCellReconciliationRequestedEvent ReconciliationEvent(RuntimeCell cell) =>
-        new(cell.Id, cell.ResourceGroupId, cell.DesiredGeneration)
+        new(
+            cell.Id,
+            cell.ResourceGroupId,
+            cell.DesiredGeneration,
+            (cell.State as VerifyingRuntimeCellState)?.NextCheckAtUtc,
+            cell.ConsecutiveFailures)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };
@@ -126,9 +139,14 @@ public abstract class RuntimeCellLifecycleTestBase(
     }
 
     private protected sealed class FixedTimeProvider(
-        DateTime utcNow
+        DateTime utcNow,
+        TimeSpan? timerDelay = null
     ) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(utcNow);
+
+        /// <summary>Lets a test reach a time limit without waiting for it.</summary>
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, timerDelay ?? dueTime, period);
     }
 }

@@ -41,9 +41,7 @@ public sealed class RuntimeCellLifecyclePersistence(
                 var ready = runtimeCell.MarkReady(generation, timeProvider.GetUtcNow().UtcDateTime);
                 var replacement = await runtimeCells.ReplaceOneAsync(
                     transaction.Session,
-                    RuntimeCellFilters.AtDesiredGenerationAndState<ProvisioningRuntimeCellState>(
-                        runtimeCell,
-                        generation),
+                    RuntimeCellFilters.AtReconciliationAttempt(runtimeCell),
                     ready,
                     cancellationToken: ct);
                 if (replacement.ModifiedCount == 1)
@@ -52,25 +50,20 @@ public sealed class RuntimeCellLifecyclePersistence(
                 return transaction.Commit(Unit.Value);
             }
 
-            var attemptedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
-            var failed = runtimeCell.MarkFailed(
-                generation,
-                RuntimeCellOperation.Reconciliation,
-                EnsureFailureCode(namespaceOutcome),
-                namespaceOutcome is RuntimeCellNetworkPolicyOwnershipConflict or RuntimeCellNetworkPolicyUnavailable
-                    ? "The Kubernetes ingress policy could not be established for this runtime cell."
-                    : "The Kubernetes namespace reconciliation attempt failed.",
-                attemptedAtUtc,
-                attemptedAtUtc.Add(RetryDelay(generation)));
+            var failed = Fail(runtimeCell, generation, namespaceOutcome, timeProvider.GetUtcNow().UtcDateTime);
             var failureWrite = await runtimeCells.ReplaceOneAsync(
                 transaction.Session,
-                RuntimeCellFilters.AtDesiredGenerationAndState<ProvisioningRuntimeCellState>(runtimeCell, generation),
+                RuntimeCellFilters.AtReconciliationAttempt(runtimeCell),
                 failed,
                 cancellationToken: ct);
             if (failureWrite.ModifiedCount == 1)
                 await storeOutboxWrites(
                     transaction.Session,
-                    [OutboxWrite.Create(failed.ToReconciliationFailedEvent())],
+                    [
+                        failed.State is VerifyingRuntimeCellState
+                            ? failed.ToVerificationWrite()
+                            : OutboxWrite.Create(failed.ToReconciliationFailedEvent()),
+                    ],
                     ct);
 
             return transaction.Commit(Unit.Value);
@@ -122,7 +115,7 @@ public sealed class RuntimeCellLifecyclePersistence(
                     DeleteFailureCode(namespaceOutcome),
                     "The Kubernetes namespace deletion attempt failed.",
                     attemptedAtUtc,
-                    attemptedAtUtc.Add(RetryDelay(generation)));
+                    attemptedAtUtc.Add(RetryDelay(runtimeCell.ConsecutiveFailures + 1)));
                 await runtimeCells.ReplaceOneAsync(
                     transaction.Session,
                     RuntimeCellFilters.AtDeletionCheck(runtimeCell),
@@ -157,6 +150,47 @@ public sealed class RuntimeCellLifecyclePersistence(
         },
         cancellationToken);
 
+    private static RuntimeCell Fail(
+        RuntimeCell runtimeCell,
+        long generation,
+        RuntimeCellEnsureOutcome outcome,
+        DateTime attemptedAtUtc)
+    {
+        var failureCode = EnsureFailureCode(outcome);
+        var failureMessage = outcome is RuntimeCellNetworkPolicyOwnershipConflict or RuntimeCellNetworkPolicyUnavailable
+            ? "The Kubernetes ingress policy could not be established for this runtime cell."
+            : "The Kubernetes namespace reconciliation attempt failed.";
+        var retryNotBeforeUtc = attemptedAtUtc.Add(RetryDelay(runtimeCell.ConsecutiveFailures + 1));
+        return runtimeCell.State is VerifyingRuntimeCellState
+            ? runtimeCell.FailVerification(
+                generation,
+                failureCode,
+                failureMessage,
+                IsConclusive(outcome),
+                attemptedAtUtc,
+                retryNotBeforeUtc)
+            : runtimeCell.MarkFailed(
+                generation,
+                RuntimeCellOperation.Reconciliation,
+                failureCode,
+                failureMessage,
+                attemptedAtUtc,
+                retryNotBeforeUtc);
+    }
+
+    /// <summary>
+    ///     Whether the check got a clear answer that the cell must not be used: its namespace or policy belongs to
+    ///     someone else, or its target is gone or disabled. Any other failure only means that the check did not finish.
+    /// </summary>
+    private static bool IsConclusive(RuntimeCellEnsureOutcome outcome) => outcome switch
+    {
+        Unit => false,
+        RuntimeCellNamespaceOwnershipConflict or RuntimeCellNetworkPolicyOwnershipConflict => true,
+        RuntimeCellDeploymentTargetUnavailable targetUnavailable => targetUnavailable.Reason is
+            DeploymentTargetUnavailableReason.NotFound or DeploymentTargetUnavailableReason.Disabled,
+        RuntimeCellNamespaceUnavailable or RuntimeCellNetworkPolicyUnavailable => false,
+    };
+
     public static string EnsureFailureCode(RuntimeCellEnsureOutcome outcome) => outcome switch
     {
         Unit => throw new ArgumentException("A successful namespace operation has no failure code.", nameof(outcome)),
@@ -175,9 +209,10 @@ public sealed class RuntimeCellLifecyclePersistence(
         RuntimeCellNamespaceUnavailable => "NamespaceOperationFailed",
     };
 
-    public static TimeSpan RetryDelay(long generation)
+    /// <param name="consecutiveFailures">The failed attempts in a row, including the one that is recorded.</param>
+    public static TimeSpan RetryDelay(int consecutiveFailures)
     {
-        var exponent = (int)Math.Clamp(generation - 1, 0, 5);
+        var exponent = Math.Clamp(consecutiveFailures - 1, 0, 5);
         return TimeSpan.FromSeconds(Math.Min(30 * (1 << exponent), 900));
     }
 }

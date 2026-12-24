@@ -49,7 +49,8 @@ public sealed class PrivateAccessGatewayResourcesTests
             new FixedKubernetesProvider(client),
             (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id)),
             (request, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
-                new RuntimeCellIngressBaselineReady()));
+                new RuntimeCellIngressBaselineReady()),
+            new PrivateAccessIsolationGrace(TimeProvider.System));
         var settings = new PrivateAccessGatewaySettings(
             "pole/gateway:1",
             new Uri("https://broker.example:9444"),
@@ -110,7 +111,8 @@ public sealed class PrivateAccessGatewayResourcesTests
             new FixedKubernetesProvider(client),
             (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id)),
             (request, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
-                new RuntimeCellIngressBaselineReady()));
+                new RuntimeCellIngressBaselineReady()),
+            new PrivateAccessIsolationGrace(TimeProvider.System));
         using var key = RSA.Create(2048);
         var request = new CertificateRequest(
             "CN=pole-access-gateway",
@@ -155,7 +157,8 @@ public sealed class PrivateAccessGatewayResourcesTests
             new FixedKubernetesProvider(client),
             (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id)),
             (request, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
-                new RuntimeCellIngressBaselineReady()));
+                new RuntimeCellIngressBaselineReady()),
+            new PrivateAccessIsolationGrace(TimeProvider.System));
 
         var outcome = await resources.EnsureAsync(
             identity,

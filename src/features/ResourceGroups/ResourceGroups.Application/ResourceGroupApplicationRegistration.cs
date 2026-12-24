@@ -123,6 +123,13 @@ public static class ResourceGroupApplicationRegistration
                     request.CheckSequence,
                     due);
         });
+        services.TryAddScoped<RuntimeCellReconciliationProgress>();
+        services.TryAddScoped<RuntimeCellReconciliationJob>();
+        services.TryAddScoped<ScheduleRuntimeCellReconciliationAt>(provider => (request, due) => provider
+            .GetRequiredService<IBackgroundJobClient>()
+            .Schedule<RuntimeCellReconciliationJob>(
+                job => job.ExecuteAsync(request, CancellationToken.None),
+                HangfireEnqueueAt(due)));
         services.TryAddScoped<RuntimeCellLifecyclePersistence>();
         services.TryAddScoped<RuntimeCellRecoveryPersistence>();
         services.TryAddScoped<RuntimeCellRecoveryJob>();

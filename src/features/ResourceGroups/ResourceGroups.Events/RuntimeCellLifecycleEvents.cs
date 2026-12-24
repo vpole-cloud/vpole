@@ -10,7 +10,9 @@ namespace Pole.Features.ResourceGroups.Events;
 public sealed record RuntimeCellReconciliationRequestedEvent(
     string RuntimeCellId,
     string ResourceGroupId,
-    long Generation
+    long Generation,
+    DateTime? NotBeforeUtc,
+    int FailedAttempts
 ) : IPoleEvent
 {
     public EventCore EventCore { get; init; } = EventCore.Create();
