@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.StorageProfiles.Application.Auditing;
@@ -18,7 +19,8 @@ namespace Pole.Features.StorageProfiles.Application.Catalog;
 public union PersistCreatedStorageProfileOutcome(
     StorageProfile,
     StorageProfileTechnicalNameConflict,
-    StorageProfileRevisionConflict);
+    StorageProfileRevisionConflict,
+    DeploymentTargetReferenceChangeRejected);
 
 /// <summary>Creates a profile and records it, and any demoted default, for the actor.</summary>
 public delegate Task<PersistCreatedStorageProfileOutcome> PersistCreatedStorageProfile(
@@ -28,6 +30,7 @@ public delegate Task<PersistCreatedStorageProfileOutcome> PersistCreatedStorageP
 
 internal sealed class MongoPersistCreatedStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
+    ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
     RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
     AppendPlatformAuditRecord appendAuditRecord
@@ -43,6 +46,16 @@ internal sealed class MongoPersistCreatedStorageProfile(
         return runMongoTransaction(
             async (transaction, ct) =>
             {
+                var references = await StorageProfileTargetReferences.ChangeAsync(
+                    applyTargetReferenceChanges,
+                    profile.Id,
+                    [],
+                    profile.TargetMappings,
+                    transaction.Session,
+                    ct);
+                if (references is DeploymentTargetReferenceChangeRejected rejected)
+                    return transaction.Abort(rejected);
+
                 var demotedProfiles = new List<(StorageProfile Before, StorageProfile After)>();
                 if (profile.IsDefault)
                 {

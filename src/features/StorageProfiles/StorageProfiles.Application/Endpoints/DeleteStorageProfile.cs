@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
@@ -15,6 +16,7 @@ using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
+using static Pole.Features.DeploymentTargets.Contracts.HttpMapping.DeploymentTargetContractHttpMappings;
 using static Pole.Features.ResourceDeployments.Contracts.HttpMapping.ResourceDeploymentContractHttpMappings;
 using static Pole.Features.StorageProfiles.Application.Common.StorageProfileHttpMappings;
 
@@ -31,7 +33,8 @@ public union DeleteStorageProfileOutcome(
     StorageProfileNotFound,
     StorageProfileRevisionConflict,
     DefaultStorageProfileCannotBeDeleted,
-    StorageProfileReferencedByResourceDeployment);
+    StorageProfileReferencedByResourceDeployment,
+    DeploymentTargetReferenceChangeRejected);
 
 public sealed class DeleteStorageProfileHandler(
     DeleteStorageProfile deleteStorageProfile
@@ -73,6 +76,7 @@ public static class DeleteStorageProfileEndpoint
                         StorageProfileRevisionConflict error => MapRevisionConflict(error),
                         DefaultStorageProfileCannotBeDeleted error => MapDefaultDeletionRejected(error),
                         StorageProfileReferencedByResourceDeployment error => MapStorageProfileReferenced(error),
+                        DeploymentTargetReferenceChangeRejected error => MapReferenceChangeRejected(error),
                     });
                 })
             .WithName("DeleteStorageProfile")

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
@@ -17,6 +18,7 @@ using Pole.Features.StorageProfiles.Application.Validation;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Mediator;
 using Pole.Workloads;
+using static Pole.Features.DeploymentTargets.Contracts.HttpMapping.DeploymentTargetContractHttpMappings;
 using static Pole.Features.StorageProfiles.Application.Common.StorageProfileHttpMappings;
 
 namespace Pole.Features.StorageProfiles.Application.Endpoints;
@@ -53,6 +55,7 @@ public union CreateStorageProfileOutcome(
     StorageProfileTechnicalNameConflict,
     StorageProfileRevisionConflict,
     StorageProfileTargetMappingsInvalid,
+    DeploymentTargetReferenceChangeRejected,
     KubernetesStorageDiscoveryUnavailable);
 
 public sealed class CreateStorageProfileHandler(
@@ -86,6 +89,7 @@ public sealed class CreateStorageProfileHandler(
             StorageProfile profileResult => profileResult.ToDto(),
             StorageProfileTechnicalNameConflict conflict => conflict,
             StorageProfileRevisionConflict conflict => conflict,
+            DeploymentTargetReferenceChangeRejected error => error,
         };
     }
 }
@@ -136,6 +140,7 @@ public static class CreateStorageProfileEndpoint
                         StorageProfileTechnicalNameConflict error => MapTechnicalNameConflict(error),
                         StorageProfileRevisionConflict error => MapRevisionConflict(error),
                         StorageProfileTargetMappingsInvalid error => MapTargetMappingsInvalid(error),
+                        DeploymentTargetReferenceChangeRejected error => MapReferenceChangeRejected(error),
                         KubernetesStorageDiscoveryUnavailable error => MapDiscoveryUnavailable(error),
                     });
                 })
@@ -143,6 +148,7 @@ public static class CreateStorageProfileEndpoint
             .WithAuditActions(StorageProfileAudit.Created, StorageProfileAudit.Updated)
             .RequireAuthorization(Policy.Admin)
             .Produces<StorageProfileDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         return app;

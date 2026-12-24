@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application.Auditing;
 using Pole.Features.StorageProfiles.Application.Catalog;
@@ -19,6 +20,7 @@ using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Mediator;
 using Pole.Validation;
+using static Pole.Features.DeploymentTargets.Contracts.HttpMapping.DeploymentTargetContractHttpMappings;
 using static Pole.Features.ResourceDeployments.Contracts.HttpMapping.ResourceDeploymentContractHttpMappings;
 using static Pole.Features.StorageProfiles.Application.Common.StorageProfileHttpMappings;
 
@@ -61,6 +63,7 @@ public union UpdateStorageProfileOutcome(
     StorageProfileRevisionConflict,
     StorageProfileTargetMappingsInvalid,
     StorageProfileTargetsReferenced,
+    DeploymentTargetReferenceChangeRejected,
     KubernetesStorageDiscoveryUnavailable);
 
 public sealed class UpdateStorageProfileHandler(
@@ -111,6 +114,7 @@ public sealed class UpdateStorageProfileHandler(
             StorageProfile profile => profile.ToDto(),
             StorageProfileRevisionConflict error => error,
             StorageProfileTargetsReferenced error => error,
+            DeploymentTargetReferenceChangeRejected error => error,
         };
     }
 }
@@ -148,6 +152,7 @@ public static class UpdateStorageProfileEndpoint
                         StorageProfileRevisionConflict error => MapRevisionConflict(error),
                         StorageProfileTargetMappingsInvalid error => MapTargetMappingsInvalid(error),
                         StorageProfileTargetsReferenced error => MapStorageProfileTargetsReferenced(error),
+                        DeploymentTargetReferenceChangeRejected error => MapReferenceChangeRejected(error),
                         KubernetesStorageDiscoveryUnavailable error => MapDiscoveryUnavailable(error),
                     });
                 })

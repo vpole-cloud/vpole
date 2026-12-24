@@ -7,6 +7,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -100,6 +101,7 @@ public sealed class StorageProfileRealtimeOutboxTests(
         {
             var persistence = new MongoPersistUpdatedStorageProfile(
                 DbContext.StorageProfiles,
+                Services.GetRequiredService<ApplyDeploymentTargetReferenceChanges>(),
                 Services.GetRequiredService<EnsureStorageProfileTargetsUnreferenced>(),
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome>>(),
                 failingStore,
@@ -121,6 +123,7 @@ public sealed class StorageProfileRealtimeOutboxTests(
         {
             var persistence = new MongoPersistCreatedStorageProfile(
                 DbContext.StorageProfiles,
+                Services.GetRequiredService<ApplyDeploymentTargetReferenceChanges>(),
                 Services.GetRequiredService<RunMongoOutcomeTransaction<PersistCreatedStorageProfileOutcome>>(),
                 failingStore,
                 Services.GetRequiredService<AppendPlatformAuditRecord>());

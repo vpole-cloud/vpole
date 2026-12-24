@@ -65,12 +65,14 @@ the optional `isolationScopeId` are validated, but they do not narrow the list t
 - **Planning and fences** let a caller read a target and confirm inside its own Mongo transaction that the target has
   not changed. GitOps declarations, placements and observation writers use them.
 - **References** register or remove the use of a target in the owner's transaction. Runtime cells, compute profiles,
-  domain zones, and Private Access sessions and gateways register references.
+  storage profiles, domain zones, and Private Access sessions and gateways register references.
 - **`IKubernetesClientProvider`** supplies the Kubernetes client of a target. `GetForCleanupAsync` also works for a
   disabled target, and its callers may remove only resources they own.
 
 Admission rules depend on the reference owner. A compute profile can reference a target before its NetworkPolicy
-attestation. Private Access requires attested enforcement, and the isolation override is not enough for it.
+attestation. A storage profile can also reference a target that does not accept workloads yet; the target must be
+enabled and not marked for deletion. Private Access requires attested enforcement, and the isolation override is not
+enough for it.
 
 ## Events and audit
 

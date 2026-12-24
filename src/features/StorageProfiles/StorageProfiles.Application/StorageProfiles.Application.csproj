@@ -27,6 +27,7 @@
         <ProjectReference Include="..\StorageProfiles.Domain\StorageProfiles.Domain.csproj"/>
         <ProjectReference Include="..\StorageProfiles.Primitives\StorageProfiles.Primitives.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts\DeploymentTargets.Contracts.csproj"/>
+        <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts.HttpMapping\DeploymentTargets.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="..\..\..\shared\helpers\ASP\ASP.csproj"/>
         <ProjectReference Include="..\..\..\shared\Database\Database.csproj"/>
         <ProjectReference Include="..\..\..\shared\Multitenancy\Multitenancy.csproj"/>
