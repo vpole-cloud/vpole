@@ -723,7 +723,7 @@ Frontend tenant behavior:
 - Console addresses never name a tenant. The return from a GitHub App setup is the only one that does, and the
   console removes it at once. See [pages and addresses](../src/api/frontend/README.md#pages-and-addresses).
 - It sends `X-Pole-Tenant-ID` on resource API calls.
-- It shows the active tenant and role in the top band, or "Selected groups" without a tenant-wide role.
+- The tenant menu shows the active tenant and role, or "Selected groups" without a tenant-wide role.
 - It authorizes actions only from the access read, through `tenant.can(permission, { resourceGroupId })`.
   The console never infers permissions from a role name; roles appear only for display, role
   editing and the last-Owner rule. `can` grants nothing before a first accepted read, after a

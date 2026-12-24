@@ -76,7 +76,7 @@ public sealed class SourceBuildE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
-            await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+            await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
             await page.MenuEntry("Web services").ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();

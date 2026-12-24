@@ -99,7 +99,7 @@ export function SecretResourceView({
     await origin.invalidate([['secrets'], ['audit-records']])
   }
   return (
-    <div>
+    <div className="ui-stack">
       <header className="ui-page-header">
         <div>
           <p className="ui-page-eyebrow">Secret · {group.resource?.name ?? 'Resource group'}</p>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../test/inMenu'
 import { act, lazy, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -63,6 +64,7 @@ describe('app module composition', () => {
             id: 'overview',
             label: 'Overview',
             path: '/',
+            navigation: inMenu,
             component: () => <p>Tenant summary resources</p>,
             access: 'tenant',
           },
@@ -75,6 +77,7 @@ describe('app module composition', () => {
             id: 'members',
             label: 'Members',
             path: '/members',
+            navigation: inMenu,
             component: () => <p>Private members</p>,
             access: 'tenant',
           },
@@ -87,6 +90,7 @@ describe('app module composition', () => {
             id: 'platform',
             label: 'Platform',
             path: '/platform',
+            navigation: inMenu,
             component: () => <p>Platform administration</p>,
             access: 'authenticated',
           },
@@ -111,7 +115,8 @@ describe('app module composition', () => {
     )
     expect(container.textContent).not.toContain('Tenant summary resources')
     expect(link('Members')).toBeUndefined()
-    expect(button('Log out')).toBeDefined()
+    await act(async () => container.querySelector<HTMLElement>('.user-menu button')!.click())
+    expect(button('Sign out')).toBeDefined()
     await act(async () => link('Platform').click())
     expect(container.textContent).toContain('Platform administration')
     await act(async () =>
@@ -252,6 +257,7 @@ describe('app module composition', () => {
             id: 'deferred',
             label: 'Deferred',
             path: '/deferred',
+            navigation: inMenu,
             component: Deferred,
             access: 'tenant',
           },
@@ -287,11 +293,19 @@ describe('app module composition', () => {
       {
         id: 'home',
         views: [
-          { id: 'broken', label: 'Broken', path: '/broken', component: Broken, access: 'tenant' },
+          {
+            id: 'broken',
+            label: 'Broken',
+            path: '/broken',
+            navigation: inMenu,
+            component: Broken,
+            access: 'tenant',
+          },
           {
             id: 'overview',
             label: 'Overview',
             path: '/',
+            navigation: inMenu,
             component: () => <p>Available view</p>,
             access: 'tenant',
           },
@@ -332,6 +346,7 @@ describe('app module composition', () => {
             id: 'widgets',
             label: 'Widgets',
             path: '/widgets',
+            navigation: inMenu,
             component: Widget,
             workspace: { defaultSection: 'overview' },
             access: 'tenant',
@@ -363,6 +378,7 @@ describe('app module composition', () => {
             id: 'overview',
             label: 'Overview',
             path: '/',
+            navigation: inMenu,
             component: () => <p>Home</p>,
             access: 'tenant',
           },
@@ -404,6 +420,7 @@ describe('app module composition', () => {
           id: 'extra',
           label: 'Test resource',
           path: '/extra',
+          navigation: inMenu,
           component: ExtraView,
           access: 'tenant',
         },
@@ -419,6 +436,7 @@ describe('app module composition', () => {
             id: 'overview',
             label: 'Overview',
             path: '/',
+            navigation: inMenu,
             component: () => <p>Home</p>,
             access: 'tenant',
           },
@@ -436,12 +454,9 @@ describe('app module composition', () => {
         />,
       )
     })
-    expect(container.querySelectorAll('.tenant-selector select')).toHaveLength(1)
-    expect(container.querySelector('.tenant-selector option')?.textContent).toBe(
-      'alpha · Owner · Default',
-    )
-    expect(container.textContent).not.toContain('Active tenant')
-    expect(container.querySelector('.side-nav__footer')).toBeNull()
+    const tenantMenu = container.querySelector('[data-testid="tenant-menu"]')!
+    expect(tenantMenu.querySelector('button')?.getAttribute('aria-label')).toBe('Tenant: alpha')
+    expect(tenantMenu.textContent).toBe('AalphaOwner · Default')
     await act(async () => {
       link('Test resource').click()
     })
@@ -453,8 +468,9 @@ describe('app module composition', () => {
     expect(command).toHaveBeenCalledWith(
       expect.objectContaining({ api: { baseUrl: '/api', token: 'test-token', tenantId: 'alpha' } }),
     )
+    await act(async () => container.querySelector<HTMLElement>('.user-menu button')!.click())
     await act(async () => {
-      button('Dark theme').click()
+      button('Dark').click()
     })
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(container.textContent).toContain('/api / alpha / dark')
@@ -472,7 +488,14 @@ describe('app module composition', () => {
       {
         id: 'extra',
         views: [
-          { id: 'extra', label: 'Extra', path: '/extra', component: Permissions, access: 'tenant' },
+          {
+            id: 'extra',
+            label: 'Extra',
+            path: '/extra',
+            navigation: inMenu,
+            component: Permissions,
+            access: 'tenant',
+          },
         ],
         commands: [
           {
@@ -530,6 +553,7 @@ describe('app module composition', () => {
         id: 'view',
         label: 'View',
         path: '/view',
+        navigation: inMenu,
         component: () => null,
         access: 'tenant' as const,
       }
@@ -590,7 +614,14 @@ describe('app module composition', () => {
       {
         id: 'async',
         views: [
-          { id: 'async', label: 'Async', path: '/async', component: AsyncView, access: 'tenant' },
+          {
+            id: 'async',
+            label: 'Async',
+            path: '/async',
+            navigation: inMenu,
+            component: AsyncView,
+            access: 'tenant',
+          },
         ],
       },
     ])
@@ -637,6 +668,7 @@ describe('app module composition', () => {
             id: 'notice',
             label: 'Notice',
             path: '/notice',
+            navigation: inMenu,
             component: NoticeProbe,
             access: 'tenant',
           },
@@ -735,6 +767,7 @@ it('opens global commands by Ctrl+K and closes with Escape while restoring heade
           id: 'overview',
           label: 'Overview',
           path: '/',
+          navigation: inMenu,
           component: () => <p>Home</p>,
           access: 'tenant',
         },
@@ -791,6 +824,7 @@ it('constructs resource links with only the destination fragment and clears it o
           id: 'links',
           label: 'Links',
           path: '/links',
+          navigation: inMenu,
           component: Links,
           workspace: { defaultSection: 'overview' },
           access: 'tenant',

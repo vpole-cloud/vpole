@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../test/inMenu'
 import { strictFetch } from '../test/http'
 import { useQuerySession } from '../data/querySession'
 import type { QueryClient } from '@tanstack/react-query'
@@ -39,7 +40,16 @@ function View() {
 const registry = createAppRegistry([
   {
     id: 'logs',
-    views: [{ id: 'logs', label: 'Logs', path: '/logs', access: 'tenant', component: View }],
+    views: [
+      {
+        id: 'logs',
+        label: 'Logs',
+        path: '/logs',
+        navigation: inMenu,
+        access: 'tenant',
+        component: View,
+      },
+    ],
   },
 ])
 function page(

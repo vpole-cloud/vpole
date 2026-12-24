@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../test/inMenu'
 import { useQuerySession } from '../data/querySession'
 import type { QueryClient } from '@tanstack/react-query'
 import { act, useLayoutEffect } from 'react'
@@ -44,6 +45,7 @@ const registry = createAppRegistry([
         id: 'diagnostics',
         label: 'Diagnostics',
         path: '/diagnostics',
+        navigation: inMenu,
         access: 'tenant',
         component: View,
       },

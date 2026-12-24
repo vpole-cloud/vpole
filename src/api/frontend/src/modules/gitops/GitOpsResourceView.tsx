@@ -81,7 +81,7 @@ export function GitOpsResourceView({
     )
   const workspace = `gitops-source-${id}`
   return (
-    <article className="gitops-source" data-testid={`gitops-source-${id}`}>
+    <article className="gitops-source ui-stack" data-testid={`gitops-source-${id}`}>
       <header className="ui-page-header">
         <div>
           <p className="ui-page-eyebrow">GitOps source</p>

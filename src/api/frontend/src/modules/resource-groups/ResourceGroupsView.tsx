@@ -117,7 +117,7 @@ export function ResourceGroupsView() {
   const { activeId } = workspace
   const params = new URLSearchParams(navigation.search)
   return (
-    <div className="resource-group-workspace" id={workspaceId}>
+    <div className="ui-stack" id={workspaceId}>
       <Tabs
         id={workspaceId}
         label="Resource group workspace"

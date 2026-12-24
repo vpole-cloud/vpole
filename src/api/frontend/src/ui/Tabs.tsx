@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { useRevealedItem } from './useRevealedItem'
 
 export interface TabItem {
   id: string
@@ -25,31 +26,8 @@ export function Tabs({
   onSelect: (id: string) => void
   variant?: 'workspace' | 'section'
 }) {
-  const list = useRef<HTMLDivElement>(null)
   const layout = tabs.map((tab) => `${tab.id}:${tab.label}:${Boolean(tab.dirty)}`).join('|')
-  useLayoutEffect(() => {
-    const element = list.current
-    if (!element) return
-    const reveal = () => {
-      const tab = element.querySelector<HTMLButtonElement>(
-        '[role="tab"][aria-selected="true"]',
-      )?.parentElement
-      if (!tab) return
-      const listBounds = element.getBoundingClientRect()
-      const tabBounds = tab.getBoundingClientRect()
-      if (tabBounds.left < listBounds.left) element.scrollLeft -= listBounds.left - tabBounds.left
-      else if (tabBounds.right > listBounds.right)
-        element.scrollLeft += tabBounds.right - listBounds.right
-    }
-    reveal()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
-    observer?.observe(element)
-    window.addEventListener('resize', reveal)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', reveal)
-    }
-  }, [activeId, layout])
+  const list = useRevealedItem<HTMLDivElement>('.ui-tab.is-active', `${activeId}|${layout}`)
   return (
     <div
       data-testid={`${variant}-tabs`}

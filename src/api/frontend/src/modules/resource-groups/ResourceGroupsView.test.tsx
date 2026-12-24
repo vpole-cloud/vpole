@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { requiredLabels } from '../../test/requiredLabels'
@@ -31,6 +32,7 @@ const registry = createAppRegistry([
         id: 'widgets',
         label: 'Widgets',
         path: '/widgets',
+        navigation: inMenu,
         component: OtherProvider,
         workspace: { defaultSection: 'overview' },
         access: 'tenant',
@@ -444,66 +446,13 @@ it('restores group-resource pagination from history URLs and routes to the resou
   expect(window.location.pathname).toBe('/widgets/widget')
 })
 
-it('opens group and resource tree links through registrations and handles unavailable providers safely', async () => {
-  localStorage.setItem(
-    'pole.resource-tree.v1.user.alpha',
-    JSON.stringify({ open: true, page: 1, expanded: ['group', 'stale'] }),
-  )
+it('opens a resource of an unregistered provider without asking for it', async () => {
   await act(async () => render())
-  const tree = container.querySelector('[aria-label="Resource tree"]')!
-  const link = [...tree.querySelectorAll('a')].find((item) => item.textContent === 'My widget')!
-  expect(link.getAttribute('href')).toBe('/widgets/widget')
-  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/stale/'))).toBe(false)
-  await click('My widget', tree)
-  expect(main().textContent).toContain('Independent provider: widget')
-  await click('Unavailable workload', tree)
+  await click('Applications')
+  await click('Unavailable workload', main())
   expect(main().textContent).toContain('This resource provider is unavailable.')
   expect(main().textContent).toContain('removed/provider')
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/removed'))).toBe(false)
-  await click('Applications', tree)
-  expect(heading()).toBe('Applications')
-  await click('Applications', tree)
-  expect(
-    main().querySelectorAll('#resource-groups-workspace > [role=tablist] [role=tab]'),
-  ).toHaveLength(2)
-})
-
-it('restores tree pagination and cancels child reads when a group is collapsed', async () => {
-  localStorage.setItem(
-    'pole.resource-tree.v1.user.alpha',
-    JSON.stringify({ open: true, page: 2, pageSize: 1, expanded: ['second'] }),
-  )
-  const base = fetchMock.getMockImplementation()!
-  let complete!: (response: Response) => void
-  const pending = new Promise<Response>((resolve) => {
-    complete = resolve
-  })
-  fetchMock.mockImplementation((url, init) =>
-    String(url).includes('/second/resources') ? pending : base(url, init),
-  )
-  await act(async () => render())
-  const tree = container.querySelector('[aria-label="Resource tree"]')!
-  expect(tree.textContent).toContain('Page 2 of 3')
-  expect(tree.textContent).not.toContain('Applications')
-  const request = fetchMock.mock.calls.find(([url]) => String(url).includes('/second/resources'))!
-  await click('Collapse Workers', tree)
-  expect((request[1]?.signal as AbortSignal).aborted).toBe(true)
-  await act(async () =>
-    complete(
-      new Response(
-        JSON.stringify({
-          items: [{ ...refs[0], displayName: 'Stale child' }],
-          totalCount: 1,
-          pageNumber: 1,
-          pageSize: 8,
-        }),
-      ),
-    ),
-  )
-  expect(tree.textContent).not.toContain('Stale child')
-  await click('Next page', tree)
-  expect(tree.textContent).toContain(outside.name)
-  expect(JSON.parse(localStorage.getItem('pole.resource-tree.v1.user.alpha')!).page).toBe(3)
 })
 
 it('falls back to a usable catalog when browser storage is disabled', async () => {

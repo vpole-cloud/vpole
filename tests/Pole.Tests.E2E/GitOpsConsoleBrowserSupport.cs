@@ -32,7 +32,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
     {
         var page = await BrowserEvidence.NewPageAsync(context);
         await fixture.SignInAsync(page, user);
-        await page.GetByLabel("Tenant").SelectOptionAsync(tenant);
+        await page.SelectTenantAsync(tenant);
         return page;
     }
 

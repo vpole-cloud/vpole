@@ -406,7 +406,7 @@ function ZoneDetails({
     removing.zone.domain === current.domain &&
     removing.zone.deploymentTargetId === current.deploymentTargetId
   return (
-    <section className="panel">
+    <section className="panel ui-stack">
       <header className="ui-page-header">
         <div>
           <p className="ui-page-eyebrow">Tenant domain zone</p>

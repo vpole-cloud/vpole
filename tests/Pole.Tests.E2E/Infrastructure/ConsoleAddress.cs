@@ -6,8 +6,8 @@ using Microsoft.Playwright;
 namespace Pole.Tests.E2E.Infrastructure;
 
 /// <summary>
-/// Addresses of console pages and the menu that opens them: <c>/{view}[/{resource}[/{section}]]</c>. They never name a tenant, because
-/// the tenant belongs to the browser tab.
+/// Addresses of console pages: <c>/{view}[/{resource}[/{section}]]</c>. They never name a tenant, because the tenant
+/// belongs to the browser tab.
 /// </summary>
 internal static class ConsoleAddress
 {
@@ -31,11 +31,6 @@ internal static class ConsoleAddress
 
     /// <summary>The section that the address names, or null when it opens the first one.</summary>
     public static string? Section(string url) => Segments(url).ElementAtOrDefault(2);
-
-    /// <summary>An entry of the console menu. Pages can link to the same view under the same name.</summary>
-    public static ILocator MenuEntry(this IPage page, string name) => page
-        .GetByRole(AriaRole.Navigation, new PageGetByRoleOptions { Name = "Primary", Exact = true })
-        .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = name, Exact = true });
 
     /// <summary>
     /// Makes a tenant the choice of this browser tab before the console opens an address in it. Tests that

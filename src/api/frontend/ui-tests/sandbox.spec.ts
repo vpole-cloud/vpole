@@ -9,6 +9,7 @@ import { sandboxResources } from '../sandbox/resources'
 import { problemHeader } from '../sandbox/state'
 import { expect as baseExpect, test as base } from './support/fixtures'
 import { sandboxUrlVariable } from './support/globalSetup'
+import { expectTenant, selectTenant, signOut } from './support/shell'
 
 // The dev server compiles modules on first use, so its first pages are slower than a built console.
 const expect = baseExpect.configure({ timeout: 15_000 })
@@ -117,9 +118,8 @@ test('every registered tenant view opens for the owner, also in the empty second
   test.setTimeout(120_000)
   await page.goto('/')
   await openViews(page, 'tenant')
-  const tenant = page.getByRole('combobox', { name: 'Tenant', exact: true })
-  await tenant.selectOption('tenant-b')
-  await expect(tenant).toHaveValue('tenant-b')
+  await selectTenant(page, 'tenant-b')
+  await expectTenant(page, 'tenant-b')
   // The owner of Alpha is a Viewer in Beta, and the tenant's activity needs a higher role.
   await openViews(page, 'tenant', ['activity'])
 })
@@ -141,7 +141,9 @@ test('one resource of every registered type opens with all its sections', async 
     // Backups shows its destinations and policies on one page.
     await page.goto(viewId === 'backups' ? path : `${path}/${encodeURIComponent(examples[id])}`)
     await expectLoaded(page, id)
-    const sections = page.getByTestId('section-tabs').filter({ visible: true }).getByRole('tab')
+    const sections = page
+      .locator('[data-testid=section-links] a, [data-testid=section-tabs] [role=tab]')
+      .filter({ visible: true })
     for (const name of await sections.allTextContents()) {
       await sections.getByText(name, { exact: true }).click()
       await expectLoaded(page, `${id}, ${name}`)
@@ -188,7 +190,7 @@ test('the panel changes content, user and deployments', async ({ page }) => {
   await expect(page.getByText('1 services')).toBeVisible()
 
   await select(page, 'User', 'viewer')
-  await expect(page.getByLabel('Tenant')).toHaveValue('tenant-a')
+  await expectTenant(page, 'tenant-a')
   await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
 
   await select(page, 'Deployments', 'failed')
@@ -205,29 +207,29 @@ test('a failing API takes effect without a reload and keeps the console signed i
   await page.getByRole('button', { name: 'Refresh web services' }).click()
   await expect(page.getByText('The sandbox API is set to fail.').first()).toBeVisible()
   await page.reload()
-  await expect(page.getByLabel('Tenant')).toHaveValue('tenant-a')
+  await expectTenant(page, 'tenant-a')
 })
 
 test('switching to the empty second tenant shows its own content', async ({ page }) => {
   await page.goto('/postgres')
   await expect(page.getByRole('link', { name: 'orders-primary' })).toBeVisible()
-  await page.getByLabel('Tenant').selectOption('tenant-b')
+  await selectTenant(page, 'tenant-b')
   await expect(page.getByRole('link', { name: 'orders-primary' })).toHaveCount(0)
   await expectLoaded(page, 'Beta')
 })
 
 test('signing out and in again works', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await signOut(page)
   await page.getByRole('link', { name: 'Sign in' }).click()
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^User menu: / })).toBeVisible()
 })
 
 test('a request without a fake answer is reported in the panel', async ({ page, problems }) => {
   const otherTab = await page.context().newPage()
   await otherTab.goto('/')
   await page.goto('/')
-  await expect(page.getByLabel('Tenant')).toHaveValue('tenant-a')
+  await expectTenant(page, 'tenant-a')
   const status = await page.evaluate(() =>
     fetch('/api/v1/not-in-the-sandbox?page=2').then((response) => response.status),
   )
@@ -252,6 +254,9 @@ test('the component page shows every state in both themes', async ({ page }) => 
       await expect(
         deployments.getByTestId('readiness-status').getByText(text, { exact: true }).first(),
       ).toBeVisible()
+    await frame.getByRole('button', { name: 'Example menu' }).click()
+    await expect(frame.getByRole('menuitemradio', { name: /^First/, checked: true })).toBeFocused()
+    await page.keyboard.press('Escape')
     await frame.getByRole('button', { name: 'Open: ready' }).click()
     await expect(frame.getByRole('dialog', { name: 'Delete checkout?' })).toBeVisible()
     await frame.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()

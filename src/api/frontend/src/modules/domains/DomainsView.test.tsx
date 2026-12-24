@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { requiredLabels } from '../../test/requiredLabels'
 import { act } from 'react'
 import { deferred, strictFetch } from '../../test/http'
@@ -103,6 +104,7 @@ const registry = createAppRegistry([
         id: 'domains',
         label: 'Domains',
         path: '/domains',
+        navigation: inMenu,
         component: DomainsView,
         access: 'tenant',
       },
@@ -115,6 +117,7 @@ const registry = createAppRegistry([
         id: 'web-services',
         label: 'Web services',
         path: '/web-services',
+        navigation: inMenu,
         workspace: { defaultSection: 'overview' },
         component: DomainService,
         access: 'tenant',
@@ -129,6 +132,7 @@ const registry = createAppRegistry([
         id: 'resource-groups',
         label: 'Groups',
         path: '/resource-groups',
+        navigation: inMenu,
         component: () => null,
         access: 'tenant',
       },

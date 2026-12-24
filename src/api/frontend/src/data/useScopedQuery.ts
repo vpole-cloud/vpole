@@ -1,8 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ApiError } from '../api/transport'
 import type { LoadStatus } from '../types'
 import { scopedQueryKey, useQuerySession, type ScopedQueryData } from './querySession'
 import { useRealtime, useRealtimeInterest } from '../realtime/context'
@@ -94,6 +95,17 @@ export function useScopedQuery<T>({
     },
     session.client,
   )
+  // A repeated read of a query without data forgets the failure before it. A page that is decided by the
+  // server's answer, such as "not found", would disappear during every background read.
+  const [refusal, setRefusal] = useState<{ identity: string; status: number }>()
+  const answer =
+    query.error instanceof ApiError
+      ? { identity, status: query.error.status }
+      : query.isSuccess || refusal?.identity !== identity
+        ? undefined
+        : refusal
+  if (answer?.identity !== refusal?.identity || answer?.status !== refusal?.status)
+    setRefusal(answer)
   const mounted = useRef(false)
   useLayoutEffect(() => {
     mounted.current = true
@@ -152,6 +164,8 @@ export function useScopedQuery<T>({
     resource: enabled && allowed ? (query.data?.value ?? null) : null,
     status,
     error: query.error instanceof Error ? query.error.message : '',
+    /** The HTTP status with which the server last refused this read. It stays until a read succeeds. */
+    errorStatus: enabled && allowed ? answer?.status : undefined,
     refresh,
     refreshAfterWrite,
     isInitialLoading: enabled && query.isPending,

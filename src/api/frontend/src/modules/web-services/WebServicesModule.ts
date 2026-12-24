@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ApplicationIcon } from '../../ui/icons'
 import type { AppModule, AppCommand, AppServices } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
@@ -16,6 +17,7 @@ export const webServicesModule: AppModule = {
       id: 'web-services',
       label: 'Web services',
       path: '/web-services',
+      navigation: { group: 'Applications', icon: ApplicationIcon },
       component: WebServicesView,
       workspace: { defaultSection: 'overview' },
       access: 'tenant',

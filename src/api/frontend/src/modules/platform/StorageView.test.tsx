@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
@@ -135,6 +136,7 @@ async function render(admin = true, token = 'bearer') {
           id: 'storage',
           label: 'Storage',
           path: '/admin/storage',
+          navigation: inMenu,
           component: StorageProbe,
           access: 'authenticated',
         },

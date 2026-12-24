@@ -8,6 +8,7 @@ import { act, useLayoutEffect } from 'react'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { useScopedQuery } from './useScopedQuery'
+import { ApiError } from '../api/transport'
 import { createTestApp } from '../test/TestApp'
 import { deferred } from '../test/http'
 
@@ -290,3 +291,43 @@ it.each([false, true])(
     ).toBe(1)
   },
 )
+
+it('keeps the status of a refused read during the next one, until a read succeeds', async () => {
+  let pending = deferred<string>()
+  let state!: ReturnType<typeof useScopedQuery<string>>
+  function Probe({ id }: { id: string }) {
+    const value = useScopedQuery({
+      scope: ['api', 'tenant'],
+      key: ['detail', id],
+      load: () => pending.promise,
+    })
+    useLayoutEffect(() => {
+      state = value
+    })
+    return null
+  }
+  const refresh = async () => {
+    pending = deferred<string>()
+    await act(async () => void state.refresh())
+  }
+  await act(async () => root.render(<Probe id="a" />))
+  expect(state.errorStatus).toBeUndefined()
+  await act(async () => pending.reject(new ApiError('Not found', 404)))
+  expect(state.errorStatus).toBe(404)
+  await refresh()
+  expect(state.status).toBe('loading')
+  expect(state.errorStatus).toBe(404)
+  // A read that got no answer says nothing new about the resource.
+  await act(async () => pending.reject(new Error('Offline')))
+  expect(state.errorStatus).toBe(404)
+  await refresh()
+  await act(async () => pending.resolve('Found'))
+  expect(state.errorStatus).toBeUndefined()
+
+  await refresh()
+  await act(async () => pending.reject(new ApiError('Not found', 404)))
+  expect(state.errorStatus).toBe(404)
+  pending = deferred<string>()
+  await act(async () => root.render(<Probe id="b" />))
+  expect(state.errorStatus).toBeUndefined()
+})

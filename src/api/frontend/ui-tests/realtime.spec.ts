@@ -7,6 +7,7 @@ import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { resourceGroup, webService } from './support/resources'
 import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
+import { selectTenant } from './support/shell'
 
 const services = '/api/v1/web-services'
 const applications = resourceGroup('group-apps', { name: 'Applications' })
@@ -86,7 +87,7 @@ test('subscriptions follow the selected tenant and never mix tenants', async ({
   await expect
     .poll(() => realtime.subscriptions())
     .toContainEqual({ topic: 'web-services', tenantId: alpha.id })
-  await page.getByLabel('Tenant').selectOption(beta.id)
+  await selectTenant(page, beta.id)
 
   await expect
     .poll(() => realtime.subscriptions())

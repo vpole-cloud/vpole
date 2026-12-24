@@ -4,29 +4,59 @@
 import type { ResourcePlacement } from '../types'
 import { Notice, StatusBadge } from './components'
 
+function PlacementStatus({ placement }: { placement: ResourcePlacement }) {
+  const current = placement.desiredGeneration === placement.observedGeneration
+  return (
+    <StatusBadge
+      tone={
+        placement.failureCode
+          ? 'danger'
+          : placement.status === 'Applied' && current
+            ? 'success'
+            : 'info'
+      }
+    >
+      {placement.status}
+    </StatusBadge>
+  )
+}
+
+/**
+ * The one status of a resource on its page and in its list. The state of the resource itself is
+ * ordinary while it is active, so it appears only when it says something else than the deployment.
+ */
+export function ResourceStatus({
+  lifecycle,
+  placement,
+}: {
+  lifecycle: 'Prepared' | 'Active' | 'Deleting'
+  placement: ResourcePlacement
+}) {
+  return (
+    <span className="resource-status">
+      {lifecycle !== 'Active' && lifecycle !== placement.status && (
+        <StatusBadge>{lifecycle}</StatusBadge>
+      )}
+      <PlacementStatus placement={placement} />
+    </span>
+  )
+}
+
 export function PlacementSummary({
   placement,
   targetName,
+  statusInHeading = false,
 }: {
   placement: ResourcePlacement
   targetName?: string
+  /** The page already shows `ResourceStatus` beside the name of the resource. */
+  statusInHeading?: boolean
 }) {
-  const current = placement.desiredGeneration === placement.observedGeneration
   return (
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Deployment</h2>
-        <StatusBadge
-          tone={
-            placement.failureCode
-              ? 'danger'
-              : placement.status === 'Applied' && current
-                ? 'success'
-                : 'info'
-          }
-        >
-          {placement.status}
-        </StatusBadge>
+        {!statusInHeading && <PlacementStatus placement={placement} />}
       </div>
       <dl className="web-service-facts">
         <div>

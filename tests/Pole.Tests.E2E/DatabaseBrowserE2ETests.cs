@@ -72,10 +72,11 @@ public sealed partial class DatabaseBrowserE2ETests(
                     new LocatorGetByRoleOptions { Name = "PostgreSQL databases", Exact = true })
                 .WaitForAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "PostgreSQL databases");
+            // An empty list repeats the link of its heading.
             await content.GetByRole(
-                    AriaRole.Button,
+                    AriaRole.Link,
                     new LocatorGetByRoleOptions { Name = "New PostgreSQL", Exact = true })
-                .ClickAsync();
+                .First.ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
             await content.GetByLabel("Deployment target").SelectOptionAsync(placement.TargetId);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
@@ -90,7 +91,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             catch
             {
                 // This is before entering credentials; the form contains metadata only.
-                await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create PostgreSQL database");
+                await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New PostgreSQL database");
                 output.WriteLine("Creation form prerequisite messages: " + await content.InnerTextAsync());
                 throw;
             }
@@ -98,7 +99,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             Assert.True(
                 await content.GetByLabel("Instances", new LocatorGetByLabelOptions { Exact = true }).IsEnabledAsync());
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
-            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create PostgreSQL database");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New PostgreSQL database");
             await content.GetByLabel("Database password", new LocatorGetByLabelOptions { Exact = true })
                 .FillAsync($"test-{Guid.NewGuid():N}");
             var accepted = await page.RunAndWaitForResponseAsync(
@@ -122,7 +123,8 @@ public sealed partial class DatabaseBrowserE2ETests(
             await Assertions.Expect(content.GetByText("postgresql · TCP", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                 .ClickAsync();
             Assert.True(
                 await content.GetByLabel("Storage per instance (GiB)", new LocatorGetByLabelOptions { Exact = true })
@@ -149,9 +151,11 @@ public sealed partial class DatabaseBrowserE2ETests(
 
             await Assertions.Expect(compute.Locator($"option[value='{profileId}']")).ToHaveCountAsync(1);
             await compute.SelectOptionAsync(profileId);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Overview" })
                 .ClickAsync();
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                 .ClickAsync();
             Assert.Equal(profileId, await compute.InputValueAsync());
             await BrowserWorkspaceReadiness.AssertAsync(page, id, "Database configuration");
@@ -193,12 +197,14 @@ public sealed partial class DatabaseBrowserE2ETests(
                 await content.GetByLabel("Storage per instance (GiB)", new LocatorGetByLabelOptions { Exact = true })
                     .InputValueAsync());
             await WaitForAppliedAsync("postgres", id, timeout.Token);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Credentials", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Credentials" })
                 .ClickAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             // The owner can rotate the administrator credential.
             Assert.Equal(1, await content.Locator("input[type=password]:visible").CountAsync());
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Overview" })
                 .ClickAsync();
         });
     }
@@ -333,7 +339,7 @@ public sealed partial class DatabaseBrowserE2ETests(
     private async Task LoginAsync(IPage page)
     {
         await fixture.SignInAsync(page, fixture.Alpha);
-        await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+        await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
     }
 
     private async Task<string> CreateGroupAsync(string name, CancellationToken token)

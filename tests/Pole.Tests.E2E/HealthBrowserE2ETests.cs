@@ -81,7 +81,7 @@ public sealed class HealthBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
-            await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+            await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
             await page.GotoAsync(fixture.ConsoleUrl("web-services", id, "operations"));
             var content = page.Locator("#app-content");
             var healthTarget = content.GetByTestId($"health-target-{deploymentId}");

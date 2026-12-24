@@ -5,3 +5,6 @@ import { notifyManager } from '@tanstack/react-query'
 
 // React act drains microtasks; keep query delivery deterministic without real sleeps.
 notifyManager.setScheduler(queueMicrotask)
+
+// jsdom has no layout, so the shell's scroll to the top of a new page has nothing to do there.
+if (typeof window !== 'undefined') window.scrollTo = () => {}

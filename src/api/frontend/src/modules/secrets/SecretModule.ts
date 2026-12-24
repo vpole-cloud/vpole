@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { KeyIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { secretType } from './workspaceState'
@@ -17,6 +18,7 @@ export const secretModule: AppModule = {
       id: 'secrets',
       label: 'Secrets',
       path: '/secrets',
+      navigation: { group: 'Applications', icon: KeyIcon },
       component: SecretsView,
       workspace: { defaultSection: 'overview' },
       access: 'tenant',

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../test/inMenu'
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
 import { createTestApp } from '../test/TestApp'
@@ -29,6 +30,7 @@ const registry = createAppRegistry([
         id: 'widgets',
         label: 'Widgets',
         path: '/widgets',
+        navigation: inMenu,
         component: () => null,
         access: 'tenant',
       },

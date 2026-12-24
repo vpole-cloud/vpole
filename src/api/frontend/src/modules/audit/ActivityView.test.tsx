@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -16,7 +17,14 @@ const registry = createAppRegistry([
   {
     id: 'home',
     views: [
-      { id: 'home', label: 'Home', path: '/home', component: () => <p>Home</p>, access: 'tenant' },
+      {
+        id: 'home',
+        label: 'Home',
+        path: '/home',
+        navigation: inMenu,
+        component: () => <p>Home</p>,
+        access: 'tenant',
+      },
     ],
     resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'home' }],
   },
@@ -27,6 +35,7 @@ const registry = createAppRegistry([
         id: 'activity',
         label: 'Activity',
         path: '/activity',
+        navigation: inMenu,
         component: ActivityView,
         access: 'tenant',
         available: ({ tenant }) => tenant.can(auditPermissions.tenantRead),

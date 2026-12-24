@@ -117,20 +117,24 @@ export async function expectScrollableTableWithSingleLineCells(region: Locator, 
 /** Whether a console address names a section of a resource, as `/redis/<id>/operations` does. */
 export const namesSection = (url: string) => /^\/[^/]+\/[^/]+\/[^/]+$/.test(url.split('?')[0])
 
-/** After a resize, the selected resource section tab is scrolled into its tab strip, not cut off. */
+/** After a resize, the current section of a resource is scrolled into its row, not cut off. */
 export async function expectSelectedSectionVisible(page: Page) {
-  const tab = page
-    .getByRole('main')
-    .getByTestId('section-tabs')
-    .getByRole('tab', { selected: true })
+  const main = page.getByRole('main')
+  // A resource page links its sections; the resources that still open in tabs use section tabs.
+  const current = main
+    .locator(
+      '[data-testid=section-links] [aria-current], [data-testid=section-tabs] [aria-selected=true]',
+    )
     .filter({ visible: true })
-  await expect(tab).toHaveCount(1)
+  await expect(current).toHaveCount(1)
   await expect
     .poll(() =>
-      tab.evaluate((element) => {
+      current.evaluate((element) => {
         const bounds = element.getBoundingClientRect()
-        const list = element.closest('[role=tablist]')!.getBoundingClientRect()
-        return bounds.left >= list.left - 1 && bounds.right <= list.right + 1
+        const row = element
+          .closest('[data-testid=section-links], [data-testid=section-tabs]')!
+          .getBoundingClientRect()
+        return bounds.left >= row.left - 1 && bounds.right <= row.right + 1
       }),
     )
     .toBe(true)

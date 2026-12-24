@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { inMenu } from '../test/inMenu'
 import { describe, expect, it } from 'vitest'
 import type { AppView } from './contracts'
 import { createAppRegistry } from './moduleRegistry'
@@ -19,6 +20,7 @@ const view = (id: string, path: string, rest: Partial<AppView> = {}): AppView =>
   id,
   label: id,
   path,
+  navigation: inMenu,
   component: () => null,
   access: 'tenant',
   ...rest,

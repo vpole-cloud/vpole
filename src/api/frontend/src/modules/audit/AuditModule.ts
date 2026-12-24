@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { lazy } from 'react'
+import { ActivityIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { auditPermissions } from './permissions'
 
@@ -19,6 +20,7 @@ export const auditModule: AppModule = {
       id: 'activity',
       label: 'Activity',
       path: '/activity',
+      navigation: { group: 'Tenant', icon: ActivityIcon },
       component: ActivityView,
       access: 'tenant',
       available: ({ tenant }) => tenant.can(auditPermissions.tenantRead),
@@ -27,6 +29,7 @@ export const auditModule: AppModule = {
       id: 'platform-activity',
       label: 'Platform activity',
       path: '/admin/activity',
+      navigation: { group: 'Platform', icon: ActivityIcon },
       component: PlatformActivityView,
       access: 'authenticated',
       available: ({ auth }) => auth.isPlatformAdmin,

@@ -17,14 +17,12 @@ export function GroupResources({
   pageSize,
   onPage,
   onPageSize,
-  compact = false,
 }: {
   groupId: string
   pageNumber: number
   pageSize: number
   onPage: (page: number, replace?: boolean) => void
   onPageSize: (size: number) => void
-  compact?: boolean
 }) {
   const { api, resourceTypes, navigation } = useAppServices()
   const origin = useApiScope(api)
@@ -58,7 +56,7 @@ export function GroupResources({
       onPage(lastPage, true)
   }, [inventory.status, inventory.isCurrentPage, pageNumber, lastPage, onPage])
   return (
-    <div className={compact ? 'resource-tree__children' : 'group-resource-inventory'}>
+    <div className="group-resource-inventory">
       {inventory.status === 'loading' && <p role="status">Loading group resources…</p>}
       {inventory.error && (
         <EmptyState title="Unable to load group resources." error>
@@ -91,8 +89,7 @@ export function GroupResources({
         })}
       </ul>
       <Pagination
-        label={compact ? 'Tree resources' : 'Group resources'}
-        compact={compact}
+        label="Group resources"
         page={inventory.page}
         pageNumber={pageNumber}
         pageSize={pageSize}

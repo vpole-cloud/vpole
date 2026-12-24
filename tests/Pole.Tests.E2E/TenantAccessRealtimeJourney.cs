@@ -150,7 +150,7 @@ public sealed class TenantAccessRealtimeJourney(
             {
                 await page.BringToFrontAsync();
                 await ClickResourceSectionAsync(page, owned.Name, "Configuration");
-                Assert.Equal(tenantId, await page.GetByLabel("Tenant").InputValueAsync());
+                await page.ExpectTenantAsync(tenantId);
                 Assert.Equal(draft, await page.GetByLabel("Environment variables").InputValueAsync());
                 Assert.True(
                     await page.GetByLabel("Environment variables")
@@ -201,8 +201,7 @@ public sealed class TenantAccessRealtimeJourney(
                     TimeSpan.FromSeconds(30),
                     "The real browser did not acknowledge its own-user tenant-access subscription.",
                     ct);
-                var tenant = page.GetByLabel("Tenant");
-                Assert.Equal(tenantId, await tenant.InputValueAsync());
+                await page.ExpectTenantAsync(tenantId);
                 const string draft = "REALTIME_MEMBERSHIP_DRAFT=unsaved";
                 await page.GetByLabel("Environment variables").FillAsync(draft);
                 await Assertions.Expect(
@@ -316,7 +315,7 @@ public sealed class TenantAccessRealtimeJourney(
                                 new LocatorGetByTextOptions { Exact = true }))
                         .ToBeVisibleAsync();
                     Assert.Equal(0, await page.GetByLabel("Environment variables").CountAsync());
-                    Assert.Equal(tenantId, await tenant.InputValueAsync());
+                    await page.ExpectTenantAsync(tenantId);
                     await Assertions.Expect(configuration).ToHaveAttributeAsync("aria-selected", "true");
                     Assert.Equal(0, Volatile.Read(ref canceled));
                 }
@@ -367,13 +366,13 @@ public sealed class TenantAccessRealtimeJourney(
                     ct);
                 // This browser tab still belongs to the removed tenant, so the console must ask for a new
                 // selection rather than silently open the resource address in another tenant.
-                await Assertions.Expect(tenant).ToHaveValueAsync("");
+                await page.ExpectNoTenantAsync();
                 await Assertions.Expect(
                         content.GetByText(
                             "This tenant is unavailable to your account. Select an available tenant.",
                             new LocatorGetByTextOptions { Exact = true }))
                     .ToBeVisibleAsync();
-                await Assertions.Expect(tenant.Locator($"option[value='{tenantId}']")).ToHaveCountAsync(0);
+                await page.ExpectTenantNotOfferedAsync(tenantId);
                 await Assertions.Expect(content.GetByTestId($"resource-row-{owned.Id}")).ToHaveCountAsync(0);
                 Assert.False(
                     (await content.InnerTextAsync()).Contains(owned.Name, StringComparison.Ordinal),
@@ -393,8 +392,8 @@ public sealed class TenantAccessRealtimeJourney(
                     Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
                 }
 
-                await tenant.SelectOptionAsync(fixture.Beta.DefaultTenantId);
-                await Assertions.Expect(tenant).ToHaveValueAsync(fixture.Beta.DefaultTenantId);
+                await page.SelectTenantAsync(fixture.Beta.DefaultTenantId);
+                await page.ExpectTenantAsync(fixture.Beta.DefaultTenantId);
                 var safeWorkspace = await page.EvaluateAsync<bool>(
                     """
                     ([tenant, resource]) => {
@@ -424,8 +423,7 @@ public sealed class TenantAccessRealtimeJourney(
                     TimeSpan.FromSeconds(15),
                     "Write access must return through a fresh authoritative membership read.",
                     ct);
-                await Assertions.Expect(tenant.Locator($"option[value='{tenantId}']")).ToHaveCountAsync(1);
-                await tenant.SelectOptionAsync(tenantId);
+                await page.SelectTenantAsync(tenantId);
                 await Assertions.Expect(
                         content.GetByRole(
                             AriaRole.Button,
@@ -441,7 +439,7 @@ public sealed class TenantAccessRealtimeJourney(
                 Assert.DoesNotContain(
                     "REALTIME_MEMBERSHIP_DRAFT",
                     await page.GetByLabel("Environment variables").InputValueAsync());
-                Assert.Equal(tenantId, await tenant.InputValueAsync());
+                await page.ExpectTenantAsync(tenantId);
                 Assert.Equal(navigationCount, journal.DocumentNavigations);
                 Assert.Equal(refreshCount, journal.RefreshGrants);
                 Assert.Equal(0, journal.SessionRevocations);
@@ -546,7 +544,7 @@ public sealed class TenantAccessRealtimeJourney(
     {
         owner ??= fixture.Alpha;
         await fixture.SignInAsync(page, owner);
-        await page.GetByLabel("Tenant").SelectOptionAsync(owner.DefaultTenantId);
+        await page.SelectTenantAsync(owner.DefaultTenantId);
     }
 
     private string ResourceUrl(string id, string section) => fixture.ConsoleUrl("web-services", id, section);

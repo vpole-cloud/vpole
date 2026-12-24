@@ -6,6 +6,7 @@ import { uiTestIdentityProviderUrl } from '../src/test/uiTestKeycloak'
 import { expect, test } from './support/fixtures'
 import { expectFitsViewport, mobile } from './support/layout'
 import { ada, alpha, beta, emptyOverview, memberOf, noResourceGroups } from './support/world'
+import { expectTenant, signOut } from './support/shell'
 
 test('a link opened without a session returns to the same page after sign-in', async ({
   page,
@@ -20,7 +21,7 @@ test('a link opened without a session returns to the same page after sign-in', a
   await page.goto(link)
   await identityProvider.signIn(ada)
 
-  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
   await expect(page.getByRole('button', { name: 'Refresh resource groups' })).toBeVisible()
   await expect(
     page
@@ -76,7 +77,7 @@ test('a visitor who is still on the console can open sign-in again', async ({
   await signInButton.click()
   await identityProvider.signIn(ada)
 
-  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
 })
 
 test('nothing is requested from the API before sign-in', async ({
@@ -111,7 +112,7 @@ test('signing out shows a page that waits for the user to sign in again', async 
   await page.goto('/')
   await expect(page.getByText(ada.username, { exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await signOut(page)
 
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible()
   expect(identityProvider.visits).toEqual([
@@ -120,7 +121,7 @@ test('signing out shows a page that waits for the user to sign in again', async 
   expect(closedSessions).toEqual(['DELETE'])
   // The provider may still hold a session; only the user's own click starts sign-in.
   await page.getByRole('link', { name: 'Sign in' }).click()
-  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
 })
 
 test('an unavailable identity provider shows an error, and a retry recovers', async ({
@@ -142,7 +143,7 @@ test('an unavailable identity provider shows an error, and a retry recovers', as
   await identityProvider.setAvailable(true)
   await page.getByRole('button', { name: 'Try again' }).click()
   await identityProvider.signIn(ada)
-  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
 })
 
 test('an invitation is readable before sign-in and is still there after it', async ({

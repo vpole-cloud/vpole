@@ -88,7 +88,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     'postgres catalog': { url: '/postgres', heading: 'PostgreSQL databases' },
     'postgres create': {
       url: `/postgres/new`,
-      heading: 'Create PostgreSQL database',
+      heading: 'New PostgreSQL database',
     },
     'postgres overview': {
       url: workspace('postgres', postgres.id, 'overview'),

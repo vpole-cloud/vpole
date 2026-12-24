@@ -64,6 +64,17 @@ export interface AppServices {
   resourceTypes: readonly ResourceTypeRegistration[]
 }
 
+/** The groups of the navigation, in order. `General` comes first and has no heading. */
+export const navigationGroups = [
+  'General',
+  'Applications',
+  'Data',
+  'Delivery',
+  'Tenant',
+  'Platform',
+] as const
+export type NavigationGroup = (typeof navigationGroups)[number]
+
 export interface ResourcePages {
   new: ComponentType
   /** One page for all sections, so drafts survive switching between them. */
@@ -79,6 +90,8 @@ export interface AppView {
   label: string
   /** The address of the view, such as `/postgres`. It is unique and not reserved; see `routes.ts`. */
   path: string
+  /** Its place in the navigation, with an icon of `ui/icons.tsx`. */
+  navigation: { group: NavigationGroup; icon: ComponentType }
   /** The view itself, or the list when the view has `pages`. */
   component: ComponentType
   /** The creation and resource pages below `path`: `new`, `<id>` and `<id>/<section>`. */
@@ -117,12 +130,10 @@ export interface AppModule {
   views: readonly AppView[]
   resourceTypes?: readonly ResourceTypeRegistration[]
   commands?: readonly AppCommand[]
-  navigationPanel?: ComponentType
 }
 
 export interface AppRegistry {
   views: readonly AppView[]
   resourceTypes: readonly ResourceTypeRegistration[]
   commands: readonly AppCommand[]
-  navigationPanels: readonly { id: string; component: ComponentType }[]
 }

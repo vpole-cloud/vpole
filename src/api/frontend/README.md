@@ -75,9 +75,7 @@ Native StatefulSet storage size is fixed after creation; Redis updates only comp
 `Applied` describes reconciliation; application connectivity is verified separately. Resource
 catalog links on Overview are rendered from module registrations, including PostgreSQL and Redis.
 
-Modules contribute view registrations, stable resource type identities, contextual commands and
-optional navigation panels. ResourceGroups owns the paginated group/resource tree; the shell renders
-registered panels without importing providers.
+Modules contribute view registrations, stable resource type identities and contextual commands.
 `createAppRegistry` rejects duplicate module/view/resource/command IDs, missing view
 references, and duplicate or reserved view paths. Providers own React views, hooks, DTOs and resource behavior. Registration metadata
 stays in `.ts` files and components in `.tsx` files so React Fast Refresh works.
@@ -93,7 +91,11 @@ completion notifications from a previous tenant are ignored. Neither tokens nor 
 are persisted by the shell. Theme preference is stored in `pole.console.theme`; the next section
 explains where the tenant is kept.
 
-The header has one tenant selector with the membership role and default-tenant indicator, plus theme and login/logout actions.
+The sidebar holds the tenant menu, with the membership role and the default tenant, above the grouped
+navigation. The header holds search and the user menu with the theme and sign-out. Below 1001 px the
+sidebar moves into a drawer that the **Menu** button opens, and the header names the tenant. A view names
+its group and icon in `navigation`; `navigationGroups` in `shell/contracts.ts` fixes the order of the
+groups. Icons are components in `ui/icons.tsx`.
 
 Actions are authorized only by the effective permissions of `GET /api/v1/tenants/{tenantId}/access`,
 read by `hooks/useTenantAccess.ts` and exposed to modules as `tenant.can(permission, { resourceGroupId })`.
@@ -111,7 +113,6 @@ accepted, and a revocation drops the held read.
 The Members view manages invitations and membership with the `pole/tenants.members.manage` and
 `pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “No tenant access”; tenant workspace views stay hidden while account and platform administration remain available.
 See [tenant invitations](../../features/Tenants/README.md) for the explicit onboarding and acceptance flow.
-The shell does not repeat the selected tenant or account name in a separate session card.
 
 Modules can register dirty forms with the shell's navigation service. Leaving a module, selecting
 another tenant or logging out asks for confirmation; browser unload uses the native warning.
@@ -148,6 +149,7 @@ at the same place.
   id: 'example',
   label: 'Examples',
   path: '/examples',
+  navigation: { group: 'Data', icon: ExampleIcon },
   access: 'tenant',
   component: ExampleListPage,
   pages: {
@@ -169,6 +171,21 @@ at the same place.
   `/private-access` and `/.well-known` can belong to the server, `/assets`, `/healthz` and `/config.js`
   to the console image, and `/invitations`, `/signed-out`, `/sandbox` and `/unavailable-resource` to
   pages outside the views. Extend it when the ingress or the image takes another path.
+
+**Build the pages** from `ui/ResourcePage.tsx`, as `modules/postgres` does:
+
+- `PageHeader` is the heading of every page, with its actions. A list keeps its page number and filters
+  in the query through `readListQuery` and `navigation.setSearch`.
+- `CreatePage` adds the way back to the list and the check of the creation permission. After an
+  accepted creation, open the resource with `{ replace: true }`, so Back does not return to the form.
+- `ResourcePage` shows the name of a resource, its status and the links to its sections. `status` is the one
+  place for the deployment status, in every section: pass `ResourceStatus`, and give
+  `PlacementSummary` `statusInHeading`. The state of the resource itself appears there only when it is
+  not `Active`. The module leaves out the sections the user may not open, and keeps a section with a
+  draft mounted while another one is shown.
+- `ResourceNotFound` answers a 404 (`errorStatus` of `useScopedQuery`, which stays during the next background
+  read). It says only that the active tenant
+  does not have the resource, and offers to look in the user's other tenants.
 
 **Link to a page** with an ordinary `<a href>` and `navigation.href(viewId, id, section)`, or
 `navigation.resourceHref` when only the resource type is known. The shell opens a plain click without a
@@ -254,16 +271,15 @@ transport. Test fixtures use `strictFetch` and verify unexpected requests after 
 
 ## Resource workspaces
 
-PostgreSQL contributes its own catalog/create/resource workspace (`pole/postgresql`) and scoped
+PostgreSQL contributes its own list, creation and resource pages (`pole/postgresql`) and scoped
 inventory, connection-string and password-rotation requests. CloudNativePG provides the workload.
 The owner receives the administrative connection to the `postgres` database as `postgres` and
 manages application databases and roles. Name, version, group, target and storage profile are fixed
 after creation. Operator-managed storage can grow; updates preserve the resolved compute profile
 unless the user selects a replacement. Readiness comes from the current deployment generation.
 
-PostgreSQL workspace persistence saves only identities and sections under
-`pole.postgres.workspace.v1.<user-id>.<tenant-id>`. Initial passwords clear when creation
-becomes inactive. Revealed connection strings and rotation passwords clear on section/resource,
+The PostgreSQL pages store nothing in the browser. An initial password is forgotten when the creation
+page is left. Revealed connection strings and rotation passwords clear on section/resource,
 tenant/permission changes or browser blur. Credential reads use `no-store`, require the
 credentials permission and
 wait for the current deployment generation to be applied. Values never enter URLs or storage.
@@ -315,17 +331,14 @@ the error and retry remain visible. Resource groups remain in primary navigation
 form, rather than an unrelated shortcut above the WebService workspace.
 
 Links between resources come from `navigation.resourceHref`, which finds the view of a registered
-resource type. The group catalog, group
-contents and tree use real links that support copying and opening a new browser tab. Reopening
-an identity selects its existing workspace tab. Unregistered resource types show an explicit
-unavailable-provider state without guessing resource endpoints.
+resource type. The group catalog and group contents use real links that support copying and opening
+a new browser tab. In a view with workspace tabs, reopening an identity selects its existing tab.
+Unregistered resource types show an explicit unavailable-provider state without guessing resource
+endpoints.
 
-The tree stores only expanded group IDs and its page/open preference under
-`pole.resource-tree.v1.<user-id>.<tenant-id>`. Restored IDs are matched against authorized loaded
-groups before child requests; collapsed or superseded reads are aborted. Mutation acceptance
-refreshes the tree. Group choices in service forms load every page, rather than just the first six
-groups. Shared inventory hooks preserve loaded rows on failures and fence tenant/page responses;
-the API client parses problem details and forms display field validation while retaining input.
+Group choices in service forms load every page, rather than just the first six groups. Shared
+inventory hooks preserve loaded rows on failures and fence tenant/page responses; the API client
+parses problem details and forms display field validation while retaining input.
 
 This completes #12 for the currently registered resource types: ResourceGroup and WebService.
 Adding a new UI provider still requires its own registration and resource workspace.
