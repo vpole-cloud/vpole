@@ -42,6 +42,7 @@ internal static class WebServicePlanning
                 connectionEnvironment = spec.Config.ConnectionEnvironmentReferences,
                 probes = spec.Probes,
                 autoscaling = spec.Autoscaling,
+                internetAccess = spec.InternetAccess,
                 tags = tags.Select(tag => tag.Trim()).Distinct().Order(StringComparer.Ordinal).ToArray(),
                 exposure,
                 ingress,
@@ -174,7 +175,8 @@ internal static class WebServicePlanning
             SecretEnvironmentReferences = references,
         },
         value.Autoscaling?.ToDomain(),
-        value.Probes.ToDomain());
+        value.Probes.ToDomain(),
+        value.InternetAccess);
 
     internal static GitPreviewResolvedReference? PreviewReference(
         IReadOnlyList<GitPreviewResolvedReference> references,
@@ -222,6 +224,7 @@ internal static class WebServicePlanning
                 .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal),
             current.Spec.Probes,
             current.Spec.Autoscaling,
+            current.Spec.InternetAccess,
             tags = current.Tags.Order(StringComparer.Ordinal),
             current.Exposure.Mode,
             lifecycle = current.Lifecycle.GetType().Name,

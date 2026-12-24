@@ -30,6 +30,7 @@ export const fieldsFor = (service: WebService) => ({
   resourceGroupId: service.resourceGroupId,
   isolationScopeId: service.isolationScopeId ?? '',
   exposure: service.exposure.mode,
+  internetAccess: service.spec.internetAccess,
   imageServer: service.spec.image?.server ?? '',
   imageName: service.spec.image?.name ?? '',
   imageTag: service.spec.image?.tag ?? '',

@@ -75,7 +75,7 @@ public sealed class WebServiceNativeObservationTests
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             null,
-            new ProbeSpec(new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"))),
+            new ProbeSpec(new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080")), InternetAccess: false),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions with
         {
@@ -338,7 +338,8 @@ public sealed class WebServiceNativeObservationTests
                     1,
                     null,
                     new DeploymentTargetNetworkSourcesDto(
-                        ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty)),
+                        ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+                    DeploymentTargetNetworkDestinationsDto.None),
                 1,
                 true,
                 true,

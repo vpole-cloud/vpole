@@ -34,7 +34,7 @@ caller's Mongo transaction; it does not depend on a previous successful Kubernet
 
 The API accepts resource and endpoint identities. Kubernetes selectors, namespaces, raw addresses,
 and arbitrary ports remain server-owned. A connection does not distribute credentials, create
-SecretBindings, inject application environment variables, expose public ingress, or restrict egress.
+SecretBindings, inject application environment variables or expose public ingress.
 The client uses the returned service host and service port and supplies its own authentication.
 
 ## Placement and tenant boundary

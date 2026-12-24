@@ -157,7 +157,8 @@ internal sealed class DeploymentTargetBootstrapper(
                 configuredIngress.PublicBaseDomain);
         return DeploymentTargetWorkloadConfiguration.Create(
             ingress,
-            options.Bootstrap.WorkloadConfiguration.NetworkSources.ToDomain());
+            options.Bootstrap.WorkloadConfiguration.NetworkSources.ToDomain(),
+            options.Bootstrap.WorkloadConfiguration.NetworkDestinations.ToDomain());
     }
 
     private static string ResolveKubeconfigPath(string? configuredPath)

@@ -120,7 +120,7 @@ public sealed class WebServiceDeploymentConsumerTests(
                 PortMappings = [new PortMapping(80, "8080", "TCP", "http")],
             },
             Autoscaling: null,
-            new ProbeSpec(probe, probe, probe));
+            new ProbeSpec(probe, probe, probe), InternetAccess: false);
         var release = WebServiceReleaseFactory.CreatePending(
             "507f1f77bcf86cd799439011",
             "507f1f77bcf86cd799439041",

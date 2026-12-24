@@ -249,6 +249,10 @@ export function WebServiceResourceView({
               </dd>
             </div>
             <div>
+              <dt>Internet access</dt>
+              <dd>{service.spec.internetAccess ? 'Allowed' : 'Blocked'}</dd>
+            </div>
+            <div>
               <dt>Active revision</dt>
               <dd>{service.activeRevision}</dd>
             </div>

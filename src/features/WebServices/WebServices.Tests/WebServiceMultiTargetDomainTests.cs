@@ -175,7 +175,7 @@ public sealed class WebServiceMultiTargetDomainTests
                     SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
                 },
                 null,
-                new ProbeSpec(probe, probe, probe)),
+                new ProbeSpec(probe, probe, probe), InternetAccess: false),
             WebServiceExposure.Create(WebServiceExposureMode.Public),
             WebServiceFactory.DefaultOptions with
             {

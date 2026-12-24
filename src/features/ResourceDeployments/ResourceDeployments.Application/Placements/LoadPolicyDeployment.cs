@@ -8,22 +8,22 @@ using Pole.Features.ResourceDeployments.Domain;
 
 namespace Pole.Features.ResourceDeployments.Application.Placements;
 
-internal delegate Task<ResourceDeployment?> LoadIngressPolicyDeployment(
-    ResourceIngressPolicyRequest request,
+internal delegate Task<ResourceDeployment?> LoadPolicyDeployment(
+    ResourcePolicyIdentity identity,
     CancellationToken cancellationToken = default);
 
-internal sealed class MongoLoadIngressPolicyDeployment(
+internal sealed class MongoLoadPolicyDeployment(
     IMongoCollection<ResourceDeployment> resourceDeployments
 )
 {
     public async Task<ResourceDeployment?> InvokeAsync(
-        ResourceIngressPolicyRequest request,
+        ResourcePolicyIdentity identity,
         CancellationToken cancellationToken = default) => await resourceDeployments
         .Find(
             ResourceDeploymentFilters.ForExactDeployment(
-                request.TenantId,
-                request.ResourceType,
-                request.ResourceId,
-                request.ResourceDeploymentId))
+                identity.TenantId,
+                identity.ResourceType,
+                identity.ResourceId,
+                identity.ResourceDeploymentId))
         .FirstOrDefaultAsync(cancellationToken);
 }

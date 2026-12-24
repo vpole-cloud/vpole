@@ -42,7 +42,11 @@ public abstract class KubernetesIntegrationTestBase(
                 Metadata = new V1ObjectMeta
                 {
                     Name = NamespaceName,
-                    Labels = new Dictionary<string, string>(fixture.Identity.NamespaceLabels, StringComparer.Ordinal),
+                    // Runtime cells enforce this level, so a pod that violates it must fail here too.
+                    Labels = new Dictionary<string, string>(fixture.Identity.NamespaceLabels, StringComparer.Ordinal)
+                    {
+                        ["pod-security.kubernetes.io/enforce"] = "restricted",
+                    },
                 },
             });
         _namespaceUid = created.Metadata.Uid;

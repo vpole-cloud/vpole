@@ -51,6 +51,10 @@ public readonly record struct RedisInKubernetes(
     WorkloadIdentityLabels PlacementIdentity
 )
 {
+    // The redis user and group of the official Alpine image.
+    private const long RedisUserId = 999;
+    private const long RedisGroupId = 1000;
+
     public string StatefulSetName => Redis.Name;
     public string ServiceName => BuildServiceName(Redis.Name);
 
@@ -219,6 +223,8 @@ public readonly record struct RedisInKubernetes(
     {
         var podSpec = new V1PodSpec
         {
+            AutomountServiceAccountToken = false,
+            SecurityContext = RestrictedPodSecurity.Pod(RedisUserId, RedisGroupId),
             Containers =
             [
                 new V1Container
@@ -242,6 +248,7 @@ public readonly record struct RedisInKubernetes(
                         },
                     ],
                     Resources = ComputeConfiguration.ToKubernetesCompute().ToResourceRequirements(),
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
                 },
             ],
         };

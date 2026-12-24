@@ -9,7 +9,8 @@ public sealed record WebServiceSpecSnapshot(
     WebServiceImageSnapshot Image,
     WebServiceConfigSnapshot Config,
     AutoscalingSpecSnapshot? Autoscaling,
-    WebServiceProbeSpecSnapshot Probes
+    WebServiceProbeSpecSnapshot Probes,
+    bool InternetAccess = false
 );
 
 public sealed record WebServiceProbeSpecSnapshot(

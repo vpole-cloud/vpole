@@ -186,7 +186,7 @@ public sealed class FunctionRevisionManifestTests
                     "webhook",
                     4,
                     new HttpFunctionTriggerSpec("", "orders/{id}", ["POST"], FunctionExposure.Public)),
-            ]);
+            ], InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "507f1f77bcf86cd799439011",
             "resource-group-1",

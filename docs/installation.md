@@ -48,9 +48,9 @@ Install the issuer after cert-manager:
 helm install pole-platform infrastructure/chart --set letsencrypt.email=you@example.com
 ```
 
-The kubeconfig identity must be able to manage namespaces, NetworkPolicies and workload resources.
-In a home lab, a cluster-admin context is the simplest choice. vPole checks these permissions when it
-validates the connection.
+The kubeconfig identity must be able to manage namespaces, NetworkPolicies, ServiceAccounts and workload
+resources. In a home lab, a cluster-admin context is the simplest choice. vPole checks the
+namespace, NetworkPolicy and ServiceAccount permissions when it validates the connection.
 
 The [Kubernetes test lab](../infrastructure/kubernetes-lab/README.md) builds disposable k3d clusters
 with this whole component set. Use it as a reference for working versions, or to run the test
@@ -58,7 +58,7 @@ suites. It is not meant for real workloads.
 
 ## 3. Configure the network
 
-These steps are only needed when workloads should be reachable from the internet.
+Steps 1 to 5 are only needed when workloads should be reachable from the internet.
 
 1. **Domain.** Point a domain at your public IP, with a wildcard for generated hostnames:
 
@@ -79,6 +79,9 @@ These steps are only needed when workloads should be reachable from the internet
    Declare the ingress controller as a network source, so that it can reach web services. See
    [deployment target bootstrap](deployment-targets.md#bootstrap) for the configuration and a
    Traefik example.
+6. **Traffic from isolated namespaces.** PostgreSQL and replicated SeaweedFS need the Kubernetes API, and backups
+   need their object storage. Declare both as
+   [network destinations](deployment-targets.md#network-destinations).
 
 The bootstrap settings are read only while no deployment target exists. After the first start,
 MongoDB is the source of truth. Change the target through the platform API instead.

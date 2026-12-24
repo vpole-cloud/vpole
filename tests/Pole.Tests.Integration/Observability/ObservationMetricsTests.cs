@@ -74,7 +74,8 @@ public sealed class ObservationMetricsTests
                 1,
                 null,
                 new DeploymentTargetNetworkSourcesDto(
-                    ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty)),
+                    ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+                DeploymentTargetNetworkDestinationsDto.None),
             1,
             true,
             true,

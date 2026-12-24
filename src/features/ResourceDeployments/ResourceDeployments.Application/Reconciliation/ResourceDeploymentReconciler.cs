@@ -20,6 +20,7 @@ public sealed class ResourceDeploymentReconciler(
     ResolveResourceDeploymentAdapter resolveResourceDeploymentAdapter,
     LookupDeploymentTarget lookupDeploymentTarget,
     EnsureRuntimeCellIngressBaseline ensureRuntimeCellIngressBaseline,
+    ReconcileResourceEgressPolicy reconcileResourceEgressPolicy,
     ResourceDeploymentMetrics metrics,
     ILogger<ResourceDeploymentReconciler> logger
 )
@@ -184,8 +185,8 @@ public sealed class ResourceDeploymentReconciler(
         try
         {
             result = operation == ResourceDeploymentOperation.Apply
-                ? await adapter.ApplyAsync(context, cancellationToken)
-                : await adapter.DeleteAsync(context, cancellationToken);
+                ? await ApplyAsync(adapter, context, cancellationToken)
+                : await DeleteAsync(adapter, context, cancellationToken);
         }
         catch (DeploymentTargetUnavailableException exception)
         {
@@ -259,6 +260,47 @@ public sealed class ResourceDeploymentReconciler(
                 throw new InvalidOperationException($"Unsupported adapter result '{result.GetType().FullName}'.");
         }
     }
+
+    private async Task<ResourceDeploymentAdapterResult> ApplyAsync(
+        IResourceDeploymentAdapter adapter,
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken)
+    {
+        var rules = await adapter.ResolveEgressAsync(context, cancellationToken);
+        var egress = await reconcileResourceEgressPolicy(
+            ResourceEgressPolicyRequest.Create(context.Deployment, rules),
+            cancellationToken);
+        return EgressFailure(egress) ?? await adapter.ApplyAsync(context, cancellationToken);
+    }
+
+    // Pods may still need their addresses to stop cleanly, so the policy closes only after they are gone.
+    private async Task<ResourceDeploymentAdapterResult> DeleteAsync(
+        IResourceDeploymentAdapter adapter,
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken)
+    {
+        var deleted = await adapter.DeleteAsync(context, cancellationToken);
+        if (deleted is not ResourceDeploymentAdapterResult.Succeeded)
+            return deleted;
+
+        var egress = await reconcileResourceEgressPolicy(
+            ResourceEgressPolicyRequest.Create(context.Deployment, rules: null),
+            cancellationToken);
+        return EgressFailure(egress) ?? deleted;
+    }
+
+    private static ResourceDeploymentAdapterResult? EgressFailure(ReconcileResourceEgressPolicyOutcome outcome) =>
+        outcome switch
+        {
+            ResourceEgressPolicyApplied => null,
+            ResourceEgressPolicyNotApplied failure => ResourceDeploymentAdapterResult.Failed.Create(
+                "EgressPolicyReconciliationFailed",
+                "Kubernetes could not reconcile the egress policy.",
+                retryable: !failure.OwnershipConflict),
+            ResourceEgressPolicyDestinationUnavailable missing => ResourceDeploymentAdapterResult.Failed.Create(
+                "NetworkDestinationUnavailable",
+                $"The deployment target does not configure the network destination '{missing.Destination}'."),
+        };
 
     private async Task PersistAdapterInfrastructureFailureAsync(
         ResourceDeployment claimed,

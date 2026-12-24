@@ -75,8 +75,46 @@ public sealed record DeploymentTargetLookupDto(
 public sealed record DeploymentTargetWorkloadConfigurationLookupDto(
     long Revision,
     DeploymentTargetIngressConfigurationLookupDto? Ingress,
-    DeploymentTargetNetworkSourcesDto NetworkSources
+    DeploymentTargetNetworkSourcesDto NetworkSources,
+    DeploymentTargetNetworkDestinationsDto NetworkDestinations
 );
+
+/// <summary>Operator-configured addresses that a provider may open for its own workloads, by name.</summary>
+public sealed record DeploymentTargetNetworkDestinationsDto(
+    ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto> Entries
+)
+{
+    /// <summary>The cluster's API servers, needed by operators that run inside workload pods.</summary>
+    public const string KubernetesApiName = "kubernetes-api";
+
+    /// <summary>The object storage that receives backups.</summary>
+    public const string BackupStorageName = "backup-storage";
+
+    /// <summary>A cluster DNS address other than the kube-dns pods, such as a node-local cache.</summary>
+    public const string ClusterDnsName = "cluster-dns";
+
+    public static DeploymentTargetNetworkDestinationsDto None { get; } = new(
+        ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty);
+
+    public DeploymentTargetNetworkDestinationDto? Get(string name) =>
+        Entries.TryGetValue(name, out var destination) ? destination : null;
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(DeploymentTargetPodNetworkDestinationDto), "Pod")]
+[JsonDerivedType(typeof(DeploymentTargetCidrNetworkDestinationDto), "Cidr")]
+public closed record DeploymentTargetNetworkDestinationDto;
+
+public sealed record DeploymentTargetPodNetworkDestinationDto(
+    string Namespace,
+    ImmutableDictionary<string, string> PodLabels,
+    ImmutableList<int> Ports
+) : DeploymentTargetNetworkDestinationDto;
+
+public sealed record DeploymentTargetCidrNetworkDestinationDto(
+    ImmutableList<string> Cidrs,
+    ImmutableList<int> Ports
+) : DeploymentTargetNetworkDestinationDto;
 
 public sealed record DeploymentTargetNetworkSourcesDto(
     ImmutableDictionary<string, DeploymentTargetNetworkSourceDto> Entries

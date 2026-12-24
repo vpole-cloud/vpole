@@ -387,6 +387,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 {
                     ingress = configuration.GetProperty("ingress"),
                     networkSources = new { entries },
+                    networkDestinations = configuration.GetProperty("networkDestinations"),
                 },
             },
             ct);

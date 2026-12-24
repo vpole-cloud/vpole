@@ -352,6 +352,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
                 true,
                 DeploymentTargetIngressConfiguration.Create("traefik", "letsencrypt", "example.test"),
                 original.WorkloadConfiguration.NetworkSources,
+                original.WorkloadConfiguration.NetworkDestinations,
                 Now.AddSeconds(1));
             candidate = candidate.Reconfigure(
                 candidate.DisplayName,
@@ -359,6 +360,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
                 true,
                 DeploymentTargetIngressConfiguration.Create("traefik", "letsencrypt", "example.test"),
                 candidate.WorkloadConfiguration.NetworkSources,
+                candidate.WorkloadConfiguration.NetworkDestinations,
                 Now.AddSeconds(1));
         }
 
@@ -509,6 +511,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
                 ? DeploymentTargetIngressConfiguration.Create("traefik", "letsencrypt-prod", "private.example.test")
                 : target.WorkloadConfiguration.Ingress,
             target.WorkloadConfiguration.NetworkSources,
+            target.WorkloadConfiguration.NetworkDestinations,
             Now.AddSeconds(1));
 
     private static DeploymentTarget Rotated(DeploymentTarget target) => target.ReplaceConnectionCredential(

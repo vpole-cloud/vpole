@@ -10,6 +10,7 @@ const defaultService: WebService = {
   activeRevision: 1,
   exposure: { mode: 'Private', generatedHostnameLabelPrefix: '' },
   spec: {
+    internetAccess: false,
     image: { server: 'docker.io', name: 'library/nginx', tag: 'stable' },
     config: {
       environmentVariables: {},

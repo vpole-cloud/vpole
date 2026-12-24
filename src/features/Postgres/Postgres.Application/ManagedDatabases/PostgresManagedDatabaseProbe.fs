@@ -94,7 +94,8 @@ ROLLBACK;"""
             V1EnvVar(Name = "PGCONNECT_TIMEOUT", Value = "5")
             V1EnvVar(Name = "PGUSER", ValueFrom = V1EnvVarSource(SecretKeyRef = V1SecretKeySelector(Name = projection.KubernetesName, Key = "username")))
             V1EnvVar(Name = "PGPASSWORD", ValueFrom = V1EnvVarSource(SecretKeyRef = V1SecretKeySelector(Name = projection.KubernetesName, Key = "password"))) ]
-        let pod = V1PodSpec(RestartPolicy = "Never", AutomountServiceAccountToken = Nullable false,
+        // A new pod can be refused until the CNI knows its address, so psql restarts in the same pod and keeps the address.
+        let pod = V1PodSpec(RestartPolicy = "OnFailure", AutomountServiceAccountToken = Nullable false,
                     NodeSelector = compute.ToNodeSelector(), Tolerations = compute.ToTolerations(),
                     Affinity = V1Affinity(NodeAffinity = compute.ToNodeAffinity()),
                     SecurityContext = V1PodSecurityContext(RunAsNonRoot = Nullable true, SeccompProfile = V1SeccompProfile(Type = "RuntimeDefault")),
@@ -109,16 +110,22 @@ ROLLBACK;"""
                 Labels = labels, Annotations = annotations, OwnerReferences = ResizeArray [ V1OwnerReference(
                     ApiVersion = "postgresql.cnpg.io/v1", Kind = "Cluster", Name = PostgresManagedDatabaseManifests.clusterName claim,
                     Uid = clusterUid, BlockOwnerDeletion = Nullable true) ]),
-            Spec = V1JobSpec(BackoffLimit = Nullable 0, ActiveDeadlineSeconds = Nullable 60L,
+            Spec = V1JobSpec(BackoffLimit = Nullable 3, ActiveDeadlineSeconds = Nullable 180L,
                 Template = V1PodTemplateSpec(Metadata = V1ObjectMeta(Labels = labels), Spec = pod)))
 
+
+    let hasFailed (job: V1Job) =
+        not (isNull job.Status) &&
+        (job.Status.Failed.GetValueOrDefault() > 0 ||
+         (not (isNull job.Status.Conditions) &&
+          job.Status.Conditions |> Seq.exists (fun condition -> condition.Type = "Failed" && condition.Status = "True")))
 
 type PostgresManagedDatabaseProbe(native: PostgresManagedDatabaseNative, settings: PostgresSettings) =
     member _.DeleteAsync(client: IKubernetes, claim: PostgresManagedDatabase, ct: CancellationToken) =
         task {
             try
                 let! current = client.BatchV1.ReadNamespacedJobAsync(PostgresManagedDatabaseProbeManifests.name claim, claim.Target.KubernetesNamespace, cancellationToken = ct)
-                if not (PostgresManagedDatabaseManifests.owns claim current.Metadata) ||
+                if not (PostgresManagedDatabaseManifests.owns claim claim.Target.KubernetesNamespace current.Metadata) ||
                    String.IsNullOrWhiteSpace current.Metadata.Uid || String.IsNullOrWhiteSpace current.Metadata.ResourceVersion then return false
                 else
                     let! _ = client.BatchV1.DeleteNamespacedJobAsync(current.Metadata.Name, current.Metadata.NamespaceProperty,
@@ -143,12 +150,12 @@ type PostgresManagedDatabaseProbe(native: PostgresManagedDatabaseNative, setting
                 }
             let desired = PostgresManagedDatabaseProbeManifests.job claim cluster placement clusterUid nativeGeneration runtimeEpoch secretResourceVersion projection settings
             match current with
-            | Some job when not (PostgresManagedDatabaseManifests.owns claim job.Metadata) -> return false
+            | Some job when not (PostgresManagedDatabaseManifests.owns claim claim.Target.KubernetesNamespace job.Metadata) -> return false
             | Some job when job.Metadata.DeletionTimestamp.HasValue -> return false
             | Some job when isNull job.Metadata.Annotations ||
                             not (job.Metadata.Annotations.ContainsKey PostgresManagedDatabaseProbeManifests.TokenAnnotation) ||
                             job.Metadata.Annotations[PostgresManagedDatabaseProbeManifests.TokenAnnotation] <> desired.Metadata.Annotations[PostgresManagedDatabaseProbeManifests.TokenAnnotation] ||
-                            (not (isNull job.Status) && job.Status.Failed.GetValueOrDefault() > 0) ->
+                            PostgresManagedDatabaseProbeManifests.hasFailed job ->
                 let! _ = this.DeleteAsync(client, claim, ct)
                 return false
             | Some job when not (isNull job.Status) && job.Status.Succeeded.GetValueOrDefault() = 1 ->

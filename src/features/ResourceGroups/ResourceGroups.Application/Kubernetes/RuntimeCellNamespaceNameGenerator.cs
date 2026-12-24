@@ -70,9 +70,9 @@ public sealed class RuntimeCellNamespaceOptionsValidator : IValidateOptions<Kube
             {
                 KubernetesValueGuard.LabelKey(key, nameof(options.AdditionalNamespaceLabels));
                 KubernetesValueGuard.LabelValue(value, nameof(options.AdditionalNamespaceLabels));
-                if (RuntimeCellNamespaceManifestBuilder.ReservedLabelKeys.Contains(key))
+                if (RuntimeCellNamespaceManifestBuilder.IsReservedLabelKey(key))
                     return ValidateOptionsResult.Fail(
-                        $"Additional Kubernetes namespace label '{key}' is reserved for Pole ownership.");
+                        $"Additional Kubernetes namespace label '{key}' is reserved by Pole.");
             }
 
             return ValidateOptionsResult.Success;

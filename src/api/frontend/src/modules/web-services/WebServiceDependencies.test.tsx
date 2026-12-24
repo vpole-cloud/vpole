@@ -52,6 +52,7 @@ const service = {
     config: { environmentVariables: { LITERAL: 'kept' }, portMappings: [] },
     probes: {},
     autoscaling: null,
+    internetAccess: true,
   },
   deployments: [
     {

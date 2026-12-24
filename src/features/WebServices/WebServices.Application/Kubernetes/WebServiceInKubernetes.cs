@@ -189,8 +189,13 @@ public readonly record struct WebServiceInKubernetes(
                 .SequenceEqual(ResolvedEnvironment.Select(item => item.Name).Order(StringComparer.Ordinal)))
             throw new InvalidOperationException(
                 "Logical dependency references must be resolved without environment name collisions before rendering.");
+        // Non-root images can still listen on ports below 1024, regardless of the container runtime's default.
+        var podSecurity = RestrictedPodSecurity.Pod();
+        podSecurity.Sysctls = [new V1Sysctl { Name = "net.ipv4.ip_unprivileged_port_start", Value = "0" }];
         var podSpec = new V1PodSpec
         {
+            AutomountServiceAccountToken = false,
+            SecurityContext = podSecurity,
             ImagePullSecrets = image.SecretName is null
                 ? null
                 : [new V1LocalObjectReference { Name = image.SecretName }],
@@ -216,6 +221,7 @@ public readonly record struct WebServiceInKubernetes(
                     LivenessProbe = WebService.Spec.Probes.Liveness.ToV1Probe(),
                     ReadinessProbe = WebService.Spec.Probes.Readiness.ToV1Probe(),
                     Resources = ComputeConfiguration.ToKubernetesCompute().ToResourceRequirements(),
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: false),
                 },
             ],
         };

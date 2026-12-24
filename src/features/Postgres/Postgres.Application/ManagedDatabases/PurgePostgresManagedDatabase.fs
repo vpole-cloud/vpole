@@ -43,8 +43,9 @@ type PurgeOwnedPostgresManagedDatabase
         task {
             let! ingressGone = native.DeletePolicyAsync(client, claim, PostgresManagedDatabaseManifests.policyName claim, ct)
             let! probeAccessGone = native.DeletePolicyAsync(client, claim, PostgresManagedDatabaseProbeManifests.policyName claim, ct)
+            let! egressGone = native.DeleteEgressPoliciesAsync(client, claim, ct)
             let! probeGone = probe.DeleteAsync(client, claim, ct)
-            return ingressGone && probeAccessGone && probeGone
+            return ingressGone && egressGone && probeAccessGone && probeGone
         }
 
     let removeOwnedDatabase (client: IKubernetes) (claim: PostgresManagedDatabase) ct =

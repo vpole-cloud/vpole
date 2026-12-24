@@ -39,6 +39,7 @@ public sealed class DeploymentTargetBootstrapWorkloadConfigurationOptions
 {
     public DeploymentTargetBootstrapIngressOptions? Ingress { get; init; } = new();
     public DeploymentTargetBootstrapNetworkSourcesOptions NetworkSources { get; init; } = new();
+    public DeploymentTargetBootstrapNetworkDestinationsOptions NetworkDestinations { get; init; } = new();
 }
 
 // Separate typed maps let IConfiguration bind each variant without a discriminator and
@@ -78,6 +79,58 @@ public sealed class DeploymentTargetBootstrapNetworkSourcesOptions
             if (!DeploymentTargetCidrNetworkSource.IsValid(cidr))
                 yield return $"{prefix}:Cidrs:{purpose} must be a bounded IP network.";
     }
+}
+
+public sealed class DeploymentTargetBootstrapNetworkDestinationsOptions
+{
+    public Dictionary<string, DeploymentTargetBootstrapPodDestinationOptions> Pods { get; init; } = [];
+    public Dictionary<string, DeploymentTargetBootstrapCidrDestinationOptions> Cidrs { get; init; } = [];
+
+    internal DeploymentTargetNetworkDestinations ToDomain() => new(
+        Pods.Select(entry => new KeyValuePair<string, DeploymentTargetNetworkDestination>(
+                entry.Key,
+                DeploymentTargetPodNetworkDestination.Create(
+                    entry.Value.Namespace,
+                    entry.Value.PodLabels,
+                    entry.Value.Ports)))
+            .Concat(
+                Cidrs.Select(entry => new KeyValuePair<string, DeploymentTargetNetworkDestination>(
+                    entry.Key,
+                    DeploymentTargetCidrNetworkDestination.Create(entry.Value.Cidrs, entry.Value.Ports))))
+            .ToImmutableDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal));
+
+    internal IEnumerable<string> ValidationFailures()
+    {
+        const string prefix = "DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkDestinations";
+        foreach (var name in Pods.Keys.Concat(Cidrs.Keys).Distinct())
+        {
+            if (!DeploymentTargetNetworkSources.IsValidName(name))
+                yield return $"{prefix}: destination name '{name}' is invalid.";
+            if (Pods.ContainsKey(name) && Cidrs.ContainsKey(name))
+                yield return $"{prefix}: '{name}' must have exactly one destination variant.";
+        }
+
+        foreach (var (name, pod) in Pods)
+            if (pod is null || !DeploymentTargetPodNetworkDestination.IsValid(pod.Namespace, pod.PodLabels, pod.Ports))
+                yield return $"{prefix}:Pods:{name} requires an exact namespace, valid pod labels and ports.";
+
+        foreach (var (name, cidr) in Cidrs)
+            if (cidr is null || !DeploymentTargetCidrNetworkDestination.IsValid(cidr.Cidrs, cidr.Ports))
+                yield return $"{prefix}:Cidrs:{name} requires bounded IP networks and ports.";
+    }
+}
+
+public sealed class DeploymentTargetBootstrapPodDestinationOptions
+{
+    public string Namespace { get; init; } = "";
+    public Dictionary<string, string> PodLabels { get; init; } = [];
+    public List<int> Ports { get; init; } = [];
+}
+
+public sealed class DeploymentTargetBootstrapCidrDestinationOptions
+{
+    public List<string> Cidrs { get; init; } = [];
+    public List<int> Ports { get; init; } = [];
 }
 
 public sealed class DeploymentTargetBootstrapPodSourceOptions
@@ -128,6 +181,7 @@ public sealed class DeploymentTargetOptionsValidator : IValidateOptions<Deployme
         else
         {
             failures.AddRange(workloadConfiguration.NetworkSources.ValidationFailures());
+            failures.AddRange(workloadConfiguration.NetworkDestinations.ValidationFailures());
             var ingress = workloadConfiguration.Ingress;
             if (ingress is not null &&
                 !DeploymentTargetIngressConfiguration.IsValidKubernetesResourceName(ingress.IngressClassName))

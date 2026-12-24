@@ -277,6 +277,10 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
             .RegisterCustomResource("postgresql.cnpg.io", "v1", "databaseroles", "DatabaseRole");
         api.Seed(PostgresManagedDatabaseManifests.networkPolicy(claim, []));
         api.Seed(PostgresManagedDatabaseProbeManifests.policy(claim));
+        var sourceEgress = PostgresManagedDatabaseManifests.networkPolicy(claim, []);
+        sourceEgress.Metadata.Name = PostgresManagedDatabaseManifests.egressPolicyName(claim);
+        sourceEgress.Metadata.NamespaceProperty = "source-cell";
+        api.AddNamespace("source-cell").Seed(sourceEgress);
         api.Seed(
             new V1Job
             {
@@ -342,7 +346,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         Assert.Empty(api.List<V1Job>(ns));
         Assert.False(Deleting("databases"));
         await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
-        Assert.Empty(api.List<V1NetworkPolicy>(ns));
+        Assert.Empty(api.List<V1NetworkPolicy>());
         Assert.True(Deleting("databases"));
         Assert.False(Deleting("databaseroles"));
 

@@ -30,13 +30,16 @@ const renderForm = (availableTargets: AvailableDeploymentTarget[]) =>
     />,
   )
 
+// The internet access toggle is the only checkbox of the form that does not select a target.
+const targetCheckboxCount = (markup: string) => markup.match(/type="checkbox"/g)!.length - 1
+
 describe('WebServiceForm deployment target visibility', () => {
   it('auto-selects the only eligible target without showing target checkboxes', () => {
     const markup = renderForm([target('target-a', 'Primary cluster')])
 
     expect(markup).toContain('Primary cluster is selected automatically.')
     expect(markup).toContain('Placement options')
-    expect(markup).not.toContain('type="checkbox"')
+    expect(targetCheckboxCount(markup)).toBe(0)
   })
 
   it('shows explicit selectors when more than one target is eligible', () => {
@@ -45,7 +48,7 @@ describe('WebServiceForm deployment target visibility', () => {
       target('target-b', 'Recovery cluster'),
     ])
 
-    expect(markup.match(/type="checkbox"/g)).toHaveLength(2)
+    expect(targetCheckboxCount(markup)).toBe(2)
     expect(markup).toContain('Primary cluster')
     expect(markup).toContain('Recovery cluster')
     expect(markup).not.toContain('is selected automatically.')

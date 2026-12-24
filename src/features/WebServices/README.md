@@ -75,13 +75,18 @@ its Ingress and public traffic allowances. The generated hostname binding is rel
 that deployment's matching Private apply succeeds; a failed or delayed apply keeps the binding
 reserved. Changing back to Public reserves the generated hostname before admitting and applying
 the Public deployment. [Workload placement](../../../docs/workload-placement.md) describes the
-RuntimeCell ingress baseline and the target-specific source rules.
+RuntimeCell network baseline and the target-specific source rules.
 
 Public ingress reconciliation checks the desired deployment generation again after Kubernetes
 accepts a Create or Replace. A superseded write is conditionally deleted using only the UID and
 resource version returned by that write, then rejected; a missing ingress or a newer mutation
 cannot be removed by the stale attempt. If Kubernetes omits that identity, reconciliation rejects
 the stale attempt without issuing an unfenced delete.
+
+## Image requirements
+
+An image must run as a numeric non-root user; see [pod security](../../../docs/workload-placement.md#pod-security).
+For example, use `nginxinc/nginx-unprivileged` instead of the stock `nginx` image.
 
 ## Application dependencies
 
@@ -217,7 +222,7 @@ same transaction as the mutation (`Auditing/WebServiceAudit.cs`). A hostname-bin
 records `hostname-added` or `hostname-removed` once for each hostname its ingress write actually
 changes. Actors are the signed-in user, a deployment token,
 the GitOps source and run, or the source-build configuration with its requesting user. Values
-are stored only for the image tag, replica counts, autoscaling bounds, compute profile names,
+are stored only for the image tag, replica counts, autoscaling bounds, compute profile names, internet access,
 hostnames and token names; other configuration changes, including environment variables and
 Secret references, are stored by field name. Deployment, hostname and token actions add a
 second subject; a deployment is named by its deployment target ID.

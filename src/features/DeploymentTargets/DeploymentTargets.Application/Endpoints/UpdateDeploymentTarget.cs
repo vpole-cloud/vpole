@@ -69,6 +69,7 @@ public sealed class UpdateDeploymentTargetHandler(
             request.Body.AcceptsWorkloads,
             request.Body.WorkloadConfiguration.Ingress?.ToDomain(),
             request.Body.WorkloadConfiguration.NetworkSources.ToDomain(),
+            request.Body.WorkloadConfiguration.NetworkDestinations.ToDomain(),
             DeploymentTargetClock.UtcNowAfter(timeProvider, target.UpdatedAtUtc));
 
         if (updated.Revision == target.Revision)

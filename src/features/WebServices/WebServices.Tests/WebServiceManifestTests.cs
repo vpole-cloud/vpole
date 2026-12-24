@@ -192,6 +192,25 @@ public sealed class WebServiceManifestTests
     }
 
     [Fact]
+    public void ToDeployment_MeetsRestrictedPodSecurity_AndKeepsLowPortsAvailableToNonRootImages()
+    {
+        var pod = CreateSubject().ToDeployment().Spec.Template.Spec;
+        var container = Assert.Single(pod.Containers);
+
+        Assert.False(pod.AutomountServiceAccountToken);
+        Assert.True(pod.SecurityContext.RunAsNonRoot);
+        Assert.Null(pod.SecurityContext.RunAsUser);
+        Assert.Equal("RuntimeDefault", pod.SecurityContext.SeccompProfile.Type);
+        var sysctl = Assert.Single(pod.SecurityContext.Sysctls);
+        Assert.Equal(("net.ipv4.ip_unprivileged_port_start", "0"), (sysctl.Name, sysctl.Value));
+        Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
+        Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
+        Assert.Null(container.SecurityContext.Capabilities.Add);
+        // Ordinary images write to their own filesystem; the restricted standard does not forbid it.
+        Assert.Null(container.SecurityContext.ReadOnlyRootFilesystem);
+    }
+
+    [Fact]
     public void ToDeployment_DeclaresEachTargetPortAndProtocolOnce()
     {
         var manifest = CreateSubject(

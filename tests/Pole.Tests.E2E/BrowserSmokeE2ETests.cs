@@ -256,11 +256,11 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
                     .SelectOptionAsync(resourceGroupId);
                 await page.GetByLabel("Image registry").FillAsync("docker.io");
-                await page.GetByLabel("Image name").FillAsync("library/nginx");
+                await page.GetByLabel("Image name").FillAsync("nginxinc/nginx-unprivileged");
                 await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
                 await page.GetByLabel("Probe path").FillAsync("/");
-                await page.GetByLabel("Container port").FillAsync("80");
-                await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("80");
+                await page.GetByLabel("Container port").FillAsync("8080");
+                await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("8080");
                 Assert.True(
                     (await scopesResponseTask).Ok,
                     "The browser must load named isolation scopes through the tenant API.");
@@ -678,7 +678,7 @@ public sealed class BrowserSmokeE2ETests(
                 : await fixture.GetWebServiceConfigMapAsync(resourceGroupId, serviceName, probeToken);
             return NativeDeploymentReadiness.IsCurrent(
                 deployment,
-                "docker.io/library/nginx:1.27.5-alpine",
+                "docker.io/nginxinc/nginx-unprivileged:1.27.5-alpine",
                 placement.GetProperty("resourceRevision").GetInt64(),
                 placement.GetProperty("desiredGeneration").GetInt64(),
                 configMap,
@@ -896,11 +896,11 @@ public sealed class BrowserSmokeE2ETests(
             await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
                 .SelectOptionAsync(mobile.GroupId);
             await page.GetByLabel("Image registry").FillAsync("docker.io");
-            await page.GetByLabel("Image name").FillAsync("library/nginx");
+            await page.GetByLabel("Image name").FillAsync("nginxinc/nginx-unprivileged");
             await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
             await page.GetByLabel("Probe path").FillAsync("/");
-            await page.GetByLabel("Container port").FillAsync("80");
-            await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("80");
+            await page.GetByLabel("Container port").FillAsync("8080");
+            await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("8080");
             await page.WaitForFunctionAsync("!document.getElementById('new-web-service-isolation-scope').disabled");
             var create = page.GetByRole(
                 AriaRole.Button,

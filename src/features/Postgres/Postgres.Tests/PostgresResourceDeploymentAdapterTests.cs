@@ -53,6 +53,24 @@ public sealed class PostgresResourceDeploymentAdapterTests
     }
 
     [Fact]
+    public async Task Egress_AllowsReplicationTheKubernetesApiAndOptionalBackupStorage()
+    {
+        using var kubernetes = CreateKubernetes();
+        IResourceDeploymentAdapter subject = new PostgresResourceDeploymentAdapter(
+            new RecordingReader(CreateCluster()).LoadAsync,
+            ProjectionReady,
+            new RecordingDeploymentManager(),
+            new RecordingKubernetesClientProvider(kubernetes),
+            AppliedIngress);
+
+        var rules = await subject.ResolveEgressAsync(CreateContext());
+
+        Assert.Equal([5432], rules.PeerTcpPorts.Select(port => port.Value));
+        Assert.Equal(["kubernetes-api"], rules.RequiredDestinations);
+        Assert.Equal(["backup-storage"], rules.OptionalDestinations);
+    }
+
+    [Fact]
     public async Task Apply_UsesPersistedTargetPlacementAndCompute()
     {
         var cluster = CreateCluster();

@@ -5,6 +5,7 @@ using System.Net;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.ResultType;
@@ -87,9 +88,19 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
                     cancellationToken: cancellationToken);
                 if (!HasExpectedOwnership(existing, runtimeCell))
                     return OwnershipConflict(runtimeCell.KubernetesNamespace);
+                await EnsurePodSecurityAsync(kubernetes, existing, cancellationToken);
             }
 
-            return await EnsureNetworkPolicyAsync(kubernetes, runtimeCell, cancellationToken);
+            // Traffic isolation comes first, so that a later failure cannot stop its repair.
+            foreach (var policy in RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell))
+            {
+                var outcome = await EnsureNetworkPolicyAsync(kubernetes, runtimeCell, policy, cancellationToken);
+                if (outcome is not Unit)
+                    return outcome;
+            }
+
+            await EnsureDefaultServiceAccountAsync(kubernetes, runtimeCell.KubernetesNamespace, cancellationToken);
+            return Unit.Value;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -105,12 +116,80 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         }
     }
 
+    private static async Task EnsurePodSecurityAsync(
+        IKubernetes kubernetes,
+        V1Namespace existing,
+        CancellationToken cancellationToken)
+    {
+        var labels = existing.Metadata.Labels;
+        if (labels.TryGetValue(RestrictedPodSecurity.EnforceLabel, out var level) &&
+            string.Equals(level, RestrictedPodSecurity.EnforceLevel, StringComparison.Ordinal) &&
+            !labels.ContainsKey(RestrictedPodSecurity.EnforceVersionLabel))
+            return;
+
+        // The UID and version keep the patch from reaching a namespace whose ownership was not verified.
+        await kubernetes.CoreV1.PatchNamespaceAsync(
+            new V1Patch(
+                new
+                {
+                    metadata = new
+                    {
+                        uid = existing.Metadata.Uid,
+                        resourceVersion = existing.Metadata.ResourceVersion,
+                        // A null removes the label: an old pinned version lacks some of the current checks.
+                        labels = new Dictionary<string, string?>
+                        {
+                            [RestrictedPodSecurity.EnforceLabel] = RestrictedPodSecurity.EnforceLevel,
+                            [RestrictedPodSecurity.EnforceVersionLabel] = null,
+                        },
+                    },
+                },
+                V1Patch.PatchType.MergePatch),
+            existing.Metadata.Name,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    ///     Operators such as SeaweedFS run pods under the default account without a setting to omit its token.
+    ///     Kubernetes creates the account soon after the namespace, so either side may create it first.
+    /// </summary>
+    private static async Task EnsureDefaultServiceAccountAsync(
+        IKubernetes kubernetes,
+        string kubernetesNamespace,
+        CancellationToken cancellationToken)
+    {
+        const string name = "default";
+        try
+        {
+            await kubernetes.CoreV1.CreateNamespacedServiceAccountAsync(
+                new V1ServiceAccount
+                {
+                    ApiVersion = "v1",
+                    Kind = "ServiceAccount",
+                    Metadata = new V1ObjectMeta { Name = name, NamespaceProperty = kubernetesNamespace },
+                    AutomountServiceAccountToken = false,
+                },
+                kubernetesNamespace,
+                cancellationToken: cancellationToken);
+        }
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Conflict)
+        {
+            await kubernetes.CoreV1.PatchNamespacedServiceAccountAsync(
+                new V1Patch(
+                    new V1ServiceAccount { AutomountServiceAccountToken = false },
+                    V1Patch.PatchType.MergePatch),
+                name,
+                kubernetesNamespace,
+                cancellationToken: cancellationToken);
+        }
+    }
+
     private static async Task<RuntimeCellEnsureOutcome> EnsureNetworkPolicyAsync(
         IKubernetes kubernetes,
         RuntimeCell runtimeCell,
+        V1NetworkPolicy desired,
         CancellationToken cancellationToken)
     {
-        var desired = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell);
         try
         {
             try
@@ -124,7 +203,7 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
             catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Conflict)
             {
                 var existing = await kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
-                    RuntimeCellNetworkPolicyManifestBuilder.Name,
+                    desired.Metadata.Name,
                     runtimeCell.KubernetesNamespace,
                     cancellationToken: cancellationToken);
                 if (!HasExpectedOwnership(existing.Metadata?.Labels, runtimeCell))
@@ -133,7 +212,7 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
                 desired.Metadata.ResourceVersion = existing.Metadata!.ResourceVersion;
                 await kubernetes.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
                     desired,
-                    RuntimeCellNetworkPolicyManifestBuilder.Name,
+                    desired.Metadata.Name,
                     runtimeCell.KubernetesNamespace,
                     cancellationToken: cancellationToken);
                 return Unit.Value;

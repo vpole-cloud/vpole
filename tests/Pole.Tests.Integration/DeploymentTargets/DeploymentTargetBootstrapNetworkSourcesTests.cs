@@ -15,6 +15,9 @@ public sealed class DeploymentTargetBootstrapNetworkSourcesTests
 {
     private const string Prefix = "DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkSources:";
 
+    private const string DestinationsPrefix =
+        "DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkDestinations:";
+
     [Fact]
     public void ConfigurationBinding_MapsTypedSourcesAndLeavesUnconfiguredPurposeAbsent()
     {
@@ -60,6 +63,52 @@ public sealed class DeploymentTargetBootstrapNetworkSourcesTests
         var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
         Assert.Contains(failure.Failures, item => item.Contains("NetworkSources", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void ConfigurationBinding_MapsTypedDestinations()
+    {
+        var options = BindDestinations(
+            new Dictionary<string, string?>
+            {
+                [DestinationsPrefix + "Cidrs:kubernetes-api:Cidrs:0"] = "192.0.2.9/32",
+                [DestinationsPrefix + "Cidrs:kubernetes-api:Ports:0"] = "6443",
+                [DestinationsPrefix + "Pods:backup-storage:Namespace"] = "storage",
+                [DestinationsPrefix + "Pods:backup-storage:PodLabels:app"] = "s3",
+                [DestinationsPrefix + "Pods:backup-storage:Ports:0"] = "8333",
+            });
+
+        Assert.True(new DeploymentTargetOptionsValidator().Validate(Options.DefaultName, options).Succeeded);
+        var destinations = options.Bootstrap.WorkloadConfiguration.NetworkDestinations.ToDomain();
+        var api = Assert.IsType<DeploymentTargetCidrNetworkDestination>(destinations.Get("kubernetes-api"));
+        Assert.Equal(["192.0.2.9/32"], api.Cidrs);
+        Assert.Equal([6443], api.Ports);
+        var storage = Assert.IsType<DeploymentTargetPodNetworkDestination>(destinations.Get("backup-storage"));
+        Assert.Equal("storage", storage.Namespace);
+        Assert.Equal("s3", storage.PodLabels["app"]);
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0/0", "6443")]
+    [InlineData("192.0.2.9/32", "0")]
+    public void InvalidDestinationConfiguration_IsRejected(string cidr, string port)
+    {
+        var options = BindDestinations(
+            new Dictionary<string, string?>
+            {
+                [DestinationsPrefix + "Cidrs:kubernetes-api:Cidrs:0"] = cidr,
+                [DestinationsPrefix + "Cidrs:kubernetes-api:Ports:0"] = port,
+            });
+
+        var result = new DeploymentTargetOptionsValidator().Validate(Options.DefaultName, options);
+
+        Assert.Contains(result.Failures!, item => item.Contains("NetworkDestinations", StringComparison.Ordinal));
+    }
+
+    private static DeploymentTargetOptions BindDestinations(Dictionary<string, string?> settings) =>
+        new ConfigurationBuilder().AddInMemoryCollection(settings)
+            .Build()
+            .GetSection(DeploymentTargetOptions.SectionName)
+            .Get<DeploymentTargetOptions>()!;
 
     [Fact]
     public void DefaultBootstrap_DoesNotInferNetworkSources()

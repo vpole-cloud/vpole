@@ -44,6 +44,7 @@ public sealed class RepositorySourceAnalyzerTests
         Assert.Equal("dotnet Sample.Api.dll", plan.StartCommand);
         Assert.Contains("Target: net9.0", plan.Signals);
         Assert.Contains("FROM mcr.microsoft.com/dotnet/aspnet:9.0", plan.DockerfilePreview);
+        AssertNumericNonRootUserInFinalStage(plan.DockerfilePreview);
         Assert.Equal(AnalysisTime.UtcDateTime, analysis.AnalyzedAtUtc);
 
         var repeated = AssertSuccess(
@@ -81,6 +82,17 @@ public sealed class RepositorySourceAnalyzerTests
         Assert.Contains("React", plan.Signals);
         Assert.Empty(plan.Warnings);
         Assert.Contains("CMD [\"pnpm\", \"run\", \"start\"]", plan.DockerfilePreview);
+        AssertNumericNonRootUserInFinalStage(plan.DockerfilePreview);
+    }
+
+    /// <summary>Runtime cells set runAsNonRoot, which Kubernetes can verify only for a numeric user.</summary>
+    private static void AssertNumericNonRootUserInFinalStage(string? dockerfile)
+    {
+        Assert.NotNull(dockerfile);
+        var lines = dockerfile.Split('\n', StringSplitOptions.TrimEntries).ToList();
+        var user = lines.FindLastIndex(line => line.StartsWith("USER ", StringComparison.Ordinal));
+        Assert.True(user > lines.FindLastIndex(line => line.StartsWith("FROM ", StringComparison.Ordinal)));
+        Assert.True(long.Parse(lines[user]["USER ".Length..]) > 0);
     }
 
     [Fact]

@@ -375,7 +375,8 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
                             "traefik",
                             "letsencrypt-prod",
                             "new.example.test"),
-                        new DeploymentTargetNetworkSourcesRequestBody([])),
+                        new DeploymentTargetNetworkSourcesRequestBody([]),
+                        new DeploymentTargetNetworkDestinationsRequestBody([])),
                     current.Revision),
                 TestAuditActors.CurrentUser));
 

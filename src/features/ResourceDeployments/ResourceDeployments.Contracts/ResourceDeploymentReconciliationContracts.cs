@@ -36,6 +36,15 @@ public sealed record ResourceDeploymentReconciliationContext(
 
 public interface IResourceDeploymentAdapter
 {
+    /// <summary>
+    ///     The outbound traffic this deployment needs, opened before <see cref="ApplyAsync" /> and closed after
+    ///     <see cref="DeleteAsync" />. Everything else is denied, so the default suits a workload that only uses
+    ///     declared connections.
+    /// </summary>
+    Task<ResourceEgressRules> ResolveEgressAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default) => Task.FromResult(ResourceEgressRules.None);
+
     Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default);

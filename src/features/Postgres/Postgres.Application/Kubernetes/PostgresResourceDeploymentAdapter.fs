@@ -169,6 +169,18 @@ type PostgresResourceDeploymentAdapter
             None
 
     interface IResourceDeploymentAdapter with
+        // CloudNativePG runs its instance manager in the PostgreSQL pods, where it works through the Kubernetes API.
+        member _.ResolveEgressAsync(_, _) =
+            task {
+                return
+                    ResourceEgressRules(
+                        ImmutableList.Create(NetworkPort.Create 5432),
+                        ImmutableList.Create DeploymentTargetNetworkDestinationsDto.KubernetesApiName,
+                        ImmutableList.Create DeploymentTargetNetworkDestinationsDto.BackupStorageName,
+                        false
+                    )
+            }
+
         member _.ApplyAsync(context, cancellationToken) =
             task {
                 match validateContext context with

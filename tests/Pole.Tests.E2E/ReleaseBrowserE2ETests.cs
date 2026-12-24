@@ -199,7 +199,7 @@ public sealed class ReleaseBrowserE2ETests(
         var probe = new
         {
             path = "/",
-            port = "80",
+            port = "8080",
             initialDelaySeconds = 0,
             periodSeconds = 6,
             timeoutSeconds = 1,
@@ -208,11 +208,11 @@ public sealed class ReleaseBrowserE2ETests(
         };
         return new
         {
-            image = new { server = "docker.io", name = "library/nginx", tag = "1.27.5-alpine" },
+            image = new { server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine" },
             config = new
             {
                 environmentVariables = new Dictionary<string, string> { ["APP_MODE"] = mode },
-                portMappings = new[] { new { servicePort = 80, targetPort = "80", protocol = "TCP", name = "http" } },
+                portMappings = new[] { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
             },
             autoscaling = (object?)null,
             probes = new { startup = probe, liveness = probe, readiness = probe },

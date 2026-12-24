@@ -145,6 +145,42 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
     }
 
     [Fact]
+    public async Task Source_egress_reaches_only_the_cluster_and_is_removed_from_every_namespace_it_used()
+    {
+        var source = Placement(_claim) with
+        {
+            DeploymentId = Id(), RuntimeCellId = Id(), KubernetesNamespace = "source-cell",
+        };
+        var name = PostgresManagedDatabaseManifests.egressPolicyName(_claim);
+        _api.AddNamespace("source-cell").AddNamespace("former-source-cell").AddNamespace("foreign");
+        foreach (var ns in new[] { "former-source-cell", "source-cell" })
+            Assert.True(await _native.ApplyPolicyAsync(
+                _client,
+                _claim,
+                PostgresManagedDatabaseManifests.egressPolicy(_claim, source with { KubernetesNamespace = ns }),
+                Current,
+                default));
+
+        var policy = _api.Get<V1NetworkPolicy>("source-cell", name)!;
+        Assert.Equal(["Egress"], policy.Spec.PolicyTypes);
+        Assert.Equal(source.DeploymentId, policy.Spec.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
+        var rule = Assert.Single(policy.Spec.Egress);
+        Assert.Equal("5432", Assert.Single(rule.Ports).Port.Value);
+        var cluster = Assert.Single(rule.To);
+        Assert.Equal(Namespace, cluster.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]);
+        Assert.Equal(_claim.Target.DeploymentId, cluster.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
+
+        Assert.True(await _native.DeleteEgressPoliciesAsync(_client, _claim, default));
+        Assert.Empty(_api.List<V1NetworkPolicy>());
+
+        var foreign = PostgresManagedDatabaseManifests.egressPolicy(_claim, source with { KubernetesNamespace = "foreign" });
+        foreign.Metadata.Labels = new Dictionary<string, string>(foreign.Metadata.Labels) { ["pole.io/tenant-id"] = Id() };
+        _api.Seed(foreign);
+        Assert.False(await _native.DeleteEgressPoliciesAsync(_client, _claim, default));
+        Assert.NotNull(_api.Get<V1NetworkPolicy>("foreign", name));
+    }
+
+    [Fact]
     public async Task Cluster_identity_requires_a_synchronous_quorum_and_ready_instances_on_distinct_nodes()
     {
         var cluster = HighlyAvailable(_claim);
@@ -186,6 +222,9 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.NotNull(_api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim)));
         var job = _api.Get<V1Job>(Namespace, PostgresManagedDatabaseProbeManifests.name(_claim))!;
         Assert.EndsWith(":4:41", job.Metadata.Annotations[PostgresManagedDatabaseProbeManifests.TokenAnnotation]);
+        Assert.Equal("OnFailure", job.Spec.Template.Spec.RestartPolicy);
+        Assert.Equal(3, job.Spec.BackoffLimit);
+        Assert.Equal(180, job.Spec.ActiveDeadlineSeconds);
 
         Assert.False(await Verify(probe, cluster, projection, "41"));
         Assert.Single(Writes, request => request.Is("create", "jobs"));
@@ -196,8 +235,15 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.Null(_api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim)));
     }
 
-    [Fact]
-    public async Task Probe_for_an_older_credential_or_a_failed_run_is_deleted_and_started_again()
+    public static TheoryData<string> FailedJobStatuses =>
+    [
+        """{"failed":1}""",
+        """{"conditions":[{"type":"Failed","status":"True","reason":"DeadlineExceeded"}]}""",
+    ];
+
+    [Theory]
+    [MemberData(nameof(FailedJobStatuses))]
+    public async Task Probe_for_an_older_credential_or_a_failed_run_is_deleted_and_started_again(string failedStatus)
     {
         var probe = new PostgresManagedDatabaseProbe(_native, Settings());
         var cluster = HighlyAvailable(_claim);
@@ -217,7 +263,7 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         var second = _api.Get<V1Job>(Namespace, name)!;
         Assert.EndsWith(":4:42", second.Metadata.Annotations[PostgresManagedDatabaseProbeManifests.TokenAnnotation]);
 
-        _api.Modify("batch/v1", "jobs", Namespace, name, item => item["status"] = new JsonObject { ["failed"] = 1 });
+        _api.Modify("batch/v1", "jobs", Namespace, name, item => item["status"] = JsonNode.Parse(failedStatus));
         Assert.False(await Verify(probe, cluster, projection, "42"));
         Assert.Null(_api.Get<V1Job>(Namespace, name));
         Assert.Equal(2, Writes.Count(request => request.Is("delete", "jobs", name)));

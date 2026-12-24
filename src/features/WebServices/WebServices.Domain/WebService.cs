@@ -172,7 +172,8 @@ public sealed record WebService(
 
         return this with
         {
-            Spec = spec,
+            // Like exposure, network permissions stay current: an old release must not reopen the internet.
+            Spec = spec with { InternetAccess = Spec.InternetAccess },
             ActiveRevision = checked(ActiveRevision + 1),
             Revision = checked(Revision + 1),
         };
@@ -235,16 +236,18 @@ public sealed record DeletingWebServiceLifecycle(
 ) : WebServiceLifecycle;
 
 /// <summary>Configuration shared by every physical deployment of a logical web service.</summary>
+/// <param name="InternetAccess">Lets the pods open connections to public addresses.</param>
 public sealed record WebServiceSpec(
     WebServiceImage Image,
     WebServiceConfig Config,
     AutoscalingSpec? Autoscaling,
-    ProbeSpec Probes
+    ProbeSpec Probes,
+    bool InternetAccess
 )
 {
     // Immutable collection instances change at HTTP and persistence boundaries.
     public bool HasSameConfiguration(WebServiceSpec other) => Image == other.Image &&
-        Autoscaling == other.Autoscaling && Probes == other.Probes &&
+        Autoscaling == other.Autoscaling && Probes == other.Probes && InternetAccess == other.InternetAccess &&
         Config.PortMappings.SequenceEqual(other.Config.PortMappings) &&
         SameEntries(Config.EnvironmentVariables, other.Config.EnvironmentVariables) &&
         SameEntries(Config.ConnectionEnvironmentReferences, other.Config.ConnectionEnvironmentReferences) &&

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Tests.Infrastructure;
 using Pole.Workloads;
 using Xunit;
@@ -39,6 +40,50 @@ public sealed class SeaweedFSIngressTests
                     (scenario.Deployment.Id, scenario.Deployment.DesiredGeneration, SeaweedFSKubernetesScenario.Namespace),
                     (request.ResourceDeploymentId, request.DeploymentDesiredGeneration, request.KubernetesNamespace));
             });
+    }
+
+    [Theory]
+    [InlineData(SeaweedFSMode.SingleNode, false)]
+    [InlineData(SeaweedFSMode.Replicated, true)]
+    public async Task Egress_reaches_own_components_and_the_Kubernetes_API_only_for_dedicated_metadata(
+        SeaweedFSMode mode,
+        bool needsKubernetesApi)
+    {
+        using var scenario = new SeaweedFSKubernetesScenario(mode);
+
+        var rules = await scenario.Adapter.ResolveEgressAsync(scenario.Context);
+
+        await scenario.IngressPolicies.ApplyAsync(scenario.Deployment, needsKubernetesApi, false, default);
+        Assert.Equal(
+            scenario.IngressRequests.Single(request => request.Purpose == "seaweedfs-internal").AllowedTcpPorts,
+            rules.PeerTcpPorts);
+        Assert.Equal(needsKubernetesApi ? ["kubernetes-api"] : [], rules.RequiredDestinations);
+        Assert.Empty(rules.OptionalDestinations);
+    }
+
+    [Fact]
+    public async Task Egress_with_external_metadata_does_not_reach_the_Kubernetes_API()
+    {
+        using var scenario = new SeaweedFSKubernetesScenario(
+            SeaweedFSMode.Replicated,
+            new ExistingPostgresSeaweedFSMetadata(SeaweedFSKubernetesScenario.Id()));
+
+        var rules = await scenario.Adapter.ResolveEgressAsync(scenario.Context);
+
+        Assert.Empty(rules.RequiredDestinations);
+        Assert.Empty(rules.OptionalDestinations);
+    }
+
+    [Fact]
+    public async Task Egress_of_a_deleted_instance_does_not_require_a_destination()
+    {
+        using var scenario = new SeaweedFSKubernetesScenario(SeaweedFSMode.Replicated);
+        scenario.Instance = scenario.Instance.BeginDeletion(SeaweedFSKubernetesScenario.Now, TimeSpan.FromDays(7));
+
+        var rules = await scenario.Adapter.ResolveEgressAsync(scenario.Context);
+
+        Assert.Empty(rules.RequiredDestinations);
+        Assert.Equal(["kubernetes-api"], rules.OptionalDestinations);
     }
 
     [Fact]

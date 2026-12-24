@@ -144,8 +144,10 @@ type ReconcilePostgresManagedDatabase
             let role = PostgresManagedDatabaseManifests.role claim authority.Projection.KubernetesName authority.ClusterUid
             let database = PostgresManagedDatabaseManifests.database claim authority.ClusterUid
             let policy = PostgresManagedDatabaseManifests.networkPolicy claim [| authority.Placement.Source |]
-            let! policyApplied = native.ApplyPolicyAsync(client, claim, policy, current, ct)
-            if not policyApplied then return Error(pending PostgresManagedDatabasePendingReason.NativeOwnershipConflict)
+            let egress = PostgresManagedDatabaseManifests.egressPolicy claim authority.Placement.Source
+            let! ingressApplied = native.ApplyPolicyAsync(client, claim, policy, current, ct)
+            let! egressApplied = native.ApplyPolicyAsync(client, claim, egress, current, ct)
+            if not ingressApplied || not egressApplied then return Error(pending PostgresManagedDatabasePendingReason.NativeOwnershipConflict)
             else
                 let! roleApplied = native.ApplyCustomAsync(client, claim, "databaseroles", role, current, ct)
                 if not roleApplied then return Error(pending PostgresManagedDatabasePendingReason.NativeOwnershipConflict)

@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using System.Net;
-using System.Text;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +13,7 @@ using Pole.Features.ResourceConnections.Application.Kubernetes;
 using Pole.Features.ResourceConnections.Application.Recovery;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Testing.Kubernetes;
 using Pole.Workloads;
 using Xunit;
 
@@ -23,80 +22,157 @@ namespace Pole.Features.ResourceConnections.Tests;
 public sealed class ResourceConnectionPolicyTargetTests
 {
     [Fact]
-    public async Task PausedOldCreate_AfterDeleteAndTombstone_IsCompensatedByExactUidAndVersion()
+    public async Task Apply_OpensEgressForEverySourceAndIngressAtTheDestination()
     {
         using var fixture = new Fixture();
-        fixture.Api.DelayNextCreate = true;
+
+        await fixture.ApplyAsync();
+
+        Assert.Equal(
+            [
+                $"destination-namespace/pole-connection-{fixture.Connection.Id}",
+                fixture.EgressKey("other-source-namespace", "other-source-deployment"),
+                fixture.EgressKey("source-namespace", "source-deployment"),
+            ],
+            fixture.PolicyKeys);
+        Assert.Equal("destination-namespace", fixture.Writes.Last().Namespace);
+    }
+
+    [Theory]
+    [InlineData("source-namespace")]
+    [InlineData("destination-namespace")]
+    public async Task PausedOldCreate_AfterDeleteAndTombstone_IsCompensatedByExactUidAndVersion(string pausedNamespace)
+    {
+        using var fixture = new Fixture();
+        var gate = fixture.Api.Gate(request =>
+            request.Is("create", "networkpolicies") && request.Namespace == pausedNamespace);
         var delayed = fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot);
-        await fixture.Api.CreatePaused.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
 
-        fixture.Tombstone = new ResourceConnectionCleanupTombstone(
-            fixture.Connection.Id,
-            fixture.Connection.TenantId,
-            fixture.Connection.Generation + 1,
-            ImmutableList.Create(fixture.Snapshot),
-            DateTime.UtcNow);
-        fixture.ConnectionInStore = null;
+        fixture.Purge();
         Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.DeleteTombstoneAsync(fixture.Tombstone, fixture.Snapshot)).Value);
-        Assert.Null(fixture.Api.Current);
+            (await fixture.Target.DeleteTombstoneAsync(fixture.Tombstone!, fixture.Snapshot)).Value);
+        Assert.Empty(fixture.PolicyKeys);
 
-        fixture.Api.ReleaseCreate.SetResult();
+        gate.Release();
         Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>((await delayed).Value);
-        Assert.Null(fixture.Api.Current);
-        Assert.Equal("policy-uid", fixture.Api.DeleteOptions?.Preconditions.Uid);
-        Assert.Equal("1", fixture.Api.DeleteOptions?.Preconditions.ResourceVersion);
+        Assert.Empty(fixture.PolicyKeys);
+        AssertFenced(fixture.Writes.Last());
     }
 
     [Fact]
-    public async Task TombstoneRecovery_RemovesPolicyWrittenAfterPublicConnectionWasPurged()
+    public async Task TombstoneRecovery_RemovesPoliciesWrittenAfterPublicConnectionWasPurged()
     {
         using var fixture = new Fixture();
-        Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
-        Assert.NotNull(fixture.Api.Current);
-        fixture.Tombstone = new ResourceConnectionCleanupTombstone(
-            fixture.Connection.Id,
-            fixture.Connection.TenantId,
-            fixture.Connection.Generation + 1,
-            ImmutableList.Create(fixture.Snapshot),
-            DateTime.UtcNow);
-        fixture.ConnectionInStore = null;
+        await fixture.ApplyAsync();
+        fixture.Purge();
 
-        var result = await fixture.Target.DeleteTombstoneAsync(fixture.Tombstone, fixture.Snapshot);
+        var result = await fixture.Target.DeleteTombstoneAsync(fixture.Tombstone!, fixture.Snapshot);
 
         Assert.IsType<ResourceConnectionPolicySucceeded>(result.Value);
-        Assert.Null(fixture.Api.Current);
-        Assert.NotNull(fixture.Api.DeleteOptions?.Preconditions.ResourceVersion);
+        Assert.Empty(fixture.PolicyKeys);
+        Assert.All(fixture.Writes.Where(request => request.Verb == "delete"), AssertFenced);
+    }
+
+    [Theory]
+    [InlineData("source-namespace")]
+    [InlineData("destination-namespace")]
+    public async Task AppliedPolicyRead_DetectsMissingOrDriftedManifestAndRepairsIt(string driftedNamespace)
+    {
+        using var fixture = new Fixture();
+        await fixture.ApplyAsync();
+        var written = fixture.Writes.Count;
+        await fixture.ApplyAsync();
+        Assert.Equal(written, fixture.Writes.Count);
+        var name = Assert.Single(fixture.Api.List<V1NetworkPolicy>(driftedNamespace)).Metadata.Name;
+
+        foreach (var drift in new Action<V1NetworkPolicyPort>[] { port => port.Port = 9090, port => port.EndPort = 9090 })
+        {
+            fixture.Api.Modify<V1NetworkPolicy>(driftedNamespace, name, policy => drift(Port(policy)));
+            await fixture.ApplyAsync();
+            var repaired = Port(fixture.Api.Get<V1NetworkPolicy>(driftedNamespace, name)!);
+            Assert.Equal("8080", repaired.Port.Value);
+            Assert.Null(repaired.EndPort);
+        }
+
+        fixture.Api.Delete<V1NetworkPolicy>(driftedNamespace, name);
+        await fixture.ApplyAsync();
+        Assert.NotNull(fixture.Api.Get<V1NetworkPolicy>(driftedNamespace, name));
+        Assert.Equal(written + 3, fixture.Writes.Count);
     }
 
     [Fact]
-    public async Task AppliedPolicyRead_DetectsMissingOrDriftedManifestAndRepairsIt()
+    public async Task RemovedSource_LosesItsEgressPolicy()
     {
         using var fixture = new Fixture();
-        Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
-        Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
-        Assert.Equal(1, fixture.Api.CreateCount);
-        Assert.Equal(0, fixture.Api.ReplaceCount);
+        await fixture.ApplyAsync();
+        var remaining = fixture.Snapshot with { Sources = [fixture.Snapshot.Sources[0]] };
+        fixture.ConnectionInStore = fixture.Connection.RefreshResolvedTargets([remaining]);
 
-        fixture.Api.Current!.Spec.Ingress[0].Ports[0].Port = 9090;
         Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
-        Assert.Equal(1, fixture.Api.ReplaceCount);
-        Assert.Equal("8080", fixture.Api.Current.Spec.Ingress[0].Ports[0].Port.Value);
+            (await fixture.Target.ApplyAsync(fixture.ConnectionInStore, remaining)).Value);
 
-        fixture.Api.Current.Spec.Ingress[0].Ports[0].EndPort = 9090;
-        Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
-        Assert.Equal(2, fixture.Api.ReplaceCount);
-        Assert.Null(fixture.Api.Current.Spec.Ingress[0].Ports[0].EndPort);
+        var source = remaining.Sources[0];
+        Assert.Equal(
+            [
+                $"destination-namespace/pole-connection-{fixture.Connection.Id}",
+                fixture.EgressKey(source.Namespace, source.ResourceDeploymentId),
+            ],
+            fixture.PolicyKeys);
+    }
 
-        fixture.Api.Current = null;
+    [Fact]
+    public async Task MovedDestination_KeepsTheNewEgressWhenTheOldLocationIsCleaned()
+    {
+        using var fixture = new Fixture();
+        await fixture.ApplyAsync();
+        var movedSnapshot = fixture.Snapshot with
+        {
+            DestinationRuntimeCellId = "new-destination-cell",
+            DestinationNamespace = "new-destination-namespace",
+        };
+        var moved = fixture.Connection.RefreshResolvedTargets([movedSnapshot]);
+        fixture.ConnectionInStore = moved;
+
         Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
-        Assert.Equal(2, fixture.Api.CreateCount);
+            (await fixture.Target.ApplyAsync(moved, movedSnapshot)).Value);
+        Assert.IsType<ResourceConnectionPolicySucceeded>(
+            (await fixture.Target.DeleteAsync(moved, fixture.Snapshot)).Value);
+
+        Assert.Equal(
+            [
+                $"new-destination-namespace/pole-connection-{fixture.Connection.Id}",
+                fixture.EgressKey("other-source-namespace", "other-source-deployment"),
+                fixture.EgressKey("source-namespace", "source-deployment"),
+            ],
+            fixture.PolicyKeys);
+        Assert.All(
+            fixture.Api.List<V1NetworkPolicy>().Where(policy => policy.Spec.Egress is not null),
+            policy => Assert.Equal(
+                "new-destination-cell",
+                policy.Spec.Egress[0].To[0].NamespaceSelector.MatchLabels["pole.io/runtime-cell-id"]));
+    }
+
+    [Fact]
+    public async Task ForeignEgressPolicyWithTheReservedName_IsNeverReplacedOrDeleted()
+    {
+        using var fixture = new Fixture();
+        var name = ResourceConnectionPolicyManifestBuilder.EgressPolicyName(fixture.Connection.Id, "source-deployment");
+        fixture.Api.Seed(
+            new V1NetworkPolicy
+            {
+                ApiVersion = "networking.k8s.io/v1",
+                Kind = "NetworkPolicy",
+                Metadata = new V1ObjectMeta { Name = name, NamespaceProperty = "source-namespace" },
+                Spec = new V1NetworkPolicySpec { PodSelector = new V1LabelSelector(), PolicyTypes = ["Egress"] },
+            });
+
+        var applied = await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot);
+        fixture.Purge();
+        await fixture.Target.DeleteTombstoneAsync(fixture.Tombstone!, fixture.Snapshot);
+
+        Assert.IsType<ResourceConnectionPolicyOwnershipConflict>(applied.Value);
+        Assert.Null(fixture.Api.Get<V1NetworkPolicy>("source-namespace", name)!.Metadata.Labels);
     }
 
     [Fact]
@@ -109,7 +185,7 @@ public sealed class ResourceConnectionPolicyTargetTests
         var result = await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot);
 
         Assert.IsType<ResourceConnectionPolicyTargetUnavailable>(result.Value);
-        Assert.Equal(0, fixture.Api.CreateCount);
+        Assert.Empty(fixture.Writes);
     }
 
     [Fact]
@@ -121,15 +197,14 @@ public sealed class ResourceConnectionPolicyTargetTests
         var result = await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot);
 
         Assert.IsType<ResourceConnectionPolicyBaselineUnavailable>(result.Value);
-        Assert.Equal(0, fixture.Api.CreateCount);
+        Assert.Empty(fixture.Writes);
     }
 
     [Fact]
-    public async Task CompletedRetiredLocation_StillDeletesLateOldPolicy()
+    public async Task CompletedRetiredLocation_StillDeletesLateOldPolicies()
     {
         using var fixture = new Fixture();
-        Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
+        await fixture.ApplyAsync();
         var movedSnapshot = fixture.Snapshot with
         {
             DestinationRuntimeCellId = "new-destination-cell",
@@ -144,13 +219,29 @@ public sealed class ResourceConnectionPolicyTargetTests
         var deleted = await fixture.Target.DeleteAsync(completed, fixture.Snapshot);
 
         Assert.IsType<ResourceConnectionPolicySucceeded>(deleted.Value);
-        Assert.Null(fixture.Api.Current);
-        Assert.NotNull(fixture.Api.DeleteOptions?.Preconditions.ResourceVersion);
+        Assert.Empty(fixture.PolicyKeys);
+        Assert.All(fixture.Writes.Where(request => request.Verb == "delete"), AssertFenced);
+    }
+
+    private static V1NetworkPolicyPort Port(V1NetworkPolicy policy) =>
+        policy.Spec.Ingress?.FirstOrDefault()?.Ports[0] ?? policy.Spec.Egress[0].Ports[0];
+
+    private static void AssertFenced(FakeKubernetesRequest request)
+    {
+        Assert.Equal("delete", request.Verb);
+        var preconditions = request.Json!["preconditions"]!;
+        Assert.False(string.IsNullOrEmpty(preconditions["uid"]!.GetValue<string>()));
+        Assert.False(string.IsNullOrEmpty(preconditions["resourceVersion"]!.GetValue<string>()));
     }
 
     private sealed class Fixture : IDisposable
     {
-        public readonly PolicyApi Api = new();
+        public readonly FakeKubernetesApi Api = new FakeKubernetesApi()
+            .AddNamespace("destination-namespace")
+            .AddNamespace("new-destination-namespace")
+            .AddNamespace("source-namespace")
+            .AddNamespace("other-source-namespace");
+
         public readonly ResourceConnection Connection;
         public readonly ConnectionTargetSnapshot Snapshot;
         private readonly Kubernetes client;
@@ -171,7 +262,13 @@ public sealed class ResourceConnectionPolicyTargetTests
                 "receiver-svc",
                 80,
                 8080,
-                [new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace")]);
+                [
+                    new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace"),
+                    new ConnectionSourcePlacement(
+                        "other-source-deployment",
+                        "other-source-cell",
+                        "other-source-namespace"),
+                ]);
             Connection = ResourceConnectionFactory.Create(
                 ObjectId.GenerateNewId().ToString(),
                 "tenant",
@@ -185,10 +282,10 @@ public sealed class ResourceConnectionPolicyTargetTests
                 "http",
                 [Snapshot]);
             ConnectionInStore = Connection;
-            client = new Kubernetes(new KubernetesClientConfiguration { Host = "http://kubernetes.test" }, Api);
+            client = Api.CreateClient();
             var collection = new ServiceCollection();
             collection.AddResourceConnectionsFeature();
-            collection.AddSingleton<IKubernetesClientProvider>(new ClientProvider(client));
+            collection.AddSingleton<IKubernetesClientProvider>(new FixedKubernetesClientProvider(client));
             collection.AddScoped<EnsureRuntimeCellIngressBaseline>(_ =>
                 (request, ct) => Task.FromResult(BaselineOutcome));
             collection.AddScoped<LoadResourceConnection>(_ => (
@@ -202,100 +299,34 @@ public sealed class ResourceConnectionPolicyTargetTests
 
         public IResourceConnectionPolicyTarget Target => services.GetRequiredService<IResourceConnectionPolicyTarget>();
 
+        public ImmutableList<FakeKubernetesRequest> Writes =>
+            [.. Api.Requests.Where(request => request.Verb is not ("get" or "list"))];
+
+        public IEnumerable<string> PolicyKeys => Api.List<V1NetworkPolicy>()
+            .Select(policy => $"{policy.Metadata.NamespaceProperty}/{policy.Metadata.Name}")
+            .Order(StringComparer.Ordinal);
+
+        public string EgressKey(string sourceNamespace, string sourceDeployment) =>
+            $"{sourceNamespace}/{ResourceConnectionPolicyManifestBuilder.EgressPolicyName(Connection.Id, sourceDeployment)}";
+
+        public async Task ApplyAsync() => Assert.IsType<ResourceConnectionPolicySucceeded>(
+            (await Target.ApplyAsync(Connection, Snapshot)).Value);
+
+        public void Purge()
+        {
+            Tombstone = new ResourceConnectionCleanupTombstone(
+                Connection.Id,
+                Connection.TenantId,
+                Connection.Generation + 1,
+                ImmutableList.Create(Snapshot),
+                DateTime.UtcNow);
+            ConnectionInStore = null;
+        }
+
         public void Dispose()
         {
             services.Dispose();
             client.Dispose();
         }
-    }
-
-    private sealed class ClientProvider(
-        IKubernetes client
-    ) : IKubernetesClientProvider
-    {
-        public Task<IKubernetes> GetAsync(string targetId, CancellationToken ct = default)
-        {
-            Assert.Equal("target", targetId);
-            return Task.FromResult(client);
-        }
-
-        public Task<IKubernetes> GetForCleanupAsync(
-            string deploymentTargetId,
-            CancellationToken cancellationToken = default) => GetAsync(deploymentTargetId, cancellationToken);
-
-        public Task<IKubernetes> GetDefaultAsync(CancellationToken ct = default) =>
-            throw new InvalidOperationException("A connection must use its target ID.");
-    }
-
-    private sealed class PolicyApi : DelegatingHandler
-    {
-        public readonly TaskCompletionSource CreatePaused = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public readonly TaskCompletionSource ReleaseCreate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public int CreateCount;
-        public V1NetworkPolicy? Current;
-        public bool DelayNextCreate;
-        public V1DeleteOptions? DeleteOptions;
-        public int ReplaceCount;
-        private int version;
-
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            if (request.Method == HttpMethod.Get)
-                return Response(
-                    request,
-                    Current is null ? HttpStatusCode.NotFound : HttpStatusCode.OK,
-                    Current is null ? "{}" : KubernetesJson.Serialize(Current));
-            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            if (request.Method == HttpMethod.Delete)
-            {
-                DeleteOptions = KubernetesJson.Deserialize<V1DeleteOptions>(body);
-                if (Current is null)
-                    return Response(request, HttpStatusCode.NotFound, "{}");
-                if (DeleteOptions.Preconditions.Uid != Current.Metadata.Uid ||
-                    DeleteOptions.Preconditions.ResourceVersion != Current.Metadata.ResourceVersion)
-                    return Response(request, HttpStatusCode.Conflict, "{}");
-                Current = null;
-                return Response(request, HttpStatusCode.OK, "{}");
-            }
-
-            var next = KubernetesJson.Deserialize<V1NetworkPolicy>(body);
-            if (request.Method == HttpMethod.Post)
-            {
-                CreateCount++;
-                if (DelayNextCreate)
-                {
-                    DelayNextCreate = false;
-                    CreatePaused.SetResult();
-                    await ReleaseCreate.Task.WaitAsync(cancellationToken);
-                }
-
-                if (Current is not null)
-                    return Response(request, HttpStatusCode.Conflict, "{}");
-            }
-            else if (request.Method == HttpMethod.Put)
-            {
-                ReplaceCount++;
-                if (next.Metadata.ResourceVersion != Current?.Metadata.ResourceVersion)
-                    return Response(request, HttpStatusCode.Conflict, "{}");
-            }
-
-            next.Metadata.Uid = "policy-uid";
-            next.Metadata.ResourceVersion = (++version).ToString();
-            Current = next;
-            return Response(request, HttpStatusCode.OK, KubernetesJson.Serialize(next));
-        }
-
-        private static HttpResponseMessage Response(
-            HttpRequestMessage request,
-            HttpStatusCode status,
-            string body) => new(status)
-        {
-            RequestMessage = request,
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        };
     }
 }

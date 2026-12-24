@@ -679,7 +679,7 @@ public sealed class FunctionHttpGatewayTests
                             "items/{id}",
                             ["GET", "HEAD", "POST"],
                             FunctionExposure.Public)),
-                ]);
+                ], InternetAccess: false);
             var created = FunctionAppFactory.Create(
                 "tenant-1",
                 "group-1",

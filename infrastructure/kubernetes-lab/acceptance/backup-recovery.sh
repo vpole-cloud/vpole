@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # Real Barman S3 and recovery contract, scoped to one disposable test namespace.
+# The namespace enforces the same Pod Security level as runtime cells.
 set -Eeuo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lab.sh"
 prepare_runtime
@@ -41,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 namespace_uid="$(jq -n --arg name "${namespace}" --arg tree "${worktree_id}" --arg run "${run_id}" \
-    '{apiVersion:"v1",kind:"Namespace",metadata:{name:$name,labels:{"pole.dev/owned-by":"pole-tests","pole.dev/worktree-id":$tree,"pole.dev/test-run-id":$run}}}' \
+    '{apiVersion:"v1",kind:"Namespace",metadata:{name:$name,labels:{"pole.dev/owned-by":"pole-tests","pole.dev/worktree-id":$tree,"pole.dev/test-run-id":$run,"pod-security.kubernetes.io/enforce":"restricted"}}}' \
     | k create -f - -o jsonpath='{.metadata.uid}')"
 info "Testing backups in ${namespace}"
 
@@ -56,11 +57,12 @@ kind: Pod
 metadata: {name: s3, labels: {app: s3}}
 spec:
   automountServiceAccountToken: false
-  securityContext: {fsGroup: 10001}
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: s3
       image: ${BACKUP_S3_IMAGE}
       args: [/data]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
       env:
         - {name: RUSTFS_ACCESS_KEY, valueFrom: {secretKeyRef: {name: archive-access, key: access}}}
         - {name: RUSTFS_SECRET_KEY, valueFrom: {secretKeyRef: {name: archive-access, key: secret}}}

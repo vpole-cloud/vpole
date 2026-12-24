@@ -233,6 +233,8 @@ public sealed class RepositorySourceAnalyzer(
                                    FROM mcr.microsoft.com/dotnet/aspnet:{runtimeVersion}
                                    WORKDIR /app
                                    COPY --from=build /app/publish .
+                                   # Runtime cells reject root. Kubernetes can verify only a numeric user.
+                                   USER 1654
                                    ENTRYPOINT ["dotnet", "{assemblyName}.dll"]
                                    """;
 
@@ -247,7 +249,10 @@ public sealed class RepositorySourceAnalyzer(
         var builder = new StringBuilder();
         builder.AppendLine("FROM node:22-alpine");
         builder.AppendLine("WORKDIR /app");
-        builder.AppendLine("COPY . .");
+        builder.AppendLine("RUN chown 1000:1000 /app");
+        builder.AppendLine("# Runtime cells reject root. Kubernetes can verify only a numeric user.");
+        builder.AppendLine("USER 1000");
+        builder.AppendLine("COPY --chown=1000:1000 . .");
         builder.AppendLine($"WORKDIR {workDirectory}");
         builder.AppendLine($"RUN {installCommand}");
         if (buildCommand is not null)

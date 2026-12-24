@@ -75,7 +75,8 @@ internal static class WebServicesEventExtensions
             spec.Image.ToSnapshot(),
             spec.Config.ToSnapshot(),
             spec.Autoscaling?.ToSnapshot(),
-            spec.Probes.ToSnapshot());
+            spec.Probes.ToSnapshot(),
+            spec.InternetAccess);
     }
 
     extension(WebServiceSpecSnapshot spec)
@@ -84,7 +85,8 @@ internal static class WebServicesEventExtensions
             spec.Image.ToDomain(),
             spec.Config.ToDomain(),
             spec.Autoscaling?.ToDomain(),
-            spec.Probes.ToDomain());
+            spec.Probes.ToDomain(),
+            spec.InternetAccess);
     }
 
     extension(WebServiceExposure exposure)

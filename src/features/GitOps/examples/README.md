@@ -49,7 +49,8 @@ For the full snapshot, edit these application-specific inputs before the first s
   The target's public ingress and managed-domain policy must permit the binding.
 
 The full example's application recipe publishes `traefik/whoami:v1.11.0` with a repository revision
-file at `/app/revision.txt`. Add a tracked `src/Program.cs` file to that application repository so
+file at `/app/revision.txt`. Its numeric `USER` is required: [runtime cells reject root
+images](../../../../docs/workload-placement.md#pod-security). Add a tracked `src/Program.cs` file to that application repository so
 its root build context contains the Dockerfile's `COPY` input. The file can contain demonstration
 text. To build your own application, replace the inline Dockerfile with its executable build recipe.
 The analyzer in the existing WebService authoring flow can help prepare a recipe; GitOps never runs it.

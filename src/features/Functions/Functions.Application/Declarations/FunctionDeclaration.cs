@@ -62,6 +62,7 @@ public sealed record FunctionDeclaration
     public required FunctionResources Resources { get; init; }
     public required FunctionScalingPolicy Scaling { get; init; }
     public required ImmutableList<FunctionDeclarationHandler> Handlers { get; init; }
+    public bool InternetAccess { get; init; }
     public ImmutableDictionary<string, string> Environment { get; init; } = ImmutableDictionary<string, string>.Empty;
 
     public ImmutableDictionary<string, FunctionDeclarationSecret> SecretEnvironment { get; init; }
@@ -221,5 +222,6 @@ internal static class FunctionDeclarationJson
                         1,
                         timer.Retry),
                 }))
-            .ToImmutableList());
+            .ToImmutableList(),
+        declaration.InternetAccess);
 }

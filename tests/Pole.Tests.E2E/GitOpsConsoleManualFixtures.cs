@@ -33,7 +33,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var probe = new
         {
             path = "/",
-            port = "80",
+            port = "8080",
             initialDelaySeconds = 0,
             periodSeconds = 2,
             timeoutSeconds = 1,
@@ -51,13 +51,13 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 tags = new[] { "e2e" },
                 spec = new
                 {
-                    image = new { server = "docker.io", name = "traefik/whoami", tag = "v1.11.0" },
+                    image = new { server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine" },
                     config = new
                     {
                         environmentVariables = new Dictionary<string, string>(),
                         portMappings = new[]
                         {
-                            new { name = "http", servicePort = 80, targetPort = "80", protocol = "TCP" },
+                            new { name = "http", servicePort = 80, targetPort = "8080", protocol = "TCP" },
                         },
                     },
                     autoscaling = (object?)null,

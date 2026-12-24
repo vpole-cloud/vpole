@@ -522,7 +522,8 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
                             ? ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
                                 "functions/gateway",
                                 new DeploymentTargetCidrNetworkSourceDto("192.0.2.9/32"))
-                            : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty)),
+                            : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+                    DeploymentTargetNetworkDestinationsDto.None),
                 1,
                 true,
                 true,
@@ -569,7 +570,7 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
                     "webhook",
                     4,
                     new HttpFunctionTriggerSpec("", "orders/{id}", ["POST"], FunctionExposure.Public)),
-            ]);
+            ], InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "tenant-1",
             "resource-group-1",

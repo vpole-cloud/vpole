@@ -283,6 +283,32 @@ public sealed class FunctionDriftTests(
         Assert.Equal(3, (await CurrentFunction()).NextRevisionNumber);
     }
 
+    [Fact]
+    public async Task FunctionInternetAccessComesFromTheDeclaration()
+    {
+        await SeedFunctionPlanningCatalog();
+        var files = FunctionSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var closed = await CurrentFunction();
+        Assert.False(
+            (await FunctionRevisions.Find(item => item.Id == closed.PendingRevisionId).SingleAsync())
+            .Spec.InternetAccess);
+        await FailFunctionRuntime(closed);
+
+        files[1] = files[1] with
+        {
+            Content = files[1].Content.Replace(
+                $"functionRoute: function-worker-{Data.TenantId}",
+                $"internetAccess: true\n  functionRoute: function-worker-{Data.TenantId}"),
+        };
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+
+        var opened = await CurrentFunction();
+        Assert.True(
+            (await FunctionRevisions.Find(item => item.Id == opened.PendingRevisionId).SingleAsync())
+            .Spec.InternetAccess);
+    }
+
     [Theory]
     [InlineData("unknown-root")]
     [InlineData("trigger-identity")]

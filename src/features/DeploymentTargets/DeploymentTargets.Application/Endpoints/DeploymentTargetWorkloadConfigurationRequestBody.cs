@@ -10,8 +10,29 @@ namespace Pole.Features.DeploymentTargets.Application.Endpoints;
 
 public sealed record DeploymentTargetWorkloadConfigurationRequestBody(
     DeploymentTargetIngressConfigurationRequestBody? Ingress,
-    DeploymentTargetNetworkSourcesRequestBody NetworkSources
+    DeploymentTargetNetworkSourcesRequestBody NetworkSources,
+    DeploymentTargetNetworkDestinationsRequestBody NetworkDestinations
 );
+
+public sealed record DeploymentTargetNetworkDestinationsRequestBody(
+    Dictionary<string, DeploymentTargetNetworkDestinationRequestBody> Entries
+);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(DeploymentTargetPodNetworkDestinationRequestBody), "Pod")]
+[JsonDerivedType(typeof(DeploymentTargetCidrNetworkDestinationRequestBody), "Cidr")]
+public closed record DeploymentTargetNetworkDestinationRequestBody;
+
+public sealed record DeploymentTargetPodNetworkDestinationRequestBody(
+    string Namespace,
+    Dictionary<string, string> PodLabels,
+    List<int> Ports
+) : DeploymentTargetNetworkDestinationRequestBody;
+
+public sealed record DeploymentTargetCidrNetworkDestinationRequestBody(
+    List<string> Cidrs,
+    List<int> Ports
+) : DeploymentTargetNetworkDestinationRequestBody;
 
 public sealed record DeploymentTargetNetworkSourcesRequestBody(
     Dictionary<string, DeploymentTargetNetworkSourceRequestBody> Entries
@@ -45,6 +66,9 @@ public sealed class DeploymentTargetWorkloadConfigurationRequestBodyValidator
         RuleFor(body => body.NetworkSources)
             .NotNull()
             .SetValidator(new DeploymentTargetNetworkSourcesRequestBodyValidator());
+        RuleFor(body => body.NetworkDestinations)
+            .NotNull()
+            .SetValidator(new DeploymentTargetNetworkDestinationsRequestBodyValidator());
         When(
             body => body.Ingress is not null,
             () => RuleFor(body => body.Ingress!)
@@ -69,6 +93,25 @@ public sealed class DeploymentTargetNetworkSourcesRequestBodyValidator
                     null => false,
                 }))
             .WithMessage("Network sources require valid names and bounded pod or CIDR selectors.");
+    }
+}
+
+public sealed class DeploymentTargetNetworkDestinationsRequestBodyValidator
+    : AbstractValidator<DeploymentTargetNetworkDestinationsRequestBody>
+{
+    public DeploymentTargetNetworkDestinationsRequestBodyValidator()
+    {
+        RuleFor(body => body.Entries)
+            .Must(entries => entries is not null && entries.All(entry =>
+                DeploymentTargetNetworkSources.IsValidName(entry.Key) && entry.Value switch
+                {
+                    DeploymentTargetPodNetworkDestinationRequestBody pod =>
+                        DeploymentTargetPodNetworkDestination.IsValid(pod.Namespace, pod.PodLabels, pod.Ports),
+                    DeploymentTargetCidrNetworkDestinationRequestBody cidr =>
+                        DeploymentTargetCidrNetworkDestination.IsValid(cidr.Cidrs, cidr.Ports),
+                    null => false,
+                }))
+            .WithMessage("Network destinations require valid names, bounded pod or CIDR addresses, and ports.");
     }
 }
 
@@ -125,7 +168,27 @@ internal static class DeploymentTargetWorkloadConfigurationRequestBodyExtensions
     public static DeploymentTargetWorkloadConfiguration ToDomain(
         this DeploymentTargetWorkloadConfigurationRequestBody body) => DeploymentTargetWorkloadConfiguration.Create(
         body.Ingress?.ToDomain(),
-        body.NetworkSources.ToDomain());
+        body.NetworkSources.ToDomain(),
+        body.NetworkDestinations.ToDomain());
+
+    public static DeploymentTargetNetworkDestinations ToDomain(
+        this DeploymentTargetNetworkDestinationsRequestBody body) => new(
+        body.Entries.ToImmutableDictionary(
+            entry => entry.Key,
+            entry => entry.Value.ToDomain(),
+            StringComparer.Ordinal));
+
+    private static DeploymentTargetNetworkDestination ToDomain(
+        this DeploymentTargetNetworkDestinationRequestBody body) => body switch
+    {
+        DeploymentTargetPodNetworkDestinationRequestBody pod => DeploymentTargetPodNetworkDestination.Create(
+            pod.Namespace,
+            pod.PodLabels,
+            pod.Ports),
+        DeploymentTargetCidrNetworkDestinationRequestBody cidr => DeploymentTargetCidrNetworkDestination.Create(
+            cidr.Cidrs,
+            cidr.Ports),
+    };
 
     public static DeploymentTargetNetworkSources ToDomain(this DeploymentTargetNetworkSourcesRequestBody body) => new(
         body.Entries.ToImmutableDictionary(

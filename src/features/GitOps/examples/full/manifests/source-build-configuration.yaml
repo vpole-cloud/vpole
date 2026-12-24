@@ -9,3 +9,4 @@ spec:
     dockerfile: |
       FROM traefik/whoami:v1.11.0
       COPY src/Program.cs /app/revision.txt
+      USER 1000

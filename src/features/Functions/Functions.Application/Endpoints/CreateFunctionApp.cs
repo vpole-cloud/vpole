@@ -101,7 +101,8 @@ public sealed record FunctionRevisionRequest(
     FunctionConfiguration Configuration,
     FunctionResources Resources,
     FunctionScalingPolicy Scaling,
-    ImmutableList<FunctionHandlerRequest> Handlers
+    ImmutableList<FunctionHandlerRequest> Handlers,
+    bool InternetAccess = false
 )
 {
     public FunctionRevisionSpecInput ToDomain() => new(
@@ -131,7 +132,8 @@ public sealed record FunctionRevisionRequest(
                         ScheduleVersion: 1,
                         timer.Retry),
                 }))
-            .ToImmutableList());
+            .ToImmutableList(),
+        InternetAccess);
 }
 
 public sealed record FunctionImageRequest(

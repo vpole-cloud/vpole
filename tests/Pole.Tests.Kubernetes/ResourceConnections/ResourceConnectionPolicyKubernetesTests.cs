@@ -4,6 +4,7 @@
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Connections;
@@ -170,7 +171,7 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
     {
         var podNamespace = kubernetesNamespace ?? NamespaceName;
         var command = port is { } number
-            ? $"mkdir -p /www; echo pole-network-test >/www/index.html; httpd -p 9090 -h /www; exec httpd -f -p {number} -h /www"
+            ? $"mkdir -p /tmp/www; echo pole-network-test >/tmp/www/index.html; httpd -p 9090 -h /tmp/www; exec httpd -f -p {number} -h /tmp/www"
             : "exec sleep 600";
         await Kubernetes.CoreV1.CreateNamespacedPodAsync(
             new V1Pod
@@ -179,12 +180,15 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
                 Spec = new V1PodSpec
                 {
                     RestartPolicy = "Never",
+                    AutomountServiceAccountToken = false,
+                    SecurityContext = RestrictedPodSecurity.Pod(userId: 65532),
                     Containers =
                     [
                         new V1Container
                         {
                             Name = "probe",
                             Image = "busybox:1.37.0",
+                            SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: false),
                             Command = ["sh", "-c", command],
                             Resources = new V1ResourceRequirements
                             {

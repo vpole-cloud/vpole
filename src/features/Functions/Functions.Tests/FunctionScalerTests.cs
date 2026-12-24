@@ -520,7 +520,7 @@ public sealed class FunctionScalerTests
                     "webhook",
                     handlerConcurrency,
                     new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)),
-            ]);
+            ], InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "tenant-1",
             "resource-group-1",

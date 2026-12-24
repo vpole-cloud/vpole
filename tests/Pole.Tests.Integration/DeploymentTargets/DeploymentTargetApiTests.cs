@@ -246,7 +246,8 @@ public sealed class DeploymentTargetApiTests(
                 renamed.AcceptsWorkloads,
                 new DeploymentTargetWorkloadConfigurationRequestBody(
                     Ingress: null,
-                    NetworkSources: new DeploymentTargetNetworkSourcesRequestBody([])),
+                    NetworkSources: new DeploymentTargetNetworkSourcesRequestBody([]),
+                    new DeploymentTargetNetworkDestinationsRequestBody([])),
                 renamed.Revision));
 
         Assert.Equal(HttpStatusCode.OK, disabledIngressResponse.StatusCode);
@@ -360,6 +361,48 @@ public sealed class DeploymentTargetApiTests(
         var persisted = await Fixture.DbContext.DeploymentTargets.Find(target => target.Id == created.Id).SingleAsync();
         Assert.Equal(created.Revision, persisted.Revision);
         Assert.Equal(created.WorkloadConfiguration.Revision, persisted.WorkloadConfiguration.Revision);
+    }
+
+    [Fact]
+    public async Task NetworkDestinations_PersistTypedAddressesAndRejectAnUnboundedRange()
+    {
+        SetPlatformAdmin();
+        var created = await CreateTargetAsync();
+        var accepted = await UpdateAsync("192.0.2.9/32", created.Revision);
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var configured = Assert.IsType<DeploymentTargetDto>(
+            await accepted.Content.ReadFromJsonAsync<DeploymentTargetDto>());
+        Assert.Equal(created.WorkloadConfiguration.Revision + 1, configured.WorkloadConfiguration.Revision);
+        var returned = Assert.IsType<DeploymentTargetCidrNetworkDestinationDto>(
+            configured.WorkloadConfiguration.NetworkDestinations.Get(
+                DeploymentTargetNetworkDestinationsDto.KubernetesApiName));
+        Assert.Equal(["192.0.2.9/32"], returned.Cidrs);
+        Assert.Equal([6443], returned.Ports);
+        var persisted = await Fixture.DbContext.DeploymentTargets.Find(target => target.Id == created.Id).SingleAsync();
+        Assert.IsType<DeploymentTargetCidrNetworkDestination>(
+            persisted.WorkloadConfiguration.NetworkDestinations.Get(
+                DeploymentTargetNetworkDestinationsDto.KubernetesApiName));
+
+        var rejected = await UpdateAsync("0.0.0.0/0", configured.Revision);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        Task<HttpResponseMessage> UpdateAsync(string cidr, long revision) => Client.PutAsJsonAsync(
+            $"/api/v1/platform/deployment-targets/{created.Id}",
+            new UpdateDeploymentTargetRequestBody(
+                created.DisplayName,
+                created.Enabled,
+                created.AcceptsWorkloads,
+                created.WorkloadConfiguration.ToRequestBody() with
+                {
+                    NetworkDestinations = new DeploymentTargetNetworkDestinationsRequestBody(
+                        new Dictionary<string, DeploymentTargetNetworkDestinationRequestBody>
+                        {
+                            [DeploymentTargetNetworkDestinationsDto.KubernetesApiName] =
+                                new DeploymentTargetCidrNetworkDestinationRequestBody([cidr], [6443]),
+                        }),
+                },
+                revision));
     }
 
     [Fact]

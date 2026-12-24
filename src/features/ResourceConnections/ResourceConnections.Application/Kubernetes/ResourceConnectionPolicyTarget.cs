@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.Net;
 using k8s;
 using k8s.Autorest;
@@ -95,74 +96,49 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
                 return failure;
 
             var client = await clients.GetAsync(snapshot.TargetId, cancellationToken);
-            var existing = await ReadAsync(client, connection.Id, snapshot.DestinationNamespace, cancellationToken);
-            if (existing is not null && !ResourceConnectionPolicyManifestBuilder.IsOwned(
-                    existing,
-                    connection.TenantId,
+            // Ingress opens last, so a connection is usable only when both ends are in place.
+            foreach (var egress in ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot))
+                if (await WriteAsync(
+                        client,
+                        egress,
+                        existing => ResourceConnectionPolicyManifestBuilder.IsOwnedEgress(
+                            existing,
+                            connection.TenantId,
+                            connection.Id),
+                        ct => IsCurrentApplyAsync(connection, snapshot, ct),
+                        cancellationToken) is { } egressFailure)
+                    return egressFailure;
+            if (await WriteAsync(
+                    client,
+                    ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot),
+                    existing => ResourceConnectionPolicyManifestBuilder.IsOwned(
+                        existing,
+                        connection.TenantId,
+                        connection.Id,
+                        snapshot.PolicyLocation),
+                    ct => IsCurrentApplyAsync(connection, snapshot, ct),
+                    cancellationToken) is { } ingressFailure)
+                return ingressFailure;
+
+            var stale = await ListEgressAsync(
+                client,
+                connection.TenantId,
+                connection.Id,
+                snapshot.PolicyLocation,
+                cancellationToken);
+            var desiredNames = snapshot.Sources
+                .Select(source => (source.Namespace, ResourceConnectionPolicyManifestBuilder.EgressPolicyName(
                     connection.Id,
-                    snapshot.PolicyLocation))
-                return new ResourceConnectionPolicyOwnershipConflict();
-
-            // The read and baseline call can take time. Check the Mongo authority
-            // immediately before a cluster write; a later change is repaired by
-            // its own outbox request and the periodic recovery scan.
-            if (!await IsCurrentApplyAsync(connection, snapshot, cancellationToken))
-                return new ResourceConnectionPolicyDesiredStateChanged();
-
-            var desired = ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot);
-            if (existing is not null && ResourceConnectionPolicyManifestBuilder.MatchesDesired(existing, desired))
+                    source.ResourceDeploymentId)))
+                .ToHashSet();
+            stale = stale.RemoveAll(policy =>
+                desiredNames.Contains((policy.Metadata.NamespaceProperty, policy.Metadata.Name)));
+            if (stale.IsEmpty)
                 return new ResourceConnectionPolicySucceeded();
-
-            V1NetworkPolicy written;
-            if (existing is null)
-            {
-                written = await client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
-                    desired,
-                    snapshot.DestinationNamespace,
-                    cancellationToken: cancellationToken);
-            }
-            else
-            {
-                desired.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
-                written = await client.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
-                    desired,
-                    ResourceConnectionPolicyManifestBuilder.PolicyName(connection.Id),
-                    snapshot.DestinationNamespace,
-                    cancellationToken: cancellationToken);
-            }
-
             if (!await IsCurrentApplyAsync(connection, snapshot, cancellationToken))
-            {
-                // A stale create can complete after a newer delete saw 404. The
-                // preconditions remove only this exact write, never a replacement
-                // from a newer generation. The durable tombstone also retries it.
-                if (string.IsNullOrWhiteSpace(written.Metadata?.Uid) ||
-                    string.IsNullOrWhiteSpace(written.Metadata.ResourceVersion))
-                    return new ResourceConnectionPolicyRequestRejected();
-                try
-                {
-                    await client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(
-                        ResourceConnectionPolicyManifestBuilder.PolicyName(connection.Id),
-                        snapshot.DestinationNamespace,
-                        body: new V1DeleteOptions
-                        {
-                            Preconditions = new V1Preconditions
-                            {
-                                Uid = written.Metadata.Uid,
-                                ResourceVersion = written.Metadata.ResourceVersion,
-                            },
-                        },
-                        cancellationToken: cancellationToken);
-                }
-                catch (HttpOperationException exception) when
-                    (exception.Response?.StatusCode == HttpStatusCode.NotFound)
-                {
-                    // The newer cleanup already removed this exact object.
-                }
-
                 return new ResourceConnectionPolicyDesiredStateChanged();
-            }
-
+            foreach (var policy in stale)
+                await DeleteExactAsync(client, policy, cancellationToken);
             return new ResourceConnectionPolicySucceeded();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -214,30 +190,32 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         try
         {
             var client = await clients.GetAsync(snapshot.TargetId, cancellationToken);
-            var existing = await ReadAsync(client, connectionId, snapshot.DestinationNamespace, cancellationToken);
-            if (existing is null)
-                return new ResourceConnectionPolicySucceeded();
-            if (!ResourceConnectionPolicyManifestBuilder.IsOwned(
-                    existing,
+            var ingress = await ReadAsync(
+                client,
+                ResourceConnectionPolicyManifestBuilder.PolicyName(connectionId),
+                snapshot.DestinationNamespace,
+                cancellationToken);
+            if (ingress is not null && !ResourceConnectionPolicyManifestBuilder.IsOwned(
+                    ingress,
                     tenantId,
                     connectionId,
                     snapshot.PolicyLocation))
                 return new ResourceConnectionPolicyOwnershipConflict();
+            var egress = await ListEgressAsync(
+                client,
+                tenantId,
+                connectionId,
+                snapshot.PolicyLocation,
+                cancellationToken);
+            if (ingress is null && egress.IsEmpty)
+                return new ResourceConnectionPolicySucceeded();
             if (!await isAuthorized(cancellationToken))
                 return new ResourceConnectionPolicyDesiredStateChanged();
 
-            await client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(
-                ResourceConnectionPolicyManifestBuilder.PolicyName(connectionId),
-                snapshot.DestinationNamespace,
-                body: new V1DeleteOptions
-                {
-                    Preconditions = new V1Preconditions
-                    {
-                        Uid = existing.Metadata.Uid,
-                        ResourceVersion = existing.Metadata.ResourceVersion,
-                    },
-                },
-                cancellationToken: cancellationToken);
+            if (ingress is not null)
+                await DeleteExactAsync(client, ingress, cancellationToken);
+            foreach (var policy in egress)
+                await DeleteExactAsync(client, policy, cancellationToken);
             return new ResourceConnectionPolicySucceeded();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -256,6 +234,104 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
                                           exception is OperationCanceledException)
         {
             return new ResourceConnectionPolicyTransportUnavailable();
+        }
+    }
+
+    private static async Task<ResourceConnectionPolicyApplyOutcome?> WriteAsync(
+        IKubernetes client,
+        V1NetworkPolicy desired,
+        Func<V1NetworkPolicy, bool> isOwned,
+        Func<CancellationToken, Task<bool>> isCurrent,
+        CancellationToken cancellationToken)
+    {
+        var existing = await ReadAsync(
+            client,
+            desired.Metadata.Name,
+            desired.Metadata.NamespaceProperty,
+            cancellationToken);
+        if (existing is not null && !isOwned(existing))
+            return new ResourceConnectionPolicyOwnershipConflict();
+
+        // The read and baseline call can take time. Check the Mongo authority
+        // immediately before a cluster write; a later change is repaired by
+        // its own outbox request and the periodic recovery scan.
+        if (!await isCurrent(cancellationToken))
+            return new ResourceConnectionPolicyDesiredStateChanged();
+        if (existing is not null && ResourceConnectionPolicyManifestBuilder.MatchesDesired(existing, desired))
+            return null;
+
+        V1NetworkPolicy written;
+        if (existing is null)
+        {
+            written = await client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+                desired,
+                desired.Metadata.NamespaceProperty,
+                cancellationToken: cancellationToken);
+        }
+        else
+        {
+            desired.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
+            written = await client.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
+                desired,
+                desired.Metadata.Name,
+                desired.Metadata.NamespaceProperty,
+                cancellationToken: cancellationToken);
+        }
+
+        if (await isCurrent(cancellationToken))
+            return null;
+
+        // A stale create can complete after a newer delete saw 404. The
+        // preconditions remove only this exact write, never a replacement
+        // from a newer generation. The durable tombstone also retries it.
+        if (string.IsNullOrWhiteSpace(written.Metadata?.Uid) ||
+            string.IsNullOrWhiteSpace(written.Metadata.ResourceVersion))
+            return new ResourceConnectionPolicyRequestRejected();
+        await DeleteExactAsync(client, written, cancellationToken);
+        return new ResourceConnectionPolicyDesiredStateChanged();
+    }
+
+    private static async Task<ImmutableList<V1NetworkPolicy>> ListEgressAsync(
+        IKubernetes client,
+        string tenantId,
+        string connectionId,
+        ConnectionPolicyLocation location,
+        CancellationToken cancellationToken)
+    {
+        // Earlier sources are not stored, so their policies can only be found by label.
+        var policies = await client.NetworkingV1.ListNetworkPolicyForAllNamespacesAsync(
+            labelSelector: ResourceConnectionPolicyManifestBuilder.EgressSelector(connectionId, location),
+            cancellationToken: cancellationToken);
+        return
+        [
+            .. policies.Items.Where(policy =>
+                ResourceConnectionPolicyManifestBuilder.IsOwnedEgress(policy, tenantId, connectionId)),
+        ];
+    }
+
+    private static async Task DeleteExactAsync(
+        IKubernetes client,
+        V1NetworkPolicy policy,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(
+                policy.Metadata.Name,
+                policy.Metadata.NamespaceProperty,
+                body: new V1DeleteOptions
+                {
+                    Preconditions = new V1Preconditions
+                    {
+                        Uid = policy.Metadata.Uid,
+                        ResourceVersion = policy.Metadata.ResourceVersion,
+                    },
+                },
+                cancellationToken: cancellationToken);
+        }
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Another cleanup already removed this exact object.
         }
     }
 
@@ -299,14 +375,14 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
 
     private static async Task<V1NetworkPolicy?> ReadAsync(
         IKubernetes client,
-        string connectionId,
+        string name,
         string namespaceName,
         CancellationToken cancellationToken)
     {
         try
         {
             return await client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
-                ResourceConnectionPolicyManifestBuilder.PolicyName(connectionId),
+                name,
                 namespaceName,
                 cancellationToken: cancellationToken);
         }

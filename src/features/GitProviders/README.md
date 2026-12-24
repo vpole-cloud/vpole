@@ -68,7 +68,8 @@ started the setup. That user must still have the manage permission.
 branch can be linked only once per connection.
 
 **Analyze.** Analysis suggests build plans from Dockerfiles, .NET projects and `package.json` files. It stores nothing
-and does not start a build. Repositories whose file tree GitHub truncates are rejected.
+and does not start a build. Generated Dockerfiles set a numeric non-root user, which
+[runtime cells require](../../../docs/workload-placement.md#pod-security). Repositories whose file tree GitHub truncates are rejected.
 
 **Delete.** A connection cannot be deleted while it has source repositories. A source repository cannot be deleted while
 a build configuration uses it. The API also refuses to delete a source repository that GitOps manages.

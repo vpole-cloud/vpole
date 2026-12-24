@@ -32,6 +32,7 @@ internal static class FunctionAudit
     public const string ResourcesField = "resources";
     public const string EnvironmentVariablesField = "environmentVariables";
     public const string SecretReferencesField = "secretReferences";
+    public const string InternetAccessField = "internetAccess";
     public const string HandlersField = "handlers";
     public const string TagsField = "tags";
 
@@ -39,7 +40,7 @@ internal static class FunctionAudit
     public const string InvocationSubjectType = "pole/function-invocation";
 
     private static readonly string[] ValueFields =
-        [ImageTagField, ComputeProfileField, MinInstancesField, MaxInstancesField];
+        [ImageTagField, ComputeProfileField, MinInstancesField, MaxInstancesField, InternetAccessField];
 
     public static TenantAuditActions Actions { get; } = new(
         Namespace,
@@ -78,13 +79,14 @@ internal static class FunctionAudit
     public static IReadOnlyList<AuditChange> PreparedChanges(string computeProfile) =>
         [AuditChange.WithValues(ComputeProfileField, null, computeProfile)];
 
-    /// <summary>Initial image tag, compute profile and instance bounds of a new Function App.</summary>
+    /// <summary>Initial image tag, compute profile, instance bounds and internet access of a new Function App.</summary>
     public static IReadOnlyList<AuditChange> CreationChanges(FunctionRevisionSpec spec, string computeProfile) =>
     [
         AuditChange.WithValues(ImageTagField, null, spec.Image.Tag),
         AuditChange.WithValues(ComputeProfileField, null, computeProfile),
         AuditChange.WithValues(MinInstancesField, null, Number(spec.Scaling.MinInstances)),
         AuditChange.WithValues(MaxInstancesField, null, Number(spec.Scaling.MaxInstances)),
+        .. InitialInternetAccess(spec),
     ];
 
     /// <summary>
@@ -112,6 +114,7 @@ internal static class FunctionAudit
         changes.Add(AuditChange.WithValues(ImageTagField, null, after.Image.Tag));
         changes.Add(AuditChange.WithValues(MinInstancesField, null, Number(after.Scaling.MinInstances)));
         changes.Add(AuditChange.WithValues(MaxInstancesField, null, Number(after.Scaling.MaxInstances)));
+        changes.AddRange(InitialInternetAccess(after));
         if (!after.Configuration.EnvironmentVariables.IsEmpty)
             changes.Add(AuditChange.Named(EnvironmentVariablesField));
         if (!after.Configuration.SecretReferences.IsEmpty)
@@ -150,6 +153,12 @@ internal static class FunctionAudit
         if (before.Scaling with { MinInstances = 0, MaxInstances = 0 } !=
             after.Scaling with { MinInstances = 0, MaxInstances = 0 })
             changes.Add(AuditChange.Named(ScalingField));
+        if (before.InternetAccess != after.InternetAccess)
+            changes.Add(
+                AuditChange.WithValues(
+                    InternetAccessField,
+                    Flag(before.InternetAccess),
+                    Flag(after.InternetAccess)));
         if (before.Resources != after.Resources)
             changes.Add(AuditChange.Named(ResourcesField));
         if (!SameEntries(before.Configuration.EnvironmentVariables, after.Configuration.EnvironmentVariables))
@@ -162,6 +171,12 @@ internal static class FunctionAudit
             changes.Add(AuditChange.Named(TagsField));
         return changes;
     }
+
+    private static AuditChange[] InitialInternetAccess(FunctionRevisionSpec spec) => spec.InternetAccess
+        ? [AuditChange.WithValues(InternetAccessField, null, Flag(value: true))]
+        : [];
+
+    private static string Flag(bool value) => value ? "true" : "false";
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 

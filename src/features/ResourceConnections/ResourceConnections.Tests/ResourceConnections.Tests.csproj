@@ -18,5 +18,6 @@
     <ItemGroup>
         <ProjectReference Include="../ResourceConnections.Domain/ResourceConnections.Domain.csproj"/>
         <ProjectReference Include="../ResourceConnections.Application/ResourceConnections.Application.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
     </ItemGroup>
 </Project>

@@ -70,7 +70,8 @@ public sealed record DeploymentTargetNetworkPolicyCapabilitiesDto(
 public sealed record DeploymentTargetWorkloadConfigurationDto(
     long Revision,
     DeploymentTargetIngressConfigurationDto? Ingress,
-    DeploymentTargetNetworkSourcesDto NetworkSources
+    DeploymentTargetNetworkSourcesDto NetworkSources,
+    DeploymentTargetNetworkDestinationsDto NetworkDestinations
 );
 
 public sealed record DeploymentTargetIngressConfigurationDto(
@@ -101,7 +102,8 @@ public static class DeploymentTargetDtoExtensions
                     ingress.ClusterIssuerName,
                     ingress.PublicBaseDomain)
                 : null,
-            target.WorkloadConfiguration.NetworkSources.ToDto()),
+            target.WorkloadConfiguration.NetworkSources.ToDto(),
+            target.WorkloadConfiguration.NetworkDestinations.ToDto()),
         target.Revision,
         target.Enabled,
         target.AcceptsWorkloads,
@@ -126,7 +128,8 @@ public static class DeploymentTargetDtoExtensions
                     ingress.ClusterIssuerName,
                     ingress.PublicBaseDomain)
                 : null,
-            target.WorkloadConfiguration.NetworkSources.ToDto()),
+            target.WorkloadConfiguration.NetworkSources.ToDto(),
+            target.WorkloadConfiguration.NetworkDestinations.ToDto()),
         target.Revision,
         target.Enabled,
         target.AcceptsWorkloads,
@@ -155,6 +158,25 @@ public static class DeploymentTargetDtoExtensions
         DeploymentTargetPodNetworkSource pod => new DeploymentTargetPodNetworkSourceDto(pod.Namespace, pod.PodLabels),
         DeploymentTargetCidrNetworkSource cidr => new DeploymentTargetCidrNetworkSourceDto(cidr.Cidr),
     };
+
+    public static DeploymentTargetNetworkDestinationsDto
+        ToDto(this DeploymentTargetNetworkDestinations destinations) => new(
+        destinations.Entries.ToImmutableDictionary(
+            entry => entry.Key,
+            entry => entry.Value.ToDto(),
+            StringComparer.Ordinal));
+
+    private static DeploymentTargetNetworkDestinationDto ToDto(this DeploymentTargetNetworkDestination destination) =>
+        destination switch
+        {
+            DeploymentTargetPodNetworkDestination pod => new DeploymentTargetPodNetworkDestinationDto(
+                pod.Namespace,
+                pod.PodLabels,
+                pod.Ports),
+            DeploymentTargetCidrNetworkDestination cidr => new DeploymentTargetCidrNetworkDestinationDto(
+                cidr.Cidrs,
+                cidr.Ports),
+        };
 
     public static DeploymentTargetNetworkPolicyDto ToNetworkPolicyDto(this DeploymentTarget target)
     {

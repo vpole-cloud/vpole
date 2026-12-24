@@ -122,6 +122,31 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Empty(api.Requests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Egress_FollowsTheInternetAccessOfTheRelease(bool internetAccess)
+    {
+        var webService = CreateWebService();
+        var reader = new RecordingReader(
+            webService with { Spec = webService.Spec with { InternetAccess = internetAccess } });
+        using var kubernetes = CreateApi().CreateClient();
+        var subject = new WebServiceResourceDeploymentAdapter(
+            reader.LoadSnapshot,
+            reader.LoadById,
+            reader.LoadExactDeployment,
+            UnexpectedRegistryAccess,
+            new FixedKubernetesClientProvider(kubernetes),
+            (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
+            EmptyConnectionReferences,
+            EmptySecretReferences);
+
+        var rules = await subject.ResolveEgressAsync(CreateContext(includeIngress: true));
+
+        Assert.Equal(ResourceEgressRules.None with { InternetAccess = internetAccess }, rules);
+        Assert.Equal([(TenantId, ResourceId, DeploymentId, 1L, 1L)], reader.ApplyRequests);
+    }
+
     [Fact]
     public async Task Apply_UsesContextClientNamespaceAndResolvedIngress()
     {
@@ -723,7 +748,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 Probes: new ProbeSpec(
                     new ProbeConfig("/health", "8080"),
                     new ProbeConfig("/health", "8080"),
-                    new ProbeConfig("/health", "8080"))),
+                    new ProbeConfig("/health", "8080")), InternetAccess: false),
             exposure: WebServiceExposure.Create(WebServiceExposureMode.Public),
             options: WebServiceFactory.DefaultOptions with
             {

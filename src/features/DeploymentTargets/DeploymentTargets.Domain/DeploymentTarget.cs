@@ -123,6 +123,7 @@ public sealed record DeploymentTarget(
         bool acceptsWorkloads,
         DeploymentTargetIngressConfiguration? ingress,
         DeploymentTargetNetworkSources networkSources,
+        DeploymentTargetNetworkDestinations networkDestinations,
         DateTime updatedAtUtc)
     {
         var normalizedDisplayName = DeploymentTargetValueGuard.Required(
@@ -133,7 +134,7 @@ public sealed record DeploymentTarget(
             throw new InvalidOperationException("A disabled deployment target cannot accept new workloads.");
         if (acceptsWorkloads && DeletionRequestedAtUtc is not null)
             throw new InvalidOperationException("A deployment target pending deletion cannot accept new workloads.");
-        var workloadConfiguration = WorkloadConfiguration.Reconfigure(ingress, networkSources);
+        var workloadConfiguration = WorkloadConfiguration.Reconfigure(ingress, networkSources, networkDestinations);
         if (string.Equals(DisplayName, normalizedDisplayName, StringComparison.Ordinal) && Enabled == enabled &&
             AcceptsWorkloads == acceptsWorkloads && Equals(WorkloadConfiguration, workloadConfiguration))
             return this;
@@ -319,7 +320,8 @@ public static class DeploymentTargetFactory
         var normalizedCreatedAtUtc = DeploymentTargetValueGuard.Utc(options.CreatedAtUtc, nameof(options.CreatedAtUtc));
         var normalizedWorkloadConfiguration = DeploymentTargetWorkloadConfiguration.Create(
             workloadConfiguration.Ingress,
-            workloadConfiguration.NetworkSources);
+            workloadConfiguration.NetworkSources,
+            workloadConfiguration.NetworkDestinations);
 
         if (!enabled && acceptsWorkloads)
             throw new ArgumentException(

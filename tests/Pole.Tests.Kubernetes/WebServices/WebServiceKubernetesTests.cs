@@ -16,6 +16,7 @@ using Pole.Features.WebServices.Application.Kubernetes;
 using Pole.Features.WebServices.Domain;
 using Pole.Testing;
 using Pole.Tests.Kubernetes.Infrastructure;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Tests.Kubernetes.WebServices;
@@ -61,7 +62,7 @@ public sealed class WebServiceKubernetesTests(
 
         Assert.Equal("Development", configMap.Data["ASPNETCORE_ENVIRONMENT"]);
         Assert.Equal(1, deployment.Spec.Replicas);
-        Assert.Equal("docker.io/nginx:1.27", deployment.Spec.Template.Spec.Containers.Single().Image);
+        Assert.Equal("docker.io/nginxinc/nginx-unprivileged:1.27.5-alpine", deployment.Spec.Template.Spec.Containers.Single().Image);
         Assert.Equal(80, service.Spec.Ports.Single().Port);
         Assert.Equal(BuildIngressHost(), ingress.Spec.Rules.Single().Host);
         Assert.NotNull(serviceMonitor);
@@ -95,25 +96,86 @@ public sealed class WebServiceKubernetesTests(
                 name: $"{webService.Name}-sm")));
     }
 
-    private WebService BuildTestWebService()
+    [KubernetesFact("monitoring")]
+    public async Task Non_root_image_listens_on_port_80_without_an_api_token()
+    {
+        var webService = BuildTestWebService(
+            new ImageInfo("mcr.microsoft.com", "dotnet/samples", "aspnetapp-10.0", SecretName: null),
+            port: "80",
+            new Dictionary<string, string> { ["ASPNETCORE_HTTP_PORTS"] = "80" });
+
+        await WebServiceKubernetesResourceManager.CreateAsync(Kubernetes, ToKubernetes(webService));
+        await WaitForDeploymentAvailableAsync(webService.Name, timeoutSeconds: 180);
+
+        var pod = Assert.Single((await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName)).Items);
+        Assert.DoesNotContain(
+            pod.Spec.Volumes ?? [],
+            volume => volume.Projected?.Sources.Any(source => source.ServiceAccountToken is not null) == true);
+    }
+
+    [KubernetesFact("monitoring")]
+    public Task Root_image_does_not_start_and_reports_a_fixed_reason() => AssertImageRejectedAsync(
+        new ImageInfo("docker.io", "library/nginx", "1.27.5-alpine", SecretName: null),
+        KubernetesWorkloadObservation.ImageRunsAsRoot);
+
+    [KubernetesFact("monitoring")]
+    public Task Image_with_a_named_user_does_not_start_and_reports_a_fixed_reason() => AssertImageRejectedAsync(
+        new ImageInfo("docker.io", "curlimages/curl", "8.10.1", SecretName: null),
+        KubernetesWorkloadObservation.ImageUserNotNumeric);
+
+    /// <summary>Kubelet reports the cause only as text, so its real wording must be checked here.</summary>
+    private async Task AssertImageRejectedAsync(ImageInfo image, string expectedReason)
+    {
+        var webService = BuildTestWebService(image);
+        var manifest = ToKubernetes(webService);
+        await WebServiceKubernetesResourceManager.CreateAsync(Kubernetes, manifest);
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            var observed = Assert.IsType<ObservedWorkload>(
+                await KubernetesWorkloadObservation.DeploymentAsync(
+                    Kubernetes,
+                    webService.Name,
+                    NamespaceName,
+                    manifest.PlacementIdentity,
+                    generation: 1,
+                    CancellationToken.None));
+            Assert.False(observed.Ready);
+            if (observed.Pods.Any(pod => pod.Reasons.Contains(expectedReason)) &&
+                observed.Events.Any(item => item.Reason == expectedReason))
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync($"The rejected image was not reported as '{expectedReason}'.");
+    }
+
+    private WebService BuildTestWebService() => BuildTestWebService(
+        new ImageInfo("docker.io", "nginxinc/nginx-unprivileged", "1.27.5-alpine", SecretName: null));
+
+    private WebService BuildTestWebService(
+        ImageInfo image,
+        string port = "8080",
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var spec = WebServiceKubernetesTestData.Spec().ToDomain() with
         {
-            Image = new ImageInfo("docker.io", "nginx", "1.27", SecretName: null),
+            Image = image,
             Config = new WebServiceConfig
             {
-                EnvironmentVariables = new Dictionary<string, string>
+                EnvironmentVariables = (environment ?? new Dictionary<string, string>
                 {
                     ["ASPNETCORE_ENVIRONMENT"] = "Development",
-                }.ToImmutableDictionary(),
-                PortMappings = [new PortMapping(80, "80", "TCP", "http")],
+                }).ToImmutableDictionary(),
+                PortMappings = [new PortMapping(80, port, "TCP", "http")],
                 ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty,
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             Probes = new ProbeSpec(
-                Startup: new ProbeConfig("/", "80"),
-                Liveness: new ProbeConfig("/", "80"),
-                Readiness: new ProbeConfig("/", "80")),
+                Startup: new ProbeConfig("/", port),
+                Liveness: new ProbeConfig("/", port),
+                Readiness: new ProbeConfig("/", port)),
         };
 
         var options = WebServiceFactory.DefaultOptions with

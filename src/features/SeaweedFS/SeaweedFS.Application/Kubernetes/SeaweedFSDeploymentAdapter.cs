@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -32,6 +33,24 @@ internal sealed class SeaweedFSDeploymentAdapter(
     TimeProvider clock
 ) : IResourceDeploymentAdapter
 {
+    public async Task<ResourceEgressRules> ResolveEgressAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var instance = await load(context.Deployment.TenantId, context.Deployment.ResourceId, cancellationToken);
+        // A dedicated metadata cluster runs CloudNativePG, whose pods work through the Kubernetes API.
+        ImmutableList<string> metadataDestinations = instance?.Spec.Metadata is DedicatedPostgresSeaweedFSMetadata
+            ? [DeploymentTargetNetworkDestinationsDto.KubernetesApiName]
+            : [];
+        // A missing destination must not stop a deleted instance from closing its S3 gateway.
+        var isActive = instance?.IsActive == true;
+        return new ResourceEgressRules(
+            [.. SeaweedFSIngress.InternalPorts.Select(NetworkPort.Create)],
+            RequiredDestinations: isActive ? metadataDestinations : [],
+            OptionalDestinations: isActive ? [] : metadataDestinations,
+            InternetAccess: false);
+    }
+
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)

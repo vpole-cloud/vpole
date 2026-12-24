@@ -29,9 +29,22 @@ type PostgresManagedDatabaseNative() =
     let json (value: obj) = JsonSerializer.SerializeToNode(value).AsObject()
     let field (value: JsonNode) (name: string) = if isNull value then null else value[name]
     let text value name = let item = field value name in if isNull item then "" else item.ToString()
-    let matches (claim: PostgresManagedDatabase) (value: V1ObjectMeta) =
-        PostgresManagedDatabaseManifests.owns claim value && revision value <= claim.Revision &&
+    let matchesIn kubernetesNamespace (claim: PostgresManagedDatabase) (value: V1ObjectMeta) =
+        PostgresManagedDatabaseManifests.owns claim kubernetesNamespace value && revision value <= claim.Revision &&
         not (String.IsNullOrWhiteSpace value.Uid) && not (String.IsNullOrWhiteSpace value.ResourceVersion)
+    let matches (claim: PostgresManagedDatabase) = matchesIn claim.Target.KubernetesNamespace claim
+
+    let deletePolicy (client: IKubernetes) (metadata: V1ObjectMeta) ct =
+        task {
+            try
+                let! _ = client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(
+                            metadata.Name, metadata.NamespaceProperty,
+                            body = V1DeleteOptions(Preconditions = V1Preconditions(Uid = metadata.Uid, ResourceVersion = metadata.ResourceVersion)), cancellationToken = ct)
+                return true
+            with
+            | :? HttpOperationException as error when not (isNull error.Response) && error.Response.StatusCode = HttpStatusCode.NotFound -> return true
+            | :? HttpOperationException as error when not (isNull error.Response) && error.Response.StatusCode = HttpStatusCode.Conflict -> return false
+        }
 
     member _.ReadCustomAsync(client: IKubernetes, claim: PostgresManagedDatabase, plural: string, ct: CancellationToken) =
         task {
@@ -113,7 +126,7 @@ type PostgresManagedDatabaseNative() =
                     | None ->
                         let! _ = client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(desired, desired.Metadata.NamespaceProperty, cancellationToken = ct)
                         return true
-                    | Some policy when not (matches claim policy.Metadata) || policy.Metadata.DeletionTimestamp.HasValue -> return false
+                    | Some policy when not (matchesIn desired.Metadata.NamespaceProperty claim policy.Metadata) || policy.Metadata.DeletionTimestamp.HasValue -> return false
                     | Some policy when KubernetesJson.Serialize(policy.Spec) = KubernetesJson.Serialize(desired.Spec) && revision policy.Metadata = claim.Revision -> return true
                     | Some policy ->
                         desired.Metadata.ResourceVersion <- policy.Metadata.ResourceVersion
@@ -126,18 +139,33 @@ type PostgresManagedDatabaseNative() =
 
     member _.DeletePolicyAsync(client: IKubernetes, claim: PostgresManagedDatabase, policyName: string, ct: CancellationToken) =
         task {
-            try
-                let! current = client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
-                                policyName, claim.Target.KubernetesNamespace, cancellationToken = ct)
-                if not (matches claim current.Metadata) then return false
-                else
-                    let! _ = client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(
-                                current.Metadata.Name, current.Metadata.NamespaceProperty,
-                                body = V1DeleteOptions(Preconditions = V1Preconditions(Uid = current.Metadata.Uid, ResourceVersion = current.Metadata.ResourceVersion)), cancellationToken = ct)
-                    return true
-            with
-            | :? HttpOperationException as error when not (isNull error.Response) && error.Response.StatusCode = HttpStatusCode.NotFound -> return true
-            | :? HttpOperationException as error when not (isNull error.Response) && error.Response.StatusCode = HttpStatusCode.Conflict -> return false
+            let! current =
+                task {
+                    try
+                        let! policy = client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+                                        policyName, claim.Target.KubernetesNamespace, cancellationToken = ct)
+                        return Some policy
+                    with :? HttpOperationException as error when not (isNull error.Response) && error.Response.StatusCode = HttpStatusCode.NotFound -> return None
+                }
+            match current with
+            | None -> return true
+            | Some policy when not (matches claim policy.Metadata) -> return false
+            | Some policy -> return! deletePolicy client policy.Metadata ct
+        }
+
+    /// Finds the policies by label, because the claim does not store the namespaces its source has used.
+    member _.DeleteEgressPoliciesAsync(client: IKubernetes, claim: PostgresManagedDatabase, ct: CancellationToken) =
+        task {
+            let! policies = client.NetworkingV1.ListNetworkPolicyForAllNamespacesAsync(
+                                labelSelector = $"{PostgresManagedDatabaseManifests.ClaimLabel}={claim.Id}", cancellationToken = ct)
+            let mutable gone = true
+            for policy in policies.Items do
+                if policy.Metadata.Name = PostgresManagedDatabaseManifests.egressPolicyName claim then
+                    if matchesIn policy.Metadata.NamespaceProperty claim policy.Metadata then
+                        let! deleted = deletePolicy client policy.Metadata ct
+                        gone <- gone && deleted
+                    else gone <- false
+            return gone
         }
 
     member _.Ready(claim: PostgresManagedDatabase, document: JsonObject, desired: obj, secretVersion: string option) =

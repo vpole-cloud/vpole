@@ -75,5 +75,24 @@ public sealed class ResourceConnectionPolicyManifestTests
                 "other-tenant",
                 connection.Id,
                 snapshot.PolicyLocation));
+
+        var egress = Assert.Single(ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot));
+        Assert.Equal("source-namespace", egress.Metadata.NamespaceProperty);
+        Assert.Equal(["Egress"], egress.Spec.PolicyTypes);
+        Assert.Equal(
+            "source-deployment",
+            egress.Spec.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+        var rule = Assert.Single(egress.Spec.Egress);
+        Assert.Equal("8080", Assert.Single(rule.Ports).Port.Value);
+        var destination = Assert.Single(rule.To);
+        Assert.Equal(
+            "destination-cell",
+            destination.NamespaceSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.RuntimeCellLabel]);
+        Assert.Equal(
+            "destination-deployment",
+            destination.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+        Assert.Equal(
+            "tenant-id",
+            destination.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.TenantLabel]);
     }
 }

@@ -9,11 +9,13 @@ using k8s.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceGroups.Application;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.ResultType;
+using Pole.Testing.Kubernetes;
 using Xunit;
 using Xunit.Sdk;
 
@@ -104,7 +106,8 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal("v1", manifest.ApiVersion);
         Assert.Equal("Namespace", manifest.Kind);
         Assert.Equal(runtimeCell.KubernetesNamespace, manifest.Metadata.Name);
-        Assert.Equal(5, manifest.Metadata.Labels.Count);
+        Assert.Equal(6, manifest.Metadata.Labels.Count);
+        Assert.Equal("restricted", manifest.Metadata.Labels["pod-security.kubernetes.io/enforce"]);
         Assert.Equal(runtimeCell.TenantId, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.TenantId]);
         Assert.Equal(runtimeCell.ResourceGroupId, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.ResourceGroupId]);
         Assert.Equal(
@@ -117,11 +120,11 @@ public sealed class RuntimeCellNamespaceTests
     }
 
     [Fact]
-    public void NetworkPolicyManifest_DeniesIngressToEveryPod_WithoutRestrictingEgress()
+    public void NetworkPolicyManifest_DeniesIngressToEveryPod()
     {
         var runtimeCell = CreateRuntimeCell();
 
-        var policy = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell);
+        var policy = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell)[0];
 
         Assert.Equal(RuntimeCellNetworkPolicyManifestBuilder.Name, policy.Metadata.Name);
         Assert.Equal(runtimeCell.KubernetesNamespace, policy.Metadata.NamespaceProperty);
@@ -130,6 +133,24 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Empty(policy.Spec.Ingress);
         Assert.Equal(["Ingress"], policy.Spec.PolicyTypes);
         Assert.Null(policy.Spec.Egress);
+    }
+
+    [Fact]
+    public void NetworkPolicyManifest_DeniesEgressFromEveryPod_ExceptClusterDns()
+    {
+        var runtimeCell = CreateRuntimeCell();
+
+        var policy = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell)[1];
+
+        Assert.Equal(RuntimeCellNetworkPolicyManifestBuilder.EgressName, policy.Metadata.Name);
+        Assert.Equal(runtimeCell.Id, policy.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+        Assert.Empty(policy.Spec.PodSelector.MatchLabels ?? new Dictionary<string, string>());
+        Assert.Equal(["Egress"], policy.Spec.PolicyTypes);
+        var dns = Assert.Single(policy.Spec.Egress);
+        Assert.Equal([("UDP", "53"), ("TCP", "53")], dns.Ports.Select(port => (port.Protocol, port.Port.Value)));
+        var peer = Assert.Single(dns.To);
+        Assert.Equal("kube-system", peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]);
+        Assert.Equal("kube-dns", peer.PodSelector.MatchLabels["k8s-app"]);
     }
 
     [Fact]
@@ -145,7 +166,7 @@ public sealed class RuntimeCellNamespaceTests
                 ["pole.dev/test-run-id"] = "run-123",
             });
 
-        Assert.Equal(7, manifest.Metadata.Labels.Count);
+        Assert.Equal(8, manifest.Metadata.Labels.Count);
         Assert.Equal("pole-tests", manifest.Metadata.Labels["pole.dev/owned-by"]);
         Assert.Equal("run-123", manifest.Metadata.Labels["pole.dev/test-run-id"]);
         Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
@@ -155,6 +176,8 @@ public sealed class RuntimeCellNamespaceTests
     [InlineData("not a label", "value")]
     [InlineData("pole.dev/example", "not a value!")]
     [InlineData(RuntimeCellNamespaceLabels.RuntimeCellId, "replacement")]
+    [InlineData("pod-security.kubernetes.io/enforce", "privileged")]
+    [InlineData("pod-security.kubernetes.io/enforce-version", "v1.0")]
     public async Task InvalidAdditionalNamespaceLabels_PreventHostStartup(string key, string value)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
@@ -214,7 +237,7 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal(
             runtimeCell.Id,
             handler.CreatedNamespace.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
-        Assert.Equal(1, handler.PolicyCreateRequests);
+        Assert.Equal(2, handler.PolicyCreateRequests);
         Assert.Equal(runtimeCell.KubernetesNamespace, handler.CreatedPolicy!.Metadata.NamespaceProperty);
     }
 
@@ -235,38 +258,147 @@ public sealed class RuntimeCellNamespaceTests
         Assert.True(result is Unit);
         Assert.Equal(1, handler.CreateRequests);
         Assert.Equal(1, handler.ReadRequests);
-        Assert.Equal(1, handler.PolicyCreateRequests);
+        Assert.Equal(2, handler.PolicyCreateRequests);
     }
 
-    [Fact]
-    public async Task EnsureCreated_ExistingOwnedPolicy_IsReplacedWithDefaultDeny()
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("privileged", null)]
+    [InlineData("restricted", "v1.0")]
+    public async Task EnsureCreated_ExistingOwnedNamespace_RestoresPodSecurityAndKeepsOtherLabels(
+        string? level,
+        string? version)
     {
         var runtimeCell = CreateRuntimeCell();
-        var permissive = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell);
-        permissive.Metadata.ResourceVersion = "42";
-        permissive.Spec.Ingress = [new V1NetworkPolicyIngressRule()];
-        using var handler = new NamespaceApiHandler
-        {
-            PolicyCreateStatusCode = HttpStatusCode.Conflict,
-            ExistingPolicy = permissive,
-        };
-        using var kubernetes = CreateKubernetes(handler);
-        var subject = new KubernetesRuntimeCellNamespaceManager(new RecordingKubernetesClientProvider(kubernetes));
+        var api = new FakeKubernetesApi();
+        var existing = RuntimeCellNamespaceManifestBuilder.Build(runtimeCell);
+        existing.Metadata.Labels["example.com/kept"] = "yes";
+        if (level is null)
+            existing.Metadata.Labels.Remove(RestrictedPodSecurity.EnforceLabel);
+        else
+            existing.Metadata.Labels[RestrictedPodSecurity.EnforceLabel] = level;
+        if (version is not null)
+            existing.Metadata.Labels[RestrictedPodSecurity.EnforceVersionLabel] = version;
+        api.Seed(existing);
+        using var kubernetes = api.CreateClient();
+        var subject = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(kubernetes));
 
         var result = await subject.EnsureCreatedAsync(runtimeCell);
 
         Assert.True(result is Unit);
-        Assert.Equal(1, handler.PolicyReadRequests);
-        Assert.Equal(1, handler.PolicyReplaceRequests);
-        Assert.Equal("42", handler.ReplacedPolicy!.Metadata.ResourceVersion);
-        Assert.Empty(handler.ReplacedPolicy.Spec.Ingress);
+        var labels = api.Get<V1Namespace>(null, runtimeCell.KubernetesNamespace)!.Metadata.Labels;
+        Assert.Equal("restricted", labels[RestrictedPodSecurity.EnforceLabel]);
+        Assert.DoesNotContain(RestrictedPodSecurity.EnforceVersionLabel, labels.Keys);
+        Assert.Equal("yes", labels["example.com/kept"]);
+        Assert.Equal(runtimeCell.Id, labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+    }
+
+    [Fact]
+    public async Task EnsureCreated_ForeignNamespace_IsNotRelabelled()
+    {
+        var runtimeCell = CreateRuntimeCell();
+        var api = new FakeKubernetesApi();
+        api.AddNamespace(runtimeCell.KubernetesNamespace);
+        using var kubernetes = api.CreateClient();
+        var subject = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(kubernetes));
+
+        var result = await subject.EnsureCreatedAsync(runtimeCell);
+
+        Assert.IsType<RuntimeCellNamespaceOwnershipConflict>(result.Value);
+        Assert.DoesNotContain(
+            RestrictedPodSecurity.EnforceLabel,
+            api.Get<V1Namespace>(null, runtimeCell.KubernetesNamespace)!.Metadata.Labels?.Keys ?? []);
+        Assert.Null(api.Get<V1ServiceAccount>(runtimeCell.KubernetesNamespace, "default"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureCreated_DefaultServiceAccount_DoesNotMountItsToken(bool createdByKubernetesFirst)
+    {
+        var runtimeCell = CreateRuntimeCell();
+        var api = new FakeKubernetesApi();
+        if (createdByKubernetesFirst)
+        {
+            api.Seed(RuntimeCellNamespaceManifestBuilder.Build(runtimeCell));
+            api.Seed(
+                new V1ServiceAccount
+                {
+                    ApiVersion = "v1",
+                    Kind = "ServiceAccount",
+                    Metadata = new V1ObjectMeta
+                    {
+                        Name = "default",
+                        NamespaceProperty = runtimeCell.KubernetesNamespace,
+                    },
+                    ImagePullSecrets = [new V1LocalObjectReference { Name = "operator-secret" }],
+                });
+        }
+
+        using var kubernetes = api.CreateClient();
+        var subject = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(kubernetes));
+
+        var result = await subject.EnsureCreatedAsync(runtimeCell);
+
+        Assert.True(result is Unit);
+        var account = api.Get<V1ServiceAccount>(runtimeCell.KubernetesNamespace, "default")!;
+        Assert.False(account.AutomountServiceAccountToken);
+        if (createdByKubernetesFirst)
+            Assert.Equal("operator-secret", Assert.Single(account.ImagePullSecrets).Name);
+    }
+
+    [Fact]
+    public async Task EnsureCreated_ServiceAccountForbidden_KeepsTheCellUnavailableButStillRepairsThePolicy()
+    {
+        var runtimeCell = CreateRuntimeCell();
+        var api = new FakeKubernetesApi();
+        api.Seed(RuntimeCellNamespaceManifestBuilder.Build(runtimeCell));
+        api.Fail(request => request.Path.EndsWith("/serviceaccounts", StringComparison.Ordinal), HttpStatusCode.Forbidden);
+        using var kubernetes = api.CreateClient();
+        var subject = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(kubernetes));
+
+        var result = await subject.EnsureCreatedAsync(runtimeCell);
+
+        Assert.IsType<RuntimeCellNamespaceUnavailable>(result.Value);
+        Assert.NotNull(
+            api.Get<V1NetworkPolicy>(
+                runtimeCell.KubernetesNamespace,
+                RuntimeCellNetworkPolicyManifestBuilder.Name));
+    }
+
+    [Fact]
+    public async Task EnsureCreated_ExistingOwnedPolicies_AreReplacedWithDefaultDeny()
+    {
+        var runtimeCell = CreateRuntimeCell();
+        var api = new FakeKubernetesApi();
+        api.Seed(RuntimeCellNamespaceManifestBuilder.Build(runtimeCell));
+        foreach (var permissive in RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell))
+        {
+            permissive.Spec.Ingress = [new V1NetworkPolicyIngressRule()];
+            permissive.Spec.Egress = [new V1NetworkPolicyEgressRule()];
+            api.Seed(permissive);
+        }
+
+        using var kubernetes = api.CreateClient();
+        var subject = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(kubernetes));
+
+        Assert.True(await subject.EnsureCreatedAsync(runtimeCell) is Unit);
+
+        var ingress = Policy(RuntimeCellNetworkPolicyManifestBuilder.Name);
+        Assert.Empty(ingress.Spec.Ingress ?? []);
+        Assert.Null(ingress.Spec.Egress);
+        var egress = Policy(RuntimeCellNetworkPolicyManifestBuilder.EgressName);
+        Assert.Null(egress.Spec.Ingress);
+        Assert.Equal(2, Assert.Single(egress.Spec.Egress).Ports.Count);
+
+        V1NetworkPolicy Policy(string name) => api.Get<V1NetworkPolicy>(runtimeCell.KubernetesNamespace, name)!;
     }
 
     [Fact]
     public async Task EnsureCreated_ForeignPolicy_ReturnsConflictWithoutReplacing()
     {
         var runtimeCell = CreateRuntimeCell();
-        var foreign = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell);
+        var foreign = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell)[0];
         foreign.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId] = "another-cell";
         using var handler = new NamespaceApiHandler
         {
@@ -575,6 +707,13 @@ public sealed class RuntimeCellNamespaceTests
                         : Response(request, PolicyReplaceStatusCode, SerializeStatus(PolicyReplaceStatusCode));
                 }
             }
+
+            if (request.Method == HttpMethod.Post &&
+                path.EndsWith("/serviceaccounts", StringComparison.Ordinal))
+                return Response(
+                    request,
+                    HttpStatusCode.Created,
+                    await request.Content!.ReadAsStringAsync(cancellationToken));
 
             if (request.Method == HttpMethod.Post && path == "/api/v1/namespaces")
             {

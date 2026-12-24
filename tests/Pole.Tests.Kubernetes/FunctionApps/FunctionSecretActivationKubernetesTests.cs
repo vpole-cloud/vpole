@@ -318,7 +318,7 @@ public sealed class FunctionSecretActivationKubernetesTests(
                     "hello",
                     10,
                     new HttpFunctionTriggerSpec("", "hello", ["GET"], FunctionExposure.Internal)),
-            ]);
+            ], InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "tenant-live",
             "507f1f77bcf86cd799439043",

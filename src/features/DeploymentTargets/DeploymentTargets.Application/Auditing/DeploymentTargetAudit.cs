@@ -142,6 +142,10 @@ internal static class DeploymentTargetAudit
         var sourcesBefore = before?.WorkloadConfiguration.NetworkSources ?? DeploymentTargetNetworkSources.None;
         if (!sourcesBefore.EquivalentTo(after.WorkloadConfiguration.NetworkSources))
             changes.Add(AuditChange.Named("networkSources"));
+        var destinationsBefore = before?.WorkloadConfiguration.NetworkDestinations ??
+            DeploymentTargetNetworkDestinations.None;
+        if (!destinationsBefore.EquivalentTo(after.WorkloadConfiguration.NetworkDestinations))
+            changes.Add(AuditChange.Named("networkDestinations"));
         return changes;
     }
 

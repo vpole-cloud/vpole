@@ -29,6 +29,20 @@ public sealed class WebServiceResourceDeploymentAdapter(
     EnsureConsumerSecretProjections ensureSecretProjections
 ) : IResourceDeploymentAdapter
 {
+    public async Task<ResourceEgressRules> ResolveEgressAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var desired = await loadDeploymentSnapshot(
+            context.Deployment.TenantId,
+            context.Deployment.ResourceId,
+            context.Deployment.Id,
+            context.Deployment.ResourceRevision,
+            context.Deployment.DesiredGeneration,
+            cancellationToken);
+        return ResourceEgressRules.None with { InternetAccess = desired?.WebService.Spec.InternetAccess == true };
+    }
+
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)
