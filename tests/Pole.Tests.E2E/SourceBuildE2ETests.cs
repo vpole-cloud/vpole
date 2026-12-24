@@ -397,7 +397,7 @@ public sealed class SourceBuildE2ETests(
                 releases = releases.EnumerateArray().Select(release => RequiredString(release, "id")).Order().ToArray(),
                 nativeImage = RequiredString(template.GetProperty("spec").GetProperty("containers")[0], "image"),
                 nativeRelease = RequiredString(
-                    template.GetProperty("metadata").GetProperty("annotations"),
+                    native.GetProperty("metadata").GetProperty("annotations"),
                     "pole.server/releaseId"),
             });
     }
@@ -912,7 +912,7 @@ public sealed class SourceBuildE2ETests(
         Assert.Equal(expectedImageReference, RequiredString(podSpec.GetProperty("containers")[0], "image"));
         Assert.Equal(
             expectedReleaseId,
-            RequiredString(podTemplate.GetProperty("metadata").GetProperty("annotations"), "pole.server/releaseId"));
+            RequiredString(deployment.GetProperty("metadata").GetProperty("annotations"), "pole.server/releaseId"));
 
         var pullSecrets = podSpec.GetProperty("imagePullSecrets");
         Assert.True(

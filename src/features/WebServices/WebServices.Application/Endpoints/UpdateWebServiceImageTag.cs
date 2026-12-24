@@ -135,14 +135,7 @@ public sealed class UpdateWebServiceImageTagHandler(
         return await runMongoTransaction(
             async (transaction, ct) =>
             {
-                var nextSpec = webService.Spec with
-                {
-                    Image = directImage with
-                    {
-                        Tag = request.Body.Tag,
-                    },
-                };
-                var updatedWebService = webService.UpdateDesiredState(nextSpec, webService.Tags);
+                var updatedWebService = webService.UpdateImageTag(request.Body.Tag);
                 var applied = await requestResourceDeploymentSetApply(
                     new ResourceDeploymentSetApplyRequest(
                         webService.TenantId,
@@ -197,7 +190,7 @@ public sealed class UpdateWebServiceImageTagHandler(
                     WebServiceReleaseAction.ImageTagUpdate,
                     authorization.ActorUserId,
                     authorization.ActorEmail,
-                    nextSpec,
+                    updatedWebService.Spec,
                     WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
                     traceId: null,
                     correlationId: null,

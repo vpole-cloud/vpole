@@ -52,8 +52,9 @@ the desired deployment set. Update, rollback, redeploy, image-tag and source-bui
 targets already being removed; inventory and finalization still retain those targets for cleanup.
 Configuration comparisons use values across serialization boundaries, including literal and logical
 environment references. Tags-only updates advance the logical revision without restarting physical
-reconciliation or replacing its current claim. Identical configuration, tags and exposure are a no-op
-and create neither a revision nor a release; redeploy remains the explicit request to reapply them.
+reconciliation or replacing its current claim. A request with identical configuration, tags and exposure, or
+with the current deployment settings, creates neither a revision nor a release and records only an audit
+entry; redeploy remains the explicit request to reapply them.
 Reconciliation then proceeds independently per physical generation.
 Release entries identify the exact deployment, resource revision, generation, and operation they
 track, allowing an aggregate release to report success, failure, or partial failure without a
@@ -113,8 +114,9 @@ keys. Secrets owns binding authorization, same-group/scope and deployment covera
 projection resolution. WebServices receives generated Secret names and mapped keys, never decrypted
 values, and renders non-optional Kubernetes `secretKeyRef` environment entries. Required keys are
 pinned on the consumer binding without advancing the encrypted version or projection revision.
-Rotation must retain those keys; removing references releases the pins. Rotation alone does not
-restart an application or replace values already loaded into a running process.
+Rotation must retain those keys; removing references releases the pins. A rotation that changes a referenced
+value [restarts the pods](#pod-restarts) at the next periodic verification, within about five minutes. Redeploy
+applies it at once.
 
 Dependency configuration updates can send `ExpectedRevision`; a stale revision returns a conflict
 without writes. References are retained in events and release specifications and through source-build
@@ -162,6 +164,31 @@ ResourceDeployments Domain or Application types.
 
 Production code has no general `MongoDbContext`. Raw WebService Mongo access is limited to the
 feature persistence directory, historical migrations, and explicit integration-test helpers.
+
+## Pod restarts
+
+Kubernetes replaces pods when their template changes, so the template holds only what must restart them
+(`WebServiceInKubernetes.BuildPodTemplateAnnotations`). The release, its generation and its placement stand on the
+Deployment itself. Pods restart when:
+
+- the pod changes: image, ports, probes, compute, references, or a value from a resource connection, which stands in
+  the template;
+- a value that the pod loads from a Secret or from its literal environment variables changes. The annotation
+  `pole.server/configurationHash` holds a [keyed hash](../Secrets/README.md#configuration-hash) of these names and
+  values;
+- someone redeploys the service or updates its image tag, also to the same tag. `RestartRevision` records this.
+  With the same tag, a node pulls the image again only for the tag `latest`: that is the Kubernetes default.
+
+Changes of hostnames, exposure, tags, replicas, autoscaling or internet access keep the pods. A rollback or a retry
+restarts them only when the pod differs. The registry pull credential is not part of the hash, because only the node
+uses it.
+
+If the hash cannot be computed, for example without the encryption key, the apply fails as retryable
+(`ConfigurationHashUnavailable`) and the running pods stay. A service with neither environment variables nor Secret
+references needs no hash.
+
+`KubernetesWorkloadObservation` reports a rollout as current when the Deployment carries the wanted generation and
+every pod belongs to its current ReplicaSet: the oldest one with the same pod template, as Kubernetes itself decides.
 
 ## Mongo document validation
 
@@ -226,6 +253,9 @@ are stored only for the image tag, replica counts, autoscaling bounds, compute p
 hostnames and token names; other configuration changes, including environment variables and
 Secret references, are stored by field name. Deployment, hostname and token actions add a
 second subject; a deployment is named by its deployment target ID.
+
+A request of a user that changes nothing is recorded without changes. GitOps synchronizations and verifications
+that find nothing to change record nothing.
 
 Replays record nothing: a repeated delete of a service already deleting, a replayed source-build
 promotion, and a repeated token revocation, which keeps the original revocation details. Token

@@ -130,6 +130,13 @@ internal static class SecretLifecycleFilters
     }
 }
 
+internal static class ConfigurationHashKeyFilters
+{
+    public static FilterDefinition<ConfigurationHashKey> ForTenant(string tenantId) =>
+        Builders<ConfigurationHashKey>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId)) &
+        Builders<ConfigurationHashKey>.Filter.Eq(x => x.Id, tenantId);
+}
+
 internal static class SecretProjectionFilters
 {
     public static FilterDefinition<SecretProjection> Identity(string tenantId, string id) =>

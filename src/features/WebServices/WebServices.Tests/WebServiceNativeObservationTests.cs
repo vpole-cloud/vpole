@@ -90,6 +90,8 @@ public sealed class WebServiceNativeObservationTests
     [InlineData("old-controller-generation", false)]
     [InlineData("old-terminating-pod", false)]
     [InlineData("old-orphaned-pod", false)]
+    [InlineData("old-replica-set-with-the-current-revision", false)]
+    [InlineData("deployed-before-the-upgrade", false)]
     [InlineData("truncated", false)]
     [InlineData("retirement-scan-truncated", false)]
     [InlineData("native-unavailable", false)]
@@ -110,8 +112,18 @@ public sealed class WebServiceNativeObservationTests
                             controller.Status.ReadyReplicas = 0;
                         if (scenario == "old-controller-generation")
                             controller.Status.ObservedGeneration = 1;
+                        if (scenario == "deployed-before-the-upgrade")
+                            controller.Metadata.Annotations = null;
                         return controller;
                     });
+                if (scenario == "old-replica-set-with-the-current-revision" &&
+                    request.RequestUri!.AbsolutePath.EndsWith("/replicasets", StringComparison.Ordinal))
+                {
+                    var replicas = KubernetesJson.Deserialize<V1ReplicaSetList>(json);
+                    replicas.Items[0].Spec.Template.Metadata.Annotations["example.test/setting"] = "old";
+                    json = KubernetesJson.Serialize(replicas);
+                }
+
                 if (request.RequestUri!.AbsolutePath.EndsWith("/pods", StringComparison.Ordinal))
                 {
                     var pods = KubernetesJson.Deserialize<V1PodList>(json);
@@ -123,7 +135,6 @@ public sealed class WebServiceNativeObservationTests
                         var old = KubernetesJson.Deserialize<V1Pod>(KubernetesJson.Serialize(pods.Items[0]));
                         old.Metadata.Name = "old";
                         old.Metadata.Uid = "old";
-                        old.Metadata.Annotations[KubernetesWorkloadObservation.TemplateGenerationAnnotation] = "1";
                         old.Metadata.DeletionTimestamp = DateTime.UtcNow;
                         if (scenario == "old-orphaned-pod")
                             old.Metadata.OwnerReferences[0].Uid = "previous-controller-replica";
@@ -360,7 +371,7 @@ public sealed class WebServiceNativeObservationTests
                 new V1ReplicaSetList
                 {
                     Metadata = new V1ListMeta(),
-                    Items = [new V1ReplicaSet { Metadata = Metadata("replica", "replica", "controller") }],
+                    Items = [ReplicaSet(controller())],
                 });
         if (path.EndsWith("/pods", StringComparison.Ordinal))
             return KubernetesJson.Serialize(
@@ -391,6 +402,16 @@ public sealed class WebServiceNativeObservationTests
                     ],
                 });
         return "{\"apiVersion\":\"v1\",\"kind\":\"EventList\",\"metadata\":{},\"items\":[]}";
+    }
+
+    /// <summary>The Deployment controller copies the template, the Deployment's annotations and its revision.</summary>
+    internal static V1ReplicaSet ReplicaSet(V1Deployment controller)
+    {
+        var template = KubernetesJson.Deserialize<V1PodTemplateSpec>(KubernetesJson.Serialize(controller.Spec.Template));
+        template.Metadata.Labels["pod-template-hash"] = "hash";
+        var metadata = Metadata("replica", "replica", "controller");
+        metadata.Annotations["deployment.kubernetes.io/revision"] = "2";
+        return new V1ReplicaSet { Metadata = metadata, Spec = new V1ReplicaSetSpec { Template = template } };
     }
 
     private static V1Deployment Controller() => new()
@@ -426,7 +447,7 @@ public sealed class WebServiceNativeObservationTests
         Labels = Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
         {
-            [KubernetesWorkloadObservation.TemplateGenerationAnnotation] = "2",
+            [KubernetesWorkloadObservation.GenerationAnnotation] = "2",
         },
         OwnerReferences = parent is null
             ? []

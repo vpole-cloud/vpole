@@ -78,6 +78,8 @@ public static class WebServicesFeatureRegistration
         services.AddOutcomeTransaction<DeleteWebServiceDeploymentHostnameOutcome>();
         services.AddOutcomeTransaction<RedeployWebServiceOutcome>();
         services.AddOutcomeTransaction<UpdateWebServiceImageTagOutcome>();
+        services.AddOutcomeTransaction<UpdateWebServiceOutcome>();
+        services.AddOutcomeTransaction<UpdateWebServiceDeploymentOutcome>();
         services.AddOutcomeTransaction<RetryWebServiceDeploymentOutcome>();
         services.AddOutcomeTransaction<Endpoints.DeploymentTokens.CreateWebServiceDeploymentTokenOutcome>();
         services.AddOutcomeTransaction<Endpoints.DeploymentTokens.RevokeWebServiceDeploymentTokenOutcome>();

@@ -19,9 +19,7 @@ public sealed class OwnedKubernetesWorkload(
     IReadOnlyList<V1ObjectMeta> replicaSets,
     IReadOnlySet<string> podOwnerUids,
     bool controllersTruncated,
-    long generation,
-    string generationKey,
-    bool generationLabel
+    Func<V1Pod, bool> isCurrentPod
 )
 {
     public IKubernetes Client { get; } = client;
@@ -40,11 +38,7 @@ public sealed class OwnedKubernetesWorkload(
 
     public bool ControllersTruncated { get; } = controllersTruncated;
 
-    public long Generation { get; } = generation;
-
-    public string GenerationKey { get; } = generationKey;
-
-    public bool GenerationLabel { get; } = generationLabel;
+    public Func<V1Pod, bool> IsCurrentPod { get; } = isCurrentPod;
 }
 
 public static class KubernetesWorkloadDiagnostics
@@ -77,7 +71,6 @@ public static class KubernetesWorkloadDiagnostics
                 KubernetesWorkloadObservation.Owns(replica.Metadata, identity) && ControlledBy(
                     replica.Metadata,
                     new HashSet<string>([controller.Metadata.Uid], StringComparer.Ordinal)))
-            .Select(replica => replica.Metadata)
             .ToArray();
         return new OwnedKubernetesWorkload(
             client,
@@ -85,12 +78,14 @@ public static class KubernetesWorkloadDiagnostics
             identity,
             controller.Metadata,
             "Deployment",
-            owned,
-            owned.Select(replica => replica.Uid).ToHashSet(StringComparer.Ordinal),
+            owned.Select(replica => replica.Metadata).ToArray(),
+            owned.Select(replica => replica.Metadata.Uid).ToHashSet(StringComparer.Ordinal),
             !string.IsNullOrEmpty(replicas.Metadata.ContinueProperty),
-            generation,
-            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
-            false);
+            KubernetesWorkloadObservation.CurrentPods(
+                controller,
+                owned,
+                !string.IsNullOrEmpty(replicas.Metadata.ContinueProperty),
+                generation));
     }
 
     public static async Task<OwnedKubernetesWorkload?> StatefulSetAsync(
@@ -133,9 +128,7 @@ public static class KubernetesWorkloadDiagnostics
             [],
             new HashSet<string>([controller.Uid], StringComparer.Ordinal),
             false,
-            generation,
-            generationKey,
-            generationLabel)
+            pod => KubernetesWorkloadObservation.Generation(pod.Metadata, generationKey, generationLabel) == generation)
         : null;
 
     private static async Task<(V1Pod[] Pods, bool Truncated)> PodsAsync(
@@ -182,11 +175,7 @@ public static class KubernetesWorkloadDiagnostics
         var (pods, truncated) = await PodsAsync(workload, ct);
         var instances = pods.Select(pod =>
             {
-                var summary = KubernetesWorkloadObservation.SummarizePod(
-                    pod,
-                    workload.Generation,
-                    workload.GenerationKey,
-                    workload.GenerationLabel);
+                var summary = KubernetesWorkloadObservation.SummarizePod(pod, workload.IsCurrentPod(pod));
                 return new DiagnosticWorkloadInstance(
                     pod.Metadata.Uid,
                     summary.Name,

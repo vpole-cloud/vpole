@@ -17,7 +17,7 @@ namespace Pole.Testing.Tests;
 public sealed class FakeKubernetesControllerTests : IDisposable
 {
     private const string Namespace = "workloads";
-    private const string Key = KubernetesWorkloadObservation.TemplateGenerationAnnotation;
+    private const string Key = KubernetesWorkloadObservation.GenerationAnnotation;
 
     private static readonly WorkloadIdentityLabels Identity = new(
         "tenant",
@@ -44,6 +44,7 @@ public sealed class FakeKubernetesControllerTests : IDisposable
         var first = await ObserveDeploymentAsync(1);
         var firstPods = _api.List<V1Pod>(Namespace).Select(pod => pod.Metadata.Name).ToArray();
         var replaced = await _client.AppsV1.ReadNamespacedDeploymentAsync("api", Namespace);
+        replaced.Metadata.Annotations[Key] = "2";
         replaced.Spec.Template.Metadata.Annotations[Key] = "2";
         await _client.AppsV1.ReplaceNamespacedDeploymentAsync(replaced, "api", Namespace);
         var second = await ObserveDeploymentAsync(2);
@@ -248,7 +249,12 @@ public sealed class FakeKubernetesControllerTests : IDisposable
 
     private static V1Deployment Deployment(long generation, int replicas) => new()
     {
-        Metadata = new V1ObjectMeta { Name = "api", Labels = Identity.ToDictionary() },
+        Metadata = new V1ObjectMeta
+        {
+            Name = "api",
+            Labels = Identity.ToDictionary(),
+            Annotations = new Dictionary<string, string> { [Key] = generation.ToString() },
+        },
         Spec = new V1DeploymentSpec
         {
             Replicas = replicas,

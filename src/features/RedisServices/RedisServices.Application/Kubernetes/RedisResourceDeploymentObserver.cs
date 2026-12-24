@@ -46,7 +46,7 @@ public sealed class RedisResourceDeploymentObserver(
             namespaceName,
             identity,
             deployment.DesiredGeneration,
-            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
+            KubernetesWorkloadObservation.GenerationAnnotation,
             false,
             cancellationToken);
         var workload = await KubernetesWorkloadDiagnostics.StatefulSetAsync(
@@ -55,7 +55,7 @@ public sealed class RedisResourceDeploymentObserver(
             namespaceName,
             identity,
             deployment.DesiredGeneration,
-            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
+            KubernetesWorkloadObservation.GenerationAnnotation,
             false,
             cancellationToken);
         if (workload?.Controller.Uid != bindingId)
@@ -123,7 +123,7 @@ public sealed class RedisResourceDeploymentObserver(
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,
-            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
+            KubernetesWorkloadObservation.GenerationAnnotation,
             false,
             cancellationToken);
     }
@@ -153,7 +153,7 @@ public sealed class RedisResourceDeploymentObserver(
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,
-            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
+            KubernetesWorkloadObservation.GenerationAnnotation,
             false,
             ct);
     }

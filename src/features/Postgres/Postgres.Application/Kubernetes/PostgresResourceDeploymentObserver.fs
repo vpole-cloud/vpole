@@ -8,6 +8,7 @@ open System.Collections.Generic
 open System.Text.Json
 open System.Threading
 open k8s
+open k8s.Models
 open Pole.Features.Core.Kubernetes
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.Postgres.Application.Common
@@ -127,9 +128,12 @@ type PostgresResourceDeploymentObserver
                         identity,
                         observed.Metadata,
                         HashSet<string>([ observed.Metadata.Uid ], StringComparer.Ordinal),
-                        deployment.DesiredGeneration,
-                        "pole.io/deployment-generation",
-                        true,
+                        Func<V1Pod, bool>(fun pod ->
+                            KubernetesWorkloadObservation.Generation(
+                                pod.Metadata,
+                                "pole.io/deployment-generation",
+                                true
+                            ) = deployment.DesiredGeneration),
                         (observed.ReadyCondition || conforming)
                         && KubernetesWorkloadObservation.Generation(
                             observed.Metadata,

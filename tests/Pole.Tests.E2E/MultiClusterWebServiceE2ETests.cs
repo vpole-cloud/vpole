@@ -108,7 +108,7 @@ public sealed class MultiClusterWebServiceE2ETests(
             await WaitForDeploymentAvailableAsync(clientB, serviceName, namespaceB, cancellationToken);
 
             var initialB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceName, namespaceB);
-            var initialBRelease = RequiredReleaseId(initialB.Spec.Template.Metadata.Annotations);
+            var initialBRelease = RequiredReleaseId(initialB.Metadata.Annotations);
 
             resources.Defer(
                 "re-enable workload-b deployment target",
@@ -146,7 +146,7 @@ public sealed class MultiClusterWebServiceE2ETests(
             var healthyDesiredGeneration = healthyPlacementBeforeRetry.GetProperty("desiredGeneration").GetInt64();
             var healthyObservedGeneration = healthyPlacementBeforeRetry.GetProperty("observedGeneration").GetInt64();
             var healthyBeforeRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceName, namespaceA);
-            var healthyRelease = RequiredReleaseId(healthyBeforeRetry.Spec.Template.Metadata.Annotations);
+            var healthyRelease = RequiredReleaseId(healthyBeforeRetry.Metadata.Annotations);
 
             string browserEndpoint;
             using (_timings.Measure("e2e.browser.acquire"))
@@ -210,8 +210,8 @@ public sealed class MultiClusterWebServiceE2ETests(
             Assert.Equal(
                 healthyObservedGeneration,
                 healthyPlacementAfterRetry.GetProperty("observedGeneration").GetInt64());
-            Assert.Equal(healthyRelease, RequiredReleaseId(healthyAfterRetry.Spec.Template.Metadata.Annotations));
-            Assert.NotEqual(initialBRelease, RequiredReleaseId(retriedB.Spec.Template.Metadata.Annotations));
+            Assert.Equal(healthyRelease, RequiredReleaseId(healthyAfterRetry.Metadata.Annotations));
+            Assert.NotEqual(initialBRelease, RequiredReleaseId(retriedB.Metadata.Annotations));
             Assert.Equal(2, applied.Select(item => RequiredString(item, "deploymentTargetId")).Distinct().Count());
         });
     }

@@ -142,7 +142,7 @@ public sealed class WebServiceAutoscalingObservationTests
         Labels = WebServiceNativeObservationTests.Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
         {
-            [KubernetesWorkloadObservation.TemplateGenerationAnnotation] = "2",
+            [KubernetesWorkloadObservation.GenerationAnnotation] = "2",
         },
         OwnerReferences = parent is null
             ? []
@@ -218,7 +218,7 @@ public sealed class WebServiceAutoscalingObservationTests
                 "replicasets" => new V1ReplicaSetList
                 {
                     Metadata = new V1ListMeta(),
-                    Items = [new V1ReplicaSet { Metadata = Metadata("replica", "replica", "controller") }],
+                    Items = [WebServiceNativeObservationTests.ReplicaSet(Controller())],
                 },
                 "pods" => new V1PodList
                 {

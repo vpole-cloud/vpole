@@ -8,6 +8,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -102,6 +103,66 @@ public sealed class WebServiceMetadataUpdateTests(
             Assert.IsType<AppliedResourceDeploymentState>(completed.State);
         Assert.Equal(saved.ResourceRevision, completed.ResourceRevision);
         Assert.Equal(saved.DesiredGeneration, completed.DesiredGeneration);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Request_that_changes_nothing_records_only_an_audit_entry(bool deploymentSettings)
+    {
+        var service = await CreatePrivateServiceAsync();
+        var deployment = await LoadDeploymentAsync(service.Id);
+        var auditBefore = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id);
+
+        if (deploymentSettings)
+        {
+            var result = await Mediator.Send(
+                new UpdateWebServiceDeploymentRequest(
+                    service.Id,
+                    deployment.Id,
+                    new UpdateWebServiceDeploymentBody(
+                        deployment.FixedReplicas,
+                        deployment.ResolvedPlacement.Compute.ComputeProfileId),
+                    service.TenantId,
+                    Data.User));
+            Assert.Equal(deployment.DesiredGeneration, result.AssertSuccess().DesiredGeneration);
+        }
+        else
+        {
+            var result = await Mediator.Send(
+                new UpdateWebServiceRequest(
+                    service.Id,
+                    new UpdateWebServiceRequestBody(
+                        service.Spec.ToDto(),
+                        service.Tags,
+                        service.Exposure.Mode,
+                        service.ActiveRevision),
+                    service.TenantId,
+                    Data.User));
+            Assert.Equal(service.ActiveRevision, result.AssertSuccess().ResourceRevision);
+        }
+
+        await AssertUnchangedAsync(service, deployment);
+        var added = Assert.Single(
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id)).Skip(auditBefore.Count));
+        Assert.Equal(
+            deploymentSettings ? "pole/web-service.deployment-updated" : "pole/web-service.updated",
+            added.ActionId);
+        Assert.Empty(added.Changes);
+        Assert.Equal(0, await DbContext.CountOutboxMessagesAsync(Data.TenantId, Updated));
+    }
+
+    private async Task AssertUnchangedAsync(WebService service, ResourceDeployment deployment)
+    {
+        var stored = await Fixture.Database.WebServices().Find(item => item.Id == service.Id).SingleAsync();
+        var current = await LoadDeploymentAsync(service.Id);
+        Assert.Equal((service.Revision, service.ActiveRevision), (stored.Revision, stored.ActiveRevision));
+        Assert.Equal(
+            (deployment.Revision, deployment.DesiredGeneration, deployment.ResourceRevision),
+            (current.Revision, current.DesiredGeneration, current.ResourceRevision));
+        Assert.Equal(
+            1,
+            await Fixture.Database.WebServiceReleases().CountDocumentsAsync(item => item.WebServiceId == service.Id));
     }
 
     private async Task<WebService> CreatePrivateServiceAsync()

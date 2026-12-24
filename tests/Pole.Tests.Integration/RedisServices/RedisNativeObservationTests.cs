@@ -580,7 +580,7 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
         Labels = RedisNativeObservationTests.Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
         {
-            [KubernetesWorkloadObservation.TemplateGenerationAnnotation] = "2",
+            [KubernetesWorkloadObservation.GenerationAnnotation] = "2",
         },
         OwnerReferences = parent is null
             ? []

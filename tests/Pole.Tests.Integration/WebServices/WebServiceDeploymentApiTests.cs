@@ -191,6 +191,7 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         var saved = await Fixture.Database.WebServices().Find(service => service.Id == webService.Id).SingleAsync();
         Assert.Equal(2, saved.ActiveRevision);
+        Assert.Equal(2, saved.RestartRevision);
 
         var release = await Fixture.Database
             .WebServiceReleases()
@@ -316,6 +317,29 @@ public sealed class WebServiceDeploymentApiTests(
             HttpStatusCode.BadRequest,
             (await Client.GetAsync($"/api/v1/web-services/{service.Id}/releases?pageNumber=2147483647&pageSize=100"))
             .StatusCode);
+    }
+
+    [Fact]
+    public async Task Image_update_with_the_same_tag_creates_a_release_that_restarts_the_pods()
+    {
+        var webService = await InsertWebServiceAsync();
+        var tag = webService.Spec.Image.ResolvedImage!.Tag;
+
+        using var response = await Client.PatchAsJsonAsync(
+            $"/api/v1/web-services/{webService.Id}/image-tag",
+            new { tag, source = "manual" });
+
+        Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
+        var saved = await Fixture.Database.WebServices().Find(service => service.Id == webService.Id).SingleAsync();
+        Assert.True(webService.Spec.HasSameConfiguration(saved.Spec));
+        Assert.Equal((2, 2), (saved.ActiveRevision, saved.RestartRevision));
+        var deployment = await Fixture.DbContext
+            .ResourceDeployments
+            .Find(item => item.ResourceId == webService.Id)
+            .SingleAsync();
+        Assert.Equal(2, deployment.DesiredGeneration);
+        var release = await Fixture.Database.WebServiceReleases().Find(r => r.WebServiceId == webService.Id).SingleAsync();
+        Assert.Equal(WebServiceReleaseAction.ImageTagUpdate, release.Action);
     }
 
     [Fact]

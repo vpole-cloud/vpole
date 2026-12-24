@@ -26,7 +26,8 @@ public sealed class WebServiceResourceDeploymentAdapter(
     IKubernetesClientProvider kubernetesClientProvider,
     ReconcileResourceIngressPolicy reconcileResourceIngressPolicy,
     ResolveResourceConnectionReferences resolveConnectionReferences,
-    EnsureConsumerSecretProjections ensureSecretProjections
+    EnsureConsumerSecretProjections ensureSecretProjections,
+    ComputeConsumerConfigurationHash computeConfigurationHash
 ) : IResourceDeploymentAdapter
 {
     public async Task<ResourceEgressRules> ResolveEgressAsync(
@@ -133,6 +134,30 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 "SecretProjectionPending",
                 "An authorized Secret projection is not ready on this target. Retry after projection completes.",
                 retryable: true);
+        var secretKeys = secretReferences.ToDictionary(
+            pair => pair.Key,
+            pair => ((ConsumerSecretProjectionKeys)projectedSecrets.Value).Keys.Single(key =>
+                key.SecretId == pair.Value.SecretId && key.SourceKey == pair.Value.Key),
+            StringComparer.Ordinal);
+        string? configurationHash = null;
+        if (webService.Spec.Config.EnvironmentVariables.Count > 0 || secretKeys.Count > 0)
+        {
+            var hashed = await computeConfigurationHash(
+                new ConsumerConfigurationHashRequest(
+                    TenantId: context.Deployment.TenantId,
+                    ConsumerType: WebServiceResourceDeployment.ResourceType,
+                    ConsumerId: webService.Id,
+                    Values: webService.Spec.Config.EnvironmentVariables,
+                    SecretKeys: secretKeys),
+                ct: cancellationToken);
+            if (hashed is not ConsumerConfigurationHash hash)
+                return ResourceDeploymentAdapterResult.Failed.Create(
+                    "ConfigurationHashUnavailable",
+                    "The configuration values could not be read to compare them with the running pods.",
+                    retryable: true);
+            configurationHash = hash.Value;
+        }
+
         var resolvedEnvironment = ImmutableList.CreateBuilder<V1EnvVar>();
         foreach (var (name, reference) in connectionReferences)
             resolvedEnvironment.Add(
@@ -146,10 +171,7 @@ public sealed class WebServiceResourceDeploymentAdapter(
                                 reference.ConfigurationKey))
                         .Value,
                 });
-        foreach (var (name, reference) in secretReferences)
-        {
-            var key = ((ConsumerSecretProjectionKeys)projectedSecrets.Value).Keys.Single(key =>
-                key.SecretId == reference.SecretId && key.SourceKey == reference.Key);
+        foreach (var (name, key) in secretKeys)
             resolvedEnvironment.Add(
                 new V1EnvVar
                 {
@@ -160,7 +182,6 @@ public sealed class WebServiceResourceDeploymentAdapter(
                             { Key = key.ProjectedKey, Name = key.KubernetesName, Optional = false },
                     },
                 });
-        }
 
         var inKubernetes = webService.ToKubernetes(
                 context.Deployment.Placement.KubernetesNamespace,
@@ -177,7 +198,9 @@ public sealed class WebServiceResourceDeploymentAdapter(
                     context.Deployment.ResourceId,
                     context.Deployment.Id)) with
             {
-                ResolvedEnvironment = resolvedEnvironment.ToImmutable(),
+                // The order of a dictionary differs between processes, and a new order would restart the pods.
+                ResolvedEnvironment = [.. resolvedEnvironment.OrderBy(item => item.Name, StringComparer.Ordinal)],
+                ConfigurationHash = configurationHash,
             };
         var metadata = WebServiceResourceDeploymentMetadata.Create(
             desired.ReleaseId,

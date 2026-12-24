@@ -98,20 +98,20 @@ public sealed class NativeDeploymentReadinessTests
         string reference = "web-tested-config") => JsonSerializer.SerializeToElement(
         new
         {
-            metadata = new { name = "web-tested", @namespace = "owned", generation = 7 },
+            metadata = new
+            {
+                name = "web-tested", @namespace = "owned", generation = 7,
+                annotations = new Dictionary<string, string>
+                {
+                    ["pole.server/revision"] = revision.ToString(CultureInfo.InvariantCulture),
+                    ["pole.server/deploymentGeneration"] = generation.ToString(CultureInfo.InvariantCulture),
+                },
+            },
             spec = new
             {
                 replicas = 1,
                 template = new
                 {
-                    metadata = new
-                    {
-                        annotations = new Dictionary<string, string>
-                        {
-                            ["pole.server/revision"] = revision.ToString(CultureInfo.InvariantCulture),
-                            ["pole.server/deploymentGeneration"] = generation.ToString(CultureInfo.InvariantCulture),
-                        },
-                    },
                     // The real mapper renders literal variables through envFrom, while Env holds resolved references.
                     spec = new
                     {

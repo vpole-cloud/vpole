@@ -77,13 +77,17 @@ public sealed record WebServiceResourceDeploymentMetadata(
     }
 }
 
+/// <param name="ConfigurationHash">
+///     Keyed hash of the values that the pod loads by reference, so a new value restarts it. Null without such values.
+/// </param>
 public readonly record struct WebServiceInKubernetes(
     WebService WebService,
     string Namespace,
     ResourceDeploymentIngressConfiguration? IngressConfiguration,
     ResourceDeploymentComputeConfiguration ComputeConfiguration,
     int FixedReplicas,
-    WorkloadIdentityLabels PlacementIdentity
+    WorkloadIdentityLabels PlacementIdentity,
+    string? ConfigurationHash
 )
 {
     private readonly ImmutableDictionary<string, string> _defaultAnnotations = new Dictionary<string, string>
@@ -131,7 +135,8 @@ public readonly record struct WebServiceInKubernetes(
             ingressConfiguration,
             computeConfiguration,
             fixedReplicas,
-            placementIdentity);
+            placementIdentity,
+            ConfigurationHash: null);
     }
 
     private Dictionary<string, string> IdentityLabels() => PlacementIdentity.ToDictionary();
@@ -151,6 +156,7 @@ public readonly record struct WebServiceInKubernetes(
             Name = WebService.Name,
             NamespaceProperty = Namespace,
             Labels = IdentityLabels(),
+            Annotations = BuildReleaseAnnotations(deploymentMetadata),
         },
         Spec = new V1DeploymentSpec
         {
@@ -164,7 +170,7 @@ public readonly record struct WebServiceInKubernetes(
                 Metadata = new V1ObjectMeta
                 {
                     Labels = IdentityLabels(),
-                    Annotations = BuildPodTemplateAnnotations(deploymentMetadata),
+                    Annotations = BuildPodTemplateAnnotations(),
                 },
                 Spec = BuildPodSpec(),
             },
@@ -357,7 +363,7 @@ public readonly record struct WebServiceInKubernetes(
                 Name = IngressName,
                 NamespaceProperty = Namespace,
                 Labels = IdentityLabels(),
-                Annotations = BuildPodTemplateAnnotations(deploymentMetadata)
+                Annotations = BuildReleaseAnnotations(deploymentMetadata)
                     .Concat(
                         new Dictionary<string, string>
                         {
@@ -427,7 +433,7 @@ public readonly record struct WebServiceInKubernetes(
                 Name = AutoscalerName,
                 NamespaceProperty = Namespace,
                 Labels = IdentityLabels(),
-                Annotations = BuildPodTemplateAnnotations(deploymentMetadata),
+                Annotations = BuildReleaseAnnotations(deploymentMetadata),
             },
             Spec = new V2HorizontalPodAutoscalerSpec
             {
@@ -493,7 +499,22 @@ public readonly record struct WebServiceInKubernetes(
         },
     };
 
-    private ImmutableDictionary<string, string> BuildPodTemplateAnnotations(
+    /// <summary>
+    ///     Everything here restarts the pods when it changes, so nothing about the release or its placement belongs here.
+    /// </summary>
+    private ImmutableDictionary<string, string> BuildPodTemplateAnnotations()
+    {
+        var annotations = _defaultAnnotations;
+        if (ConfigurationHash is not null)
+            annotations = annotations.SetItem("pole.server/configurationHash", ConfigurationHash);
+        if (WebService.RestartRevision is { } restartRevision)
+            annotations = annotations.SetItem(
+                "pole.server/restartRevision",
+                restartRevision.ToString(CultureInfo.InvariantCulture));
+        return annotations;
+    }
+
+    private ImmutableDictionary<string, string> BuildReleaseAnnotations(
         WebServiceDeploymentMetadata? deploymentMetadata)
     {
         if (deploymentMetadata is null)

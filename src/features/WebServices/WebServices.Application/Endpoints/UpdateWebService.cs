@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
+using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Domains.Contracts;
@@ -91,6 +92,7 @@ public sealed class UpdateWebServiceHandler(
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
     AppendTenantAuditRecord appendAuditRecord,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
+    RunMongoOutcomeTransaction<UpdateWebServiceOutcome> runMongoTransaction,
     TimeProvider timeProvider
 ) : IMediatorOutcomeHandler<UpdateWebServiceRequest, UpdateWebServiceOutcome>
 {
@@ -162,8 +164,21 @@ public sealed class UpdateWebServiceHandler(
         }
 
         if (Equals(nextWebService, webService))
-            return new UpdateWebServiceOutcome(
-                new UpdateWebServiceResponse(webService.Id, webService.ActiveRevision, deployments));
+            return await runMongoTransaction(
+                async (transaction, ct) =>
+                {
+                    await appendAuditRecord(
+                        WebServiceAudit.Record(
+                            webService,
+                            WebServiceAudit.Updated,
+                            WebServiceAudit.User(request.User)),
+                        transaction.Session,
+                        ct);
+                    return transaction.Commit(
+                        new UpdateWebServiceOutcome(
+                            new UpdateWebServiceResponse(webService.Id, webService.ActiveRevision, deployments)));
+                },
+                cancellationToken);
 
         var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, webService.Spec);
         var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, nextSpec);

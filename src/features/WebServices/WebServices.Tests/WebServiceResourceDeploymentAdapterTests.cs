@@ -79,7 +79,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                         : new ConsumerSecretReferenceUnavailable(
                             "secret",
                             ConsumerSecretReferenceError.SecretBindingUnavailable));
-            });
+            },
+            (_, _) => throw new InvalidOperationException("Unresolved references must not be hashed."));
         var result = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(
             await subject.ApplyAsync(CreateContext(includeIngress: true)));
         Assert.Equal(pending ? "SecretProjectionPending" : "SecretConfigurationUnavailable", result.FailureCode);
@@ -95,6 +96,123 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         EnsureConsumerSecretProjectionsRequest request,
         CancellationToken ct) =>
         Task.FromResult<EnsureConsumerSecretProjectionsOutcome>(new ConsumerSecretProjectionKeys([]));
+
+    private static Task<ComputeConsumerConfigurationHashOutcome> FixedHash(
+        ConsumerConfigurationHashRequest request,
+        CancellationToken ct) =>
+        Task.FromResult<ComputeConsumerConfigurationHashOutcome>(new ConsumerConfigurationHash("hash"));
+
+    [Fact]
+    public async Task Apply_retries_later_without_a_native_write_when_the_values_cannot_be_hashed()
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+
+        var result = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(
+            await HashingAdapter(
+                    WithConfiguration(["PLAIN"], []),
+                    kubernetes,
+                    (_, _) => Task.FromResult<ComputeConsumerConfigurationHashOutcome>(
+                        new ConsumerConfigurationHashUnavailable()))
+                .ApplyAsync(CreateContext(includeIngress: true)));
+
+        Assert.Equal("ConfigurationHashUnavailable", result.FailureCode);
+        Assert.True(result.Retryable);
+        Assert.Empty(api.Requests);
+    }
+
+    [Fact]
+    public async Task Apply_needs_no_hash_without_environment_variables_and_Secret_references()
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(
+            await HashingAdapter(
+                    WithConfiguration([], []),
+                    kubernetes,
+                    (_, _) => throw new InvalidOperationException("Nothing to hash."))
+                .ApplyAsync(CreateContext(includeIngress: true)));
+
+        Assert.DoesNotContain(
+            "pole.server/configurationHash",
+            Assert.Single(api.List<V1Deployment>(KubernetesNamespace)).Spec.Template.Metadata.Annotations.Keys);
+    }
+
+    [Fact]
+    public async Task Apply_hashes_plain_and_Secret_values_and_writes_the_environment_in_a_fixed_order()
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        ConsumerConfigurationHashRequest? hashed = null;
+        var names = Enumerable.Range(0, 20).Select(index => $"SECRET_{index:D2}").ToArray();
+
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(
+            await HashingAdapter(
+                    WithConfiguration(["PLAIN"], names),
+                    kubernetes,
+                    (request, _) =>
+                    {
+                        hashed = request;
+                        return FixedHash(request, default);
+                    })
+                .ApplyAsync(CreateContext(includeIngress: true)));
+
+        var template = Assert.Single(api.List<V1Deployment>(KubernetesNamespace)).Spec.Template;
+        Assert.Equal("hash", template.Metadata.Annotations["pole.server/configurationHash"]);
+        Assert.Equal(names, Assert.Single(template.Spec.Containers).Env.Select(item => item.Name));
+        Assert.NotNull(hashed);
+        Assert.Equal((TenantId, ResourceId), (hashed.TenantId, hashed.ConsumerId));
+        Assert.Equal(["PLAIN"], hashed.Values.Keys);
+        Assert.Equal(names, hashed.SecretKeys.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("token", hashed.SecretKeys["SECRET_00"].SourceKey);
+    }
+
+    private static WebService WithConfiguration(string[] plain, string[] secrets)
+    {
+        var service = CreateWebService();
+        return service with
+        {
+            Spec = service.Spec with
+            {
+                Config = service.Spec.Config with
+                {
+                    EnvironmentVariables = plain.ToImmutableDictionary(name => name, _ => "value"),
+                    SecretEnvironmentReferences = secrets.ToImmutableDictionary(
+                        name => name,
+                        _ => new SecretEnvironmentReference("secret", "token")),
+                },
+            },
+        };
+    }
+
+    private static WebServiceResourceDeploymentAdapter HashingAdapter(
+        WebService service,
+        k8s.IKubernetes kubernetes,
+        ComputeConsumerConfigurationHash hash)
+    {
+        var reader = new RecordingReader(service);
+        return new WebServiceResourceDeploymentAdapter(
+            reader.LoadSnapshot,
+            reader.LoadById,
+            reader.LoadExactDeployment,
+            UnexpectedRegistryAccess,
+            new FixedKubernetesClientProvider(kubernetes),
+            SuccessfulPolicy,
+            EmptyConnectionReferences,
+            (request, _) => Task.FromResult<EnsureConsumerSecretProjectionsOutcome>(
+                new ConsumerSecretProjectionKeys(
+                [
+                    .. request.References.Distinct()
+                        .Select(reference => new ConsumerSecretProjectionKey(
+                            reference.SecretId,
+                            reference.Key,
+                            "native",
+                            reference.Key,
+                            AppliedVersion: 3)),
+                ])),
+            hash);
+    }
 
     [Theory]
     [InlineData("0", "TCP")]
@@ -113,7 +231,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             (_, _) => throw new InvalidOperationException("Invalid ports must not reach the policy writer."),
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
@@ -139,7 +258,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var rules = await subject.ResolveEgressAsync(CreateContext(includeIngress: true));
 
@@ -172,7 +292,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             ApplyPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
         var context = CreateContext(includeIngress: true);
 
         var result = await subject.ApplyAsync(context);
@@ -219,8 +340,6 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         using var deployment = JsonDocument.Parse(
             Assert.Single(api.Requests, request => request.Is("create", "deployments")).Body!);
         var annotations = deployment.RootElement
-            .GetProperty("spec")
-            .GetProperty("template")
             .GetProperty("metadata")
             .GetProperty("annotations");
         Assert.Equal(DeploymentId, annotations.GetProperty("pole.server/resourceDeploymentId").GetString());
@@ -251,7 +370,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -292,7 +412,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             ApplyPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -324,7 +445,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -349,7 +471,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
@@ -375,7 +498,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await read.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -409,7 +533,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -443,7 +568,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -490,7 +616,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -532,7 +659,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             ApplyPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
@@ -576,7 +704,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             ApplyPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -603,7 +732,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             SuccessfulPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.DeleteAsync(CreateContext(includeIngress: true));
 
@@ -649,7 +779,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             ApplyPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.DeleteAsync(CreateContext(includeIngress: true));
 
@@ -685,7 +816,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             new FixedKubernetesClientProvider(kubernetes),
             ApplyPolicy,
             EmptyConnectionReferences,
-            EmptySecretReferences);
+            EmptySecretReferences,
+            FixedHash);
 
         var result = await subject.DeleteAsync(CreateContext(includeIngress: false));
 
