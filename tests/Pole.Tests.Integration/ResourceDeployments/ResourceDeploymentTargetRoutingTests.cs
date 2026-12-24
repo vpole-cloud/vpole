@@ -126,6 +126,8 @@ public sealed class ResourceDeploymentTargetRoutingTests(
         using var metrics = new ResourceDeploymentMetrics();
         var persistence = CreateReconciliationCapabilities(settings);
         var baselineCalls = 0;
+        var egress = new List<ResourceEgressPolicyRequest>();
+        ReconcileResourceEgressPolicyOutcome egressOutcome = new ResourceEgressPolicyApplied();
         var reconciler = new ResourceDeploymentReconciler(
             persistence.Claim,
             persistence.PersistSuccess,
@@ -143,6 +145,11 @@ public sealed class ResourceDeploymentTargetRoutingTests(
                         : baselineReady
                             ? new RuntimeCellIngressBaselineReady()
                             : new RuntimeCellIngressBaselinePolicyUnavailable(request.RuntimeCellId));
+            },
+            (request, _) =>
+            {
+                egress.Add(request);
+                return Task.FromResult(egressOutcome);
             },
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
@@ -173,6 +180,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
         }
 
         Assert.Equal(1, baselineCalls);
+        Assert.Equal(DeploymentId, Assert.Single(egress).Identity.ResourceDeploymentId);
         Assert.Equal([TargetBId], provider.RequestedTargetIds);
         Assert.Equal(0, provider.DefaultRequestCount);
         Assert.Same(targetB, adapter.Kubernetes);
@@ -181,8 +189,12 @@ public sealed class ResourceDeploymentTargetRoutingTests(
         Assert.IsType<AppliedResourceDeploymentState>(saved.State);
     }
 
-    [Fact]
-    public async Task KubernetesTransportFailure_IsPersistedAsRetryableFailure()
+    [Theory]
+    [InlineData(null, "KubernetesTransportFailed")]
+    [InlineData("kubernetes-api", "NetworkDestinationUnavailable")]
+    public async Task InfrastructureFailure_IsRetryable_AndMissingEgressStopsTheAdapter(
+        string? missingDestination,
+        string expectedCode)
     {
         var now = DateTime.UtcNow.AddMinutes(-1);
         var runtimeCell = RuntimeCellFactory.Create(
@@ -226,6 +238,9 @@ public sealed class ResourceDeploymentTargetRoutingTests(
                 [TargetBId] = kubernetes,
             });
         var adapter = new ThrowingTransportAdapter(provider);
+        ReconcileResourceEgressPolicyOutcome egressOutcome = missingDestination is null
+            ? new ResourceEgressPolicyApplied()
+            : new ResourceEgressPolicyDestinationUnavailable(missingDestination);
         var settings = new ResourceDeploymentSettings
         {
             ClaimLeaseSeconds = 30,
@@ -243,6 +258,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             (id, ct) => LookupTarget(id, ct),
             (request, ct) =>
                 Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
+            (_, _) => Task.FromResult(egressOutcome),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
 
@@ -256,8 +272,8 @@ public sealed class ResourceDeploymentTargetRoutingTests(
         var saved = await Fixture.DbContext.ResourceDeployments.Find(item => item.Id == DeploymentId).SingleAsync();
         var failed = Assert.IsType<FailedResourceDeploymentState>(saved.State);
         Assert.True(failed.Retryable);
-        Assert.Equal("KubernetesTransportFailed", failed.FailureCode);
-        Assert.Equal([TargetBId], provider.RequestedTargetIds);
+        Assert.Equal(expectedCode, failed.FailureCode);
+        Assert.Equal(missingDestination is null ? [TargetBId] : [], provider.RequestedTargetIds);
         Assert.Equal(
             1L,
             await Fixture.DbContext.CountAllOutboxMessagesAsync(

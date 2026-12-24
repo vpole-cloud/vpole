@@ -25,21 +25,40 @@ internal static class DeploymentTargetTestData
         string ingressClassName = "traefik",
         string clusterIssuerName = "letsencrypt-prod") => new(
         new DeploymentTargetIngressConfigurationRequestBody(ingressClassName, clusterIssuerName),
-        new DeploymentTargetNetworkSourcesRequestBody([]));
+        new DeploymentTargetNetworkSourcesRequestBody([]),
+        new DeploymentTargetNetworkDestinationsRequestBody([]));
 
     public static DeploymentTargetWorkloadConfigurationRequestBody ToRequestBody(
         this DeploymentTargetWorkloadConfigurationDto configuration) => new(
         configuration.Ingress is { } ingress
             ? new DeploymentTargetIngressConfigurationRequestBody(ingress.IngressClassName, ingress.ClusterIssuerName)
             : null,
-        configuration.NetworkSources.ToRequestBody());
+        configuration.NetworkSources.ToRequestBody(),
+        configuration.NetworkDestinations.ToRequestBody());
 
     public static DeploymentTargetWorkloadConfigurationRequestBody ToRequestBody(
         this DeploymentTargetWorkloadConfiguration configuration) => new(
         configuration.Ingress is { } ingress
             ? new DeploymentTargetIngressConfigurationRequestBody(ingress.IngressClassName, ingress.ClusterIssuerName)
             : null,
-        configuration.NetworkSources.ToRequestBody());
+        configuration.NetworkSources.ToRequestBody(),
+        configuration.NetworkDestinations.ToDto().ToRequestBody());
+
+    public static DeploymentTargetNetworkDestinationsRequestBody ToRequestBody(
+        this DeploymentTargetNetworkDestinationsDto destinations) => new(
+        destinations.Entries.ToDictionary(
+            entry => entry.Key,
+            entry => (DeploymentTargetNetworkDestinationRequestBody)(entry.Value switch
+            {
+                DeploymentTargetPodNetworkDestinationDto pod => new DeploymentTargetPodNetworkDestinationRequestBody(
+                    pod.Namespace,
+                    pod.PodLabels.ToDictionary(label => label.Key, label => label.Value),
+                    [.. pod.Ports]),
+                DeploymentTargetCidrNetworkDestinationDto cidr => new DeploymentTargetCidrNetworkDestinationRequestBody(
+                    [.. cidr.Cidrs],
+                    [.. cidr.Ports]),
+            }),
+            StringComparer.Ordinal));
 
     public static DeploymentTargetNetworkSourcesRequestBody ToRequestBody(
         this DeploymentTargetNetworkSourcesDto sources) => new(

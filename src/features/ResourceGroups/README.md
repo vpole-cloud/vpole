@@ -62,12 +62,14 @@ its deployment-target reference. ResourceGroup finalization follows that commit.
 recovery scanner restores lost dispatches. Actual infrastructure and ownership failures keep their
 existing failure/retry path; ordinary deletion progress does not enter that backoff.
 
-## RuntimeCell ingress baseline
+## RuntimeCell network baseline
 
-ResourceGroups also owns the RuntimeCell namespace lifecycle. It installs an ingress-only
-deny-all NetworkPolicy in every RuntimeCell namespace before marking the cell Ready or allowing
-workload application. The policy selects all pods in the cell, including pods introduced later
-by other controllers, while leaving egress unrestricted. Reconciliation checks policy ownership
+ResourceGroups also owns the RuntimeCell namespace lifecycle. The namespace enforces the
+[restricted pod security level](../../../docs/workload-placement.md#pod-security), and its default service
+account does not mount an API token; each reconciliation restores both. It also installs two
+NetworkPolicies in every RuntimeCell namespace before marking the cell Ready or allowing workload
+application: one denies all ingress, the other all egress except cluster DNS. They select all pods in
+the cell, including pods introduced later by other controllers. Reconciliation checks policy ownership
 before repairing it; a conflicting owner or failed policy write keeps the cell unavailable for
 new workload application. Ready cells are requeued for baseline verification after five minutes,
 including cells with no deployments. This is bounded repair of recorded desired state, not a

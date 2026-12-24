@@ -102,6 +102,7 @@ const buildWebServiceSpec = (input: WebServiceInput) => ({
     ],
   },
   autoscaling: input.autoscaling ?? null,
+  internetAccess: input.internetAccess,
   probes: {
     startup: {
       path: input.probePath,

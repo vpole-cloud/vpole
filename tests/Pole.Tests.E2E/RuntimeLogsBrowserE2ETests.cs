@@ -66,6 +66,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                             publicBaseDomain = lab.PublicBaseDomain,
                         },
                         networkSources = new { entries = new Dictionary<string, object>() },
+                        networkDestinations = new { entries = new Dictionary<string, object>() },
                     },
                     connection = new { kind = "Kubeconfig", kubeconfig = replacedConfig, contextName = lab.Context },
                 },

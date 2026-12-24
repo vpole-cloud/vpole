@@ -7,6 +7,12 @@ import argparse
 import json
 
 GROUP = "seaweed.seaweedfs.com/v1"
+# The same settings as SeaweedFSClusterManifests: the namespace enforces the runtime cells' Pod Security level.
+SECURITY = {
+    "podSecurityContext": {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "fsGroup": 1000,
+                           "fsGroupChangePolicy": "OnRootMismatch", "seccompProfile": {"type": "RuntimeDefault"}},
+    "containerSecurityContext": {"allowPrivilegeEscalation": False, "runAsNonRoot": True, "readOnlyRootFilesystem": True,
+                                 "capabilities": {"drop": ["ALL"]}}}
 
 
 def resource(kind, name, spec):
@@ -32,7 +38,8 @@ def manifests(stage, image, nodes, data_node=""):
             "resources": {"requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}}}}]
     if stage == "cluster":
         def component(name):
-            result = {"readinessProbe": {"initialDelaySeconds": 2, "periodSeconds": 2}, "replicas": nodes, "requests": {"cpu": "50m", "memory": "64Mi"}}
+            result = {"readinessProbe": {"initialDelaySeconds": 2, "periodSeconds": 2}, "replicas": nodes, "requests": {"cpu": "50m", "memory": "64Mi"},
+                      **SECURITY, "volumes": [{"name": "tmp", "emptyDir": {}}], "volumeMounts": [{"name": "tmp", "mountPath": "/tmp"}]}
             if nodes == 3:
                 result["affinity"] = anti_affinity(name)
             return result
@@ -54,7 +61,7 @@ def manifests(stage, image, nodes, data_node=""):
         result = [resource("Seaweed", "store", {"image": image, "volumeServerDiskCount": 1,
                     "master": master, "volume": volume, "filer": filer, "s3": gateway})]
         if nodes == 3:
-            result.append(resource("AdminScript", "repair", {"clusterRef": ref, "schedule": "*/1 * * * *", "script": "lock\nvolume.fix.replication -apply\nunlock\n", "activeDeadlineSeconds": 300, "concurrencyPolicy": "Forbid", "backoffLimit": 0, "successfulJobsHistoryLimit": 1, "failedJobsHistoryLimit": 1}))
+            result.append(resource("AdminScript", "repair", {"clusterRef": ref, "schedule": "*/1 * * * *", "script": "lock\nvolume.fix.replication -apply\nunlock\n", "activeDeadlineSeconds": 300, "concurrencyPolicy": "Forbid", "backoffLimit": 0, "successfulJobsHistoryLimit": 1, "failedJobsHistoryLimit": 1, **SECURITY}))
         return result
     if stage == "iam":
         result = [resource("Bucket", name, {"seaweedRef": ref, "reclaimPolicy": "Retain",

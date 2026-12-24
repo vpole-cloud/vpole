@@ -12,7 +12,7 @@ which also provides Harbor and BuildKit.
 - `stub` (default): three `FakeKubernetesServer` instances named like the lab targets (`default`,
   `workload-a`, `workload-b`), with the lab's namespaces, node, storage and ingress classes and the
   CRDs of its capabilities. Controllers are simulated: workloads become ready, claims bind and pods
-  log what the suite's images write at startup. Stock nginx answers readiness only on `/`, as in the
+  log what the suite's images write at startup. The nginx image answers readiness only on `/`, as in the
   lab. Nothing runs, so there is no Harbor, BuildKit, SQL or ingress traffic.
 - `lab`: the targets from `.tmp/kubernetes-lab/state.json`, with Harbor and BuildKit.
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceGroups.Domain;
 
 namespace Pole.Features.ResourceGroups.Application.Kubernetes;
@@ -17,7 +18,7 @@ public static class RuntimeCellNamespaceLabels
 
 public static class RuntimeCellNamespaceManifestBuilder
 {
-    internal static IReadOnlySet<string> ReservedLabelKeys { get; } = new HashSet<string>(
+    private static IReadOnlySet<string> ReservedLabelKeys { get; } = new HashSet<string>(
         [
             RuntimeCellNamespaceLabels.TenantId,
             RuntimeCellNamespaceLabels.ResourceGroupId,
@@ -26,6 +27,10 @@ public static class RuntimeCellNamespaceManifestBuilder
             RuntimeCellNamespaceLabels.DeploymentTargetId,
         ],
         StringComparer.Ordinal);
+
+    /// <summary>Installation options must not replace ownership labels or relax Pod Security admission.</summary>
+    internal static bool IsReservedLabelKey(string key) => ReservedLabelKeys.Contains(key) ||
+        key.StartsWith(RestrictedPodSecurity.NamespaceLabelPrefix, StringComparison.Ordinal);
 
     public static V1Namespace Build(
         RuntimeCell runtimeCell,
@@ -38,6 +43,7 @@ public static class RuntimeCellNamespaceManifestBuilder
             : new Dictionary<string, string>(additionalLabels, StringComparer.Ordinal);
         foreach (var (key, value) in ExpectedOwnershipLabels(runtimeCell))
             labels[key] = value;
+        labels[RestrictedPodSecurity.EnforceLabel] = RestrictedPodSecurity.EnforceLevel;
 
         return new V1Namespace
         {

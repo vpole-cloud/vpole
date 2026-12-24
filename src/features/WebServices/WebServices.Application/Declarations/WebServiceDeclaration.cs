@@ -47,6 +47,8 @@ public sealed record WebServiceDeclaration
 
     public string Exposure { get; init; } = PrivateExposure;
 
+    public bool InternetAccess { get; init; }
+
     public int? Replicas { get; init; }
 
     public AutoscalingSpecDto? Autoscaling { get; init; }

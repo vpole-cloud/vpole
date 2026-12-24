@@ -15,6 +15,11 @@ namespace Pole.Tests.E2E.Infrastructure;
 
 public sealed partial class PoleE2EFixture
 {
+    private const int BackupStoragePort = 9000;
+
+    // Chosen before the API starts, because the target configuration has to name it.
+    private readonly int _backupStorageNodePort = RandomNumberGenerator.GetInt32(20000, 30000);
+
     public sealed record BackupTestStorage(
         string Endpoint,
         string AccessKey,
@@ -76,7 +81,7 @@ public sealed partial class PoleE2EFixture
                             Env =
                             [
                                 FromSecret("RUSTFS_ACCESS_KEY", "access"), FromSecret("RUSTFS_SECRET_KEY", "secret"),
-                                new V1EnvVar { Name = "RUSTFS_ADDRESS", Value = ":9000" },
+                                new V1EnvVar { Name = "RUSTFS_ADDRESS", Value = $":{BackupStoragePort}" },
                                 new V1EnvVar { Name = "RUSTFS_CONSOLE_ENABLE", Value = "false" },
                             ],
                             VolumeMounts = [new V1VolumeMount { Name = "data", MountPath = "/data" }],
@@ -94,7 +99,16 @@ public sealed partial class PoleE2EFixture
                 Spec = new V1ServiceSpec
                 {
                     Type = "NodePort", Selector = new Dictionary<string, string> { ["app"] = "s3" },
-                    Ports = [new V1ServicePort { Name = "s3", Port = 9000, TargetPort = 9000 }],
+                    Ports =
+                    [
+                        new V1ServicePort
+                        {
+                            Name = "s3",
+                            Port = BackupStoragePort,
+                            TargetPort = BackupStoragePort,
+                            NodePort = _backupStorageNodePort,
+                        },
+                    ],
                 },
             },
             name,
@@ -111,7 +125,7 @@ public sealed partial class PoleE2EFixture
             KubernetesTarget,
             name,
             "service/s3",
-            9000,
+            BackupStoragePort,
             ct,
             port);
         scope.Defer("stop test S3 loopback forwarding", _ => forward.DisposeAsync().AsTask());

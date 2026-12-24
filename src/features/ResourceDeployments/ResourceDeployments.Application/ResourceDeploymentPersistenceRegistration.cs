@@ -111,7 +111,7 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoLoadResourceDeploymentAccessPlacement, LoadExactResourceDeploymentAccessPlacement>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoLoadIngressPolicyDeployment, LoadIngressPolicyDeployment>(
+        AddCapability<MongoLoadPolicyDeployment, LoadPolicyDeployment>(
             services,
             implementation => implementation.InvokeAsync);
         services.TryAddSingleton<MongoLoadResourceDeploymentRuntimePlacement>();

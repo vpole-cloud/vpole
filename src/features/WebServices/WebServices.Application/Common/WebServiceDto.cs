@@ -106,7 +106,8 @@ public sealed record WebServiceSpecDto(
     WebServiceConfigDto Config,
     AutoscalingSpecDto? Autoscaling,
     ProbeSpecDto Probes,
-    WebServiceImageAuthorityDto? ImageAuthority = null
+    WebServiceImageAuthorityDto? ImageAuthority = null,
+    bool InternetAccess = false
 );
 
 public sealed record WebServiceImageAuthorityDto(
@@ -310,7 +311,8 @@ public static class WebServiceDtoExtensions
                 delivered.JobId,
                 delivered.Generation,
                 delivered.Digest),
-        });
+        },
+        spec.InternetAccess);
 
     public static AutoscalingSpecDto ToDto(this AutoscalingSpec autoscaling) => new(
         autoscaling.MinReplicas,
@@ -358,7 +360,8 @@ public static class WebServiceDtoExtensions
         dto.Image is { } image ? image.ToDomain() : new UnboundSourceBuildImage(),
         dto.Config.ToDomain(),
         dto.Autoscaling?.ToDomain(),
-        dto.Probes.ToDomain());
+        dto.Probes.ToDomain(),
+        dto.InternetAccess);
 
     public static AutoscalingSpec ToDomain(this AutoscalingSpecDto dto) => new(
         dto.MinReplicas,

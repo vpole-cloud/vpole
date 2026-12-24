@@ -25,6 +25,7 @@ internal static class DependencyProbeSample
                                        WORKDIR /app
                                        COPY --from=build /out/ .
                                        ENV ASPNETCORE_HTTP_PORTS=8080
+                                       USER 1654
                                        ENTRYPOINT ["dotnet", "Pole.E2E.Sample.dll"]
                                        """;
 

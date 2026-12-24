@@ -35,6 +35,9 @@ public sealed class DeploymentTargetProbe(
     private static readonly string[] NamespaceVerbs = ["get", "create", "update", "patch", "delete"];
     private static readonly string[] NetworkPolicyVerbs = ["get", "create", "update", "patch", "delete"];
 
+    // Runtime cells turn off token mounting on the default account, which Kubernetes may create first.
+    private static readonly string[] ServiceAccountVerbs = ["create", "patch"];
+
     public async Task<DeploymentTargetProbeObservation> InvokeAsync(
         IKubernetes kubernetes,
         long connectionVersion,
@@ -84,6 +87,23 @@ public sealed class DeploymentTargetProbe(
                     verb,
                     timeout.Token);
 
+            // Policies of a changed connection are found by label across the namespaces of its former sources.
+            var canListNetworkPolicies = await IsAllowedAsync(
+                kubernetes,
+                "networking.k8s.io",
+                "networkpolicies",
+                "list",
+                timeout.Token);
+
+            var canSecureServiceAccounts = true;
+            foreach (var verb in ServiceAccountVerbs)
+                canSecureServiceAccounts &= await IsAllowedAsync(
+                    kubernetes,
+                    "",
+                    "serviceaccounts",
+                    verb,
+                    timeout.Token);
+
             var checkedAtUtc = GetCheckedAtUtc(lastHealthyAtUtc);
             var namespaceCapabilities = new DeploymentTargetNamespaceCapabilities(
                 permissions["get"],
@@ -114,7 +134,7 @@ public sealed class DeploymentTargetProbe(
                         "The Kubernetes identity cannot manage namespaces required by Pole."),
                     capabilities);
 
-            if (!networkPolicyCapabilities.CanManage)
+            if (!networkPolicyCapabilities.CanManage || !canListNetworkPolicies)
                 return new DeploymentTargetProbeObservation(
                     identity,
                     DeploymentTargetHealth.Degraded(
@@ -123,6 +143,17 @@ public sealed class DeploymentTargetProbe(
                         lastHealthyAtUtc,
                         "InsufficientNetworkPolicyPermissions",
                         "The Kubernetes identity cannot manage NetworkPolicies required by Pole."),
+                    capabilities);
+
+            if (!canSecureServiceAccounts)
+                return new DeploymentTargetProbeObservation(
+                    identity,
+                    DeploymentTargetHealth.Degraded(
+                        connectionVersion,
+                        checkedAtUtc,
+                        lastHealthyAtUtc,
+                        "InsufficientServiceAccountPermissions",
+                        "The Kubernetes identity cannot create and patch ServiceAccounts, as Pole requires."),
                     capabilities);
 
             return new DeploymentTargetProbeObservation(

@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Globalization;
 using System.Net;
 using k8s.Models;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -11,13 +10,6 @@ namespace Pole.Features.ResourceDeployments.Application.Kubernetes;
 
 internal static class ResourceIngressPolicyManifestBuilder
 {
-    public const string DeploymentGenerationAnnotation = "pole.io/deployment-generation";
-    public const string TargetConfigurationRevisionAnnotation = "pole.io/target-config-revision";
-    public const string PolicyPurposeLabel = "pole.io/policy-purpose";
-
-    public static string Name(ResourceIngressPolicyRequest request) =>
-        $"pole-{request.Purpose}-{request.ResourceDeploymentId}";
-
     public static V1NetworkPolicy Build(
         ResourceIngressPolicyRequest request,
         ResourceIngressPolicyNetworkSource? source,
@@ -28,7 +20,6 @@ internal static class ResourceIngressPolicyManifestBuilder
         if (source is not null)
             ValidateSource(source);
 
-        var labels = OwnershipLabels(request);
         var ingress = source is null || request.AllowedTcpPorts.Count == 0
             ? new List<V1NetworkPolicyIngressRule>()
             :
@@ -50,19 +41,7 @@ internal static class ResourceIngressPolicyManifestBuilder
         {
             ApiVersion = "networking.k8s.io/v1",
             Kind = "NetworkPolicy",
-            Metadata = new V1ObjectMeta
-            {
-                Name = Name(request),
-                NamespaceProperty = request.KubernetesNamespace,
-                Labels = labels,
-                Annotations = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [DeploymentGenerationAnnotation] = request.DeploymentDesiredGeneration.ToString(
-                        CultureInfo.InvariantCulture),
-                    [TargetConfigurationRevisionAnnotation] = request.TargetWorkloadConfigurationRevision.ToString(
-                        CultureInfo.InvariantCulture),
-                },
-            },
+            Metadata = ResourcePolicyMetadata.Create(KubernetesResourceIngressPolicyManager.Identity(request), request.Purpose),
             Spec = new V1NetworkPolicySpec
             {
                 PodSelector = new V1LabelSelector
@@ -77,17 +56,6 @@ internal static class ResourceIngressPolicyManifestBuilder
             },
         };
     }
-
-    public static Dictionary<string, string> OwnershipLabels(ResourceIngressPolicyRequest request) =>
-        new(StringComparer.Ordinal)
-        {
-            ["pole.io/tenant-id"] = request.TenantId,
-            ["pole.io/runtime-cell-id"] = request.RuntimeCellId,
-            ["pole.io/deployment-target-id"] = request.DeploymentTargetId,
-            ["pole.io/resource-id"] = request.ResourceId,
-            ["pole.io/resource-deployment-id"] = request.ResourceDeploymentId,
-            [PolicyPurposeLabel] = request.Purpose,
-        };
 
     private static ResourceIngressPolicyNetworkSource ValidateSource(ResourceIngressPolicyNetworkSource source) =>
         source switch

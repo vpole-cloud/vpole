@@ -253,6 +253,17 @@ it('reads the exact instance/container with bearer and tenant headers and render
   expect(text()).not.toContain('runtime-canary')
 })
 
+it('explains rejected image users in instances and events', async () => {
+  if (data.diagnostics.kind !== 'Available') throw new Error('Diagnostics must be available.')
+  data.diagnostics.instances[0].reasons = ['ImageRunsAsRoot']
+  data.diagnostics.events[0].reason = 'ImageUserNotNumeric'
+  await open()
+  expect(text()).toContain('The image runs as root')
+  expect(text()).toContain('The image names its user')
+  expect(text()).toContain('USER 1000')
+  expect(text()).not.toContain('ImageRunsAsRoot')
+})
+
 it('closes and hides streams, clears output and discards late successful headers after tenant changes', async () => {
   await open()
   await click('Follow runtime logs')

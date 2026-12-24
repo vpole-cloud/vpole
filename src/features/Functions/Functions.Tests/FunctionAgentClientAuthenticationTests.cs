@@ -110,7 +110,7 @@ public sealed class FunctionAgentClientAuthenticationTests
                     "hello",
                     1,
                     new HttpFunctionTriggerSpec("", "hello", ["GET"], FunctionExposure.Internal)),
-            ]);
+            ], InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "tenant",
             "group",

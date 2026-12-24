@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { useRuntimeObservation } from '../modules/operations/useRuntimeSnapshot'
 import type { ResourcePlacement } from '../types'
 import { Button, DataTable, Notice, StatusBadge } from './components'
+import { workloadReason } from './workloadReasons'
 
 const reasons: Record<string, string> = {
   Unsupported: 'This provider does not publish runtime observations.',
@@ -192,12 +193,17 @@ export function ResourceHealthTarget({
                     `${pod.phase} · ${pod.ready ? 'ready' : 'not ready'}${pod.currentGeneration ? '' : ' · earlier generation'}`,
                 },
                 { id: 'restarts', label: 'Restarts', render: (pod) => pod.restartCount },
-                { id: 'reason', label: 'Reason', render: (pod) => pod.reasons.join(', ') || '—' },
+                {
+                  id: 'reason',
+                  label: 'Reason',
+                  render: (pod) => pod.reasons.map(workloadReason).join(', ') || '—',
+                },
               ]}
             />
             {observed.events.map((event, index) => (
               <p key={`${event.reason}:${index}`} className="field__hint">
-                {event.reason} · {event.count} occurrence{event.count === 1 ? '' : 's'}
+                {workloadReason(event.reason)} · {event.count} occurrence
+                {event.count === 1 ? '' : 's'}
                 {event.lastSeenAtUtc && ` · ${new Date(event.lastSeenAtUtc).toLocaleString()}`}
               </p>
             ))}

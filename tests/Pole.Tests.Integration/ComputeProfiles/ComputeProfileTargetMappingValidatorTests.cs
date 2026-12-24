@@ -146,7 +146,8 @@ public sealed class ComputeProfileTargetMappingValidatorTests
                     1,
                     null,
                     new DeploymentTargetNetworkSourcesDto(
-                        ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty)),
+                        ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+                    DeploymentTargetNetworkDestinationsDto.None),
                 1,
                 Enabled: true,
                 AcceptsWorkloads: true,

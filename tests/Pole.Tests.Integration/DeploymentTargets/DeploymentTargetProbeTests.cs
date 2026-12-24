@@ -47,7 +47,8 @@ public sealed class DeploymentTargetProbeTests
         Assert.Equal(
             new DeploymentTargetNetworkPolicyCapabilities(true, true, true, true, true),
             observation.Capabilities.NetworkPolicyCapabilities);
-        Assert.Equal(["get", "create", "update", "patch", "delete"], handler.ReviewedNetworkPolicyVerbs);
+        Assert.Equal(["get", "create", "update", "patch", "delete", "list"], handler.ReviewedNetworkPolicyVerbs);
+        Assert.Equal(["create", "patch"], handler.ReviewedServiceAccountVerbs);
     }
 
     [Fact]
@@ -90,10 +91,12 @@ public sealed class DeploymentTargetProbeTests
         Assert.True(observation.Capabilities.NamespaceCapabilities.CanPatch);
     }
 
-    [Fact]
-    public async Task ProbeAsync_MissingNetworkPolicyPermission_DegradesTargetReadiness()
+    [Theory]
+    [InlineData("create", false)]
+    [InlineData("list", true)]
+    public async Task ProbeAsync_MissingNetworkPolicyPermission_DegradesTargetReadiness(string verb, bool canCreate)
     {
-        var handler = new KubernetesProbeHandler(deniedVerb: "create", deniedResource: "networkpolicies");
+        var handler = new KubernetesProbeHandler(deniedVerb: verb, deniedResource: "networkpolicies");
         using var kubernetes = CreateClient(handler);
 
         var observation = await CreateProbe(ObservedAt).InvokeAsync(kubernetes, connectionVersion: 7);
@@ -101,8 +104,23 @@ public sealed class DeploymentTargetProbeTests
         Assert.False(observation.IsUsable);
         Assert.Equal("InsufficientNetworkPolicyPermissions", observation.Health.FailureCode);
         Assert.True(observation.Capabilities.NamespaceCapabilities.CanCreate);
-        Assert.False(observation.Capabilities.NetworkPolicyCapabilities.CanCreate);
+        Assert.Equal(canCreate, observation.Capabilities.NetworkPolicyCapabilities.CanCreate);
         Assert.True(observation.Capabilities.NetworkPolicyCapabilities.CanGet);
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("patch")]
+    public async Task ProbeAsync_MissingServiceAccountPermission_DegradesTargetReadiness(string verb)
+    {
+        var handler = new KubernetesProbeHandler(deniedVerb: verb, deniedResource: "serviceaccounts");
+        using var kubernetes = CreateClient(handler);
+
+        var observation = await CreateProbe(ObservedAt).InvokeAsync(kubernetes, connectionVersion: 7);
+
+        Assert.False(observation.IsUsable);
+        Assert.Equal("InsufficientServiceAccountPermissions", observation.Health.FailureCode);
+        Assert.True(observation.Capabilities.NetworkPolicyCapabilities.CanManage);
     }
 
     private static DeploymentTargetProbe CreateProbe(DateTimeOffset utcNow) => new(
@@ -133,6 +151,7 @@ public sealed class DeploymentTargetProbeTests
     {
         public List<string> ReviewedVerbs { get; } = [];
         public List<string> ReviewedNetworkPolicyVerbs { get; } = [];
+        public List<string> ReviewedServiceAccountVerbs { get; } = [];
         public List<string> RequestedPaths { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -205,6 +224,11 @@ public sealed class DeploymentTargetProbeTests
             {
                 Assert.Equal("", group);
                 ReviewedVerbs.Add(verb);
+            }
+            else if (resource == "serviceaccounts")
+            {
+                Assert.Equal("", group);
+                ReviewedServiceAccountVerbs.Add(verb);
             }
             else
             {

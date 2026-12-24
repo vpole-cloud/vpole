@@ -8,30 +8,37 @@ namespace Pole.Features.DeploymentTargets.Domain;
 public sealed record DeploymentTargetWorkloadConfiguration(
     long Revision,
     DeploymentTargetIngressConfiguration? Ingress,
-    DeploymentTargetNetworkSources NetworkSources
+    DeploymentTargetNetworkSources NetworkSources,
+    DeploymentTargetNetworkDestinations NetworkDestinations
 )
 {
     public DeploymentTargetNetworkPolicy NetworkPolicy { get; init; } = DeploymentTargetNetworkPolicy.Unknown;
 
     public static DeploymentTargetWorkloadConfiguration Create(
         DeploymentTargetIngressConfiguration? ingress,
-        DeploymentTargetNetworkSources networkSources) => new(
+        DeploymentTargetNetworkSources networkSources,
+        DeploymentTargetNetworkDestinations? networkDestinations = null) => new(
         Revision: 1,
         NormalizeIngress(ingress),
-        networkSources.Validate());
+        networkSources.Validate(),
+        (networkDestinations ?? DeploymentTargetNetworkDestinations.None).Validate());
 
     public DeploymentTargetWorkloadConfiguration Reconfigure(
         DeploymentTargetIngressConfiguration? ingress,
-        DeploymentTargetNetworkSources networkSources)
+        DeploymentTargetNetworkSources networkSources,
+        DeploymentTargetNetworkDestinations networkDestinations)
     {
         var normalizedIngress = NormalizeIngress(ingress);
         networkSources.Validate();
-        return Equals(Ingress, normalizedIngress) && NetworkSources.EquivalentTo(networkSources)
+        networkDestinations.Validate();
+        return Equals(Ingress, normalizedIngress) && NetworkSources.EquivalentTo(networkSources) &&
+            NetworkDestinations.EquivalentTo(networkDestinations)
             ? this
             : new DeploymentTargetWorkloadConfiguration(
                 checked(DeploymentTargetValueGuard.Positive(Revision, nameof(Revision)) + 1),
                 normalizedIngress,
-                networkSources)
+                networkSources,
+                networkDestinations)
             {
                 NetworkPolicy = NetworkPolicy,
             };

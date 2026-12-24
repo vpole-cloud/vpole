@@ -33,7 +33,8 @@ public sealed class TestDeploymentTargetLookup
                             "cnpg-system",
                             ImmutableDictionary<string, string>.Empty.Add(
                                 "app.kubernetes.io/name",
-                                "cloudnative-pg"))))),
+                                "cloudnative-pg")))),
+            DeploymentTargetNetworkDestinationsDto.None),
         Revision: 1,
         Enabled: true,
         AcceptsWorkloads: true,

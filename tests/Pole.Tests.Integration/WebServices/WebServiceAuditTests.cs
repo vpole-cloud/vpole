@@ -146,6 +146,75 @@ public sealed class WebServiceAuditTests(
     }
 
     [Fact]
+    public async Task Internet_access_is_recorded_and_a_rollback_does_not_reopen_it()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var request = Data.CreateWebServiceRequest(group.Id);
+        var open = TestData.ValidWebServiceSpec() with { InternetAccess = true };
+        var created = (await Mediator.Send(request with { Body = request.Body with { Spec = open } })).AssertSuccess();
+        await Fixture.Database
+            .WebServiceReleases()
+            .UpdateOneAsync(
+                item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 1,
+                Builders<WebServiceRelease>.Update
+                    .Set(item => item.Outcome, WebServiceReleaseOutcome.Succeeded)
+                    .Set(item => item.CompletedAtUtc, DateTime.UtcNow));
+        (await Mediator.Send(
+                new UpdateWebServiceRequest(
+                    created.WebServiceId,
+                    new UpdateWebServiceRequestBody(
+                        open with { Image = open.Image! with { Tag = "1.28" }, InternetAccess = false },
+                        [],
+                        WebServiceExposureMode.Public),
+                    Data.TenantId,
+                    Data.User)))
+            .AssertSuccess();
+        (await Mediator.Send(
+                new RollbackWebServiceRequest(
+                    created.WebServiceId,
+                    new RollbackWebServiceRequestBody(1, 2),
+                    Data.TenantId,
+                    Data.User)))
+            .AssertSuccess();
+
+        var records = await RecordsAsync(created.WebServiceId);
+        Assert.Contains(
+            new AuditChangeRecord("internetAccess", new AuditChangeValuesRecord(null, "true")),
+            records[0].Changes);
+        Assert.Contains(
+            new AuditChangeRecord("internetAccess", new AuditChangeValuesRecord("true", "false")),
+            records[1].Changes);
+        Assert.Equal(
+            [new AuditChangeRecord("image.tag", new AuditChangeValuesRecord("1.28", "1.27"))],
+            records[2].Changes);
+        var service = await Fixture.Database
+            .WebServices()
+            .Find(item => item.Id == created.WebServiceId)
+            .SingleAsync();
+        Assert.False(service.Spec.InternetAccess);
+    }
+
+    [Fact]
+    public async Task A_service_stored_before_internet_access_reads_as_closed()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var removed = await Fixture.Database
+            .WebServices()
+            .UpdateOneAsync(
+                item => item.Id == created.WebServiceId,
+                Builders<WebService>.Update.Unset(item => item.Spec.InternetAccess));
+        Assert.Equal(1, removed.ModifiedCount);
+
+        var service = await Fixture.Database
+            .WebServices()
+            .Find(item => item.Id == created.WebServiceId)
+            .SingleAsync();
+
+        Assert.False(service.Spec.InternetAccess);
+    }
+
+    [Fact]
     public async Task User_image_tag_change_without_a_user_identity_is_rejected_and_not_recorded()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());

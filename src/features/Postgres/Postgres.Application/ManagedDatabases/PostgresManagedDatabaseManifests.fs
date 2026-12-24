@@ -18,6 +18,7 @@ module PostgresManagedDatabaseManifests =
     let RevisionAnnotation = "pole.io/postgres-database-claim-revision"
     let resourceName (claim: PostgresManagedDatabase) = $"pole-db-{claim.Id}"
     let policyName (claim: PostgresManagedDatabase) = $"pole-pg-database-{claim.Id}"
+    let egressPolicyName (claim: PostgresManagedDatabase) = $"pole-pg-database-egress-{claim.Id}"
     let clusterName (claim: PostgresManagedDatabase) = $"pg-{claim.ClusterId}"
 
     let labels (claim: PostgresManagedDatabase) =
@@ -79,6 +80,15 @@ module PostgresManagedDatabaseManifests =
                databaseReclaimPolicy = "delete"
                schemas = [| {| name = "public"; owner = claim.Username; ensure = "present" |} |] |} |}
 
+    let private sourceLabels (claim: PostgresManagedDatabase) (source: ResourceDeploymentRuntimePlacementDto) =
+        dict [ "pole.io/tenant-id", claim.TenantId
+               "pole.io/runtime-cell-id", source.RuntimeCellId
+               "pole.io/resource-deployment-id", source.DeploymentId
+               "pole.io/resource-id", claim.Owner.ResourceId
+               "app.kubernetes.io/component", claim.Source.Component ]
+
+    let private postgresPort () = ResizeArray [ V1NetworkPolicyPort(Protocol = "TCP", Port = IntOrString.op_Implicit(5432)) ]
+
     let networkPolicy (claim: PostgresManagedDatabase) (sources: ResourceDeploymentRuntimePlacementDto array) =
         let peers = ResizeArray<V1NetworkPolicyPeer>()
         for source in sources do
@@ -87,14 +97,9 @@ module PostgresManagedDatabaseManifests =
                     "kubernetes.io/metadata.name", source.KubernetesNamespace
                     "pole.io/tenant-id", claim.TenantId
                     "pole.io/runtime-cell-id", source.RuntimeCellId ]),
-                PodSelector = V1LabelSelector(MatchLabels = dict [
-                    "pole.io/tenant-id", claim.TenantId
-                    "pole.io/runtime-cell-id", source.RuntimeCellId
-                    "pole.io/resource-deployment-id", source.DeploymentId
-                    "pole.io/resource-id", claim.Owner.ResourceId
-                    "app.kubernetes.io/component", claim.Source.Component ])))
+                PodSelector = V1LabelSelector(MatchLabels = sourceLabels claim source)))
         let ingress = V1NetworkPolicyIngressRule(
-            Ports = ResizeArray [ V1NetworkPolicyPort(Protocol = "TCP", Port = IntOrString.op_Implicit(5432)) ],
+            Ports = postgresPort (),
             FromProperty = peers)
         V1NetworkPolicy(
             ApiVersion = "networking.k8s.io/v1", Kind = "NetworkPolicy",
@@ -105,8 +110,25 @@ module PostgresManagedDatabaseManifests =
                 PodSelector = V1LabelSelector(MatchLabels = podLabels claim),
                 Ingress = ResizeArray [ ingress ]))
 
-    let owns (claim: PostgresManagedDatabase) (metadata: V1ObjectMeta) =
-        not (isNull metadata) && metadata.NamespaceProperty = claim.Target.KubernetesNamespace &&
+    /// Lets the source reach the cluster: its own namespace denies egress, so the ingress policy is not enough.
+    let egressPolicy (claim: PostgresManagedDatabase) (source: ResourceDeploymentRuntimePlacementDto) =
+        let cluster = V1NetworkPolicyPeer(
+            NamespaceSelector = V1LabelSelector(MatchLabels = dict [
+                "kubernetes.io/metadata.name", claim.Target.KubernetesNamespace
+                "pole.io/tenant-id", claim.TenantId
+                "pole.io/runtime-cell-id", claim.Target.RuntimeCellId ]),
+            PodSelector = V1LabelSelector(MatchLabels = podLabels claim))
+        V1NetworkPolicy(
+            ApiVersion = "networking.k8s.io/v1", Kind = "NetworkPolicy",
+            Metadata = V1ObjectMeta(Name = egressPolicyName claim, NamespaceProperty = source.KubernetesNamespace,
+                                   Labels = labels claim, Annotations = annotations claim),
+            Spec = V1NetworkPolicySpec(
+                PolicyTypes = ResizeArray [ "Egress" ],
+                PodSelector = V1LabelSelector(MatchLabels = sourceLabels claim source),
+                Egress = ResizeArray [ V1NetworkPolicyEgressRule(Ports = postgresPort (), To = ResizeArray [ cluster ]) ]))
+
+    let owns (claim: PostgresManagedDatabase) kubernetesNamespace (metadata: V1ObjectMeta) =
+        not (isNull metadata) && metadata.NamespaceProperty = kubernetesNamespace &&
         not (isNull metadata.Labels) &&
         (labels claim |> Seq.forall(fun (KeyValue(key, value)) ->
             match metadata.Labels.TryGetValue key with true, actual -> actual = value | _ -> false))

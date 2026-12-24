@@ -14,10 +14,32 @@ namespace Pole.Features.Functions.Runtime.Kubernetes;
 public sealed class FunctionResourceDeploymentAdapter(
     LoadFunctionAppById loadFunctionAppById,
     LoadFunctionAppRevisions loadFunctionAppRevisions,
+    LoadFunctionAppRevisionReferences loadFunctionAppRevisionReferences,
     IFunctionRevisionKubernetesManager kubernetesManager,
     ReconcileResourceIngressPolicy reconcileIngressPolicy
 ) : IResourceDeploymentAdapter
 {
+    /// <summary>
+    ///     All revisions run in one deployment and share its policy. During a rollout the access is open when either
+    ///     revision needs it, so a pending revision never cuts off the one that serves.
+    /// </summary>
+    public async Task<ResourceEgressRules> ResolveEgressAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var deployment = context.Deployment;
+        var app = await loadFunctionAppById(deployment.TenantId, deployment.ResourceId, cancellationToken);
+        if (app is null)
+            return ResourceEgressRules.None;
+
+        var revisions = await loadFunctionAppRevisionReferences(app, cancellationToken);
+        return ResourceEgressRules.None with
+        {
+            InternetAccess = revisions.ActiveRevision?.Spec.InternetAccess is true ||
+                revisions.PendingRevision?.Spec.InternetAccess is true,
+        };
+    }
+
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)

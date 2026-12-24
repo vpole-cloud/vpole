@@ -114,7 +114,8 @@ internal static class FunctionAppEventExtensions
                         new FunctionRetryPolicySnapshot(timer.Retry.MaxAttempts, timer.Retry.BackoffSeconds)),
                     _ => throw new InvalidOperationException("Unknown Function trigger spec."),
                 }))
-            .ToImmutableList());
+            .ToImmutableList(),
+        spec.InternetAccess);
 
     public static FunctionPlacementSnapshot ToSnapshot(this FunctionPlacementIdentity placement) => new(
         placement.ResourceDeploymentId,

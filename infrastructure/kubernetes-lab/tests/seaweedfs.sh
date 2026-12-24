@@ -84,7 +84,7 @@ if [[ "${nodes}" == 3 ]]; then
     install_cnpg_overlay 0
 fi
 k create namespace "${namespace}" >/dev/null
-k label namespace "${namespace}" "pole.dev/owned-by=pole-tests" "pole.dev/worktree-id=${worktree_id}" "pole.dev/test-run-id=${run_id}" >/dev/null
+k label namespace "${namespace}" "pole.dev/owned-by=pole-tests" "pole.dev/worktree-id=${worktree_id}" "pole.dev/test-run-id=${run_id}" "pod-security.kubernetes.io/enforce=restricted" >/dev/null
 python3 - "${work}/s3.json" <<'PY'
 import json, secrets, sys
 json.dump({"identities": [{"name": "bootstrap-admin", "credentials": [{"accessKey": secrets.token_hex(12), "secretKey": secrets.token_hex(24)}], "actions": ["Admin"]}]}, open(sys.argv[1], "w"))

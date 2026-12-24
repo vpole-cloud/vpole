@@ -86,6 +86,7 @@ export function WebServiceForm({
   const [exposure, setExposure] = useState<'Private' | 'Public'>(
     initialValue?.exposure.mode ?? 'Private',
   )
+  const [internetAccess, setInternetAccess] = useState(initialValue?.spec.internetAccess ?? false)
   const [imageServer, setImageServer] = useState(initialValue?.spec.image?.server ?? '')
   const [imageName, setImageName] = useState(initialValue?.spec.image?.name ?? '')
   const [imageTag, setImageTag] = useState(initialValue?.spec.image?.tag ?? 'latest')
@@ -145,6 +146,7 @@ export function WebServiceForm({
     resourceGroupId,
     isolationScopeId,
     exposure,
+    internetAccess,
     imageServer,
     imageName,
     imageTag,
@@ -167,6 +169,7 @@ export function WebServiceForm({
     setResourceGroupId(fields.resourceGroupId)
     setIsolationScopeId(fields.isolationScopeId)
     setExposure(fields.exposure)
+    setInternetAccess(fields.internetAccess)
     setImageServer(fields.imageServer)
     setImageName(fields.imageName)
     setImageTag(fields.imageTag)
@@ -272,6 +275,7 @@ export function WebServiceForm({
         expectedRevision: mode === 'edit' ? loadedRevision : undefined,
         name: name.trim(),
         exposure,
+        internetAccess,
         resourceGroupId,
         isolationScopeId: isolationScopeId.trim() || undefined,
         imageServer: imageServer.trim(),
@@ -435,7 +439,7 @@ export function WebServiceForm({
                     className="field__control"
                     value={imageName}
                     onChange={(event) => setImageName(event.target.value)}
-                    placeholder="library/nginx"
+                    placeholder="nginxinc/nginx-unprivileged"
                     aria-invalid={Boolean(fieldError('spec.image.name'))}
                     aria-describedby={
                       fieldError('spec.image') ? `${fieldId}-image-error` : undefined
@@ -483,6 +487,22 @@ export function WebServiceForm({
               <span className="field-error">{fieldError('exposure')}</span>
             )}
           </Field>
+
+          <div className="field">
+            <label className="toggle-row">
+              <input
+                type="checkbox"
+                checked={internetAccess}
+                aria-describedby={`${fieldId}-internet-access-hint`}
+                onChange={(event) => setInternetAccess(event.target.checked)}
+              />
+              <span>Allow internet access</span>
+            </label>
+            <span id={`${fieldId}-internet-access-hint`} className="field__hint">
+              Lets the service open connections to public addresses. Private networks stay closed.
+              Other resources need a declared connection.
+            </span>
+          </div>
 
           {mode === 'create' && (
             <section className="form-message" aria-label="Deployment placement">

@@ -77,6 +77,23 @@ public sealed class RedisManifestTests
     }
 
     [Fact]
+    public void ToStatefulSet_MeetsRestrictedPodSecurity_WithReadOnlyRootFilesystem()
+    {
+        var pod = CreateSubject().ToStatefulSet().Spec.Template.Spec;
+        var container = Assert.Single(pod.Containers);
+
+        Assert.False(pod.AutomountServiceAccountToken);
+        Assert.True(pod.SecurityContext.RunAsNonRoot);
+        Assert.Equal(999, pod.SecurityContext.RunAsUser);
+        Assert.Equal(1000, pod.SecurityContext.RunAsGroup);
+        Assert.Equal(1000, pod.SecurityContext.FsGroup);
+        Assert.Equal("RuntimeDefault", pod.SecurityContext.SeccompProfile.Type);
+        Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
+        Assert.True(container.SecurityContext.ReadOnlyRootFilesystem);
+        Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
+    }
+
+    [Fact]
     public void ToStatefulSet_UsesRedisImageStorageResourcesAndManagedMetadata()
     {
         var manifest = CreateSubject();

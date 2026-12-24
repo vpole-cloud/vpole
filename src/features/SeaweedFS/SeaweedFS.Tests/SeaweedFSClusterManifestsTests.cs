@@ -151,6 +151,40 @@ public sealed class SeaweedFSClusterManifestsTests
                 .GetString());
     }
 
+    [Theory]
+    [InlineData(SeaweedFSMode.SingleNode)]
+    [InlineData(SeaweedFSMode.Replicated)]
+    public void Every_workload_meets_restricted_pod_security_with_a_read_only_root_filesystem(SeaweedFSMode mode)
+    {
+        var manifests = SeaweedFSClusterManifests.Build(Options(mode));
+        var spec = Json(manifests.Seaweed).GetProperty("spec");
+        var workloads = new[] { "master", "volume", "filer", "s3" }.Select(name => spec.GetProperty(name)).ToList();
+        foreach (var component in workloads)
+        {
+            var mount = Assert.Single(component.GetProperty("volumeMounts").EnumerateArray());
+            var volume = Assert.Single(component.GetProperty("volumes").EnumerateArray());
+            Assert.Equal("/tmp", mount.GetProperty("mountPath").GetString());
+            Assert.Equal(volume.GetProperty("name").GetString(), mount.GetProperty("name").GetString());
+            Assert.True(volume.TryGetProperty("emptyDir", out _));
+        }
+
+        if (manifests.RepairScript is not null)
+            workloads.Add(Json(manifests.RepairScript).GetProperty("spec"));
+        Assert.Equal(mode == SeaweedFSMode.Replicated ? 5 : 4, workloads.Count);
+        foreach (var workload in workloads)
+        {
+            var pod = workload.GetProperty("podSecurityContext");
+            Assert.True(pod.GetProperty("runAsNonRoot").GetBoolean());
+            Assert.Equal(1000, pod.GetProperty("runAsUser").GetInt64());
+            Assert.Equal(1000, pod.GetProperty("fsGroup").GetInt64());
+            Assert.Equal("RuntimeDefault", pod.GetProperty("seccompProfile").GetProperty("type").GetString());
+            var container = workload.GetProperty("containerSecurityContext");
+            Assert.False(container.GetProperty("allowPrivilegeEscalation").GetBoolean());
+            Assert.True(container.GetProperty("readOnlyRootFilesystem").GetBoolean());
+            Assert.Equal("ALL", container.GetProperty("capabilities").GetProperty("drop")[0].GetString());
+        }
+    }
+
     [Fact]
     public void Credentials_are_redacted_and_exist_only_in_separate_owned_secret_payloads()
     {

@@ -30,7 +30,6 @@ public sealed class KubernetesTestFakeTests
         "src/features/Postgres/Postgres.Tests/PostgresObservationTests.cs",
         "src/features/PrivateAccess/PrivateAccess.Tests/PrivateAccessGatewayResourcesTests.cs",
         "src/features/RedisServices/RedisServices.Tests/RedisResourceDeploymentAdapterTests.cs",
-        "src/features/ResourceConnections/ResourceConnections.Tests/ResourceConnectionPolicyTargetTests.cs",
         "src/features/WebServices/WebServices.Tests/WebServiceAutoscalingObservationTests.cs",
         "src/features/WebServices/WebServices.Tests/WebServiceAutoscalingTests.cs",
         "src/features/WebServices/WebServices.Tests/WebServiceNativeChangeSourceTests.cs",

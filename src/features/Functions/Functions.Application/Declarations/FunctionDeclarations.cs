@@ -148,6 +148,7 @@ internal static class FunctionDeclarations
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
             spec.Resources,
             spec.Scaling,
+            spec.InternetAccess,
             handlers = spec.Handlers
                 .OrderBy(handler => handler.Name, StringComparer.Ordinal)
                 .Select(handler => new

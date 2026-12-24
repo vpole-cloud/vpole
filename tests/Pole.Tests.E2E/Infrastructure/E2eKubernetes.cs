@@ -125,6 +125,19 @@ internal sealed class E2eKubernetes : IAsyncDisposable
         foreach (var name in new[] { "default", "kube-system", "kube-public", "kube-node-lease" })
             api.AddNamespace(name);
         api.Seed(
+            new V1EndpointSlice
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = "kubernetes",
+                    NamespaceProperty = "default",
+                    Labels = new Dictionary<string, string> { ["kubernetes.io/service-name"] = "kubernetes" },
+                },
+                AddressType = "IPv4",
+                Endpoints = [new V1Endpoint { Addresses = ["192.0.2.10"] }],
+                Ports = [new Discoveryv1EndpointPort { Name = "https", Port = 6443, Protocol = "TCP" }],
+            });
+        api.Seed(
             new V1Node
             {
                 Metadata = new V1ObjectMeta
@@ -176,7 +189,7 @@ internal sealed class E2eKubernetes : IAsyncDisposable
         return api.SimulateControllers(ContainerReady, ContainerLog);
     }
 
-    /// <summary>What the images the suite deploys write at startup; stock nginx reports its entrypoint steps.</summary>
+    /// <summary>What the images the suite deploys write at startup; the nginx image reports its entrypoint steps.</summary>
     private static string? ContainerLog(V1Container container) =>
         container.Image?.Contains("nginx", StringComparison.Ordinal) == true
             ? "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration\n" +
@@ -185,7 +198,7 @@ internal sealed class E2eKubernetes : IAsyncDisposable
             : null;
 
     /// <summary>
-    /// How the images the suite deploys answer their readiness probes: stock nginx serves only its index
+    /// How the images the suite deploys answer their readiness probes: the nginx image serves only its index
     /// page, so any other HTTP path fails as it does in the lab; the suite's own images answer their probes.
     /// </summary>
     private static bool ContainerReady(V1Container container) =>

@@ -12,7 +12,8 @@ public sealed record FunctionRevisionSpecSnapshot(
     FunctionConfigurationSnapshot Configuration,
     FunctionResourcesSnapshot Resources,
     FunctionScalingPolicySnapshot Scaling,
-    ImmutableList<FunctionHandlerSnapshot> Handlers
+    ImmutableList<FunctionHandlerSnapshot> Handlers,
+    bool InternetAccess = false
 );
 
 public sealed record FunctionImageSnapshot(

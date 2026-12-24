@@ -132,6 +132,7 @@ beforeEach(() => {
       },
       probes: { startup: probe, readiness: probe, liveness: probe },
       autoscaling: null,
+      internetAccess: false,
     },
     deployments: [
       {

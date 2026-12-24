@@ -276,7 +276,7 @@ async function fillCreateForm() {
   for (const [placeholder, value] of [
     ['pole-api', 'sample'],
     ['docker.io', 'docker.io'],
-    ['library/nginx', 'library/nginx'],
+    ['nginxinc/nginx-unprivileged', 'library/nginx'],
   ]) {
     await fill(textInput(placeholder), value)
   }
@@ -319,7 +319,7 @@ it('shows backend field validation beside editable service input and retains the
   await submit()
   expect(textInput('pole-api').value).toBe('sample')
   expect(textInput('pole-api').getAttribute('aria-invalid')).toBe('true')
-  expect(textInput('library/nginx').getAttribute('aria-invalid')).toBe('true')
+  expect(textInput('nginxinc/nginx-unprivileged').getAttribute('aria-invalid')).toBe('true')
   expect(container.textContent).toContain('Choose a unique service name.')
   expect(container.textContent).toContain('Image was rejected.')
   expect(container.textContent).not.toContain('"errors"')
@@ -1347,12 +1347,12 @@ it('keeps the Git creation form disabled until a source is selected and retains 
   await fillCreateForm()
   await click('Git repository')
   expect(button('Create service and build').disabled).toBe(true)
-  expect(textInput('library/nginx')).toBeUndefined()
+  expect(textInput('nginxinc/nginx-unprivileged')).toBeUndefined()
   expect(container.textContent).toContain('The service waits for its first successful build.')
   await click('Container image')
   expect(button('Create service').disabled).toBe(false)
   expect(textInput('pole-api').value).toBe('sample')
-  expect(textInput('library/nginx').value).toBe('library/nginx')
+  expect(textInput('nginxinc/nginx-unprivileged').value).toBe('library/nginx')
 })
 
 it('offers Git creation only with source-builds.write as well as web-services.write', async () => {
@@ -1628,7 +1628,7 @@ it('retains the creation draft after a definitive rejection and never repeats an
   failCreate = true
   await submit()
   expect(textInput('pole-api').value).toBe('sample')
-  expect(textInput('library/nginx').value).toBe('library/nginx')
+  expect(textInput('nginxinc/nginx-unprivileged').value).toBe('library/nginx')
   const base = fetchMock.getMockImplementation()!
   fetchMock.mockImplementation((url, init) =>
     String(url).endsWith('/web-services') && init?.method === 'POST'
@@ -1785,7 +1785,7 @@ it('renders a configured service awaiting its first artifact without a placehold
   expect(container.textContent).toContain('Awaiting first artifact')
   expect(container.textContent).toContain('Workload and routes await the first successful build.')
   await click('Configuration')
-  expect(textInput('library/nginx')).toBeUndefined()
+  expect(textInput('nginxinc/nginx-unprivileged')).toBeUndefined()
 })
 
 it('allows manual Build for a Git-owned service awaiting an artifact while configuration writes remain disabled', async () => {

@@ -13227,6 +13227,170 @@
           }
         }
       },
+      "DeploymentTargetNetworkDestinationDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationDtoDeploymentTargetPodNetworkDestinationDto"
+          },
+          {
+            "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationDtoDeploymentTargetCidrNetworkDestinationDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Pod": "#/components/schemas/DeploymentTargetNetworkDestinationDtoDeploymentTargetPodNetworkDestinationDto",
+            "Cidr": "#/components/schemas/DeploymentTargetNetworkDestinationDtoDeploymentTargetCidrNetworkDestinationDto"
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationDtoDeploymentTargetCidrNetworkDestinationDto": {
+        "required": ["cidrs", "ports"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Cidr"],
+            "type": "string"
+          },
+          "cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationDtoDeploymentTargetPodNetworkDestinationDto": {
+        "required": ["namespace", "podLabels", "ports"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Pod"],
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "podLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationRequestBody": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationRequestBodyDeploymentTargetPodNetworkDestinationRequestBody"
+          },
+          {
+            "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationRequestBodyDeploymentTargetCidrNetworkDestinationRequestBody"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Pod": "#/components/schemas/DeploymentTargetNetworkDestinationRequestBodyDeploymentTargetPodNetworkDestinationRequestBody",
+            "Cidr": "#/components/schemas/DeploymentTargetNetworkDestinationRequestBodyDeploymentTargetCidrNetworkDestinationRequestBody"
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationRequestBodyDeploymentTargetCidrNetworkDestinationRequestBody": {
+        "required": ["cidrs", "ports"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Cidr"],
+            "type": "string"
+          },
+          "cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationRequestBodyDeploymentTargetPodNetworkDestinationRequestBody": {
+        "required": ["namespace", "podLabels", "ports"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Pod"],
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "podLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationsDto": {
+        "required": ["entries"],
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationDto"
+            }
+          }
+        }
+      },
+      "DeploymentTargetNetworkDestinationsRequestBody": {
+        "required": ["entries"],
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationRequestBody"
+            }
+          }
+        }
+      },
       "DeploymentTargetNetworkPolicyCapabilitiesDto": {
         "required": ["canGet", "canCreate", "canUpdate", "canPatch", "canDelete"],
         "type": "object",
@@ -13416,7 +13580,7 @@
         }
       },
       "DeploymentTargetWorkloadConfigurationDto": {
-        "required": ["revision", "ingress", "networkSources"],
+        "required": ["revision", "ingress", "networkSources", "networkDestinations"],
         "type": "object",
         "properties": {
           "revision": {
@@ -13436,11 +13600,14 @@
           },
           "networkSources": {
             "$ref": "#/components/schemas/DeploymentTargetNetworkSourcesDto"
+          },
+          "networkDestinations": {
+            "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationsDto"
           }
         }
       },
       "DeploymentTargetWorkloadConfigurationRequestBody": {
-        "required": ["ingress", "networkSources"],
+        "required": ["ingress", "networkSources", "networkDestinations"],
         "type": "object",
         "properties": {
           "ingress": {
@@ -13455,6 +13622,9 @@
           },
           "networkSources": {
             "$ref": "#/components/schemas/DeploymentTargetNetworkSourcesRequestBody"
+          },
+          "networkDestinations": {
+            "$ref": "#/components/schemas/DeploymentTargetNetworkDestinationsRequestBody"
           }
         }
       },
@@ -14266,6 +14436,10 @@
             "items": {
               "$ref": "#/components/schemas/FunctionHandlerRequest"
             }
+          },
+          "internetAccess": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -14276,7 +14450,8 @@
           "configuration",
           "resources",
           "scaling",
-          "handlers"
+          "handlers",
+          "internetAccess"
         ],
         "type": "object",
         "properties": {
@@ -14300,6 +14475,9 @@
             "items": {
               "$ref": "#/components/schemas/FunctionHandlerSpec"
             }
+          },
+          "internetAccess": {
+            "type": "boolean"
           }
         }
       },
@@ -21672,6 +21850,10 @@
                 "$ref": "#/components/schemas/WebServiceImageAuthorityDto"
               }
             ]
+          },
+          "internetAccess": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

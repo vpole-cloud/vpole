@@ -12,7 +12,7 @@ Each target has a stable ID, display name, stable cluster identity, connection v
 - Validation observations are compare-and-set against both target revision and connection version. They do not increment the configuration revision.
 - Credential rotation increments both the target revision and connection version and must resolve to the same stable cluster identity. Changing credentials cannot retarget an existing target ID.
 
-The stable identity is derived from the `kube-system` namespace UID. Validation also records the Kubernetes server version and self-subject access results for get/create/update/patch/delete on namespaces and NetworkPolicies.
+The stable identity is derived from the `kube-system` namespace UID. Validation also records the Kubernetes server version and self-subject access results for get/create/update/patch/delete on namespaces and NetworkPolicies, list on NetworkPolicies, and create/patch on ServiceAccounts.
 
 The default target is stored in the singleton `DeploymentTargetSettings` document. The local cluster has no special `IsManagementCluster` flag. RuntimeCell placement persists the selected target for each isolation scope, and ResourceDeployment persists the target selected for each adopted workload. The default is therefore not mutable through the current platform API.
 
@@ -83,7 +83,118 @@ may differ from the original sender after NAT. Configure only the addresses actu
 by the cluster's routing path. Tenant available-target metadata reports readiness, not these
 platform source identities.
 
+### Network destinations
+
+`NetworkDestinations` lists the addresses outside a runtime cell that workloads on this target may reach for the
+platform's own needs. Bootstrap uses `DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkDestinations` with
+`Pods` and `Cidrs` maps; the API uses `networkDestinations.entries` with a `Pod` or `Cidr` `kind`. A pod destination
+has a namespace, pod labels and ports. A CIDR destination has a list of ranges and ports; a `/0` range is rejected.
+Ports are the ones that the destination listens on, not Service ports.
+
+If the destination runs in the cluster, use its Service name and a pod destination where you can. If workloads reach it
+through a NodePort, use one CIDR destination that lists the pod range, the node addresses, the pod port and the node
+port. On the node whose address is used, the policy sees the pod address; on the other nodes, it sees the node address
+and the node port. On Cilium, a CIDR does not match pod or node addresses by default, so such a destination needs its own
+Cilium policy.
+
+| Name             | Used by                                                             | When it is missing                                  |
+| ---------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
+| `kubernetes-api` | CloudNativePG inside PostgreSQL and replicated SeaweedFS pods       | These resources are not applied and report a reason |
+| `backup-storage` | PostgreSQL backups and restores                                     | Backups cannot reach their storage                  |
+| `cluster-dns`    | Every workload, in addition to the `kube-dns` pods in `kube-system` | Only the `kube-dns` pods are reachable              |
+
+For `kubernetes-api`, list the addresses behind the `kubernetes` Service, not the Service address:
+
+```sh
+kubectl get endpointslices --namespace default --selector kubernetes.io/service-name=kubernetes
+```
+
+```json
+"NetworkDestinations": {
+    "Cidrs": {
+        "kubernetes-api": { "Cidrs": ["192.0.2.10/32"], "Ports": [6443] }
+    }
+}
+```
+
+On Cilium, a CIDR does not match the address of a cluster node by default, so the API server stays unreachable even when
+`kubernetes-api` is set. Add a policy that opens it for PostgreSQL and SeaweedFS pods, with the port on which the API
+server listens. Tenants cannot set these labels. `enableDefaultDeny` needs Cilium 1.16 or later. Keep it: without it,
+this policy alone would close all other egress of these pods, including DNS and replication, until vPole adds its own
+policies:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+    name: vpole-kubernetes-api
+spec:
+    endpointSelector:
+        matchExpressions:
+            - key: io.cilium.k8s.namespace.labels.pole.io/tenant-id
+              operator: Exists
+            - key: pole.io/resource-type
+              operator: In
+              values: [Postgres, SeaweedFS]
+    enableDefaultDeny:
+        egress: false
+    egress:
+        - toEntities: [kube-apiserver]
+          toPorts:
+              - ports:
+                    - port: "6443"
+                      protocol: TCP
+```
+
+`kubernetes-api` is still required, because vPole checks it. `policyCIDRMatchMode: nodes` is an alternative that vPole
+has not been tested with. It also makes public node addresses part of internet access, unless you list them.
+
+Every PostgreSQL cluster can reach `kubernetes-api` and `backup-storage`, whether or not it has backups. Tenants are
+superusers in their databases and can run programs in these pods, so list only the addresses you need, and make
+sure that the storage requires credentials.
+
+Tenants can allow internet access for a web service or Function App. It opens every port of public IPv4 addresses, but
+never the CIDRs of any destination listed here. Private, carrier-grade NAT, link-local and other reserved ranges stay
+closed too, and so does IPv6. vPole does not detect public addresses of the cluster itself. If the nodes, the API
+server, the pod or Service network, or other systems you protect have public addresses, list them under any name, for
+example `cluster-nodes`: a name that no provider uses only closes these addresses. A firewall in front of the nodes does
+not replace this, because traffic from a pod to its own node never crosses it. A public backup storage address listed
+here is also closed to tenant applications.
+
+An application that calls a public name of a service in the same cluster may still be blocked, because the cluster can
+translate the load balancer address to a private pod address first. For a web service, database or storage of the same
+tenant on the same target, declare a resource connection and call the host and port that it returns, not the public name.
+Other services in the same cluster may stay unreachable.
+
+Tenants cannot see or change destinations. A tenant may choose the endpoint of a backup destination, but backups reach
+it only when the operator lists its address here.
+
 Set `DeploymentTargets:Bootstrap:Enabled=false` only for specialized test or recovery hosts that intentionally start without a default target.
+
+#### Upgrade from a version without egress isolation
+
+vPole adds the new policies to existing runtime cells within minutes after the upgrade. Traffic that uses no declared
+connection then stops, including traffic to the internet. Declared connections can also stop briefly until vPole writes
+their policies. PostgreSQL and replicated SeaweedFS lose the Kubernetes API until you configure it, so plan an
+interruption for them. SeaweedFS data that an earlier version wrote as root can become unreadable on volumes that ignore
+`fsGroup`, so back it up first.
+
+1. Allow the platform identity to `list` NetworkPolicies in all namespaces and to `create` and `patch` ServiceAccounts.
+   Without the second permission, vPole closes egress but cannot write the policies that open it again.
+2. On Cilium, add the policy for the API server from [network destinations](#network-destinations).
+3. Upgrade vPole.
+4. Right away, set `kubernetes-api` on every target that runs PostgreSQL or replicated SeaweedFS, and `backup-storage`
+   where PostgreSQL backups run. Set `cluster-dns` when workloads do not query the `kube-dns` pods in `kube-system`
+   directly, for example with NodeLocal DNSCache. Earlier versions do not accept these settings.
+5. Validate each target.
+6. Wait for the PostgreSQL and SeaweedFS deployments that failed in the meantime: they retry on their own within
+   15 minutes. A tenant member with write access can retry one earlier; the platform administrator role cannot.
+7. If nodes, the API server or other protected systems have public addresses, list them as destinations before tenants
+   allow internet access.
+8. Tell tenants to set `internetAccess` on the web services and Function Apps that need the internet. In GitOps
+   repositories, change the YAML only after the upgrade: earlier versions reject the whole snapshot with this field.
+9. Find the pods that [still run without `runAsNonRoot`](workload-placement.md#pod-security), then fix their images or
+   delete them. Kubernetes does not stop such a pod when its new version is rejected.
 
 ## Platform API
 
@@ -138,9 +249,14 @@ NetworkPolicy. Logical resource groups can still be created.
 
 The target probe checks the platform identity's `get`, `create`, `update`, `patch`, and `delete`
 authorization for cluster-scoped `namespaces` and `networking.k8s.io/networkpolicies` across
-Pole-managed namespaces. Missing NetworkPolicy writer permissions mark the target degraded
+Pole-managed namespaces, and `list` on NetworkPolicies, which finds the policies of a connection's former
+sources. Missing NetworkPolicy writer permissions mark the target degraded
 and workload readiness `EnforcementRequired` with reason `WriterPermissionsMissing`. A CNI
 attestation remains a separate operator decision; an RBAC check is not enforcement evidence.
+
+The probe also checks `create` and `patch` on `serviceaccounts`, which runtime cells need to turn off API token
+mounting. A missing permission marks the target degraded with `InsufficientServiceAccountPermissions`; it does not
+change the workload readiness above.
 
 A platform administrator records an operator attestation with
 `PUT /api/v1/platform/deployment-targets/{id}/network-policy`:
@@ -184,14 +300,17 @@ so revoking an attestation appears on the next read without waiting for workload
 Reasons never contain provider errors, namespace names, or other tenants' workload identities.
 Search `Applied` remains a workload lifecycle status; it is not evidence of isolation.
 
-`EnforcementAttested` only describes the target's capability. RuntimeCell lifecycle creates an
-ingress-only deny-all NetworkPolicy before the cell becomes Ready, and the workload writer
+`EnforcementAttested` only describes the target's capability. RuntimeCell lifecycle creates
+NetworkPolicies that deny all ingress and all egress except cluster DNS before the cell becomes Ready, and the workload writer
 re-ensures that owned baseline before each apply. A failed or foreign policy keeps creation
 and apply retryable or visibly conflicted. Kubernetes API acceptance is not synchronous proof
 that the CNI has converged. The explicit `allowIsolationNotEnforced` override still causes Pole
-to write policies but reports `IsolationNotEnforced` rather than claiming isolation. No egress
-policy is installed. NetworkPolicy cannot restrict node-local traffic, and host-network or
+to write policies but reports `IsolationNotEnforced` rather than claiming isolation. Host-network or
 port-forward probes do not establish ordinary pod-to-pod enforcement.
+
+Kubernetes does not promise that a policy blocks traffic between a pod and its own node. kube-router (K3s) and Cilium do
+block connections from tenant pods to their node; check this when you use another network plugin. With kube-router, a new
+pod may also have to wait about a second before its first allowed connection succeeds, so applications should retry.
 
 The reconciliation worker rechecks current readiness immediately before an apply, covering
 requests queued before an attestation was revoked. It records retryable

@@ -131,6 +131,36 @@ public sealed class KubernetesWorkloadObservationTests
     }
 
     [Theory]
+    [InlineData(
+        "container has runAsNonRoot and image will run as root (pod: \"secret-canary\", container: app)",
+        KubernetesWorkloadObservation.ImageRunsAsRoot)]
+    [InlineData(
+        "container has runAsNonRoot and image has non-numeric user (secret-canary), cannot verify user is non-root",
+        KubernetesWorkloadObservation.ImageUserNotNumeric)]
+    [InlineData("secret \"secret-canary\" not found", "CreateContainerConfigError")]
+    public void Rejected_image_user_becomes_a_fixed_reason_without_the_native_message(string message, string expected)
+    {
+        var pod = Pod("application", "pod", "controller", 2);
+        pod.Status.ContainerStatuses[0].State = new V1ContainerState
+        {
+            Waiting = new V1ContainerStateWaiting { Reason = "CreateContainerConfigError", Message = message },
+        };
+
+        var result = KubernetesWorkloadObservation.SummarizePod(
+            pod,
+            2,
+            KubernetesWorkloadObservation.TemplateGenerationAnnotation,
+            false);
+
+        Assert.Equal([expected], result.Reasons);
+        Assert.Equal(
+            expected == "CreateContainerConfigError" ? "Failed" : expected,
+            KubernetesWorkloadObservation.SafeReason("Failed", $"Error: {message}"));
+        // Stored observations are normalized again, so the fixed codes must survive a second pass.
+        Assert.Equal(expected, KubernetesWorkloadObservation.SafeReason(expected));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StatefulSet_checks_both_provider_generation_locations_and_preserves_readiness_if_events_forbidden(

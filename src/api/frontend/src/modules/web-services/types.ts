@@ -69,6 +69,7 @@ export interface WebServiceSpec {
       targetAverageUtilization: number
     }
   } | null
+  internetAccess: boolean
 }
 
 export interface ConnectionEnvironmentReference {
@@ -144,6 +145,7 @@ export interface WebServiceInput {
   secretEnvironmentReferences?: Record<string, SecretEnvironmentReference>
   tags?: string[]
   exposure: 'Private' | 'Public'
+  internetAccess: boolean
   name: string
   resourceGroupId: string
   isolationScopeId?: string

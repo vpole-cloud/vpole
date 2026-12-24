@@ -15,6 +15,12 @@ public static class KubernetesWorkloadObservation
     public const int MaximumPods = 100;
     public const string TemplateGenerationAnnotation = "pole.server/deploymentGeneration";
 
+    /// <summary>The image would run as root, which runtime cells do not allow.</summary>
+    public const string ImageRunsAsRoot = "ImageRunsAsRoot";
+
+    /// <summary>The image names its user, so Kubernetes cannot verify that it is not root.</summary>
+    public const string ImageUserNotNumeric = "ImageUserNotNumeric";
+
     private static readonly HashSet<string> SafeReasons = new(StringComparer.Ordinal)
     {
         "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError",
@@ -23,10 +29,27 @@ public static class KubernetesWorkloadObservation
         "FailedAttachVolume", "BackOff", "Unhealthy", "Failed", "FailedCreate", "FailedUpdate",
         "ProgressDeadlineExceeded", "ReplicaFailure", "Evicted", "Unschedulable", "ContainersNotReady",
         "FailedCreatePodSandBox", "FailedToRetrieveImagePullSecret", "InvalidImageName", "NodeLost", "DeadlineExceeded",
+        ImageRunsAsRoot, ImageUserNotNumeric,
     };
 
     public static string SafeReason(string? reason) =>
         reason is not null && SafeReasons.Contains(reason) ? reason : "Other";
+
+    /// <summary>
+    ///     Kubelet reports a rejected image user only in the message. The message itself never leaves this boundary.
+    /// </summary>
+    public static string SafeReason(string? reason, string? message) => reason switch
+    {
+        "CreateContainerConfigError" or "Failed" when message is not null &&
+            message.Contains("runAsNonRoot and image will run as root", StringComparison.Ordinal) => ImageRunsAsRoot,
+        "CreateContainerConfigError" or "Failed" when message is not null &&
+            message.Contains("runAsNonRoot and image has non-numeric user", StringComparison.Ordinal) =>
+            ImageUserNotNumeric,
+        _ => SafeReason(reason),
+    };
+
+    private static string? SafeReasonOrNull(string? reason, string? message = null) =>
+        string.IsNullOrWhiteSpace(reason) ? null : SafeReason(reason, message);
 
     public static bool Owns(V1ObjectMeta metadata, WorkloadIdentityLabels identity) =>
         !string.IsNullOrEmpty(metadata.Uid) && identity.ToDictionary()
@@ -212,7 +235,7 @@ public static class KubernetesWorkloadObservation
                     recent.Items
                         .Where(item => item.InvolvedObject.Uid == uid && item.Type == "Warning")
                         .Select(item => new ObservedWorkloadEvent(
-                            SafeReason(item.Reason),
+                            SafeReason(item.Reason, item.Message),
                             item.Count ?? 1,
                             item.LastTimestamp ?? item.EventTime)));
             }
@@ -257,15 +280,16 @@ public static class KubernetesWorkloadObservation
             pod.Status.Conditions?.Any(condition => condition.Type == "Ready" && condition.Status == "True") == true &&
             pod.Status.ContainerStatuses?.Count > 0 && pod.Status.ContainerStatuses.All(container => container.Ready);
         var reasons = containers
-            .Select(container => container.State?.Waiting?.Reason ??
-                container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason)
+            .Select(container => container.State?.Waiting is { Reason: not null } waiting
+                ? SafeReasonOrNull(waiting.Reason, waiting.Message)
+                : SafeReasonOrNull(
+                    container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason))
             .Concat(
                 pod.Status
                     ?.Conditions
                     ?.Where(condition => condition.Status == "False")
-                    .Select(condition => condition.Reason) ?? [])
-            .Where(reason => !string.IsNullOrWhiteSpace(reason))
-            .Select(SafeReason)
+                    .Select(condition => SafeReasonOrNull(condition.Reason)) ?? [])
+            .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .Take(8)
             .ToArray();

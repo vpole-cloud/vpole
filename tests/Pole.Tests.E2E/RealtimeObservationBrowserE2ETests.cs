@@ -207,7 +207,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
         var probe = new
         {
             path = "/",
-            port = "80",
+            port = "8080",
             initialDelaySeconds = 0,
             periodSeconds = 1,
             timeoutSeconds = 1,
@@ -228,14 +228,14 @@ public sealed class RealtimeObservationBrowserE2ETests(
                     image = new
                     {
                         server = "docker.io",
-                        name = "library/nginx",
+                        name = "nginxinc/nginx-unprivileged",
                         tag = "1.27.5-alpine",
                     },
                     config = new
                     {
                         environmentVariables = new Dictionary<string, string>(),
                         portMappings = new[]
-                            { new { servicePort = 80, targetPort = "80", protocol = "TCP", name = "http" } },
+                            { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                     },
                     autoscaling = (object?)null,
                     probes = new

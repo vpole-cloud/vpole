@@ -193,6 +193,38 @@ features must use the ResourceDeployment placement, mutation, and fence capabili
 not add Kubernetes placement fields to logical resource aggregates. No production-data migration
 or backward-compatibility path is included because Pole has not yet deployed the old model.
 
+### Pod security
+
+Every RuntimeCell namespace carries `pod-security.kubernetes.io/enforce: restricted`, so Kubernetes rejects
+any pod that does not meet the [restricted standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted),
+whichever controller creates it. Tenants and installation settings cannot change the level: labels under
+`pod-security.kubernetes.io/` are not accepted in `AdditionalNamespaceLabels`. The baseline repair restores the
+label on an existing namespace.
+
+Kubernetes checks pods only when it creates them. After an upgrade from a version without this level, recovery
+re-applies existing deployments within minutes, which restarts their pods with the new settings. If a WebService
+image is not allowed to run, its new pod does not start and the rollout stalls: **the old pod keeps running as
+before, possibly as root and with an API token**. Kubernetes will not recreate that pod once it is gone. After such
+an upgrade, list the pods in runtime cell namespaces that do not set `runAsNonRoot`, then fix their images or
+delete them.
+
+The platform identity also needs `create` and `patch` on ServiceAccounts. Target health is not checked on a
+schedule, so [validate](deployment-targets.md#networkpolicy-enforcement-readiness) every target after the upgrade:
+without these permissions its cells become unavailable while the target still shows its last known health.
+
+- All workloads run as non-root, without added capabilities or privilege escalation, under the default seccomp
+  profile.
+- Workloads do not receive a Kubernetes API token. The namespace's `default` service account does not mount one
+  either, which covers pods created by operators. CloudNativePG uses its own service account, because its
+  instances need the API.
+- Images that Pole chooses (Redis, SeaweedFS, managed-database probes) and Functions use a read-only root
+  filesystem. WebServices do not, because ordinary images write to theirs.
+- A WebService image must set a numeric non-root `USER`, for example `USER 1000`. Kubernetes cannot verify a
+  user name. Such an image can still listen on a port below 1024.
+
+An image that breaks the last rule does not start. The workload's pods and events report `ImageRunsAsRoot` or
+`ImageUserNotNumeric`, and the console explains what to change in the Dockerfile.
+
 ### Kubernetes authorization identity
 
 RuntimeCell namespaces carry immutable `pole.io/tenant-id`, `resource-group-id`,
@@ -204,12 +236,11 @@ IDs rather than names or deployment generations. A resource's `Name` is immutabl
 lifetime, but deletion and recreation can reuse that name with a new ID. The new instance must
 not match the previous instance's workload selectors or inherit its durable bindings.
 
-Every RuntimeCell namespace has an owned ingress-only deny-all NetworkPolicy before any
-workload is applied. Reconciliation checks the persisted tenant, cell, target, and namespace
+Every RuntimeCell namespace has two owned NetworkPolicies before any workload is applied. They deny
+all ingress and all egress, except DNS queries to the `kube-dns` pods in `kube-system`. Reconciliation checks the persisted tenant, cell, target, and namespace
 and repairs the baseline before applying a workload or positively scaling a Function revision.
 A failed policy write is a retryable reconciliation failure, never a Ready claim. The baseline selects all
-pods in the cell, including pods created later by other controllers. It does not restrict
-egress. Workload policies select stable tenant/cell/deployment ID labels, so sharing an
+pods in the cell, including pods created later by other controllers. Workload policies select stable tenant/cell/deployment ID labels, so sharing an
 IsolationScope or RuntimeCell never grants traffic between resources.
 
 Provider-owned exceptions are narrow: a Public WebService permits only the configured
@@ -232,6 +263,20 @@ and revokes both the application and HTTP01 policy allowances; switching back re
 public hostname before applying the public deployment. A target-source change is picked up
 by the bounded reconciliation scan, which closes an obsolete allowance before reporting a
 missing replacement source.
+
+Egress is opened in the same way. Each deployment has a `pole-egress-{deployment}` policy with the
+ports its own pods use between themselves and the
+[network destinations](deployment-targets.md#network-destinations) its provider needs. A resource
+connection also opens egress from each source deployment to the destination's pod port, and a managed
+PostgreSQL database opens it from its owner to the cluster. Everything else, including the internet,
+the node network and other namespaces, is denied.
+
+`internetAccess` on a web service or Function App adds
+[public IPv4 addresses](deployment-targets.md#network-destinations) to its egress policy. It is off by default.
+All revisions of a Function App share one policy, which is open while the active or the pending revision needs it.
+Turning it off therefore takes effect at the next check of the deployment after the new revision becomes active, usually
+within about six minutes and later if that check fails. If the new revision fails, the access stays open, because the
+active revision still has it. A web service rollback keeps the current value, so an old release cannot reopen the internet.
 
 The agreed IaC-facing address is `(tenant, resource type, normalized name)`, represented as
 `kind + name` (or `kind/name`); typed reference fields may omit the kind. Group and isolation

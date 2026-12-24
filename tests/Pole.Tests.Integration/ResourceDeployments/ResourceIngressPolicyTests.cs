@@ -144,7 +144,7 @@ public sealed class ResourceIngressPolicyTests
         Assert.Equal(1, handler.ReplaceRequests);
         Assert.Equal(
             "2",
-            handler.ReplacedPolicy!.Metadata.Annotations[ResourceIngressPolicyManifestBuilder
+            handler.ReplacedPolicy!.Metadata.Annotations[ResourcePolicyMetadata
                 .TargetConfigurationRevisionAnnotation]);
         Assert.Equal(
             "traefik-new",
@@ -182,7 +182,7 @@ public sealed class ResourceIngressPolicyTests
         Assert.Empty(handler.ReplacedPolicy!.Spec.Ingress);
         Assert.Equal(
             "2",
-            handler.ReplacedPolicy.Metadata.Annotations[ResourceIngressPolicyManifestBuilder
+            handler.ReplacedPolicy.Metadata.Annotations[ResourcePolicyMetadata
                 .TargetConfigurationRevisionAnnotation]);
     }
 
@@ -275,7 +275,7 @@ public sealed class ResourceIngressPolicyTests
         Assert.Empty(handler.ReplacedPolicy.Spec.Ingress);
         Assert.Equal(
             "2",
-            handler.ReplacedPolicy.Metadata.Annotations[ResourceIngressPolicyManifestBuilder
+            handler.ReplacedPolicy.Metadata.Annotations[ResourcePolicyMetadata
                 .TargetConfigurationRevisionAnnotation]);
     }
 
@@ -366,7 +366,8 @@ public sealed class ResourceIngressPolicyTests
                     ? ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty
                     : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
                         "public-ingress",
-                        source))),
+                        source)),
+            DeploymentTargetNetworkDestinationsDto.None),
         1,
         Enabled: true,
         AcceptsWorkloads: true,

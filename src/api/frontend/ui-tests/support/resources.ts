@@ -89,6 +89,7 @@ export const webService = (
       environmentVariables: {},
       portMappings: [{ name: 'http', servicePort: 80, targetPort: '80', protocol: 'TCP' }],
     },
+    internetAccess: false,
     autoscaling: {
       minReplicas: 1,
       maxReplicas: 1,
@@ -475,6 +476,7 @@ export const deploymentTarget = {
       publicBaseDomain: null,
     },
     networkSources: { entries: {} },
+    networkDestinations: { entries: {} },
   },
   revision: 1,
   enabled: true,

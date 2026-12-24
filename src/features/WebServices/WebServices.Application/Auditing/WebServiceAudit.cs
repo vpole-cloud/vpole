@@ -12,7 +12,7 @@ namespace Pole.Features.WebServices.Application.Auditing;
 
 /// <summary>
 ///     WebService audit actions and the record content they may carry. Values are stored only for image tags,
-///     replica counts, compute profiles, hostnames and token names. Environment variables, connection and secret
+///     replica counts, compute profiles, internet access, hostnames and token names. Environment variables, connection and secret
 ///     references, raw tokens and Secret values are recorded at most by field name.
 /// </summary>
 internal static class WebServiceAudit
@@ -39,6 +39,7 @@ internal static class WebServiceAudit
     public const string ComputeProfileField = "computeProfile";
     public const string MinReplicasField = "autoscaling.minReplicas";
     public const string MaxReplicasField = "autoscaling.maxReplicas";
+    public const string InternetAccessField = "internetAccess";
     public const string HostnameField = "hostname";
     public const string TokenNameField = "tokenName";
 
@@ -50,7 +51,9 @@ internal static class WebServiceAudit
     public const string DeploymentTokenType = "pole/web-service-deployment-token";
 
     private static readonly string[] ConfigurationFields =
-        [ImageTagField, MinReplicasField, MaxReplicasField, ReplicasField, ComputeProfileField];
+        [
+            ImageTagField, MinReplicasField, MaxReplicasField, ReplicasField, ComputeProfileField, InternetAccessField,
+        ];
 
     private static readonly string[] PlacementFields = [ReplicasField, ComputeProfileField];
 
@@ -128,7 +131,7 @@ internal static class WebServiceAudit
         changes,
         DeploymentSubject(service, deployment.DeploymentId, deployment.DeploymentTargetId));
 
-    /// <summary>Initial image tag, replica count and compute profile of a new WebService.</summary>
+    /// <summary>Initial image tag, internet access, replica count and compute profile of a new WebService.</summary>
     public static IReadOnlyList<AuditChange> CreationChanges(
         WebService created,
         IReadOnlyCollection<(int Replicas, string ComputeProfile)> placements)
@@ -136,6 +139,8 @@ internal static class WebServiceAudit
         var changes = new List<AuditChange>();
         if (created.Spec.Image is ImageInfo image)
             changes.Add(AuditChange.WithValues(ImageTagField, null, image.Tag));
+        if (created.Spec.InternetAccess)
+            changes.Add(AuditChange.WithValues(InternetAccessField, null, Format(value: true)));
 
         changes.AddRange(PlacementChanges([], placements));
         return changes;
@@ -162,6 +167,12 @@ internal static class WebServiceAudit
         AddNamed(changes, "portMappings", !config.Before.PortMappings.SequenceEqual(config.After.PortMappings));
         changes.AddRange(AutoscalingChanges(before.Spec.Autoscaling, after.Spec.Autoscaling));
         AddNamed(changes, "probes", before.Spec.Probes != after.Spec.Probes);
+        if (before.Spec.InternetAccess != after.Spec.InternetAccess)
+            changes.Add(
+                AuditChange.WithValues(
+                    InternetAccessField,
+                    Format(before.Spec.InternetAccess),
+                    Format(after.Spec.InternetAccess)));
         AddNamed(changes, "tags", !before.Tags.SetEquals(after.Tags));
         AddNamed(changes, "exposure", before.Exposure != after.Exposure);
         return changes;
@@ -188,6 +199,8 @@ internal static class WebServiceAudit
 
     public static (int Replicas, string ComputeProfile) Placement(PlacementSummaryDto placement) =>
         (placement.FixedReplicas, placement.Compute.DisplayName);
+
+    private static string Format(bool value) => value ? "true" : "false";
 
     public static string Format(int value) => value.ToString(CultureInfo.InvariantCulture);
 

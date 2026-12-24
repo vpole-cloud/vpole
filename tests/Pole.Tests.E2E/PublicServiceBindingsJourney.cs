@@ -50,12 +50,12 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                         tags = new[] { "e2e" },
                         spec = new
                         {
-                            image = new { server = "docker.io", name = "library/nginx", tag = "1.27.5-alpine" },
+                            image = new { server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine" },
                             config = new
                             {
                                 environmentVariables = new Dictionary<string, string>(),
                                 portMappings = new[]
-                                    { new { servicePort = 80, targetPort = "80", protocol = "TCP", name = "http" } },
+                                    { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                             },
                             autoscaling = (object?)null,
                             probes = new { startup = Probe(), liveness = Probe(), readiness = Probe() },
@@ -259,7 +259,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
     private static object Probe() => new
     {
         path = "/",
-        port = "80",
+        port = "8080",
         initialDelaySeconds = 0,
         periodSeconds = 3,
         timeoutSeconds = 1,

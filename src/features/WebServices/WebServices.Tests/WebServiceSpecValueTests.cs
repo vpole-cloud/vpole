@@ -33,6 +33,7 @@ public sealed class WebServiceSpecValueTests
     [InlineData("pull-reference")]
     [InlineData("autoscaling")]
     [InlineData("probes")]
+    [InlineData("internet-access")]
     public void Configuration_changes_advance_the_revision(string field)
     {
         var service = ConfiguredService();
@@ -100,6 +101,7 @@ public sealed class WebServiceSpecValueTests
             {
                 Probes = spec.Probes with { Readiness = spec.Probes.Readiness with { Path = "/next" } },
             },
+            "internet-access" => spec with { InternetAccess = true },
             _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
 

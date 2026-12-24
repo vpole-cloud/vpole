@@ -71,7 +71,8 @@ public sealed class WebServiceLifecycleTests(
                     "public-ingress",
                     DeploymentTargetPodNetworkSource.Create(
                         "ingress",
-                        new Dictionary<string, string> { ["app"] = "ingress" }))));
+                        new Dictionary<string, string> { ["app"] = "ingress" }))),
+            target.WorkloadConfiguration.NetworkDestinations);
         await targets.ReplaceOneAsync(
             item => item.Id == target.Id,
             target with { WorkloadConfiguration = configuration });

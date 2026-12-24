@@ -24,6 +24,7 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             target.AcceptsWorkloads,
             replacement,
             target.WorkloadConfiguration.NetworkSources,
+            target.WorkloadConfiguration.NetworkDestinations,
             CreatedAtUtc.AddMinutes(1));
 
         Assert.Equal(target.Revision + 1, updated.Revision);
@@ -42,6 +43,7 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             target.AcceptsWorkloads,
             target.WorkloadConfiguration.Ingress,
             target.WorkloadConfiguration.NetworkSources,
+            target.WorkloadConfiguration.NetworkDestinations,
             CreatedAtUtc.AddMinutes(1));
 
         Assert.Equal(target.Revision + 1, updated.Revision);
@@ -60,6 +62,7 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             target.AcceptsWorkloads,
             target.WorkloadConfiguration.Ingress,
             target.WorkloadConfiguration.NetworkSources,
+            target.WorkloadConfiguration.NetworkDestinations,
             CreatedAtUtc.AddMinutes(1));
 
         Assert.Equal(target.Revision, unchanged.Revision);
@@ -78,6 +81,7 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             target.AcceptsWorkloads,
             ingress: null,
             networkSources: target.WorkloadConfiguration.NetworkSources,
+            networkDestinations: target.WorkloadConfiguration.NetworkDestinations,
             updatedAtUtc: CreatedAtUtc.AddMinutes(1));
 
         Assert.Equal(target.Revision + 1, updated.Revision);
@@ -118,6 +122,7 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             target.WorkloadConfiguration.Ingress,
             new DeploymentTargetNetworkSources(
                 ImmutableDictionary<string, DeploymentTargetNetworkSource>.Empty.Add("public-ingress", source)),
+            DeploymentTargetNetworkDestinations.None,
             CreatedAtUtc.AddMinutes(1));
 
         labels["app.kubernetes.io/name"] = "changed-after-factory";
@@ -138,6 +143,7 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             configured.WorkloadConfiguration.Ingress,
             new DeploymentTargetNetworkSources(
                 ImmutableDictionary<string, DeploymentTargetNetworkSource>.Empty.Add("public-ingress", equivalent)),
+            DeploymentTargetNetworkDestinations.None,
             CreatedAtUtc.AddMinutes(2));
 
         Assert.Equal(configured.Revision, unchanged.Revision);
@@ -152,6 +158,49 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
             ImmutableDictionary<string, DeploymentTargetNetworkSource>.Empty.Add("bad//name", source));
 
         Assert.Throws<ArgumentException>(() => DeploymentTargetWorkloadConfiguration.Create(null, sources));
+    }
+
+    [Fact]
+    public void Reconfigure_NetworkDestinationChangeAdvancesConfigurationRevision_AndEquivalentAddressesDoNot()
+    {
+        var target = CreateTarget();
+        var configured = Reconfigure(target, ["192.0.2.10/32", "192.0.2.9/32"], [6443, 443]);
+        var unchanged = Reconfigure(configured, ["192.0.2.9/32", "192.0.2.10/32"], [443, 6443]);
+
+        Assert.Equal(target.WorkloadConfiguration.Revision + 1, configured.WorkloadConfiguration.Revision);
+        Assert.Equal(configured.Revision, unchanged.Revision);
+
+        static DeploymentTarget Reconfigure(DeploymentTarget target, string[] cidrs, int[] ports) => target.Reconfigure(
+            target.DisplayName,
+            target.Enabled,
+            target.AcceptsWorkloads,
+            target.WorkloadConfiguration.Ingress,
+            target.WorkloadConfiguration.NetworkSources,
+            new DeploymentTargetNetworkDestinations(
+                ImmutableDictionary<string, DeploymentTargetNetworkDestination>.Empty.Add(
+                    "kubernetes-api",
+                    DeploymentTargetCidrNetworkDestination.Create(cidrs, ports))),
+            CreatedAtUtc.AddMinutes(1));
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0/0", 443)]
+    [InlineData("::/0", 443)]
+    [InlineData("192.0.2.9", 0)]
+    [InlineData("192.0.2.9/32", 65536)]
+    [InlineData("storage.example.test", 443)]
+    public void NetworkDestinations_RejectUnboundedAddressesAndInvalidPorts(string cidr, int port) =>
+        Assert.Throws<ArgumentException>(() => DeploymentTargetCidrNetworkDestination.Create([cidr], [port]));
+
+    [Fact]
+    public void NetworkDestinations_RequireAnAddressLabelsAndPorts()
+    {
+        Assert.Throws<ArgumentException>(() => DeploymentTargetCidrNetworkDestination.Create([], [443]));
+        Assert.Throws<ArgumentException>(() => DeploymentTargetCidrNetworkDestination.Create(["192.0.2.9/32"], []));
+        Assert.Throws<ArgumentException>(() => DeploymentTargetPodNetworkDestination.Create(
+            "storage",
+            new Dictionary<string, string>(),
+            [8333]));
     }
 
     [Fact]

@@ -562,7 +562,7 @@ public sealed class FunctionInvocationDispatcherTests(
                         TimerMisfirePolicy.FireOnce,
                         ScheduleVersion: 1,
                         Retry: new FunctionRetryPolicy(3, [5, 30]))),
-            ]);
+            ], InternetAccess: false);
         var created = FunctionAppFactory.Create(
             Data.TenantId,
             "group-1",

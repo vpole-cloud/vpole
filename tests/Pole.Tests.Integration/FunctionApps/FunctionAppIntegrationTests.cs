@@ -709,6 +709,7 @@ public sealed class FunctionAppIntegrationTests(
                 ImmutableDictionary<string, string>.Empty.Add("AUDIT_SETTING", EnvironmentValue),
                 ImmutableDictionary<string, FunctionSecretReference>.Empty),
             Scaling = new FunctionScalingPolicy(0, 7, 4, 8, 60, 30),
+            InternetAccess = true,
         };
         (await Mediator.Send(
             new UpdateFunctionAppRequest(
@@ -743,16 +744,33 @@ public sealed class FunctionAppIntegrationTests(
             [
                 ("image.tag", "v1", "v2"),
                 ("scaling.maxInstances", "5", "7"),
+                ("internetAccess", "false", "true"),
                 ("environmentVariables", null, null),
                 ("handlers", null, null),
                 ("tags", null, null),
             ],
             records[1].Changes.Select(change => (change.Field, change.Values?.Before, change.Values?.After)));
-        Assert.All(records[1].Changes.Skip(2), change => Assert.Null(change.Values));
+        Assert.All(records[1].Changes.Skip(3), change => Assert.Null(change.Values));
         var stored = string.Join('\n', records.Select(record => record.ToBsonDocument().ToJson()));
         Assert.DoesNotContain(EnvironmentValue, stored, StringComparison.Ordinal);
         Assert.DoesNotContain("AUDIT_SETTING", stored, StringComparison.Ordinal);
         Assert.DoesNotContain("*/10", stored, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_revision_stored_before_internet_access_reads_as_closed()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var created = await CreateAsync(group.Id);
+        var revisions = Fixture.Database.GetCollection<FunctionRevision>("FunctionRevisions");
+        var removed = await revisions.UpdateOneAsync(
+            revision => revision.Id == created.RevisionId,
+            Builders<FunctionRevision>.Update.Unset(revision => revision.Spec.InternetAccess));
+        Assert.Equal(1, removed.ModifiedCount);
+
+        var revision = await revisions.Find(item => item.Id == created.RevisionId).SingleAsync();
+
+        Assert.False(revision.Spec.InternetAccess);
     }
 
     [Theory]

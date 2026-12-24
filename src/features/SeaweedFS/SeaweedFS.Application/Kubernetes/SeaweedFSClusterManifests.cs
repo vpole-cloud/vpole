@@ -67,6 +67,10 @@ public static class SeaweedFSClusterManifests
     public const int LogicalVolumeSizeLimitMb = 64;
     public const int VolumeReservedStorageMb = 64;
 
+    // The seaweed user and group of the official image.
+    private const long SeaweedUserId = 1000;
+    private const long SeaweedGroupId = 1000;
+
     public static SeaweedFSClusterManifestBundle Build(SeaweedFSClusterManifestOptions options)
     {
         Validate(options);
@@ -212,6 +216,11 @@ public static class SeaweedFSClusterManifests
             ["labels"] = options.Identity.ToDictionary(),
             ["requests"] = ResourceValues(resources.Requests),
             ["limits"] = ResourceValues(resources.Limits),
+            ["podSecurityContext"] = RestrictedPodSecurity.Pod(SeaweedUserId, SeaweedGroupId),
+            ["containerSecurityContext"] = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+            // SeaweedFS creates its local sockets in /tmp.
+            ["volumes"] = new[] { new V1Volume { Name = "tmp", EmptyDir = new V1EmptyDirVolumeSource() } },
+            ["volumeMounts"] = new[] { new V1VolumeMount { Name = "tmp", MountPath = "/tmp" } },
         };
         var nodeSelector = compute.ToNodeSelector();
         if (nodeSelector is not null)
@@ -366,6 +375,8 @@ public static class SeaweedFSClusterManifests
             ["successfulJobsHistoryLimit"] = 1,
             ["failedJobsHistoryLimit"] = 1,
             ["resources"] = compute.ToResourceRequirements(),
+            ["podSecurityContext"] = RestrictedPodSecurity.Pod(SeaweedUserId, SeaweedGroupId),
+            ["containerSecurityContext"] = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
         };
         var nodeSelector = compute.ToNodeSelector();
         if (nodeSelector is not null)

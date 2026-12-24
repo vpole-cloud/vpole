@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -24,6 +25,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Testing;
+using Pole.Testing.Kubernetes;
 using Projects;
 using Xunit;
 
@@ -324,6 +326,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         var harborAdminPassword = appHost.AddParameter("e2e-harbor-admin-password", secret: true);
         ConfigureLabServices(api, harborAdminPassword);
         ConfigureLabDeploymentTarget(api);
+        await ConfigureNetworkDestinationsAsync(api, _shutdown.Token);
         api.WithEnvironment("Outbox__ProcessingTriggerInterval", "00:00:01");
         // Browser scenarios explicitly exercise native provisioning. Operator-specific manifests
         // and credential projections have separate owning feature tests in the full lab.
@@ -1602,6 +1605,39 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             .WithEnvironment(
                 "DeploymentTargets__Bootstrap__WorkloadConfiguration__NetworkSources__Pods__seaweedfs/operator__PodLabels__app.kubernetes.io/instance",
                 "pole-lab-seaweedfs");
+    }
+
+    private async Task ConfigureNetworkDestinationsAsync(
+        IResourceBuilder<ProjectResource> api,
+        CancellationToken cancellationToken)
+    {
+        var endpoints = await KubernetesApiEndpoints.ReadAsync(KubernetesClient, cancellationToken);
+        Configure(DeploymentTargetNetworkDestinationsDto.KubernetesApiName, endpoints.Cidrs, endpoints.Port);
+
+        // The backup scenario reaches its object storage through a NodePort of the primary node. Policies on that node
+        // see the storage pod, and policies on the other nodes see the node address and the node port.
+        var nodes = await KubernetesClient.CoreV1.ListNodeAsync(cancellationToken: cancellationToken);
+        Configure(
+            DeploymentTargetNetworkDestinationsDto.BackupStorageName,
+            [
+                .. nodes.Items.Select(node => node.Spec?.PodCIDR).OfType<string>(),
+                .. nodes.Items.SelectMany(node => node.Status?.Addresses ?? [])
+                    .Where(address => address.Type == "InternalIP")
+                    .Select(address => $"{address.Address}/32"),
+            ],
+            BackupStoragePort,
+            _backupStorageNodePort);
+
+        void Configure(string name, ImmutableList<string> cidrs, params int[] ports)
+        {
+            if (cidrs.IsEmpty)
+                return;
+            var prefix = $"DeploymentTargets__Bootstrap__WorkloadConfiguration__NetworkDestinations__Cidrs__{name}";
+            for (var index = 0; index < cidrs.Count; index++)
+                api.WithEnvironment($"{prefix}__Cidrs__{index}", cidrs[index]);
+            for (var index = 0; index < ports.Length; index++)
+                api.WithEnvironment($"{prefix}__Ports__{index}", ports[index].ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     internal static async Task WaitForStartupAsync(

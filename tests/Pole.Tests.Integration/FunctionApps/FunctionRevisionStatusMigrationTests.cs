@@ -127,7 +127,7 @@ public sealed class FunctionRevisionStatusMigrationTests(
                         "webhook",
                         4,
                         new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)),
-                ]),
+                ], InternetAccess: false),
             [],
             DateTimeOffset.Parse("2026-07-17T10:00:00Z"));
         return created.Revision;

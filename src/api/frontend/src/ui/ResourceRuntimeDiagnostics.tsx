@@ -9,6 +9,7 @@ import { hasHealthyCurrentQueryData } from '../data/hasHealthyCurrentQueryData'
 import { useAppServices } from '../shell/AppContext'
 import type { ResourceDeploymentOperation } from '../types'
 import { Button, EmptyState, Notice } from './components'
+import { workloadReason } from './workloadReasons'
 
 const reasons: Record<string, string> = {
   Unsupported: 'This provider does not support runtime diagnostics.',
@@ -383,7 +384,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
                   ? 'Observed ready'
                   : 'Not ready'}{' '}
               · {instance.restartCount} restarts ·{' '}
-              {instance.reasons.join(', ') || 'No warning reason observed'}.
+              {instance.reasons.map(workloadReason).join(', ') || 'No warning reason observed'}.
             </p>
           )}
           {instance?.containersTruncated && (
@@ -481,7 +482,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
               <code>
                 {event.objectKind} {event.objectName}
               </code>{' '}
-              · {event.reason} · {event.count} occurrences
+              · {workloadReason(event.reason)} · {event.count} occurrences
               {event.lastSeenAtUtc && ` · ${new Date(event.lastSeenAtUtc).toLocaleString()}`}
             </p>
           ))}

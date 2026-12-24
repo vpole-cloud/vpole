@@ -68,6 +68,28 @@ public sealed class WebServiceStageFiveTests(
     }
 
     [Fact]
+    public async Task WebService_internet_access_is_closed_by_default_and_repaired_from_the_declaration()
+    {
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(StageFiveWebSnapshot(_ => { }))).Status);
+        var closed = await Service();
+        Assert.False(closed.Spec.InternetAccess);
+        await WebServices.ReplaceOneAsync(
+            item => item.Id == closed.Id,
+            closed with { Spec = closed.Spec with { InternetAccess = true }, Revision = closed.Revision + 1 });
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(StageFiveWebSnapshot(_ => { }))).Status);
+        Assert.False((await Service()).Spec.InternetAccess);
+
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(StageFiveWebSnapshot(spec => spec["internetAccess"] = true))).Status);
+        Assert.True((await Service()).Spec.InternetAccess);
+    }
+
+    [Fact]
     public async Task WebService_autoscaling_repairs_managed_policy_without_reacting_to_runtime_observations()
     {
         var files = StageFiveWebSnapshot(spec => spec["autoscaling"] = JsonNode.Parse(

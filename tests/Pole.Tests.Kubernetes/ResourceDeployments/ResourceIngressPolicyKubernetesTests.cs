@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using k8s;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -46,6 +47,10 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         var peer = new PeerNamespace(clusterFixture, Timings);
         await using var peerCleanup = Timings.MeasureDisposal(peer, "kubernetes.peer.dispose");
         await peer.InitializeAsync();
+        // The clients run outside the runtime cell, because its own pods are denied egress.
+        var clients = new PeerNamespace(clusterFixture, Timings);
+        await using var clientsCleanup = Timings.MeasureDisposal(clients, "kubernetes.clients.dispose");
+        await clients.InitializeAsync();
         await CreatePodAsync(
             "spoofed",
             new Dictionary<string, string> { ["test-source"] = "selected" },
@@ -64,8 +69,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             existing.Metadata.Labels[label.Key] = label.Value;
         await Kubernetes.CoreV1.ReplaceNamespaceAsync(existing, NamespaceName, cancellationToken: ct);
 
-        await CreatePodAsync("selected", new Dictionary<string, string> { ["test-source"] = "selected" }, null, ct);
-        await CreatePodAsync("unmatched", new Dictionary<string, string> { ["test-source"] = "unmatched" }, null, ct);
+        await CreatePodAsync("selected", new Dictionary<string, string> { ["test-source"] = "selected" }, null, ct, clients.Name);
+        await CreatePodAsync("unmatched", new Dictionary<string, string> { ["test-source"] = "unmatched" }, null, ct, clients.Name);
         var app = await CreatePodAsync(
             "application",
             new Dictionary<string, string>
@@ -89,9 +94,9 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         // Establish real positive controls before introducing any deny policy.
         foreach (var client in new[] { "selected", "unmatched" })
         {
-            await WaitForTrafficAsync(client, app, 8080, allowed: true, ct);
-            await WaitForTrafficAsync(client, solver, 8089, allowed: true, ct);
-            await WaitForTrafficAsync(client, unrelated, 8089, allowed: true, ct);
+            await WaitForTrafficAsync(client, app, 8080, allowed: true, ct, clients.Name);
+            await WaitForTrafficAsync(client, solver, 8089, allowed: true, ct, clients.Name);
+            await WaitForTrafficAsync(client, unrelated, 8089, allowed: true, ct, clients.Name);
         }
 
         await WaitForTrafficAsync("spoofed", app, 8080, allowed: true, ct, peer.Name);
@@ -99,12 +104,12 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         var provider = new FixedClientProvider(Kubernetes);
         var baseline = new KubernetesRuntimeCellNamespaceManager(provider);
         Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, ct)).Value);
-        await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct);
-        await WaitForTrafficAsync("unmatched", app, 8080, allowed: false, ct);
+        await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("unmatched", app, 8080, allowed: false, ct, clients.Name);
 
         var deployment = Deployment();
         var source = new DeploymentTargetPodNetworkSourceDto(
-            NamespaceName,
+            clients.Name,
             ImmutableDictionary<string, string>.Empty.Add("test-source", "selected"));
         var target = TargetConfiguration(source);
         var writer = new KubernetesResourceIngressPolicyManager(
@@ -122,26 +127,26 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(appRequest, ct)).Value);
         Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(solverRequest, ct)).Value);
 
-        await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct);
-        await WaitForTrafficAsync("selected", solver, 8089, allowed: true, ct);
-        await WaitForTrafficAsync("unmatched", app, 8080, allowed: false, ct);
-        await WaitForTrafficAsync("unmatched", solver, 8089, allowed: false, ct);
-        await WaitForTrafficAsync("selected", unrelated, 8089, allowed: false, ct);
+        await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
+        await WaitForTrafficAsync("selected", solver, 8089, allowed: true, ct, clients.Name);
+        await WaitForTrafficAsync("unmatched", app, 8080, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("unmatched", solver, 8089, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("selected", unrelated, 8089, allowed: false, ct, clients.Name);
         await WaitForTrafficAsync("spoofed", app, 8080, allowed: false, ct, peer.Name);
         await WaitForTrafficAsync("spoofed", solver, 8089, allowed: false, ct, peer.Name);
         // A still-working server/source proves negative probes were not caused by failed pods.
-        await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct);
+        await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
 
         Assert.IsType<ResourceIngressPolicyApplied>(
             (await writer.InvokeAsync(appRequest with { AllowedTcpPorts = [] }, ct)).Value);
         Assert.IsType<ResourceIngressPolicyApplied>(
             (await writer.InvokeAsync(solverRequest with { AllowedTcpPorts = [] }, ct)).Value);
-        await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct);
-        await WaitForTrafficAsync("selected", solver, 8089, allowed: false, ct);
+        await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("selected", solver, 8089, allowed: false, ct, clients.Name);
 
         // Reapplying the authoritative desired state restores traffic after revocation.
         Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(appRequest, ct)).Value);
-        await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct);
+        await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
     }
 
     private async Task<string> CreatePodAsync(
@@ -154,7 +159,7 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         using var timing = Timings.Measure("kubernetes.pod.create-and-ready");
         var podNamespace = kubernetesNamespace ?? NamespaceName;
         var command = port is { } number
-            ? $"mkdir -p /www; echo pole-network-test >/www/index.html; exec httpd -f -p {number} -h /www"
+            ? $"mkdir -p /tmp/www; echo pole-network-test >/tmp/www/index.html; exec httpd -f -p {number} -h /tmp/www"
             : "exec sleep 600";
         await Kubernetes.CoreV1.CreateNamespacedPodAsync(
             new V1Pod
@@ -163,12 +168,15 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
                 Spec = new V1PodSpec
                 {
                     RestartPolicy = "Never",
+                    AutomountServiceAccountToken = false,
+                    SecurityContext = RestrictedPodSecurity.Pod(userId: 65532),
                     Containers =
                     [
                         new V1Container
                         {
                             Name = "probe",
                             Image = "busybox:1.37.0",
+                            SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: false),
                             Command = ["sh", "-c", command],
                             Resources = new V1ResourceRequirements
                             {
@@ -295,7 +303,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             1,
             new DeploymentTargetIngressConfigurationLookupDto("traefik", "issuer", "example.test"),
             new DeploymentTargetNetworkSourcesDto(
-                ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add("public-ingress", source))),
+                ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add("public-ingress", source)),
+            DeploymentTargetNetworkDestinationsDto.None),
         1,
         true,
         true,

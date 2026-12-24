@@ -398,7 +398,8 @@ public sealed class WebServiceNativeChangeSourceTests
         new DeploymentTargetWorkloadConfigurationLookupDto(
             1,
             null,
-            new DeploymentTargetNetworkSourcesDto(ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty)),
+            new DeploymentTargetNetworkSourcesDto(ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+            DeploymentTargetNetworkDestinationsDto.None),
         1,
         true,
         true,

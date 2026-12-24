@@ -171,13 +171,15 @@ public sealed record FailedFunctionRevisionStatus(
     FunctionRevisionFailure Failure
 ) : FunctionRevisionStatus;
 
+/// <param name="InternetAccess">Lets the pods of every revision open connections to public addresses.</param>
 public sealed record FunctionRevisionSpec(
     FunctionImage Image,
     string RuntimeProtocolVersion,
     FunctionConfiguration Configuration,
     FunctionResources Resources,
     FunctionScalingPolicy Scaling,
-    ImmutableList<FunctionHandlerSpec> Handlers
+    ImmutableList<FunctionHandlerSpec> Handlers,
+    bool InternetAccess
 );
 
 public sealed record FunctionImage(
@@ -467,7 +469,8 @@ public sealed record FunctionRevisionSpecInput(
     FunctionConfiguration Configuration,
     FunctionResources Resources,
     FunctionScalingPolicy Scaling,
-    ImmutableList<FunctionHandlerSpec> Handlers
+    ImmutableList<FunctionHandlerSpec> Handlers,
+    bool InternetAccess
 )
 {
     public FunctionRevisionSpec ToRevisionSpec() => new(
@@ -476,5 +479,6 @@ public sealed record FunctionRevisionSpecInput(
         Configuration,
         Resources,
         Scaling,
-        Handlers);
+        Handlers,
+        InternetAccess);
 }

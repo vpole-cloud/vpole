@@ -438,9 +438,9 @@ function ReleaseHistory({
               : 'Redeploy reapplies current configuration. It does not rebuild source code.'}
           </p>
           <p>
-            Current targets, compute, fixed replicas, exposure, hostnames and tags remain current.
-            Database contents and Secret values are not restored. An image tag may now refer to
-            different image bytes.
+            Current targets, compute, fixed replicas, exposure, internet access, hostnames and tags
+            remain current. Database contents and Secret values are not restored. An image tag may
+            now refer to different image bytes.
           </p>
           {(error || !eligibleSelection) && (
             <Notice tone="error">

@@ -46,7 +46,9 @@ it('selects an asynchronously loaded default target but preserves an explicit de
     await act(async () => {
       options.click()
     })
-    const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    const checkbox = container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]:not(.toggle-row input)',
+    )!
     expect(checkbox.checked).toBe(true)
     await act(async () => {
       checkbox.click()
@@ -98,7 +100,7 @@ it('replaces private target selections with the refreshed public placement befor
     for (const [placeholder, value] of [
       ['pole-api', 'service'],
       ['docker.io', 'docker.io'],
-      ['library/nginx', 'library/nginx'],
+      ['nginxinc/nginx-unprivileged', 'library/nginx'],
     ]) {
       const input = container.querySelector<HTMLInputElement>(
         `input[placeholder="${placeholder}"]`,
@@ -112,7 +114,9 @@ it('replaces private target selections with the refreshed public placement befor
       })
     }
     await act(async () => {
-      container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()
+      container
+        .querySelector<HTMLInputElement>('input[type="checkbox"]:not(.toggle-row input)')!
+        .click()
     })
     const exposure = [...container.querySelectorAll('select')].find(
       (select) => select.value === 'Private',
@@ -229,7 +233,7 @@ it('blocks creation without eligible compute profiles and recovers once an eligi
 })
 
 describe('container and probe ports', () => {
-  const setup = async (initialValue?: WebService) => {
+  const setup = async (initialValue?: WebService, onSubmit = vi.fn()) => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const container = document.createElement('div')
     const root = createRoot(container)
@@ -245,7 +249,7 @@ describe('container and probe ports', () => {
           submitStatus="idle"
           onLoadTargets={vi.fn().mockResolvedValue([])}
           onLoadComputeProfiles={vi.fn().mockResolvedValue([])}
-          onSubmit={vi.fn()}
+          onSubmit={onSubmit}
         />,
       )
     })
@@ -263,6 +267,7 @@ describe('container and probe ports', () => {
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
     return {
+      container,
       field,
       type,
       warning: () => container.querySelector('.ui-notice--warning'),
@@ -291,6 +296,37 @@ describe('container and probe ports', () => {
 
       await form.type('Probe port', '3000')
       expect(form.warning()).toBeNull()
+    } finally {
+      await form.unmount()
+    }
+  })
+
+  it('keeps internet access blocked by default and submits a saved choice', async () => {
+    const created = await setup()
+    try {
+      expect(created.container.querySelector<HTMLInputElement>('.toggle-row input')!.checked).toBe(
+        false,
+      )
+    } finally {
+      await created.unmount()
+    }
+
+    const service = webService()
+    const onSubmit = vi.fn()
+    const form = await setup(
+      { ...service, spec: { ...service.spec, internetAccess: true } },
+      onSubmit,
+    )
+    try {
+      const toggle = form.container.querySelector<HTMLInputElement>('.toggle-row input')!
+      expect(toggle.checked).toBe(true)
+      await act(async () => toggle.click())
+      await act(async () =>
+        form.container
+          .querySelector('form')!
+          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+      )
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ internetAccess: false }))
     } finally {
       await form.unmount()
     }

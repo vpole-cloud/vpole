@@ -67,7 +67,8 @@ public sealed class ComputeProfileBootstrapperTests
         new DeploymentTargetWorkloadConfigurationLookupDto(
             1,
             null,
-            new DeploymentTargetNetworkSourcesDto(ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty)),
+            new DeploymentTargetNetworkSourcesDto(ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+            DeploymentTargetNetworkDestinationsDto.None),
         1,
         Enabled: true,
         AcceptsWorkloads: true,
