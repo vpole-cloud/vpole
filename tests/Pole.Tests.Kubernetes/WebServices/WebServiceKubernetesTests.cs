@@ -157,7 +157,7 @@ public sealed class WebServiceKubernetesTests(
                     generation,
                     DateTime.UtcNow))).Value);
 
-    /// <summary>Waits until Pole reports the generation as ready and returns the UID of its only pod.</summary>
+    /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>
     private async Task<string> WaitForCurrentPodAsync(WebServiceInKubernetes manifest, long generation)
     {
         var elapsed = Stopwatch.StartNew();
@@ -172,9 +172,11 @@ public sealed class WebServiceKubernetesTests(
                     generation,
                     CancellationToken.None));
             if (observed.Ready)
-                return (await Kubernetes.CoreV1.ReadNamespacedPodAsync(Assert.Single(observed.Pods).Name, NamespaceName))
-                    .Metadata
-                    .Uid;
+            {
+                // A replaced pod stays in the list while it terminates.
+                var current = Assert.Single(observed.Pods, pod => pod.CurrentGeneration);
+                return (await Kubernetes.CoreV1.ReadNamespacedPodAsync(current.Name, NamespaceName)).Metadata.Uid;
+            }
 
             await Task.Delay(TimeSpan.FromSeconds(1));
         }

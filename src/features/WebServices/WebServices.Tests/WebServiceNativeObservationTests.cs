@@ -135,8 +135,9 @@ public sealed class WebServiceNativeObservationTests
                         var old = KubernetesJson.Deserialize<V1Pod>(KubernetesJson.Serialize(pods.Items[0]));
                         old.Metadata.Name = "old";
                         old.Metadata.Uid = "old";
-                        old.Metadata.DeletionTimestamp = DateTime.UtcNow;
-                        if (scenario == "old-orphaned-pod")
+                        if (scenario == "old-terminating-pod")
+                            old.Metadata.DeletionTimestamp = DateTime.UtcNow;
+                        else
                             old.Metadata.OwnerReferences[0].Uid = "previous-controller-replica";
                         pods.Items.Add(old);
                     }
