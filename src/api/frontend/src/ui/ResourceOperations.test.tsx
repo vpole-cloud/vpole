@@ -69,6 +69,9 @@ const placement = (id: string): ResourcePlacement => ({
   resourceRevision: 2,
   fixedReplicas: 1,
   desiredOperation: 'Apply',
+  failedAttempts: 0,
+  retryable: false,
+  retryNotBeforeUtc: null,
   status: 'Applied',
   compute: {
     displayName: 'Small',
@@ -89,6 +92,8 @@ const operation = (id: string, failed = false): ResourceDeploymentOperation => (
       ...placement(id),
       status: failed ? 'Failed' : 'Applied',
       failureCode: failed ? 'KubernetesApplyFailed' : undefined,
+      failedAttempts: failed ? 2 : 0,
+      retryable: failed,
     },
     createdAtUtc: new Date().toISOString(),
     updatedAtUtc: new Date().toISOString(),
@@ -168,7 +173,7 @@ beforeEach(() => {
     pageNumber: 1,
     pageSize: 10,
     checkedAtUtc: new Date().toISOString(),
-    counts: { waiting: 0, accepted: 0, running: 0, applied: 1, failed: 1 },
+    counts: { waiting: 0, accepted: 0, running: 0, applied: 1, retrying: 1, failed: 0 },
   }
   nativeReady = true
   failedRefresh = false
@@ -322,7 +327,7 @@ it('clears old tenant reads immediately, ignores late results, and keeps viewer 
   await render('old')
   const oldSignal = fetchMock.mock.calls.find(([url]) => String(url).includes('/operations'))![1]!
     .signal!
-  data = { ...data, items: [operation('new-tenant')], counts: { ...data.counts, failed: 0 } }
+  data = { ...data, items: [operation('new-tenant')], counts: { ...data.counts, retrying: 0 } }
   await render('new', 'Viewer')
   expect(oldSignal.aborted).toBe(true)
   await act(async () =>

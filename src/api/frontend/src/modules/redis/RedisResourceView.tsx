@@ -28,15 +28,8 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { RedisService } from '../../types'
-import {
-  Button,
-  ConfirmationDialog,
-  EmptyState,
-  Field,
-  Notice,
-  StatusBadge,
-} from '../../ui/components'
-import { PlacementSummary } from '../../ui/PlacementSummary'
+import { Button, ConfirmationDialog, EmptyState, Field, Notice } from '../../ui/components'
+import { PlacementSummary, ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import { Tabs, TabPanel } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
@@ -48,6 +41,7 @@ import {
   reapplyRedisChanges,
   redisConfiguration,
 } from './configurationModel'
+import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { redisPermissions } from './permissions'
 import { RedisDeletionDialog } from './RedisDeletionDialog'
@@ -171,12 +165,7 @@ export function RedisResourceView({
     return () => onDirty(id, false)
   }, [id, dirty, onDirty])
   const pending = Boolean(
-    redis &&
-    (redis.lifecycle === 'Deleting' ||
-      (placement &&
-        ['WaitingForRuntimeCell', 'Pending', 'Reconciling', 'Deleting', 'Failed'].includes(
-          placement.status,
-        ))),
+    redis && (redis.lifecycle === 'Deleting' || (placement && isUnsettled(placement))),
   )
   useVisibleRefresh(active && pending, details.refresh, 2500, realtime)
   const afterWrite = async () => {
@@ -193,6 +182,24 @@ export function RedisResourceView({
         ['audit-records'],
       ]),
     ])
+  }
+  const retry = () => {
+    if (!placement) return
+    void mutation
+      .run(
+        (signal) =>
+          retryResourceDeployment(
+            api.baseUrl,
+            placement.deploymentId,
+            placement.deploymentRevision,
+            placement.desiredOperation,
+            origin.credential(),
+            api.tenantId,
+            signal,
+          ),
+        afterWrite,
+      )
+      .catch(() => {})
   }
   if (!redis)
     return (
@@ -218,7 +225,10 @@ export function RedisResourceView({
       <header className="ui-page-header">
         <div>
           <p className="ui-page-eyebrow">Redis · {group.resource?.name ?? 'Resource group'}</p>
-          <h1>{redis.name}</h1>
+          <div className="page-header__title">
+            <h1>{redis.name}</h1>
+            <ResourceStatus lifecycle={redis.lifecycle} placement={placement ?? null} />
+          </div>
           <p>Persistent single-instance Redis service</p>
         </div>
         <div className="row-actions">
@@ -259,7 +269,6 @@ export function RedisResourceView({
         <section className="panel">
           <div className="panel__header">
             <h2 className="panel__title">Redis overview</h2>
-            <StatusBadge>{redis.lifecycle}</StatusBadge>
           </div>
           <dl className="web-service-facts">
             <div>
@@ -314,6 +323,8 @@ export function RedisResourceView({
               targets.resource?.find((item) => item.id === placement.deploymentTargetId)
                 ?.displayName
             }
+            busy={mutation.busy}
+            onRetry={can.retry ? retry : undefined}
           />
         ) : (
           <Notice>Deployment metadata is unavailable. No readiness result is known.</Notice>
@@ -328,30 +339,6 @@ export function RedisResourceView({
         />
         {active && section === 'overview' && (
           <ResourceEndpoints resourceType={redisType} resourceId={id} />
-        )}
-        {can.retry && placement?.status === 'Failed' && (
-          <Button
-            disabled={mutation.busy}
-            onClick={() => {
-              void mutation
-                .run(
-                  (signal) =>
-                    retryResourceDeployment(
-                      api.baseUrl,
-                      placement.deploymentId,
-                      placement.deploymentRevision ?? 1,
-                      placement.desiredOperation ?? 'Apply',
-                      origin.credential(),
-                      api.tenantId,
-                      signal,
-                    ),
-                  afterWrite,
-                )
-                .catch(() => {})
-            }}
-          >
-            Retry deployment
-          </Button>
         )}
       </TabPanel>
       <TabPanel id={panelId} tabId="operations" activeId={section}>

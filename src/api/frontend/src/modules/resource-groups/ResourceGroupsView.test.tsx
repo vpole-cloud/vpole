@@ -203,7 +203,7 @@ beforeEach(() => {
         pageNumber: 1,
         pageSize: 10,
         checkedAtUtc: new Date().toISOString(),
-        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, failed: 0 },
+        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       })
     return requests.unhandled(input, init)
   })

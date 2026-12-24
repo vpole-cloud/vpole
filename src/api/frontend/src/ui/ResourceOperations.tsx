@@ -10,6 +10,8 @@ import { useScopedMutation } from '../hooks/useScopedMutation'
 import { useAppServices } from '../shell/AppContext'
 import type { ResourceDeploymentOperation } from '../types'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from './components'
+import { deploymentStatus } from '../modules/operations/deploymentStatus'
+import { PlacementFailure } from './PlacementSummary'
 import { ResourceHealthTarget } from './ResourceHealth'
 import { ResourceRuntimeDiagnostics } from './ResourceRuntimeDiagnostics'
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh'
@@ -141,6 +143,7 @@ function ResourceOperationsContent({
           <span>Accepted {counts.accepted}</span>
           <span>Running {counts.running}</span>
           <span>Applied {counts.applied}</span>
+          <span>Retrying {counts.retrying}</span>
           <span>Failed {counts.failed}</span>
         </div>
       )}
@@ -160,6 +163,7 @@ function ResourceOperationsContent({
       {value?.items.map((operation) => {
         const deployment = operation.deployment
         const placement = deployment.placement
+        const status = deploymentStatus(placement)
         const href = resourceHref({
           resourceTypeId: deployment.resourceType,
           resourceId: deployment.resourceId,
@@ -190,14 +194,12 @@ function ResourceOperationsContent({
                 <StatusBadge
                   data-testid="operation-status"
                   tone={
-                    operation.phase === 'Failed'
-                      ? 'danger'
-                      : operation.phase === 'Applied'
-                        ? 'success'
-                        : 'info'
+                    status.kind === 'normal' && operation.phase === 'Applied'
+                      ? 'success'
+                      : status.tone
                   }
                 >
-                  {operation.phase}
+                  {status.kind === 'normal' ? operation.phase : status.label}
                 </StatusBadge>
                 {onRetry && operation.retryable && operation.phase === 'Failed' && (
                   <Button
@@ -209,17 +211,7 @@ function ResourceOperationsContent({
                 )}
               </div>
             </header>
-            {placement.failureCode && (
-              <Notice tone="error">
-                Apply outcome: {placement.failureCode}. Other targets are shown independently.
-              </Notice>
-            )}
-            {operation.retryNotBeforeUtc && (
-              <p className="field__hint">
-                Automatic retry due after {new Date(operation.retryNotBeforeUtc).toLocaleString()}.
-                A manual retry requests this exact failed operation.
-              </p>
-            )}
+            <PlacementFailure placement={placement} />
             <ResourceHealthTarget
               placement={placement}
               active={active}

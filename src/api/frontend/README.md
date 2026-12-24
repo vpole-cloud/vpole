@@ -21,7 +21,7 @@ The **Sandbox** panel in the corner selects what the console meets:
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Content      | typical, empty, many (lists with several pages)                                                                                                               |
 | User         | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator                                                                         |
-| Deployments  | healthy, progressing, failed                                                                                                                                  |
+| Deployments  | healthy, progressing, retrying, retrying for long, failed                                                                                                     |
 | Requirements | what create forms can choose from: complete, no storage profile, storage profile on another target, no deployment target; empty content has no resource group |
 | API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                            |
 
@@ -180,10 +180,11 @@ at the same place.
 - `CreatePage` adds the way back to the list and the check of the creation permission. After an
   accepted creation, open the resource with `{ replace: true }`, so Back does not return to the form.
 - `ResourcePage` shows the name of a resource, its status and the links to its sections. `status` is the one
-  place for the deployment status, in every section: pass `ResourceStatus`, and give
-  `PlacementSummary` `statusInHeading`. The state of the resource itself appears there only when it is
-  not `Active`. The module leaves out the sections the user may not open, and keeps a section with a
-  draft mounted while another one is shown.
+  place for the deployment status, in every section: pass `ResourceStatus`. The state of the resource
+  itself appears there only when it is not `Active`. `PlacementSummary` says why a deployment fails and
+  offers "Retry now"; pass `onRetry` only when the user may retry and the server accepts it. The module
+  leaves out the sections the user may not open, and keeps a section with a draft mounted while another
+  one is shown.
 - `ResourceNotFound` answers a 404 (`errorStatus` of `useScopedQuery`, which stays during the next background
   read). It says only that the active tenant
   does not have the resource, and offers to look in the user's other tenants.

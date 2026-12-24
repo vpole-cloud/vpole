@@ -73,7 +73,10 @@ public sealed class ResourceDeploymentDtoContractTests
                 "Unknown",
                 "EnforcementRequired",
                 "EnforcementNotEstablished",
-                null));
+                null),
+            FailedAttempts: 0,
+            Retryable: false,
+            RetryNotBeforeUtc: null);
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var json = JsonSerializer.Serialize(placement, options);
         var restored = JsonSerializer.Deserialize<PlacementSummaryDto>(json, options)!;

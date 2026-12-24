@@ -42,7 +42,12 @@ public static class ResourceDeploymentDtoExtensions
                 deployment.ResolvedPlacement.Ingress.Hostnames),
         deployment.Revision,
         deployment.DesiredOperation.ToContractOperation(),
-        isolation);
+        isolation,
+        FailedAttempts(deployment.State),
+        deployment.State is FailedResourceDeploymentState { Retryable: true },
+        deployment.State is FailedResourceDeploymentState { Retryable: true, RetryNotBeforeUtc: var retryAtUtc }
+            ? retryAtUtc
+            : null);
 
     public static ResourceDeploymentDesiredOperation ToContractOperation(this ResourceDeploymentOperation operation) =>
         operation switch
@@ -66,6 +71,18 @@ public static class ResourceDeploymentDtoExtensions
         endpoint.Host,
         endpoint.Port,
         endpoint.Scheme);
+
+    /// <summary>
+    ///     How many attempts of the current operation failed in a row. A running attempt is counted already, but did not
+    ///     fail. <see cref="Mongo.ResourceDeploymentFilters.ForRetryingOperations" /> is the same rule as a filter.
+    /// </summary>
+    private static int FailedAttempts(ResourceDeploymentState state) => state switch
+    {
+        FailedResourceDeploymentState failed => failed.AttemptCount,
+        PendingResourceDeploymentState pending => pending.AttemptCount,
+        ReconcilingResourceDeploymentState reconciling => reconciling.AttemptCount - 1,
+        _ => 0,
+    };
 
     private static ResourceDeploymentStatus Status(ResourceDeployment deployment) => deployment.State switch
     {

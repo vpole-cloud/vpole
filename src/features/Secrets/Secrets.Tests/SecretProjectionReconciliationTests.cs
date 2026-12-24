@@ -193,7 +193,10 @@ public sealed class SecretProjectionReconciliationTests
                         "Unknown",
                         "EnforcementRequired",
                         "EnforcementNotEstablished",
-                        null)),
+                        null),
+                    FailedAttempts: 0,
+                    Retryable: false,
+                    RetryNotBeforeUtc: null),
             ]),
             (request, _) => Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
                 Removed.Contains(request.DeploymentId)

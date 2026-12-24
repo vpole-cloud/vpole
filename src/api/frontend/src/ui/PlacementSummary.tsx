@@ -2,22 +2,62 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ResourcePlacement } from '../types'
-import { Notice, StatusBadge } from './components'
+import { deploymentStatus } from '../modules/operations/deploymentStatus'
+import { Button, Notice, StatusBadge } from './components'
 
-function PlacementStatus({ placement }: { placement: ResourcePlacement }) {
-  const current = placement.desiredGeneration === placement.observedGeneration
+/** The status of one deployment, the same for every resource kind. */
+export function PlacementStatus({ placement }: { placement: ResourcePlacement }) {
+  const { label, tone } = deploymentStatus(placement)
   return (
-    <StatusBadge
-      tone={
-        placement.failureCode
-          ? 'danger'
-          : placement.status === 'Applied' && current
-            ? 'success'
-            : 'info'
-      }
-    >
-      {placement.status}
+    <StatusBadge data-testid="deployment-status" tone={tone}>
+      {label}
     </StatusBadge>
+  )
+}
+
+/**
+ * Why a deployment fails and what happens next; nothing while it does not fail. Pass `onRetry` only when
+ * the reader may retry: the button appears while the server would accept it.
+ */
+export function PlacementFailure({
+  placement,
+  onRetry,
+  busy = false,
+}: {
+  placement: ResourcePlacement
+  onRetry?: () => void
+  busy?: boolean
+}) {
+  const { kind, tone } = deploymentStatus(placement)
+  if (kind === 'normal') return null
+  if (kind === 'failed')
+    return (
+      <Notice tone="error">
+        Reconciliation failed: {placement.failureCode}. Pole does not retry this failure.{' '}
+        {placement.desiredOperation === 'Delete'
+          ? 'The deletion has stopped. Ask a platform administrator to check the deployment target.'
+          : 'Change the configuration to start a new attempt.'}
+      </Notice>
+    )
+  const persistent = tone === 'warning'
+  return (
+    <Notice tone={persistent ? 'warning' : 'info'}>
+      The last attempt failed{placement.failureCode && `: ${placement.failureCode}`}.{' '}
+      {placement.retryNotBeforeUtc
+        ? `Next attempt after ${new Date(placement.retryNotBeforeUtc).toLocaleTimeString()}.`
+        : 'The next attempt is in progress.'}{' '}
+      Failed attempts in a row: {placement.failedAttempts}.
+      {persistent &&
+        ' Pole keeps trying, but the problem lasts. Check the configuration and the deployment target.'}
+      {onRetry && placement.retryable && (
+        <>
+          {' '}
+          <Button disabled={busy} onClick={onRetry}>
+            Retry now
+          </Button>
+        </>
+      )}
+    </Notice>
   )
 }
 
@@ -29,15 +69,20 @@ export function ResourceStatus({
   lifecycle,
   placement,
 }: {
-  lifecycle: 'Prepared' | 'Active' | 'Deleting'
-  placement: ResourcePlacement
+  lifecycle: string
+  placement: ResourcePlacement | null
 }) {
   return (
     <span className="resource-status">
-      {lifecycle !== 'Active' && lifecycle !== placement.status && (
-        <StatusBadge>{lifecycle}</StatusBadge>
+      {lifecycle !== 'Active' &&
+        (!placement || lifecycle !== deploymentStatus(placement).label) && (
+          <StatusBadge>{lifecycle}</StatusBadge>
+        )}
+      {placement ? (
+        <PlacementStatus placement={placement} />
+      ) : (
+        <StatusBadge>Deployment unavailable</StatusBadge>
       )}
-      <PlacementStatus placement={placement} />
     </span>
   )
 }
@@ -45,18 +90,19 @@ export function ResourceStatus({
 export function PlacementSummary({
   placement,
   targetName,
-  statusInHeading = false,
+  onRetry,
+  busy,
 }: {
   placement: ResourcePlacement
   targetName?: string
-  /** The page already shows `ResourceStatus` beside the name of the resource. */
-  statusInHeading?: boolean
+  /** See `PlacementFailure`. */
+  onRetry?: () => void
+  busy?: boolean
 }) {
   return (
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Deployment</h2>
-        {!statusInHeading && <PlacementStatus placement={placement} />}
       </div>
       <dl className="web-service-facts">
         <div>
@@ -91,9 +137,7 @@ export function PlacementSummary({
           </div>
         ))}
       </dl>
-      {placement.failureCode && (
-        <Notice tone="error">Reconciliation failed: {placement.failureCode}</Notice>
-      )}
+      <PlacementFailure placement={placement} onRetry={onRetry} busy={busy} />
       <p className="field__hint">
         Applied reports workload reconciliation. It does not confirm that the database accepts
         application connections.

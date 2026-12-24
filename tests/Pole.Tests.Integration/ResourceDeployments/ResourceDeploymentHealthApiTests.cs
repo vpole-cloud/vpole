@@ -61,7 +61,8 @@ public sealed class ResourceDeploymentHealthApiTests(
         var page = (await Client.GetFromJsonAsync<ResourceDeploymentOperationsPage>(uri))!;
         Assert.Equal(2, page.TotalCount);
         Assert.Equal(1, page.Counts.Applied);
-        Assert.Equal(1, page.Counts.Failed);
+        Assert.Equal(1, page.Counts.Retrying);
+        Assert.Equal(0, page.Counts.Failed);
         Assert.Single(page.Items);
         Assert.DoesNotContain(foreign.Id, await Client.GetStringAsync(uri));
         var exact
@@ -84,6 +85,69 @@ public sealed class ResourceDeploymentHealthApiTests(
             (await Client.PostAsync(
                 $"/api/v1/resource-deployments/{failed.Id}/retry?expectedRevision=1&expectedOperation=Apply",
                 null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Totals_count_every_deployment_once_and_agree_with_the_rows()
+    {
+        var now = DateTime.UtcNow;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+        var claimId = ObjectId.GenerateNewId().ToString();
+        var groupId = ObjectId.GenerateNewId().ToString();
+        const ResourceDeploymentOperation apply = ResourceDeploymentOperation.Apply;
+        const ResourceDeploymentOperation delete = ResourceDeploymentOperation.Delete;
+        FailedResourceDeploymentState Failed(bool retryable) => new(
+            1,
+            apply,
+            "KubernetesApplyFailed",
+            "private",
+            retryable,
+            3,
+            now,
+            now.AddMinutes(1));
+        (string Total, int FailedAttempts, DateTime? RetryAtUtc, ResourceDeploymentState State)[] cases =
+        [
+            ("waiting", 0, null, new PreparedResourceDeploymentState(1)),
+            ("waiting", 0, null, new WaitingForRuntimeCellResourceDeploymentState(1, now)),
+            ("accepted", 0, null, new PendingResourceDeploymentState(1, apply, 0, now)),
+            ("retrying", 2, null, new PendingResourceDeploymentState(1, apply, 2, now)),
+            ("running", 0, null, new ReconcilingResourceDeploymentState(1, apply, claimId, 1, now, now.AddMinutes(5))),
+            ("retrying", 1, null, new ReconcilingResourceDeploymentState(1, delete, claimId, 2, now, now.AddMinutes(5))),
+            ("applied", 0, null, new AppliedResourceDeploymentState(1, now)),
+            ("retrying", 3, now.AddMinutes(1), Failed(retryable: true)),
+            ("failed", 3, null, Failed(retryable: false)),
+        ];
+        var stored = cases.Select(item => (
+            item.Total,
+            item.FailedAttempts,
+            item.RetryAtUtc,
+            Deployment: Create(Data.TenantId) with { ResourceGroupId = groupId, State = item.State })).ToArray();
+        await Fixture.DbContext.ResourceDeployments.InsertManyAsync(stored.Select(item => item.Deployment));
+
+        var page = (await Client.GetFromJsonAsync<ResourceDeploymentOperationsPage>(
+            $"/api/v1/resource-deployments/operations?resourceGroupId={groupId}&pageNumber=1&pageSize=50"))!;
+
+        long Expected(string total) => cases.LongCount(item => item.Total == total);
+        Assert.Equal(
+            new ResourceDeploymentOperationCounts(
+                Waiting: Expected("waiting"),
+                Accepted: Expected("accepted"),
+                Running: Expected("running"),
+                Applied: Expected("applied"),
+                Retrying: Expected("retrying"),
+                Failed: Expected("failed")),
+            page.Counts);
+        Assert.Equal(cases.Length, page.TotalCount);
+        Assert.All(
+            stored,
+            item =>
+            {
+                var row = Assert.Single(page.Items, row => row.Deployment.Id == item.Deployment.Id);
+                Assert.Equal(item.FailedAttempts, row.Deployment.Placement.FailedAttempts);
+                Assert.Equal(item.RetryAtUtc is not null, row.Deployment.Placement.Retryable);
+                Assert.Equal(item.RetryAtUtc, row.Deployment.Placement.RetryNotBeforeUtc);
+                Assert.Equal(item.RetryAtUtc, row.RetryNotBeforeUtc);
+            });
     }
 
     [Theory]

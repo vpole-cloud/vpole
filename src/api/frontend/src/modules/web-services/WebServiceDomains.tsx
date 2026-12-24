@@ -30,9 +30,10 @@ import {
   EmptyState,
   Field,
   Notice,
-  StatusBadge,
   RequiredFieldsNote,
 } from '../../ui/components'
+import { deploymentStatus, isUnsettled } from '../operations/deploymentStatus'
+import { PlacementFailure, PlacementStatus } from '../../ui/PlacementSummary'
 import { domainInterests } from '../domains/realtime'
 import { accessDenied } from '../../shell/permissions'
 import { webServicePermissions } from './permissions'
@@ -88,13 +89,11 @@ export function WebServiceDomains({
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
   }, [dirty, onDirtyChange])
-  const counts = service.deployments.reduce(
-    (summary, deployment) => ({
-      ...summary,
-      [deployment.status]: (summary[deployment.status] ?? 0) + 1,
-    }),
-    {} as Record<string, number>,
-  )
+  const counts: Record<string, number> = {}
+  for (const deployment of service.deployments) {
+    const { label } = deploymentStatus(deployment)
+    counts[label] = (counts[label] ?? 0) + 1
+  }
   return (
     <div className="web-service-domains">
       <section className="panel">
@@ -241,7 +240,7 @@ function DeploymentDomains({
   }, [deployment.deploymentId, dirty, onDirtyChange])
   const refreshBindings = bindings.refresh
   useVisibleRefresh(
-    active && ['WaitingForRuntimeCell', 'Pending', 'Reconciling'].includes(deployment.status),
+    active && isUnsettled(deployment),
     refreshBindings,
     2500,
     domainInterests(api.tenantId),
@@ -361,9 +360,7 @@ function DeploymentDomains({
           <p className="panel__eyebrow">Deployment target</p>
           <h3 className="panel__title">{target?.displayName ?? 'Target unavailable'}</h3>
         </div>
-        <StatusBadge tone={deployment.failureCode ? 'danger' : 'neutral'}>
-          {deployment.status}
-        </StatusBadge>
+        <PlacementStatus placement={deployment} />
       </div>
       <p>
         Generation {deployment.observedGeneration}/{deployment.desiredGeneration} · desired
@@ -377,11 +374,7 @@ function DeploymentDomains({
           Hostname reservations are saved. Routes activate after the first successful build.
         </Notice>
       )}
-      {deployment.failureCode && (
-        <Notice tone="error">
-          {deployment.failureCode}. Open Deployments to inspect and retry this target.
-        </Notice>
-      )}
+      <PlacementFailure placement={deployment} />
       {!target?.hasPublicIngress && (
         <Notice>
           Public ingress is unavailable on this target. The platform administrator must configure

@@ -195,7 +195,14 @@ test('the panel changes content, user and deployments', async ({ page }) => {
 
   await select(page, 'Deployments', 'failed')
   await page.goto('/postgres/pg-orders')
-  await expect(page.getByText('Reconciliation failed: ProgressDeadlineExceeded')).toBeVisible()
+  await expect(page.getByText('Reconciliation failed: ManifestInvalid')).toBeVisible()
+
+  await select(page, 'Deployments', 'retrying')
+  const status = page.getByTestId('deployment-status')
+  await expect(status).toHaveText('Retrying')
+  await expect(page.getByText('Failed attempts in a row: 2.')).toBeVisible()
+  await select(page, 'Deployments', 'retrying-long')
+  await expect(page.getByText('Pole keeps trying, but the problem lasts.')).toBeVisible()
 })
 
 test('the panel removes a requirement of the create forms', async ({ page }) => {

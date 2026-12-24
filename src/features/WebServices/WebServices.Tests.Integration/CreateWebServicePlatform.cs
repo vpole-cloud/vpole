@@ -180,7 +180,10 @@ internal sealed class CreateWebServicePlatform(
             request.Target.Ingress,
             1,
             ResourceDeploymentDesiredOperation.Apply,
-            new ResourceDeploymentIsolationDto("Supported", "Ready", "Test", null));
+            new ResourceDeploymentIsolationDto("Supported", "Ready", "Test", null),
+            FailedAttempts: 0,
+            Retryable: false,
+            RetryNotBeforeUtc: null);
     }
 
     private sealed class AdmittedQuota(

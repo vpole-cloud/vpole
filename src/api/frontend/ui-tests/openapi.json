@@ -16543,7 +16543,10 @@
           "ingress",
           "deploymentRevision",
           "desiredOperation",
-          "isolation"
+          "isolation",
+          "failedAttempts",
+          "retryable",
+          "retryNotBeforeUtc"
         ],
         "type": "object",
         "properties": {
@@ -16614,6 +16617,18 @@
           },
           "isolation": {
             "$ref": "#/components/schemas/ResourceDeploymentIsolationDto"
+          },
+          "failedAttempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retryNotBeforeUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           }
         }
       },
@@ -18517,7 +18532,7 @@
         }
       },
       "ResourceDeploymentOperationCounts": {
-        "required": ["waiting", "accepted", "running", "applied", "failed"],
+        "required": ["waiting", "accepted", "running", "applied", "retrying", "failed"],
         "type": "object",
         "properties": {
           "waiting": {
@@ -18536,6 +18551,11 @@
             "format": "int64"
           },
           "applied": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "retrying": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int64"

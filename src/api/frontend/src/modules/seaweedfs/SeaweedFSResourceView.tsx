@@ -7,6 +7,7 @@ import {
   getSeaweedFS,
   listSeaweedFSBuckets,
   revealSeaweedFSCredential,
+  retryResourceDeployment,
   rotateSeaweedFSBucketKey,
   updateSeaweedFSLifecycle,
   updateSeaweedFSTags,
@@ -16,14 +17,16 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
+import type { ResourcePlacement } from '../../types'
 import { Button, ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
-import { PlacementSummary } from '../../ui/PlacementSummary'
+import { PlacementSummary, ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { Tabs, TabPanel } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
+import { resourceDeploymentPermissions } from '../operations/permissions'
 import type { SeaweedFSSection } from './SeaweedFSView'
 import { seaweedFSPermissions } from './permissions'
 import { seaweedFSType, type SeaweedFSBucket } from './types'
@@ -149,6 +152,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
     delete: tenant.can(seaweedFSPermissions.delete, inGroup),
     credentialsRead: tenant.can(seaweedFSPermissions.credentialsRead, inGroup),
     credentialsRotate: tenant.can(seaweedFSPermissions.credentialsRotate, inGroup),
+    retry: tenant.can(resourceDeploymentPermissions.write, inGroup),
   }
   // A permission change fences pending writes and drops revealed credentials.
   const mutation = useScopedMutation(`${origin.identity}:${id}:${JSON.stringify(can)}:${active}`)
@@ -185,6 +189,20 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       })
       .catch(() => {})
   }
+  const retry = (placement: ResourcePlacement) =>
+    run(
+      (signal) =>
+        retryResourceDeployment(
+          api.baseUrl,
+          placement.deploymentId,
+          placement.deploymentRevision,
+          placement.desiredOperation,
+          origin.credential(),
+          api.tenantId,
+          signal,
+        ),
+      () => {},
+    )
   function lifecycleAction(
     item: {
       id: string
@@ -250,7 +268,10 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
   return (
     <section className="panel ui-stack">
       <header className="ui-page-header">
-        <h1>{instance.name}</h1>
+        <div className="page-header__title">
+          <h1>{instance.name}</h1>
+          <ResourceStatus lifecycle={instance.lifecycle} placement={instance.placement} />
+        </div>
         <Button
           disabled={mutation.busy}
           onClick={() => {
@@ -264,7 +285,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       </header>
       <p>
         {instance.spec.mode === 'Replicated' ? 'Replicated on three nodes' : 'Single node'} ·{' '}
-        {instance.spec.storage.sizeGb} GiB per volume server · {instance.lifecycle}
+        {instance.spec.storage.sizeGb} GiB per volume server
       </p>
       {instance.spec.mode === 'Replicated' && (
         <p>
@@ -359,7 +380,11 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         {detail.error && <Notice tone="error">Could not refresh the instance.</Notice>}
         {instance.placement && (
           <>
-            <PlacementSummary placement={instance.placement} />
+            <PlacementSummary
+              placement={instance.placement}
+              busy={mutation.busy}
+              onRetry={can.retry && current ? () => retry(instance.placement!) : undefined}
+            />
             {available && (
               <ResourceHealth
                 placements={[instance.placement]}

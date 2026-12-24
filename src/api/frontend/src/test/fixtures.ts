@@ -22,6 +22,7 @@ const defaultService: WebService = {
       readiness: { path: '/', port: '80' },
     },
   },
+  lifecycle: 'Active',
   deployments: [
     {
       deploymentId: 'deployment',
@@ -34,6 +35,9 @@ const defaultService: WebService = {
       fixedReplicas: 1,
       deploymentRevision: 1,
       desiredOperation: 'Apply',
+      failedAttempts: 0,
+      retryable: false,
+      retryNotBeforeUtc: null,
       endpoints: [],
       compute: {
         displayName: 'Small',

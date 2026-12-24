@@ -27,15 +27,49 @@ import type { SandboxState } from './state'
 
 type Deployments = SandboxState['deployments']
 
+const brokenWorkload = {
+  ready: false,
+  readyReplicas: 0,
+  availableReplicas: 0,
+  pods: [pod('Running', false, ['CrashLoopBackOff'], 12)],
+  events: [{ reason: 'BackOff', count: 12, lastSeenAtUtc: '2026-11-01T09:00:00Z' }],
+}
+
+/** A failed attempt that Pole repeats by itself; its next attempt is always a few minutes ahead. */
+const retrying = (failedAttempts: number, failureCode: string) => {
+  const retryNotBeforeUtc = new Date(Date.now() + 4 * 60_000).toISOString()
+  return {
+    placement: {
+      status: 'Failed',
+      failureCode,
+      desiredGeneration: 2,
+      observedGeneration: 1,
+      failedAttempts,
+      retryable: true,
+      retryNotBeforeUtc,
+    },
+    operation: {
+      phase: 'Failed',
+      attemptCount: failedAttempts,
+      retryable: true,
+      retryNotBeforeUtc,
+    },
+    workload: brokenWorkload,
+    release: { outcome: 'Pending', completedAtUtc: null },
+    restarted: true,
+  }
+}
+
 /** How a placement, its operation and its workload look in each deployment state. */
 const deploymentStates = {
-  healthy: {
+  healthy: () => ({
     placement: {},
     operation: {},
     workload: { pods: [pod('Running', true)] },
     release: {},
-  },
-  progressing: {
+    restarted: false,
+  }),
+  progressing: () => ({
     placement: { status: 'Reconciling', desiredGeneration: 2, observedGeneration: 1 },
     operation: { phase: 'Running' },
     workload: {
@@ -46,25 +80,24 @@ const deploymentStates = {
       pods: [pod('Running', true), pod('Pending', false, ['ContainerCreating'])],
     },
     release: { outcome: 'Pending', completedAtUtc: null },
-  },
-  failed: {
+    restarted: false,
+  }),
+  retrying: () => retrying(2, 'TargetUnavailable'),
+  'retrying-long': () => retrying(7, 'KubernetesApplyFailed'),
+  failed: () => ({
     placement: {
       status: 'Failed',
-      failureCode: 'ProgressDeadlineExceeded',
+      failureCode: 'ManifestInvalid',
       desiredGeneration: 2,
       observedGeneration: 1,
+      failedAttempts: 1,
     },
-    operation: { phase: 'Failed', attemptCount: 5, retryable: true },
-    workload: {
-      ready: false,
-      readyReplicas: 0,
-      availableReplicas: 0,
-      pods: [pod('Running', false, ['CrashLoopBackOff'], 12)],
-      events: [{ reason: 'BackOff', count: 12, lastSeenAtUtc: '2026-11-01T09:00:00Z' }],
-    },
-    release: { outcome: 'Failed', failureMessage: 'The new pods did not become ready in time.' },
-  },
-} satisfies Record<Deployments, Record<string, Record<string, unknown>>>
+    operation: { phase: 'Failed', attemptCount: 1 },
+    workload: brokenWorkload,
+    release: { outcome: 'Failed', failureMessage: 'The target rejected the new configuration.' },
+    restarted: true,
+  }),
+} satisfies Record<Deployments, () => Record<string, unknown>>
 
 function pod(phase: string, ready: boolean, reasons: string[] = [], restartCount = 0) {
   return {
@@ -77,7 +110,7 @@ function pod(phase: string, ready: boolean, reasons: string[] = [], restartCount
   }
 }
 
-export const deploymentState = (deployments: Deployments) => deploymentStates[deployments]
+export const deploymentState = (deployments: Deployments) => deploymentStates[deployments]()
 
 /** `count` items after the named ones, so a long inventory still starts with the familiar resources. */
 const more = <T>(count: number, create: (number: string) => T) =>

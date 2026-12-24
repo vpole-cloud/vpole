@@ -12,11 +12,16 @@ using Pole.Features.ResourceGroups.Contracts;
 
 namespace Pole.Features.ResourceDeployments.Application.Reconciliation;
 
+/// <summary>
+///     Every deployment is counted once. <paramref name="Retrying" /> holds those whose last attempt failed and that Pole
+///     repeats, also while the next attempt waits or runs, so <paramref name="Failed" /> holds only final failures.
+/// </summary>
 public sealed record ResourceDeploymentOperationCounts(
     long Waiting,
     long Accepted,
     long Running,
     long Applied,
+    long Retrying,
     long Failed
 );
 
@@ -111,6 +116,9 @@ public sealed class ResourceDeploymentOperationsPersistence(
             await CountAsync<PendingResourceDeploymentState>(),
             await CountAsync<ReconcilingResourceDeploymentState>(),
             await CountAsync<AppliedResourceDeploymentState>(),
+            await deployments.CountDocumentsAsync(
+                ResourceDeploymentFilters.ForRetryingOperations(filter),
+                cancellationToken: cancellationToken),
             await CountAsync<FailedResourceDeploymentState>());
         return new ResourceDeploymentOperationsPage(items, count, page, size, counts, clock.GetUtcNow().UtcDateTime);
 
@@ -172,7 +180,7 @@ public sealed class ResourceDeploymentOperationsPersistence(
             state.AttemptCount,
             state.FailedAtUtc,
             state.Retryable,
-            state.RetryNotBeforeUtc),
+            state.Retryable ? state.RetryNotBeforeUtc : null),
         DeletedResourceDeploymentState state => new ResourceDeploymentOperationDto(
             deployment.ToDto(isolation),
             name,

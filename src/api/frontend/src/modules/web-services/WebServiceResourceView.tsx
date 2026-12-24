@@ -22,6 +22,8 @@ import { serviceSections, type ServiceSection } from './workspaceState'
 import { WebServiceDependencies, type DependencyPermissions } from './WebServiceDependencies'
 import { WebServiceDomains } from './WebServiceDomains'
 import { WebServiceOperations } from './WebServiceOperations'
+import { isUnsettled } from '../operations/deploymentStatus'
+import { PlacementStatus } from '../../ui/PlacementSummary'
 import { ResourceHealth } from '../../ui/ResourceHealth'
 import { WebServiceReleases } from './WebServiceReleases'
 import { ResourceActivity } from '../audit/ResourceActivity'
@@ -81,6 +83,8 @@ export function WebServiceResourceView({
   // Desired configuration is editable only without a Git owner and after the first artifact.
   const editable = !details.service?.gitOps && details.service?.spec.image !== null
   const canConfigure = tenant.can(webServicePermissions.write, inGroup) && editable
+  // The server retries only for an active service, never while the service is being deleted.
+  const canRetry = canConfigure && details.service?.lifecycle === 'Active'
   const dependencies: DependencyPermissions = {
     configure: canConfigure,
     connect: tenant.can(resourceConnectionPermissions.write, inGroup) && editable,
@@ -133,8 +137,8 @@ export function WebServiceResourceView({
     if (completedBuild) void refreshDetails()
   }, [completedBuild, refreshDetails])
   const reconciling =
-    service?.deployments.some((deployment) =>
-      ['Prepared', 'WaitingForRuntimeCell', 'Pending', 'Reconciling'].includes(deployment.status),
+    service?.deployments.some(
+      (deployment) => deployment.status === 'Prepared' || isUnsettled(deployment),
     ) ?? false
   useVisibleRefresh(active && reconciling, refreshDetails, 2500, [
     { topic: 'web-services', tenantId: api.tenantId, resourceId: id },
@@ -268,17 +272,7 @@ export function WebServiceResourceView({
                   {deployment.compute.displayName} · {deployment.fixedReplicas} replica
                   {deployment.fixedReplicas === 1 ? '' : 's'}
                 </span>
-                <StatusBadge
-                  tone={
-                    deployment.status === 'Applied'
-                      ? 'success'
-                      : deployment.status.includes('Fail')
-                        ? 'danger'
-                        : 'info'
-                  }
-                >
-                  {deployment.status}
-                </StatusBadge>
+                <PlacementStatus placement={deployment} />
               </div>
             ))}
           </div>
@@ -298,7 +292,7 @@ export function WebServiceResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="operations" activeId={section}>
         {active && section === 'operations' && (
-          <WebServiceOperations id={id} active canRetry={canConfigure} />
+          <WebServiceOperations id={id} active canRetry={canRetry} />
         )}
       </TabPanel>
       <TabPanel id={panelId} tabId="activity" activeId={section}>
@@ -392,7 +386,9 @@ export function WebServiceResourceView({
             onAddDeployment={(...args) => mutate(() => manager.addDeployment(...args))}
             onUpdateDeployment={(...args) => mutate(() => manager.updateDeployment(...args))}
             onRemoveDeployment={(...args) => mutate(() => manager.removeDeployment(...args))}
-            onRetryDeployment={(...args) => mutate(() => manager.retryDeployment(...args))}
+            onRetryDeployment={
+              canRetry ? (...args) => mutate(() => manager.retryDeployment(...args)) : undefined
+            }
           />
         )}
       </TabPanel>

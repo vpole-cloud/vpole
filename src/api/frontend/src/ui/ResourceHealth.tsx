@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
+import { deploymentStatus } from '../modules/operations/deploymentStatus'
 import { useRuntimeObservation } from '../modules/operations/useRuntimeSnapshot'
 import type { ResourcePlacement } from '../types'
 import { Button, DataTable, Notice, StatusBadge } from './components'
@@ -127,8 +128,8 @@ export function ResourceHealthTarget({
         </div>
       </div>
       <p className="field__hint">
-        Reconciliation: {placement.status} · desired generation {placement.desiredGeneration} ·
-        apply confirmed {placement.observedGeneration}.
+        Reconciliation: {deploymentStatus(placement).label} · desired generation{' '}
+        {placement.desiredGeneration} · apply confirmed {placement.observedGeneration}.
         {result && <> Last observed {new Date(result.checkedAtUtc).toLocaleString()}.</>}
       </p>
       {details.error && (

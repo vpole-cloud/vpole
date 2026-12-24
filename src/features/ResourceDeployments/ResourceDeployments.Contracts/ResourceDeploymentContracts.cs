@@ -66,6 +66,13 @@ public sealed record CurrentResourceDeploymentComputeDto(
     ComputeConfigurationSummaryDto Compute
 );
 
+/// <summary>
+///     The tenant-facing state of one placement. While Pole repeats a failed operation by itself,
+///     <paramref name="FailedAttempts" /> is above zero in every state: failed, waiting for the next attempt and
+///     running it. It starts again at zero after a success, and when a new generation starts its first attempt.
+///     <paramref name="Retryable" /> is true while the failed operation can also be retried by hand.
+///     <paramref name="RetryNotBeforeUtc" /> is set only when Pole will retry; a final failure has no time.
+/// </summary>
 [method: JsonConstructor]
 public sealed record PlacementSummaryDto(
     string DeploymentId,
@@ -83,7 +90,10 @@ public sealed record PlacementSummaryDto(
     ResourceDeploymentIngressConfiguration? Ingress,
     long DeploymentRevision,
     ResourceDeploymentDesiredOperation DesiredOperation,
-    ResourceDeploymentIsolationDto Isolation
+    ResourceDeploymentIsolationDto Isolation,
+    int FailedAttempts,
+    bool Retryable,
+    DateTime? RetryNotBeforeUtc
 );
 
 public sealed record ResourceDeploymentIsolationDto(
