@@ -12,6 +12,7 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `overview-list-resource.html` | Overview with few and with many resources, a list, a PostgreSQL page |
 | `web-service.html` | Web service: Overview, Deployments, Logs, Connections, connecting a resource, Configuration |
 | `create-group-integrations.html` | Resource group, new resource, web service from Git, new database, YAML, Integrations |
+| `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
 
 All names and data are invented. The mockups show layout, wording and style; an issue decides what is built and when, and wins
 where it differs. Some screens need data that the API does not return yet.
@@ -20,8 +21,14 @@ where it differs. Some screens need data that the API does not return yet.
 
 - Navy is the base. Yellow is a rare accent for the current place and the main action on navy; it is never text on a light
   background and never a warning.
-- Teal, striped blue and coral mean only a state: ready, updating, needs attention. A state always has an icon and a word too.
-- The field with the sun appears only on Overview. Lists, forms and resource pages stay calm.
+- Inside the console, teal, striped blue and coral mean only a state: ready, updating, needs attention. A state always has an icon
+  and a word too.
+- The field with the sun appears on Overview and on the pages outside the console, such as sign-in and an invitation. Lists, forms
+  and resource pages stay calm.
+- Outside the console the scene follows the session: the sun is up over a teal field to come in, low over a dark field without a
+  session or a tenant, and absent when sign-in is unavailable. The text always says the same in words.
+- An empty list says in one sentence what the resource is for and offers its create action, if the user may create it. Only this
+  message has a picture; a filter without results, a failure and an empty page do not.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
