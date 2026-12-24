@@ -31,10 +31,14 @@ beforeEach(() => {
     api: { baseUrl: 'api', token: 'bearer', tenantId: 'alpha' },
     tenant: {
       active: { id: 'alpha', name: 'Alpha', role: 'Viewer', isDefault: true },
+      others: [],
+      openPageIn: () => {},
       can: canFor(null),
     },
     navigation: {
       viewId: 'owner-recovery',
+      route: { kind: 'list', viewId: 'owner-recovery' },
+      href: () => '',
       search: '',
       setSearch: vi.fn(),
       goTo: vi.fn(),

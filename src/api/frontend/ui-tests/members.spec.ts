@@ -11,7 +11,7 @@ import { ada, alpha, memberOf, noResourceGroups, page as groupPage } from './sup
 
 const members = `/api/v1/tenants/${alpha.id}/members`
 const invitations = `/api/v1/tenants/${alpha.id}/invitations`
-const view = '/?view=members'
+const view = '/members'
 
 const adaOwner = member('m-ada', 'ada@example.com', 'Owner')
 const grace = member('m-grace', 'grace@example.com', 'Member')

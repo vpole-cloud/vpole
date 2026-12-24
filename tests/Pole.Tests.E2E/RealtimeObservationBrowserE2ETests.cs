@@ -81,11 +81,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
                 revision,
                 generation);
             await LoginAsync(page);
-            await page.GotoAsync(
-                new Uri(
-                        fixture.FrontendBaseAddress,
-                        $"?view=web-services&resource={owned.Id}&section=operations&tenant={fixture.Alpha.DefaultTenantId}")
-                    .ToString());
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", owned.Id, "operations"));
             var row = page.GetByTestId($"operation-row-{deploymentId}");
             await Assertions.Expect(row).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
             await Assertions.Expect(row.GetByTestId("readiness-status"))

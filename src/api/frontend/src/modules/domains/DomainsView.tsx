@@ -32,7 +32,6 @@ import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorks
 import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import { TabPanel, Tabs } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
-import { domainZoneHref } from './navigation'
 import { domainPermissions } from './permissions'
 
 const sections = ['overview', 'activity'] as const
@@ -60,7 +59,7 @@ export function DomainsView() {
 }
 
 function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean }) {
-  const { api, tenant } = useAppServices()
+  const { api, tenant, navigation } = useAppServices()
   const list = useDomainQuery(
     ['domains', 'zones'],
     (token, signal) => fetchDomainZones(api.baseUrl, token, api.tenantId, signal),
@@ -137,7 +136,7 @@ function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean })
               label: 'Domain',
               render: (zone) => (
                 <a
-                  href={domainZoneHref(zone.id, api.tenantId)}
+                  href={navigation.href('domains', zone.id)}
                   onClick={(event) => {
                     if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
                       event.preventDefault()

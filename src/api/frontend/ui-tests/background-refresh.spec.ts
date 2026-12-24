@@ -40,8 +40,7 @@ const secret = {
   missingValueKeys: [],
 }
 const profiles = '/api/v1/platform/storage/profiles'
-const workspace = (view: string, id: string, section: string) =>
-  `/?view=${view}&resource=${id}&tenant=${alpha.id}&section=${section}`
+const workspace = (view: string, id: string, section: string) => `/${view}/${id}/${section}`
 
 const actions: Record<
   string,
@@ -55,7 +54,7 @@ const actions: Record<
   }
 > = {
   'deleting a web service': {
-    url: '/?view=web-services',
+    url: '/web-services',
     world: (api) => {
       serviceWorkspace(api, group, [service])
       api.json(
@@ -70,7 +69,7 @@ const actions: Record<
     sends: ['DELETE', `/api/v1/web-services/${service.id}`],
   },
   'deleting a resource group': {
-    url: '/?view=resource-groups',
+    url: '/resource-groups',
     world: (api) => {
       serviceWorkspace(api, group, [])
       api.on('DELETE', `/api/v1/resource-groups/${group.id}`, () => ({ status: 204 }))
@@ -125,7 +124,7 @@ const actions: Record<
     sends: ['PUT', `/api/v1/redis-services/${redis.name}`],
   },
   'creating a Secret': {
-    url: `/?view=secrets&resource=create&tenant=${alpha.id}`,
+    url: `/secrets/new`,
     world: (api) => {
       serviceWorkspace(api, group, [])
       api.problem('POST', '/api/v1/secrets', 409, { detail: 'The name is taken.' })
@@ -156,7 +155,7 @@ const actions: Record<
   },
   // This form also needs a current storage inventory, so it waits for the refresh before sending.
   'creating a storage profile': {
-    url: '/?view=storage',
+    url: '/admin/storage',
     platformAdmin: true,
     world: (api) => {
       noResourceGroups(api)

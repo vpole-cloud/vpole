@@ -48,8 +48,7 @@ public sealed class StorageBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.PlatformAdminUser);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Storage", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Storage").ClickAsync();
             var target = page.GetByLabel("Deployment target", new PageGetByLabelOptions { Exact = true });
             await Assertions.Expect(page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true }))
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });

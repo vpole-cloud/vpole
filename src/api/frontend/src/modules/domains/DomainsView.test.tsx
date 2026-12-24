@@ -98,18 +98,41 @@ function DomainService() {
 const registry = createAppRegistry([
   {
     id: 'domains',
-    views: [{ id: 'domains', label: 'Domains', component: DomainsView, access: 'tenant' }],
+    views: [
+      {
+        id: 'domains',
+        label: 'Domains',
+        path: '/domains',
+        component: DomainsView,
+        access: 'tenant',
+      },
+    ],
   },
   {
     id: 'web',
     views: [
-      { id: 'web-services', label: 'Web services', component: DomainService, access: 'tenant' },
+      {
+        id: 'web-services',
+        label: 'Web services',
+        path: '/web-services',
+        workspace: { defaultSection: 'overview' },
+        component: DomainService,
+        access: 'tenant',
+      },
     ],
     resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'web-services' }],
   },
   {
     id: 'groups',
-    views: [{ id: 'resource-groups', label: 'Groups', component: () => null, access: 'tenant' }],
+    views: [
+      {
+        id: 'resource-groups',
+        label: 'Groups',
+        path: '/resource-groups',
+        component: () => null,
+        access: 'tenant',
+      },
+    ],
     resourceTypes: [{ id: 'pole/resource-group', label: 'Group', viewId: 'resource-groups' }],
   },
 ])
@@ -135,7 +158,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/?view=domains&resource=catalog')
+  window.history.replaceState({}, '', '/domains')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -327,15 +350,15 @@ afterEach(async () => {
 async function render(
   role: 'Owner' | 'Viewer' = 'Owner',
   tenantId = 'alpha',
-  view = 'domains',
+  path = '/domains',
   token = 'token',
   live = false,
 ) {
+  window.history.replaceState(null, '', path)
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   const content = (
     <TestAppShell
       registry={registry}
-      initialViewId={view}
       api={{ baseUrl: 'http://localhost', token }}
       auth={{
         userId: 'user',
@@ -411,7 +434,7 @@ it('separates create and ownership, links resource/group and shows target failur
   const owner = [...container.querySelectorAll<HTMLAnchorElement>('a')].find(
     (item) => item.textContent === 'Application',
   )!
-  expect(owner.href).toContain('section=domains')
+  expect(owner.pathname).toMatch(/^\/web-services\/[^/]+\/domains$/)
   expect(
     [...container.querySelectorAll<HTMLButtonElement>('button')].find(
       (item) => item.textContent === 'Remove reservation',
@@ -461,8 +484,8 @@ it('retains a dirty reservation across workspace tabs and exposes safe conflict 
 })
 
 it('preserves partial alias replacement and retries detach without duplicating the saved replacement', async () => {
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   expect(text()).toContain('IngressApplyFailed')
   expect(text()).toContain('Generated · maintained')
   await click('Change alias')
@@ -490,8 +513,8 @@ it('preserves partial alias replacement and retries detach without duplicating t
 })
 
 it('requires detach confirmation and keeps generated ownership protected', async () => {
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   await click('Detach alias')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   await click('Cancel')
@@ -504,8 +527,8 @@ it('requires detach confirmation and keeps generated ownership protected', async
 })
 
 it('explains a routing conflict without revealing the inaccessible owner or losing the hostname draft', async () => {
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   await fill('Reserved zone', 'zone')
   await fill('Binding technical name', 'fresh-alias')
   await fill('Hostname label', 'conflict')
@@ -523,18 +546,18 @@ it('explains a routing conflict without revealing the inaccessible owner or losi
 })
 
 it('blocks missing ingress and viewer mutations and clears drafts on tenant switch', async () => {
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   await fill('Reserved zone', 'zone')
   await fill('Binding technical name', 'fresh-alias')
   await fill('Hostname label', 'draft')
-  await render('Viewer', 'alpha', 'web-services')
+  await render('Viewer', 'alpha', '/web-services')
   expect(text()).not.toContain('Attach alias')
   expect(text()).not.toContain('Detach alias')
-  await render('Owner', 'beta', 'web-services')
+  await render('Owner', 'beta', '/web-services')
   expect(container.querySelector<HTMLInputElement>('input')?.value ?? '').toBe('')
   targetAvailable = false
-  await render('Owner', 'alpha', 'web-services')
+  await render('Owner', 'alpha', '/web-services')
   expect(text()).toContain('Public ingress is unavailable')
   expect(text()).not.toContain('Attach alias')
 })
@@ -546,7 +569,7 @@ it('preserves a reservation draft when credentials refresh and sends the new cre
   await fill('Deployment target', 'target')
   await fill('Zone label', 'draft')
   await fill('Technical name', 'draft-zone')
-  await render('Owner', 'alpha', 'domains', 'fresh')
+  await render('Owner', 'alpha', '/domains', 'fresh')
   expect(field('Zone label').value).toBe('draft')
   await act(async () =>
     container
@@ -561,8 +584,8 @@ it('preserves a reservation draft when credentials refresh and sends the new cre
 
 it('observes conservative binding hints without replacing an alias draft and respects public eligibility denial', async () => {
   vi.useFakeTimers()
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services', 'token', true)
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services', 'token', true)
   await act(async () => vi.advanceTimersByTimeAsync(500))
   await fill('Reserved zone', 'zone')
   await fill('Binding technical name', 'fresh-alias')
@@ -611,8 +634,8 @@ const attachButton = () =>
   )!
 async function aliasDraft() {
   vi.useFakeTimers()
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services', 'token', true)
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services', 'token', true)
   await act(async () => vi.advanceTimersByTimeAsync(500))
   await fill('Reserved zone', 'zone')
   await fill('Binding technical name', 'fresh-alias')
@@ -750,12 +773,12 @@ it('blocks a draft when accepted push inventory removes its actual reserved zone
 
 it('keeps initial absent metadata, invalid labels and duplicate aliases blocked before any command', async () => {
   vi.useFakeTimers()
-  window.history.replaceState({}, '', '/?view=web-services')
+  window.history.replaceState({}, '', '/web-services')
   const zonesRead = deferred<Response>()
   const bindingsRead = deferred<Response>()
   heldZones = zonesRead.promise
   heldBindings = bindingsRead.promise
-  await render('Owner', 'alpha', 'web-services', 'token', true)
+  await render('Owner', 'alpha', '/web-services', 'token', true)
   await act(async () => vi.advanceTimersByTimeAsync(500))
   expect(attachButton().disabled).toBe(true)
   await act(async () =>
@@ -816,7 +839,7 @@ function ownerSnapshot(pageNumber = 1) {
 async function removableReservation() {
   vi.useFakeTimers()
   ownerCount = 0
-  await render('Owner', 'alpha', 'domains', 'token', true)
+  await render('Owner', 'alpha', '/domains', 'token', true)
   await click(zone.domain)
   await act(async () => vi.advanceTimersByTimeAsync(500))
 }
@@ -949,8 +972,8 @@ it('shows independent GitOps ownership on a hostname usage', async () => {
 })
 
 it('requires a new technical name and supports zone apex aliases', async () => {
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   await fill('Reserved zone', 'zone')
   await fill('Hostname label', '@')
   expect(attachButton().disabled).toBe(true)
@@ -981,8 +1004,8 @@ it('protects a Git-owned binding on a manually managed workload', async () => {
       },
     },
   ]
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   expect(text()).toContain('Managed by GitOps')
   expect(text()).not.toContain('Change alias')
   expect(text()).not.toContain('Detach alias')
@@ -995,8 +1018,8 @@ it('allows reservation drafts while a configured service awaits its first artifa
     lifecycle: 'AwaitingFirstArtifact',
     deployments: service.deployments.map((deployment) => ({ ...deployment, status: 'Prepared' })),
   }
-  window.history.replaceState({}, '', '/?view=web-services')
-  await render('Owner', 'alpha', 'web-services')
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
   expect(text()).toContain('Routes activate after the first successful build')
   await fill('Reserved zone', 'zone')
   await fill('Binding technical name', 'pending-alias')
@@ -1010,8 +1033,8 @@ it.each(['Prepared', 'Deleting'] as const)(
   'prevents hostname writes for %s services',
   async (lifecycle) => {
     service = { ...service, lifecycle }
-    window.history.replaceState({}, '', '/?view=web-services')
-    await render('Owner', 'alpha', 'web-services')
+    window.history.replaceState({}, '', '/web-services')
+    await render('Owner', 'alpha', '/web-services')
     expect(text()).not.toContain('Attach a custom hostname')
     const detach = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent === 'Detach alias',

@@ -77,8 +77,7 @@ public sealed class SourceBuildE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Web services", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Web services").ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Git repository", Exact = true })
@@ -207,7 +206,7 @@ public sealed class SourceBuildE2ETests(
                 await search.FillAsync(name);
                 await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = name }).WaitForAsync();
                 await search.PressAsync("Enter");
-                Assert.Contains($"resource={serviceId}", page.Url);
+                Assert.Equal(serviceId, ConsoleAddress.Page(page.Url));
                 Assert.Equal(
                     1,
                     await page.GetByRole(
@@ -249,7 +248,7 @@ public sealed class SourceBuildE2ETests(
                     missingMarker,
                     failureBudget.Token);
                 await page.GetByText("failed", new PageGetByTextOptions { Exact = true }).First.WaitForAsync();
-                Assert.Contains($"resource={serviceId}", page.Url);
+                Assert.Equal(serviceId, ConsoleAddress.Page(page.Url));
                 await page.GetByRole(
                         AriaRole.Button,
                         new PageGetByRoleOptions { Name = $"View logs for build {failedId}", Exact = true })

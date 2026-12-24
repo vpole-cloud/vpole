@@ -37,7 +37,7 @@ Imperative metadata reads use `fetchScopedQuery`; never store a different data e
 
 Authorize actions only with `tenant.can(<module>Permissions.x, { resourceGroupId })`, declared with a literal backend ID in the module's `permissions.ts`; never infer permissions from a role name. For an entry point whose form chooses the group use `tenant.can(permission, inAnyGroup)` and offer only the groups that grant it; wrap a view of the whole tenant in `TenantAccessGate`. `can` is false while access loads, so fence permission-dependent mutations and keys on the `can` results.
 
-Account/logout changes cancel and clear the session cache. Tenant/screen changes cancel reads and fence old callbacks. Permission changes separately disable actions and cancel/remove privileged metadata. Credential renewal preserves ordinary drafts and tabs. Keep `pole.activeTenantId` discovery-based and preserve page-number versus cursor pagination.
+Account/logout changes cancel and clear the session cache. Tenant/screen changes cancel reads and fence old callbacks. Permission changes separately disable actions and cancel/remove privileged metadata. Credential renewal preserves ordinary drafts and tabs. Keep the tenant of the browser tab (`shell/tabTenant.ts`) discovery-based and out of addresses, build links with `navigation.href` or `resourceHref`, and preserve page-number versus cursor pagination.
 
 ## Realtime and observation ownership
 

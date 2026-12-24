@@ -71,7 +71,7 @@ beforeEach(() => {
     },
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/admin/storage')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -131,7 +131,13 @@ async function render(admin = true, token = 'bearer') {
     {
       id: 'storage',
       views: [
-        { id: 'storage', label: 'Storage', component: StorageProbe, access: 'authenticated' },
+        {
+          id: 'storage',
+          label: 'Storage',
+          path: '/admin/storage',
+          component: StorageProbe,
+          access: 'authenticated',
+        },
       ],
     },
   ])
@@ -139,7 +145,6 @@ async function render(admin = true, token = 'bearer') {
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="storage"
         api={{ baseUrl: '/api', token }}
         auth={{
           userId: 'user',

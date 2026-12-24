@@ -18,6 +18,7 @@ export const auditModule: AppModule = {
     {
       id: 'activity',
       label: 'Activity',
+      path: '/activity',
       component: ActivityView,
       access: 'tenant',
       available: ({ tenant }) => tenant.can(auditPermissions.tenantRead),
@@ -25,6 +26,7 @@ export const auditModule: AppModule = {
     {
       id: 'platform-activity',
       label: 'Platform activity',
+      path: '/admin/activity',
       component: PlatformActivityView,
       access: 'authenticated',
       available: ({ auth }) => auth.isPlatformAdmin,

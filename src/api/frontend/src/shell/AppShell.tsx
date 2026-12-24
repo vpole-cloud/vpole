@@ -3,22 +3,31 @@
 
 import { SessionQueries } from '../data/SessionQueries'
 import { sessionIdentity, useQuerySession } from '../data/querySession'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react'
 import { TopBandPlaceholder } from '../components/TopBandPlaceholder'
 import type { useTenants } from '../hooks/useTenants'
 import { useTenantAccess } from '../hooks/useTenantAccess'
 import { AppContext } from './AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
-import type { AppRegistry, AppServices, AppView, ResourceIdentity, Theme } from './contracts'
+import type { AppRegistry, AppServices, AppView, Theme } from './contracts'
+import type { PageRoute } from './routes'
 import { SearchPalette } from './SearchPalette'
 import { ModuleViewBoundary } from './ModuleViewBoundary'
+import { clickedConsoleHref, useConsoleNavigation } from './useConsoleNavigation'
 
 interface AppShellProps {
   registry: AppRegistry
   auth: AppServices['auth']
   api: AppServices['api']
   tenants: ReturnType<typeof useTenants>
-  initialViewId: string
 }
 
 function initialTheme(): Theme {
@@ -41,21 +50,8 @@ export function AppShell(props: AppShellProps) {
   )
 }
 
-function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShellProps) {
+function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   const session = useQuerySession()
-  const readView = (params: URLSearchParams, fallback: string) => {
-    const type = params.get('resourceType')
-    return type
-      ? (registry.resourceTypes.find((entry) => entry.id === type)?.viewId ??
-          'unavailable-resource')
-      : (params.get('view') ?? fallback)
-  }
-  const [location, setLocation] = useState(() => ({
-    viewId: readView(new URLSearchParams(window.location.search), initialViewId),
-    search: window.location.search,
-  }))
-  const { viewId } = location
-  const requestedTenantId = new URLSearchParams(location.search).get('tenant')
   const [theme, setTheme] = useState(initialTheme)
   const [searchOpen, setSearchOpen] = useState(false)
   const [notification, setNotification] = useState<{
@@ -63,14 +59,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     tone: 'info' | 'error'
     scopeKey: string
   } | null>(null)
-  const activeTenant =
-    requestedTenantId !== null
-      ? (tenants.items.find((tenant) => tenant.id === requestedTenantId) ?? null)
-      : tenants.activeTenant
-  useEffect(() => {
-    if (activeTenant && requestedTenantId && tenants.activeTenantId !== activeTenant.id)
-      tenants.selectTenant(activeTenant.id)
-  }, [activeTenant, requestedTenantId, tenants])
+  const { activeTenant } = tenants
   const access = useTenantAccess(
     api.baseUrl,
     api.token,
@@ -79,12 +68,6 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     activeTenant?.id ?? '',
     activeTenant?.role ?? null,
   )
-  // Permissions come only from the API's effective access; a role name never authorizes an action.
-  const tenantContext = {
-    active: activeTenant,
-    can: access.can,
-    accessUnknown: access.unknown,
-  }
   const scopeKey = `${auth.userId}:${activeTenant?.id ?? 'no-tenant'}`
   useLayoutEffect(() => {
     return () => {
@@ -93,193 +76,51 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
       })
     }
   }, [session, api.baseUrl, activeTenant?.id])
-  const [unsavedChanges, setUnsavedChanges] = useState<
-    Map<symbol, { label: string; scopeKey: string }>
-  >(new Map())
-  const [pendingNavigation, setPendingNavigation] = useState<{
-    run: () => void
-    scopeKey: string
-  } | null>(null)
-  const [navigationScope, setNavigationScope] = useState(scopeKey)
-  if (navigationScope !== scopeKey) {
-    setNavigationScope(scopeKey)
-    setPendingNavigation(null)
-    setSearchOpen(false)
-  }
-  const dirtyLabels = [...unsavedChanges.values()]
-    .filter((entry) => entry.scopeKey === scopeKey)
-    .map((entry) => entry.label)
-  const registerUnsavedChanges = useCallback(
-    (label: string) => {
-      const registration = Symbol(label)
-      setUnsavedChanges((current) => new Map(current).set(registration, { label, scopeKey }))
-      return () =>
-        setUnsavedChanges((current) => {
-          const next = new Map(current)
-          next.delete(registration)
-          return next
-        })
-    },
-    [scopeKey],
-  )
-  const runGuarded = (run: () => void) => {
-    if (dirtyLabels.length) setPendingNavigation({ run, scopeKey })
-    else run()
-  }
   const currentScope = useRef(scopeKey)
-  const currentView = useRef(viewId)
   useLayoutEffect(() => {
     currentScope.current = scopeKey
-    currentView.current = viewId
-  }, [scopeKey, viewId])
+  }, [scopeKey])
+  const [searchScope, setSearchScope] = useState(scopeKey)
+  if (searchScope !== scopeKey) {
+    setSearchScope(scopeKey)
+    setSearchOpen(false)
+  }
   const publish = useCallback(
     (message: string, tone: 'info' | 'error' = 'info') => {
       if (currentScope.current === scopeKey) setNotification({ message, tone, scopeKey })
     },
     [scopeKey],
   )
-  const activeView = registry.views.find((view) => view.id === viewId)
-  const historyEntry = useRef({
-    url: window.location.href,
-    index:
-      typeof window.history.state?.poleNavigationIndex === 'number'
-        ? window.history.state.poleNavigationIndex
-        : 0,
-  })
-  const restoringHistory = useRef(false)
-  useLayoutEffect(() => {
-    window.history.replaceState(
-      { ...window.history.state, poleNavigationIndex: historyEntry.current.index },
-      '',
-      window.location.href,
-    )
-  }, [])
-  const writeLocation = useCallback(
-    (params: URLSearchParams, nextViewId: string, replace = false, fragment?: string) => {
-      const url = new URL(window.location.href)
-      url.search = params.toString()
-      if (fragment !== undefined) url.hash = fragment
-      if (url.href === historyEntry.current.url) return
-      const index = historyEntry.current.index + (replace ? 0 : 1)
-      window.history[replace ? 'replaceState' : 'pushState'](
-        { ...window.history.state, poleNavigationIndex: index },
-        '',
-        url,
-      )
-      historyEntry.current = { url: url.href, index }
-      setLocation({ viewId: nextViewId, search: url.search })
-    },
-    [],
-  )
-  const setSearch = useCallback(
-    (params: URLSearchParams, options?: { replace?: boolean }) => {
-      // A completion from an unmounted tenant/view cannot change the current URL.
-      if (currentScope.current !== scopeKey || currentView.current !== viewId) return
-      const next = new URLSearchParams(params)
-      next.set('view', viewId)
-      if (activeTenant) next.set('tenant', activeTenant.id)
-      writeLocation(next, viewId, options?.replace)
-    },
-    [activeTenant, scopeKey, viewId, writeLocation],
-  )
-  const goTo = (nextId: string) => {
-    if (!registry.views.some((view) => view.id === nextId))
-      throw new Error(`Unknown app view: ${nextId}`)
-    if (nextId === viewId) return
+  const clearNotification = useCallback(() => setNotification(null), [])
+  const {
+    route,
+    view,
+    page,
+    navigation,
+    open,
+    write,
+    runGuarded,
+    dirtyLabels,
+    pending,
+    setPending,
+  } = useConsoleNavigation(registry, scopeKey, clearNotification)
+  const selectTenant = (id: string, keepPage = false) => {
+    if (id === activeTenant?.id) return
     runGuarded(() => {
-      setNotification(null)
-      const params = new URLSearchParams()
-      if (nextId !== registry.views[0]?.id) params.set('view', nextId)
-      if (activeTenant) params.set('tenant', activeTenant.id)
-      writeLocation(params, nextId)
+      clearNotification()
+      tenants.selectTenant(id)
+      // A resource belongs to one tenant, so its page is left for the list.
+      if (!keepPage && 'viewId' in route) write(navigation.href(route.viewId))
     })
   }
-  const resourceParams = (resource: ResourceIdentity) => {
-    const registration = registry.resourceTypes.find(
-      (entry) => entry.id === resource.resourceTypeId,
-    )
-    const params = new URLSearchParams({
-      view: registration?.viewId ?? 'unavailable-resource',
-      resourceType: resource.resourceTypeId,
-      resource: resource.resourceId,
-    })
-    if (activeTenant) params.set('tenant', activeTenant.id)
-    if (resource.section) params.set('section', resource.section)
-    return params
+  // Permissions come only from the API's effective access; a role name never authorizes an action.
+  const tenantContext: AppServices['tenant'] = {
+    active: activeTenant,
+    can: access.can,
+    accessUnknown: access.unknown,
+    others: tenants.items.filter((tenant) => tenant.id !== activeTenant?.id),
+    openPageIn: (id) => selectTenant(id, true),
   }
-  const resourceHref = (resource: ResourceIdentity) => {
-    const url = new URL(window.location.href)
-    url.search = resourceParams(resource).toString()
-    url.hash = resource.fragment ?? ''
-    return `${url.pathname}${url.search}${url.hash}`
-  }
-  const openResource = (resource: ResourceIdentity) => {
-    const params = resourceParams(resource)
-    const nextId = params.get('view')!
-    const run = () => {
-      setNotification(null)
-      writeLocation(params, nextId, false, resource.fragment ?? '')
-    }
-    if (nextId === viewId) run()
-    else runGuarded(run)
-  }
-  useEffect(() => {
-    const params = new URLSearchParams(location.search)
-    if (params.has('resourceType') && params.get('view') !== viewId) {
-      params.set('view', viewId)
-      writeLocation(params, viewId, true)
-    }
-  }, [location.search, viewId, writeLocation])
-  useEffect(() => {
-    const onPopState = () => {
-      if (restoringHistory.current) {
-        restoringHistory.current = false
-        return
-      }
-      const params = new URLSearchParams(window.location.search)
-      const type = params.get('resourceType')
-      const nextViewId = type
-        ? (registry.resourceTypes.find((entry) => entry.id === type)?.viewId ??
-          'unavailable-resource')
-        : (params.get('view') ?? registry.views[0]?.id ?? '')
-      const nextTenantId = params.get('tenant') ?? tenants.activeTenant?.id
-      const index = window.history.state?.poleNavigationIndex
-      const abandonsView = nextViewId !== viewId || nextTenantId !== activeTenant?.id
-      if (
-        abandonsView &&
-        dirtyLabels.length &&
-        !window.confirm('Discard unsaved changes and leave this view?')
-      ) {
-        if (typeof index === 'number' && index !== historyEntry.current.index) {
-          restoringHistory.current = true
-          window.history.go(historyEntry.current.index - index)
-        } else
-          window.history.replaceState(
-            { ...window.history.state, poleNavigationIndex: historyEntry.current.index },
-            '',
-            historyEntry.current.url,
-          )
-        return
-      }
-      historyEntry.current = {
-        url: window.location.href,
-        index: typeof index === 'number' ? index : 0,
-      }
-      setLocation({ viewId: nextViewId, search: window.location.search })
-      setNotification(null)
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [registry, viewId, activeTenant?.id, tenants.activeTenant?.id, dirtyLabels.length])
-  useEffect(() => {
-    if (!dirtyLabels.length) return
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [dirtyLabels.length])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     try {
@@ -303,35 +144,25 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
     auth,
     api: { ...api, tenantId: activeTenant?.id },
     tenant: tenantContext,
-    navigation: {
-      viewId,
-      search: location.search,
-      setSearch,
-      goTo,
-      openResource,
-      resourceHref,
-      registerUnsavedChanges,
-    },
+    navigation,
     theme: { value: theme, set: setTheme },
     notifications: { publish },
     resourceTypes: registry.resourceTypes,
   }
   const zeroTenantAccess = tenants.status === 'success' && tenants.items.length === 0
   // Hides unusable views from navigation; a deep link still opens the view, which explains access.
-  const viewAvailable = (view: AppView) => view.available?.({ auth, tenant: tenantContext }) ?? true
-  const permitted =
-    activeView && (activeView.access === 'authenticated' || (!zeroTenantAccess && activeTenant))
-  const View = activeView?.component
+  const viewAvailable = (item: AppView) => item.available?.({ auth, tenant: tenantContext }) ?? true
+  const permitted = view && (view.access === 'authenticated' || (!zeroTenantAccess && activeTenant))
   const commands = permitted
     ? registry.commands.filter(
         (command) =>
           command.surface !== 'palette' &&
-          command.viewId === viewId &&
+          command.viewId === view.id &&
           (command.available?.({
             auth,
             tenant: tenantContext,
             resourceTypes: registry.resourceTypes,
-            location: { viewId, search: location.search },
+            location: navigation,
           }) ??
             true),
       )
@@ -339,7 +170,15 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
 
   return (
     <AppContext.Provider value={services}>
-      <div className="app-shell">
+      <div
+        className="app-shell"
+        onClick={(event: MouseEvent) => {
+          const href = clickedConsoleHref(event)
+          if (!href) return
+          event.preventDefault()
+          open(href)
+        }}
+      >
         <a className="skip-link" href="#app-content">
           Skip to content
         </a>
@@ -357,18 +196,17 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
             <nav className="side-nav__menu" aria-label="Primary">
               {registry.views
                 .filter(
-                  (view) => (!zeroTenantAccess || view.access !== 'tenant') && viewAvailable(view),
+                  (item) => (!zeroTenantAccess || item.access !== 'tenant') && viewAvailable(item),
                 )
-                .map((view) => (
-                  <button
-                    key={view.id}
-                    type="button"
-                    className={`side-nav__item${view.id === viewId ? ' is-active' : ''}`}
-                    aria-current={view.id === viewId ? 'page' : undefined}
-                    onClick={() => goTo(view.id)}
+                .map((item) => (
+                  <a
+                    key={item.id}
+                    className={`side-nav__item${item === view ? ' is-active' : ''}`}
+                    aria-current={item === view ? 'page' : undefined}
+                    href={navigation.href(item.id)}
                   >
-                    {view.label}
-                  </button>
+                    {item.label}
+                  </a>
                 ))}
             </nav>
             {activeTenant &&
@@ -384,15 +222,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
               activeTenantId={activeTenant?.id ?? ''}
               status={tenants.status}
               error={tenants.error}
-              onSelectTenant={(id) => {
-                if (id === activeTenant?.id) return
-                runGuarded(() => {
-                  setNotification(null)
-                  tenants.selectTenant(id)
-                  const params = new URLSearchParams({ view: viewId, tenant: id })
-                  writeLocation(params, viewId)
-                })
-              }}
+              onSelectTenant={selectTenant}
             />
             <div className="ui-header-actions">
               {activeTenant && (
@@ -425,7 +255,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
             )}
             {commands.length > 0 && (
               <div className="ui-view-bar">
-                <span>{activeView?.label ?? 'Unavailable view'}</span>
+                <span>{view?.label ?? 'Unavailable view'}</span>
                 <div className="row-actions">
                   {commands.map((command) => (
                     <Button key={command.id} onClick={() => command.run(services)}>
@@ -435,22 +265,22 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
                 </div>
               </div>
             )}
-            {!activeView ? (
+            {!view ? (
               <EmptyState
                 title={
-                  viewId === 'unavailable-resource'
+                  route.kind === 'unknown-type'
                     ? 'This resource provider is unavailable.'
-                    : 'This view is unavailable.'
+                    : 'Page not found.'
                 }
-                error
+                error={route.kind === 'unknown-type'}
               >
-                {viewId === 'unavailable-resource' && (
+                {route.kind === 'unknown-type' && (
                   <p>
-                    The UI for {new URLSearchParams(location.search).get('resourceType')} is not
-                    registered. This link does not grant resource access.
+                    The UI for {route.resourceTypeId} is not registered. This link does not grant
+                    resource access.
                   </p>
                 )}
-                <Button onClick={() => goTo(registry.views[0].id)}>Open overview</Button>
+                <a href={navigation.href(registry.views[0].id)}>Open overview</a>
               </EmptyState>
             ) : !permitted ? (
               <EmptyState
@@ -459,7 +289,7 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
                     ? 'No tenant access'
                     : tenants.status === 'loading'
                       ? 'Loading tenants…'
-                      : requestedTenantId !== null && tenants.status === 'success'
+                      : tenants.activeTenantId && tenants.status === 'success'
                         ? 'This tenant is unavailable to your account. Select an available tenant.'
                         : 'Select an available tenant.'
                 }
@@ -468,30 +298,28 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
                 {tenants.status === 'error' && tenants.error}
               </EmptyState>
             ) : (
-              View && (
-                <ModuleViewBoundary key={`${scopeKey}:${viewId}`}>
-                  <Suspense
-                    fallback={
-                      <div role="status">
-                        <EmptyState title="Loading view…" />
-                      </div>
-                    }
-                  >
-                    <View />
-                  </Suspense>
-                </ModuleViewBoundary>
-              )
+              <ModuleViewBoundary key={`${scopeKey}:${page}`}>
+                <Suspense
+                  fallback={
+                    <div role="status">
+                      <EmptyState title="Loading view…" />
+                    </div>
+                  }
+                >
+                  <RoutedPage view={view} route={route} />
+                </Suspense>
+              </ModuleViewBoundary>
             )}
           </main>
         </div>
-        {pendingNavigation?.scopeKey === scopeKey && (
+        {pending?.scopeKey === scopeKey && (
           <ConfirmationDialog
             title="Discard unsaved changes?"
             confirmLabel="Discard and continue"
-            onCancel={() => setPendingNavigation(null)}
+            onCancel={() => setPending(null)}
             onConfirm={() => {
-              pendingNavigation.run()
-              setPendingNavigation(null)
+              pending.run()
+              setPending(null)
             }}
           >
             <p>Your changes in {dirtyLabels.join(', ')} will be lost.</p>
@@ -503,4 +331,12 @@ function AppShellContent({ registry, auth, api, tenants, initialViewId }: AppShe
       </div>
     </AppContext.Provider>
   )
+}
+
+/** The component of the current route. A view without pages shows all of its routes itself. */
+function RoutedPage({ view, route }: { view: AppView; route: PageRoute }) {
+  const Page = route.kind === 'new' && view.pages ? view.pages.new : view.component
+  if (route.kind !== 'resource' || !view.pages) return <Page />
+  const { component: Resource, sections } = view.pages.resource
+  return <Resource id={route.resourceId} section={route.section ?? sections[0].id} />
 }

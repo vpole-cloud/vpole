@@ -17,12 +17,11 @@ function capture(): string {
   } catch {
     /* Without storage the confirmation works only when no sign-in is needed. */
   }
-  if (linked !== null)
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${window.location.search}`,
-    )
+  if (linked !== null) {
+    const url = new URL(window.location.href)
+    url.hash = ''
+    window.history.replaceState(window.history.state, '', url)
+  }
   return linked ?? ''
 }
 

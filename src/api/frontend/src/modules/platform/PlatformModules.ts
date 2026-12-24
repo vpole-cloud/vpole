@@ -28,7 +28,9 @@ const ResourceGroupsView = lazy(() =>
 
 export const overviewModule: AppModule = {
   id: 'overview',
-  views: [{ id: 'overview', label: 'Overview', component: OverviewView, access: 'tenant' }],
+  views: [
+    { id: 'overview', label: 'Overview', path: '/', component: OverviewView, access: 'tenant' },
+  ],
 }
 export const resourceGroupsModule: AppModule = {
   id: 'resource-groups',
@@ -37,7 +39,9 @@ export const resourceGroupsModule: AppModule = {
     {
       id: 'resource-groups',
       label: 'Resource groups',
+      path: '/resource-groups',
       component: ResourceGroupsView,
+      workspace: { defaultSection: 'resources' },
       access: 'tenant',
     },
   ],
@@ -62,7 +66,9 @@ export const domainsModule: AppModule = {
     {
       id: 'domains',
       label: 'Domains',
+      path: '/domains',
       component: DomainsView,
+      workspace: { defaultSection: 'overview' },
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, domainPermissions.read),
     },
@@ -74,6 +80,7 @@ export const integrationsModule: AppModule = {
     {
       id: 'integrations',
       label: 'Integrations',
+      path: '/integrations',
       component: IntegrationsView,
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, gitProviderPermissions.read),
@@ -82,5 +89,13 @@ export const integrationsModule: AppModule = {
 }
 export const storageModule: AppModule = {
   id: 'storage',
-  views: [{ id: 'storage', label: 'Storage', component: StorageView, access: 'authenticated' }],
+  views: [
+    {
+      id: 'storage',
+      label: 'Storage',
+      path: '/admin/storage',
+      component: StorageView,
+      access: 'authenticated',
+    },
+  ],
 }

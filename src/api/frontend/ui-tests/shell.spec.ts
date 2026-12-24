@@ -57,7 +57,7 @@ test('a failed tenant list shows the reason the API gave', async ({ page, api, s
   await expect(page.getByRole('alert')).toHaveText('Tenant directory is unavailable.')
 })
 
-test('a link to a tenant the user cannot access asks for another tenant', async ({
+test('a browser tab whose tenant the user lost asks for another tenant', async ({
   page,
   api,
   signIn,
@@ -65,7 +65,11 @@ test('a link to a tenant the user cannot access asks for another tenant', async 
   await signIn(ada)
   memberOf(api, alpha)
 
-  await page.goto('/?view=gitops&tenant=tenant-unknown')
+  await page.addInitScript(
+    ([key, value]) => sessionStorage.setItem(key, value),
+    [`pole.tabTenant.${ada.subject}`, 'tenant-unknown'],
+  )
+  await page.goto('/gitops')
 
   await expect(
     page.getByText('This tenant is unavailable to your account. Select an available tenant.'),

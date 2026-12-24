@@ -67,8 +67,7 @@ public sealed class RealtimeProviderBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             var journal = new StorageJournal(page, targetId, connectionVersion, canary);
             await fixture.SignInAsync(page, fixture.PlatformAdminUser);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Storage", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Storage").ClickAsync();
             var displayName = page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true });
             var selectedTarget = page.GetByLabel("Deployment target", new PageGetByLabelOptions { Exact = true });
             var create = page.GetByRole(

@@ -7,7 +7,7 @@ import { ada, alpha, memberOf, noResourceGroups } from './support/world'
 
 const tenantId = '6750a1b2c3d4e5f60718293a'
 const recovery = `/api/v1/platform/tenants/${tenantId}/owner-recovery`
-const view = '/?view=owner-recovery'
+const view = '/admin/owner-recovery'
 const administrator = { ...ada, roles: ['pole-platform-admin'] }
 
 const fill = async (page: import('@playwright/test').Page, email = 'owner@example.com') => {
@@ -126,9 +126,7 @@ test('users without the platform role do not see owner recovery', async ({ page,
   await page.goto(view)
 
   await expect(
-    page
-      .getByRole('navigation', { name: 'Primary' })
-      .getByRole('button', { name: 'Owner recovery' }),
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Owner recovery' }),
   ).toHaveCount(0)
   await expect(page.getByRole('main')).toContainText(
     'Owner recovery is available to platform administrators.',

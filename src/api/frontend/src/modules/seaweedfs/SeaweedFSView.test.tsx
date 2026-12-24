@@ -38,7 +38,7 @@ const json = (value: unknown) => Promise.resolve(Response.json(value))
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
-  window.history.replaceState({}, '', '/?view=seaweedfs&resource=instance')
+  window.history.replaceState({}, '', '/seaweedfs/instance')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -147,7 +147,6 @@ async function render(role: 'Owner' | 'Admin' | 'Member') {
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="seaweedfs"
         api={{ baseUrl: 'http://localhost', token: 'test-token' }}
         auth={{
           userId: 'user',
@@ -223,7 +222,7 @@ it('shows the instance activity, including its bucket records', async () => {
 })
 
 it('defaults to dedicated metadata and clears an existing cluster selection when the target changes', async () => {
-  window.history.replaceState({}, '', '/?view=seaweedfs&resource=create')
+  window.history.replaceState({}, '', '/seaweedfs/new')
   await render('Owner')
   function field(label: string) {
     const parent = [...container.querySelectorAll('label')].find(

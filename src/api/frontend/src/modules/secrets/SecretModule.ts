@@ -12,7 +12,16 @@ const SecretsView = lazy(() =>
 
 export const secretModule: AppModule = {
   id: 'secrets',
-  views: [{ id: 'secrets', label: 'Secrets', component: SecretsView, access: 'tenant' }],
+  views: [
+    {
+      id: 'secrets',
+      label: 'Secrets',
+      path: '/secrets',
+      component: SecretsView,
+      workspace: { defaultSection: 'overview' },
+      access: 'tenant',
+    },
+  ],
   resourceTypes: [{ id: secretType, label: 'Secret', viewId: 'secrets' }],
   commands: [
     {

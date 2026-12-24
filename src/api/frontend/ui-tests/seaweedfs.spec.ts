@@ -39,8 +39,7 @@ const archive = seaweedFSBucket(media, 'archive', {
 })
 
 const path = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.id}${suffix}`
-const workspace = (item: SeaweedFSInstance) =>
-  `/?view=seaweedfs&resource=${item.id}&tenant=${alpha.id}&section=overview`
+const workspace = (item: SeaweedFSInstance) => `/seaweedfs/${item.id}`
 const tenantOf = (headers: Record<string, string>) => headers['x-pole-tenant-id']
 
 /** The tenant's SeaweedFS instances and their buckets, healthy unless an instance says otherwise. */
@@ -103,9 +102,9 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
     string,
     { url: string; heading: string; ready?: (page: Page) => Promise<void> }
   > = {
-    catalog: { url: '/?view=seaweedfs', heading: 'SeaweedFS instances' },
+    catalog: { url: '/seaweedfs', heading: 'SeaweedFS instances' },
     create: {
-      url: `/?view=seaweedfs&resource=create&tenant=${alpha.id}`,
+      url: `/seaweedfs/new`,
       heading: 'Create SeaweedFS instance',
     },
     'an instance with active and retained buckets': {
@@ -307,7 +306,7 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   api.json('GET', path(created, '/buckets'), [])
   running(api, 'pole/seaweedfs', created, group.id, [])
 
-  await page.goto(`/?view=seaweedfs&resource=create&tenant=${alpha.id}`)
+  await page.goto(`/seaweedfs/new`)
   await expect(
     page.locator('label.field', { has: page.locator('.field__required') }).locator('.field__label'),
   ).toHaveText([

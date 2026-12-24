@@ -66,13 +66,12 @@ public sealed partial class DatabaseBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
             var content = page.Locator("#app-content");
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "PostgreSQL", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("PostgreSQL").ClickAsync();
             await content.GetByRole(
                     AriaRole.Heading,
                     new LocatorGetByRoleOptions { Name = "PostgreSQL databases", Exact = true })
                 .WaitForAsync();
-            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "PostgreSQL databases");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "PostgreSQL databases");
             await content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "New PostgreSQL", Exact = true })
@@ -91,7 +90,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             catch
             {
                 // This is before entering credentials; the form contains metadata only.
-                await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create PostgreSQL database");
+                await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create PostgreSQL database");
                 output.WriteLine("Creation form prerequisite messages: " + await content.InnerTextAsync());
                 throw;
             }
@@ -99,7 +98,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             Assert.True(
                 await content.GetByLabel("Instances", new LocatorGetByLabelOptions { Exact = true }).IsEnabledAsync());
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
-            await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create PostgreSQL database");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create PostgreSQL database");
             await content.GetByLabel("Database password", new LocatorGetByLabelOptions { Exact = true })
                 .FillAsync($"test-{Guid.NewGuid():N}");
             var accepted = await page.RunAndWaitForResponseAsync(
@@ -245,13 +244,12 @@ public sealed partial class DatabaseBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
             var content = page.Locator("#app-content");
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Redis", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Redis").ClickAsync();
             await content.GetByRole(
                     AriaRole.Heading,
                     new LocatorGetByRoleOptions { Name = "Redis services", Exact = true })
                 .WaitForAsync();
-            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "Redis services");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "Redis services");
             await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Redis", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
@@ -264,7 +262,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 new LocatorGetByRoleOptions { Name = "Create Redis", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, "create", "Create Redis service");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create Redis service");
             var accepted = await page.RunAndWaitForResponseAsync(
                 () => create.ClickAsync(),
                 response => response.Request.Method == "POST" &&

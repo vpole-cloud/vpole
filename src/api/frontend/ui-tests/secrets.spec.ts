@@ -9,6 +9,7 @@ import {
   expectReadableText,
   expectSelectedSectionVisible,
   mobile,
+  namesSection,
   useTheme,
 } from './support/layout'
 import {
@@ -41,14 +42,14 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
     revision: 3,
   })
   const workspace = (view: string, id: string, section?: string) =>
-    `/?view=${view}&resource=${id}&tenant=${alpha.id}${section ? `&section=${section}` : ''}`
+    `/${view}/${id}${section ? `/${section}` : ''}`
 
   const screens: Record<
     string,
     { url: string; heading: string; ready?: string; open?: (page: Page) => Promise<void> }
   > = {
-    'secret catalog': { url: '/?view=secrets', heading: 'Secrets' },
-    'secret create': { url: workspace('secrets', 'create'), heading: 'Create Secret' },
+    'secret catalog': { url: '/secrets', heading: 'Secrets' },
+    'secret create': { url: '/secrets/new', heading: 'Create Secret' },
     'secret overview': { url: workspace('secrets', secret.id, 'overview'), heading: secret.name },
     'secret bindings': {
       url: workspace('secrets', secret.id, 'bindings'),
@@ -66,9 +67,9 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
       heading: 'Activity',
       ready: 'version: 2 → 3',
     },
-    'domain catalog': { url: '/?view=domains', heading: 'Domain zones' },
+    'domain catalog': { url: '/domains', heading: 'Domain zones' },
     'domain reservation': {
-      url: workspace('domains', 'create'),
+      url: '/domains/new',
       heading: 'Reserve a domain zone',
     },
     'domain zone ownership': {
@@ -133,7 +134,7 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
           await page.setViewportSize(viewport)
           await expectFitsViewport(page)
           await expectReadableText(page.getByRole('main'))
-          if (screen.url.includes('section=')) await expectSelectedSectionVisible(page)
+          if (namesSection(screen.url)) await expectSelectedSectionVisible(page)
         }
       })
 })

@@ -1125,13 +1125,7 @@ public sealed class RealtimeBrowserE2ETests(
         await page.GetByLabel("Tenant").SelectOptionAsync(owner.DefaultTenantId);
     }
 
-    private string ResourceUrl(
-        string id,
-        string section,
-        string? tenantId = null) => new Uri(
-            fixture.FrontendBaseAddress,
-            $"?view=web-services&resource={id}&section={section}&tenant={tenantId ?? fixture.Alpha.DefaultTenantId}")
-        .ToString();
+    private string ResourceUrl(string id, string section) => fixture.ConsoleUrl("web-services", id, section);
 
     private static object Spec(string marker)
     {

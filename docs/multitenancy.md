@@ -707,7 +707,11 @@ unknown tenant answers the same way, so the response does not reveal whether a t
 Frontend tenant behavior:
 
 - The SPA loads `GET /api/v1/tenants` after login.
-- It stores the active tenant id in `localStorage` under `pole.activeTenantId`.
+- The active tenant belongs to the browser tab: `sessionStorage` keeps its ID for each user, and
+  `localStorage` (`pole.activeTenantId`) only the default of a new tab. Neither grants access; the console
+  checks both against the user's tenants.
+- Console addresses never name a tenant. The return from a GitHub App setup is the only one that does, and the
+  console removes it at once. See [pages and addresses](../src/api/frontend/README.md#pages-and-addresses).
 - It sends `X-Pole-Tenant-ID` on resource API calls.
 - It shows the active tenant and role in the top band, or "Selected groups" without a tenant-wide role.
 - It authorizes actions only from the access read, through `tenant.can(permission, { resourceGroupId })`.

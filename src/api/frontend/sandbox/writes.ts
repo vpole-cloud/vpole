@@ -265,7 +265,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       'POST',
       '/git-provider-connections/github/install',
       200,
-      () => ({ installUrl: '/?view=integrations', expiresAtUtc: '2099-01-01T00:00:00Z' }),
+      () => ({ installUrl: '/integrations', expiresAtUtc: '2099-01-01T00:00:00Z' }),
     ],
     ['DELETE', '/git-provider-connections/*', 204],
     ['POST', '/git-provider-connections/*/repositories/*/analysis', 200, analysis],

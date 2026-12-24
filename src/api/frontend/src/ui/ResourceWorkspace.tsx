@@ -6,7 +6,7 @@ import type { ComponentType } from 'react'
 import { useAppServices } from '../shell/AppContext'
 import { inAnyGroup, type Permission } from '../shell/permissions'
 import { catalogId, createId } from '../shell/workspaceState'
-import { Button, ConfirmationDialog, EmptyState } from './components'
+import { ConfirmationDialog, EmptyState } from './components'
 import { Tabs, TabPanel } from './Tabs'
 
 export interface WorkspaceActions<S extends string> {
@@ -48,7 +48,6 @@ export function ResourceWorkspace<S extends string>({
 }) {
   const { tenant } = useAppServices()
   const {
-    route,
     workspace,
     creating,
     setCreating,
@@ -78,18 +77,11 @@ export function ResourceWorkspace<S extends string>({
       }
     },
   }
-  const activeId = route.valid ? workspace.activeId : 'invalid'
+  const { activeId } = workspace
   const name = (id: string) =>
     id === createId ? newLabel : (names[id] ?? `Resource ${id.slice(0, 8)}`)
   return (
     <div id={workspaceId}>
-      {!route.valid && (
-        <EmptyState title="This resource link is invalid." error>
-          <Button onClick={() => navigate({ ...workspace, activeId: catalogId }, true)}>
-            Open catalog
-          </Button>
-        </EmptyState>
-      )}
       <Tabs
         id={workspaceId}
         label={`${label} workspace`}

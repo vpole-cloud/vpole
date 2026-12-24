@@ -33,7 +33,6 @@ import {
   StatusBadge,
   RequiredFieldsNote,
 } from '../../ui/components'
-import { domainZoneHref } from '../domains/navigation'
 import { domainInterests } from '../domains/realtime'
 import { accessDenied } from '../../shell/permissions'
 import { webServicePermissions } from './permissions'
@@ -106,7 +105,7 @@ export function WebServiceDomains({
             <p>Every hostname belongs to one deployment target. Targets reconcile independently.</p>
           </div>
           {!zonesDenied && (
-            <a className="button" href={domainZoneHref('catalog', api.tenantId)}>
+            <a className="button" href={navigation.href('domains')}>
               Browse domain zones
             </a>
           )}
@@ -154,7 +153,7 @@ export function WebServiceDomains({
             Refresh zones and targets
           </Button>
           {canEditDesiredConfiguration(tenant.can(domainPermissions.write), service.gitOps) && (
-            <a className="button" href={domainZoneHref('create', api.tenantId)}>
+            <a className="button" href={navigation.href('domains', 'create')}>
               Reserve a zone
             </a>
           )}
@@ -203,7 +202,7 @@ function DeploymentDomains({
   onDirtyChange: (id: string, dirty: boolean) => void
   onChanged: () => Promise<void>
 }) {
-  const { api } = useAppServices()
+  const { api, navigation } = useAppServices()
   const apiScope = useApiScope(api)
   const { identity, credential, isCurrent } = apiScope
   const scope = `${identity}:${service.id}:${deployment.deploymentId}`
@@ -409,9 +408,7 @@ function DeploymentDomains({
                   : 'Custom alias'}{' '}
                 · reserved {new Date(binding.createdAtUtc).toLocaleString()}
               </p>
-              <a href={domainZoneHref(binding.tenantDomainZoneId, api.tenantId)}>
-                Open owning zone
-              </a>
+              <a href={navigation.href('domains', binding.tenantDomainZoneId)}>Open owning zone</a>
             </div>
             <div className="row-actions">
               {binding.kind === 'custom' &&

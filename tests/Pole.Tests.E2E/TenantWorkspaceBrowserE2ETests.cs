@@ -144,8 +144,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Beta);
             await page.GetByLabel("Tenant").SelectOptionAsync(betaTenant);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Web services", Exact = true })
-                .ClickAsync();
+            await page.MenuEntry("Web services").ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
             await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync("unsaved-owner-draft");

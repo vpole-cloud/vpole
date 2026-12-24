@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Playwright;
 using Pole.Features.Core.Multitenancy;
 using Pole.Testing;
+using Pole.Tests.E2E.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.E2E;
@@ -51,7 +52,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             });
         await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
         var page = await ConsoleLoginAsync(context, fixture.Alpha, fixture.Alpha.DefaultTenantId);
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "GitOps", Exact = true }).ClickAsync();
+        await page.MenuEntry("GitOps").ClickAsync();
         var content = page.Locator("#app-content");
         await ConsoleButton(content, "New source").ClickAsync();
         await Assertions.Expect(content.GetByLabel("Polling interval (seconds)")).ToHaveValueAsync("300");
@@ -108,8 +109,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await Assertions.Expect(catalogRow).ToContainTextAsync(validCommit);
         await Assertions.Expect(catalogRow.GetByRole(AriaRole.Link)).ToContainTextAsync("main/console");
         var sourceHref = await catalogRow.GetByRole(AriaRole.Link).GetAttributeAsync("href");
-        Assert.Contains("view=gitops", sourceHref, StringComparison.Ordinal);
-        Assert.Contains("resource=" + source, sourceHref, StringComparison.Ordinal);
+        Assert.Equal($"/gitops/{source}", sourceHref);
         await catalogRow.GetByRole(AriaRole.Link).ClickAsync();
         await Assertions.Expect(sourceTab).ToHaveAttributeAsync("aria-selected", "true");
         Assert.Equal(1, await sourceTab.CountAsync());
@@ -132,7 +132,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 new LocatorGetByRoleOptions { Name = "Open managing source", Exact = true })
             .ClickAsync();
         await ConsoleSource(page, source).WaitForAsync();
-        Assert.Contains("view=gitops", page.Url, StringComparison.Ordinal);
+        Assert.Equal(source, ConsoleAddress.Page(page.Url));
         await ConsoleSectionAsync(page, source, "Runs");
         var run = LatestRunId(applied);
         await ConsoleButton(ConsoleSource(page, source).GetByTestId($"gitops-run-{run}"), run).ClickAsync();
@@ -205,10 +205,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             await Assertions.Expect(ConsoleButton(ConsoleSource(viewer, source), "Build lifecycle preview"))
                 .ToBeDisabledAsync();
             await viewer.GetByLabel("Tenant").SelectOptionAsync(fixture.Beta.DefaultTenantId);
-            await viewer.GotoAsync(
-                new Uri(
-                    fixture.FrontendBaseAddress,
-                    $"?view=gitops&resource={source}&tenant={fixture.Beta.DefaultTenantId}").ToString());
+            await viewer.GotoAsync(fixture.ConsoleUrl("gitops", source));
             await Assertions.Expect(viewer.Locator("#app-content"))
                 .ToContainTextAsync("Source unavailable in this tenant.");
             using var foreign = fixture.CreateAuthenticatedRequest(

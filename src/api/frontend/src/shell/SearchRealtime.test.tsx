@@ -31,7 +31,15 @@ const http = strictFetch()
 const registry = createAppRegistry([
   {
     id: 'test',
-    views: [{ id: 'widgets', label: 'Widgets', component: () => null, access: 'tenant' }],
+    views: [
+      {
+        id: 'widgets',
+        label: 'Widgets',
+        path: '/widgets',
+        component: () => null,
+        access: 'tenant',
+      },
+    ],
     resourceTypes: [{ id: 'test/widget', label: 'Widget', viewId: 'widgets' }],
   },
 ])
@@ -145,10 +153,14 @@ function Frame({ query }: { query?: { text: string; pageNumber: number } }) {
     api: { baseUrl: '/api', token: 'test-credential', tenantId: 'alpha' },
     tenant: {
       active: { id: 'alpha', name: 'Alpha', role: 'Member', isDefault: true },
+      others: [],
+      openPageIn: () => {},
       can: canFor('Owner'),
     },
     navigation: {
       viewId: 'widgets',
+      route: { kind: 'list', viewId: 'widgets' },
+      href: () => '',
       search: '',
       goTo: () => {},
       setSearch: () => {},

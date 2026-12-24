@@ -36,10 +36,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         return page;
     }
 
-    private Task OpenConsoleSourceAsync(IPage page, string source) => page.GotoAsync(
-        new Uri(
-            fixture.FrontendBaseAddress,
-            $"?view=gitops&resource={source}&section=overview&tenant={fixture.Alpha.DefaultTenantId}").ToString());
+    private Task OpenConsoleSourceAsync(IPage page, string source) => page.GotoAsync(fixture.ConsoleUrl("gitops", source));
 
     private static async Task RefreshConsoleSourceAsync(IPage page, string source)
     {

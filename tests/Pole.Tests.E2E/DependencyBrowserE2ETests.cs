@@ -229,9 +229,7 @@ public sealed class DependencyBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
-            await page.GotoAsync(
-                new Uri(fixture.FrontendBaseAddress, $"?view=web-services&resource={appId}&section=dependencies")
-                    .ToString());
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "dependencies"));
             var content = page.Locator("#app-content");
             await content.GetByRole(
                     AriaRole.Heading,

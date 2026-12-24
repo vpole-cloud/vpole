@@ -24,7 +24,15 @@ const widgetWrite = tenantPermission('test/widgets.write')
 const registry = createAppRegistry([
   {
     id: 'test',
-    views: [{ id: 'widgets', label: 'Widgets', component: () => null, access: 'tenant' }],
+    views: [
+      {
+        id: 'widgets',
+        label: 'Widgets',
+        path: '/widgets',
+        component: () => null,
+        access: 'tenant',
+      },
+    ],
     resourceTypes: [{ id: 'test/widget', label: 'Widget', viewId: 'widgets' }],
     commands: [
       {
@@ -59,11 +67,15 @@ function services(id = 'alpha', canWrite = true, token = 'token'): AppServices {
     api: { baseUrl: '/api', token, tenantId: id },
     tenant: {
       active: { id, name: id, role: 'Owner', isDefault: true },
+      others: [],
+      openPageIn: () => {},
       // The role no longer authorizes; only the reader's effective permissions do.
       can: (permission) => canWrite && permission === widgetWrite,
     },
     navigation: {
       viewId: 'widgets',
+      route: { kind: 'list', viewId: 'widgets' },
+      href: () => '',
       search: '',
       goTo: vi.fn(),
       setSearch: vi.fn(),

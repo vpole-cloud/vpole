@@ -34,7 +34,7 @@ export function useWorkspaceController<S extends string>({
   const route = readResourceRoute(navigation.search, sections, defaultSection)
   const atRoute = (workspace: ResourceWorkspace<S>) => {
     const next = workspaceAtRoute(workspace, route)
-    return decorateRoute && route.resourceId !== null && route.valid
+    return decorateRoute && route.resourceId !== null
       ? decorateRoute(next, navigation.search)
       : next
   }

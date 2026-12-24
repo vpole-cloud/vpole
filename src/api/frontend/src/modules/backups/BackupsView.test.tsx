@@ -50,10 +50,14 @@ const services = (tenantId: string, role: 'Owner' | 'Admin' | 'Member' = 'Owner'
   },
   tenant: {
     active: { id: tenantId, name: tenantId, role, isDefault: false },
+    others: [],
+    openPageIn: () => {},
     can: canFor(role),
   },
   navigation: {
     viewId: 'backups',
+    route: { kind: 'list', viewId: 'backups' },
+    href: () => '',
     search: '',
     setSearch: () => {},
     goTo: () => {},
@@ -375,6 +379,8 @@ it('offers row actions from the role in the row resource group', async () => {
       ...services('alpha', 'Member'),
       tenant: {
         active: { id: 'alpha', name: 'alpha', role: 'Member', isDefault: false },
+        others: [],
+        openPageIn: () => {},
         can: (permission, context) => accessAllows(access, permission, context),
       },
     }

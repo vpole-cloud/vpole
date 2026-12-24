@@ -82,7 +82,7 @@ public sealed class HealthBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
-            await page.GotoAsync(Url("web-services", id, "operations"));
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", id, "operations"));
             var content = page.Locator("#app-content");
             var healthTarget = content.GetByTestId($"health-target-{deploymentId}");
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
@@ -161,7 +161,7 @@ public sealed class HealthBrowserE2ETests(
                 .ToHaveCountAsync(0);
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await page.GotoAsync(Url("resource-groups", groupId, "operations"));
+            await page.GotoAsync(fixture.ConsoleUrl("resource-groups", groupId, "operations"));
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             await BrowserWorkspaceReadiness.AssertAsync(page, groupId, "Operations and health");
@@ -180,7 +180,7 @@ public sealed class HealthBrowserE2ETests(
             resources.Defer("delete health browser peer", cleanup => DeleteWebServiceAsync(peerId, cleanup));
             await WaitForObservationAsync(peerId, true, ct);
             var peerDeploymentId = Text(peer.GetProperty("deployments")[0], "deploymentId");
-            await page.GotoAsync(Url("overview", "catalog"));
+            await page.GotoAsync(fixture.ConsoleUrl(ConsoleAddress.List));
             await Assertions.Expect(
                     page.Locator("#app-content")
                         .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = name, Exact = true })
@@ -189,7 +189,7 @@ public sealed class HealthBrowserE2ETests(
             await Assertions.Expect(content.GetByTestId($"health-target-{peerDeploymentId}")).ToBeVisibleAsync();
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, "catalog", "Control plane");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "Control plane");
         });
     }
 
@@ -256,13 +256,6 @@ public sealed class HealthBrowserE2ETests(
         $"Expected owned native readiness={ready} was not observed for the accepted rollout.",
         ct,
         pollInterval: TimeSpan.FromSeconds(2));
-
-    private string Url(
-        string view,
-        string resource,
-        string section = "overview") => new Uri(
-        fixture.FrontendBaseAddress,
-        $"?view={view}&resource={resource}&section={section}&tenant={fixture.Alpha.DefaultTenantId}").ToString();
 
     private static string Text(JsonElement value, string property) => value.GetProperty(property).GetString()!;
 

@@ -12,7 +12,14 @@ const WebServicesView = lazy(() =>
 export const webServicesModule: AppModule = {
   id: 'web-services',
   views: [
-    { id: 'web-services', label: 'Web services', component: WebServicesView, access: 'tenant' },
+    {
+      id: 'web-services',
+      label: 'Web services',
+      path: '/web-services',
+      component: WebServicesView,
+      workspace: { defaultSection: 'overview' },
+      access: 'tenant',
+    },
   ],
   resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'web-services' }],
   commands: [

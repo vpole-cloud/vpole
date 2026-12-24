@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -11,17 +10,16 @@ internal static class BrowserWorkspaceReadiness
 {
     public static async Task AssertAsync(
         IPage page,
-        string resourceId,
+        string resourcePage,
         string heading,
         string? section = null)
     {
-        await page.WaitForURLAsync(url =>
-            QueryHelpers.ParseQuery(new Uri(url).Query)["resource"].ToString() == resourceId);
+        await page.WaitForURLAsync(url => ConsoleAddress.Page(url) == resourcePage);
         var content = page.Locator("#app-content");
         await Assertions.Expect(
                 content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = heading, Exact = true }).First)
             .ToBeVisibleAsync();
-        Assert.Equal(resourceId, QueryHelpers.ParseQuery(new Uri(page.Url).Query)["resource"].ToString());
+        Assert.Equal(resourcePage, ConsoleAddress.Page(page.Url));
         if (section is not null)
             await Assertions
                 .Expect(

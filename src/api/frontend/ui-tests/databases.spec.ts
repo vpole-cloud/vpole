@@ -10,6 +10,7 @@ import {
   expectReadableText,
   expectSelectedSectionVisible,
   mobile,
+  namesSection,
   useTheme,
 } from './support/layout'
 import {
@@ -78,16 +79,15 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       ],
     },
   )
-  const workspace = (view: string, id: string, section: string) =>
-    `/?view=${view}&resource=${id}&tenant=${alpha.id}&section=${section}`
+  const workspace = (view: string, id: string, section: string) => `/${view}/${id}/${section}`
 
   const screens: Record<
     string,
     { url: string; heading: string; open?: (page: Page) => Promise<void> }
   > = {
-    'postgres catalog': { url: '/?view=postgres', heading: 'PostgreSQL databases' },
+    'postgres catalog': { url: '/postgres', heading: 'PostgreSQL databases' },
     'postgres create': {
-      url: `/?view=postgres&resource=create&tenant=${alpha.id}`,
+      url: `/postgres/new`,
       heading: 'Create PostgreSQL database',
     },
     'postgres overview': {
@@ -110,9 +110,9 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       url: workspace('postgres', postgres.id, 'credentials'),
       heading: postgres.name,
     },
-    'redis catalog': { url: '/?view=redis', heading: 'Redis services' },
+    'redis catalog': { url: '/redis', heading: 'Redis services' },
     'redis create': {
-      url: `/?view=redis&resource=create&tenant=${alpha.id}`,
+      url: `/redis/new`,
       heading: 'Create Redis service',
     },
     'redis overview': { url: workspace('redis', redis.id, 'overview'), heading: redis.name },
@@ -192,7 +192,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
           await page.setViewportSize(viewport)
           await expectFitsViewport(page)
           await expectReadableText(page.getByRole('main'))
-          if (screen.url.includes('section=')) await expectSelectedSectionVisible(page)
+          if (namesSection(screen.url)) await expectSelectedSectionVisible(page)
         }
       })
 })
@@ -233,7 +233,7 @@ test.describe('a PostgreSQL database that is still being created fits desktop an
         },
       )
 
-      await page.goto(`/?view=postgres&resource=${postgres.id}&tenant=${alpha.id}&section=overview`)
+      await page.goto(`/postgres/${postgres.id}`)
       await expect(
         page.getByRole('main').getByRole('heading', { name: postgres.name, exact: true }).first(),
       ).toBeVisible()
@@ -255,7 +255,7 @@ test('the Redis list shows its services', async ({ page, api }) => {
   serviceWorkspace(api, group, [])
   api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
 
-  await page.goto('/?view=redis')
+  await page.goto('/redis')
 
   await expect(page.getByRole('main').getByText('sessions-cache')).toBeVisible()
   await expect(page.getByText('Page 1 of 1').first()).toBeVisible()
@@ -328,7 +328,7 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
             text: state.stream,
           }))
 
-        await page.goto(`/?view=redis&resource=${redis.id}&tenant=${alpha.id}&section=operations`)
+        await page.goto(`/redis/${redis.id}/operations`)
         await page.getByRole('button', { name: 'Runtime logs and events' }).click()
         if (state.stream) {
           await page.getByLabel('Instance', { exact: true }).selectOption(instance.uid)

@@ -9,7 +9,7 @@ const connections = '/api/v1/git-provider-connections'
 const complete = `${connections}/github/complete`
 const confirmationToken = 'a'.repeat(43)
 // The console opens the tenant that started the setup, not the user's default tenant.
-const returned = `/?view=integrations&github=confirm&tenant=${beta.id}#github-confirmation=${confirmationToken}`
+const returned = `/integrations?github=confirm&tenant=${beta.id}#github-confirmation=${confirmationToken}`
 const connection = {
   id: 'connection-1',
   technicalName: 'acme-github',
@@ -58,7 +58,7 @@ test('a GitHub setup is finished once with the session and tenant of the user', 
   expect(request.headers['x-pole-tenant-id']).toBe(beta.id)
   expect(request.headers.authorization).toMatch(/^Bearer /)
   expect(page.url()).not.toContain(confirmationToken)
-  expect(new URL(page.url()).searchParams.has('github')).toBe(false)
+  await expect(page).toHaveURL('/integrations')
 
   await page.reload()
   await expect(page.getByText(connection.technicalName).first()).toBeVisible()

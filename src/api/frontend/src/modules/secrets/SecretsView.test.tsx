@@ -30,7 +30,15 @@ const registry = createAppRegistry([
   },
   {
     id: 'custom',
-    views: [{ id: 'custom', label: 'Custom resource', component: () => null, access: 'tenant' }],
+    views: [
+      {
+        id: 'custom',
+        label: 'Custom resource',
+        path: '/custom',
+        component: () => null,
+        access: 'tenant',
+      },
+    ],
     resourceTypes: [{ id: 'test/stateful', label: 'Custom resource', viewId: 'custom' }],
   },
 ])
@@ -88,7 +96,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/?view=secrets&resource=catalog')
+  window.history.replaceState({}, '', '/secrets')
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -247,7 +255,6 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
     root.render(
       <TestAppShell
         registry={registry}
-        initialViewId="secrets"
         api={{ baseUrl: 'http://localhost', token }}
         auth={{
           userId: 'user',
@@ -387,7 +394,7 @@ it('shows secret activity with the version change and key names by name only', a
   expect(request?.searchParams.get('resourceId')).toBe('secret')
   expect(text()).toContain('Rotated')
   expect(text()).toContain('ada@example.com')
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('activity')
+  expect(window.location.pathname).toBe('/secrets/secret/activity')
 })
 
 it('labels bootstrap grants without promising runtime projections', async () => {

@@ -4,7 +4,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Playwright;
 using Pole.Features.Core.Multitenancy;
 using Pole.Testing;
@@ -135,8 +134,7 @@ public sealed class BrowserSmokeE2ETests(
                 var tenantSelector = page.GetByLabel("Tenant");
                 await tenantSelector.WaitForAsync();
                 await tenantSelector.SelectOptionAsync(tenantId);
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Resource groups" })
-                    .ClickAsync();
+                await page.MenuEntry("Resource groups").ClickAsync();
                 await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Environment boundaries" })
                     .WaitForAsync();
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New group" }).ClickAsync();
@@ -159,7 +157,7 @@ public sealed class BrowserSmokeE2ETests(
                     .FillAsync(resourceGroupName);
                 await page.GetByLabel("Description").FillAsync($"{name} browser smoke test");
                 await page.GetByLabel("Tags").FillAsync("e2e, browser");
-                await ExpectWorkspaceAsync(page, "group-create", "create");
+                await ExpectWorkspaceAsync(page, "group-create", ConsoleAddress.New);
                 var createResponse = await page.RunAndWaitForResponseAsync(
                     () => page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create group" })
                         .ClickAsync(),
@@ -178,7 +176,7 @@ public sealed class BrowserSmokeE2ETests(
                         AriaRole.Heading,
                         new LocatorGetByRoleOptions { Name = resourceGroupName, Exact = true })
                     .WaitForAsync();
-                Assert.Contains($"resource={resourceGroupId}", page.Url);
+                Assert.Equal(resourceGroupId, ConsoleAddress.Page(page.Url));
                 await ExpectWorkspaceAsync(page, "group-resources", resourceGroupId);
                 await content.GetByRole(
                         AriaRole.Tab,
@@ -224,8 +222,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = resourceGroupName })
                     .WaitForAsync();
 
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Web services", Exact = true })
-                    .ClickAsync();
+                await page.MenuEntry("Web services").ClickAsync();
                 Assert.Equal(
                     1,
                     await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Tenant", Exact = true })
@@ -244,7 +241,7 @@ public sealed class BrowserSmokeE2ETests(
                             new LocatorGetByRoleOptions { Name = "Resource groups", Exact = true })
                         .CountAsync());
                 Assert.Equal(0, await page.Locator("form:not(.inventory-search):visible").CountAsync());
-                await ExpectWorkspaceAsync(page, "catalog", "catalog");
+                await ExpectWorkspaceAsync(page, "catalog", ConsoleAddress.List);
                 var scopesResponseTask = page.WaitForResponseAsync(response =>
                     response.Request.Method == HttpMethod.Get.Method && new Uri(response.Url).AbsolutePath.EndsWith(
                         "/isolation-scopes",
@@ -270,7 +267,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.WaitForFunctionAsync("!document.getElementById('new-web-service-isolation-scope').disabled");
                 Assert.Equal("Group default", await isolationScopeSelector.Locator("option:checked").InnerTextAsync());
                 Assert.Equal(0, await page.GetByPlaceholder("MongoDB ObjectId").CountAsync());
-                await ExpectWorkspaceAsync(page, "create", "create");
+                await ExpectWorkspaceAsync(page, "create", ConsoleAddress.New);
                 var serviceResponse = await page.RunAndWaitForResponseAsync(
                     () => page.GetByRole(
                             AriaRole.Button,
@@ -320,9 +317,8 @@ public sealed class BrowserSmokeE2ETests(
                     .ClickAsync();
                 await page.GetByLabel("Environment variables").FillAsync("UI_REVIEW=true");
                 var configurationUrl = page.Url;
-                Assert.Contains($"tenant={tenantId}", configurationUrl);
-                Assert.Contains($"resource={serviceId}", configurationUrl);
-                Assert.Contains("section=configuration", configurationUrl);
+                Assert.Equal(fixture.ConsoleUrl("web-services", serviceId, "configuration"), configurationUrl);
+                Assert.Equal(tenantId, await tenantSelector.InputValueAsync());
                 var beforeRenewal = await page.RunAndWaitForResponseAsync(
                     () => page.GetByRole(
                             AriaRole.Button,
@@ -457,10 +453,7 @@ public sealed class BrowserSmokeE2ETests(
                         .ClickAsync();
                 }
 
-                var catalogUrl = new UriBuilder(page.Url);
-                catalogUrl.Query
-                    = $"view=web-services&tenant={tenantId}&resource=catalog&pageSize=1&search={servicePrefix}";
-                await page.GotoAsync(catalogUrl.Uri.ToString());
+                await page.GotoAsync($"{fixture.ConsoleUrl("web-services")}?pageSize=1&search={servicePrefix}");
                 await content.GetByText(
                         previousServiceName is null ? "Page 1 of 1" : "Page 1 of 2",
                         new LocatorGetByTextOptions { Exact = true })
@@ -472,7 +465,7 @@ public sealed class BrowserSmokeE2ETests(
                             new LocatorGetByRoleOptions { Name = "Next page", Exact = true })
                         .ClickAsync();
                     await content.GetByText("Page 2 of 2", new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
-                    await ExpectWorkspaceAsync(page, "page-two", "catalog");
+                    await ExpectWorkspaceAsync(page, "page-two", ConsoleAddress.List);
                     await page.GoBackAsync();
                     await content.GetByText("Page 1 of 2", new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
                     await page.GoForwardAsync();
@@ -497,7 +490,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GoForwardAsync();
                 await content.GetByText("Page 1 of 1", new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
                 Assert.Equal(serviceName, await page.GetByPlaceholder("Find by name or service ID").InputValueAsync());
-                await ExpectWorkspaceAsync(page, "search", "catalog");
+                await ExpectWorkspaceAsync(page, "search", ConsoleAddress.List);
                 await page.GetByPlaceholder("Find by name or service ID").FillAsync("");
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Search", Exact = true })
                     .ClickAsync();
@@ -507,7 +500,7 @@ public sealed class BrowserSmokeE2ETests(
                     .SelectOptionAsync("8");
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
-                await ExpectWorkspaceAsync(page, "catalog", "catalog");
+                await ExpectWorkspaceAsync(page, "catalog", ConsoleAddress.List);
                 var deleteButton = page.GetByRole(
                     AriaRole.Button,
                     new PageGetByRoleOptions { Name = $"Delete {serviceName}", Exact = true });
@@ -524,9 +517,7 @@ public sealed class BrowserSmokeE2ETests(
                 await dialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
                 Assert.True(await deleteButton.EvaluateAsync<bool>("element => element === document.activeElement"));
 
-                var groupUrl = new UriBuilder(page.Url)
-                    { Query = $"view=resource-groups&tenant={tenantId}&resource={resourceGroupId}&section=resources" };
-                await page.GotoAsync(groupUrl.Uri.ToString());
+                await page.GotoAsync(fixture.ConsoleUrl("resource-groups", resourceGroupId, "resources"));
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
                 await ExpectWorkspaceAsync(page, "group-resources", resourceGroupId);
@@ -550,7 +541,7 @@ public sealed class BrowserSmokeE2ETests(
                         AriaRole.Heading,
                         new LocatorGetByRoleOptions { Name = "Service overview", Exact = true })
                     .WaitForAsync();
-                Assert.Contains("resourceType=pole%2Fweb-service", page.Url);
+                Assert.Equal(fixture.ConsoleUrl("web-services", serviceId), page.Url);
                 Assert.Equal(
                     1,
                     await page.GetByRole(
@@ -625,7 +616,7 @@ public sealed class BrowserSmokeE2ETests(
                 content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = heading, Exact = true }).First)
             .ToBeVisibleAsync();
         if (resourceId is not null)
-            Assert.Equal(resourceId, QueryHelpers.ParseQuery(new Uri(page.Url).Query)["resource"].ToString());
+            Assert.Equal(resourceId, ConsoleAddress.Page(page.Url));
     }
 
     private async Task DeleteResourceGroupAsync(
@@ -920,9 +911,8 @@ public sealed class BrowserSmokeE2ETests(
             Assert.NotEqual(mobile.Id, replacementId);
             await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Service overview", Exact = true })
                 .WaitForAsync();
-            var location = QueryHelpers.ParseQuery(new Uri(page.Url).Query);
-            Assert.Equal(replacementId, location["resource"].ToString());
-            Assert.Equal(tenantId, location["tenant"].ToString());
+            Assert.Equal(replacementId, ConsoleAddress.Page(page.Url));
+            Assert.Equal(tenantId, await page.GetByLabel("Tenant").InputValueAsync());
             await WaitForImageDeploymentAsync(mobile.GroupId, replacementId, mobile.Name, tenantId, ct);
             var deployment = await fixture.GetWebServiceDeploymentAsync(mobile.GroupId, mobile.Name, ct);
             var replacementUid = deployment.GetProperty("metadata").GetProperty("uid").GetString()!;
@@ -964,8 +954,7 @@ public sealed class BrowserSmokeE2ETests(
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await page.GotoAsync(
-            new Uri(fixture.FrontendBaseAddress, $"?view=web-services&tenant={tenantId}&resource=catalog").ToString());
+        await page.GotoAsync(fixture.ConsoleUrl("web-services"));
         await page.Locator("#app-content")
             .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = $"Delete {name}", Exact = true })
             .ClickAsync();

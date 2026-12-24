@@ -3,10 +3,9 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  clearTransientIntegrationParams,
   initialIntegrationSelection,
   integrationSelectionReducer,
-  readIntegrationNavigation,
+  readGitHubNotice,
 } from './modules/platform/integrationsState'
 import type { RepositoryAnalysis, SourceBuildPlan } from './types'
 
@@ -34,35 +33,16 @@ const analysis = (...candidates: SourceBuildPlan[]): RepositoryAnalysis => ({
   candidates,
 })
 
-describe('integration callback navigation', () => {
-  it('opens integrations and captures a failed callback', () => {
-    expect(
-      readIntegrationNavigation('?view=integrations&github=error&reason=not-configured'),
-    ).toEqual({
-      view: 'integrations',
-      githubNotice: { status: 'error', reason: 'not-configured' },
+describe('GitHub setup return', () => {
+  it('captures a failed setup', () => {
+    expect(readGitHubNotice('?github=error&reason=not-configured')).toEqual({
+      status: 'error',
+      reason: 'not-configured',
     })
   })
 
   it('never reports a connection from the address alone', () => {
-    expect(
-      readIntegrationNavigation('?view=integrations&github=connected&connectionId=connection-1'),
-    ).toEqual({ view: 'integrations', githubNotice: null })
-  })
-
-  it('clears only transient callback values', () => {
-    expect(
-      clearTransientIntegrationParams(
-        'http://localhost:5173/?view=integrations&github=error&reason=denied#source',
-      ),
-    ).toBe('/?view=integrations#source')
-  })
-
-  it('falls back to overview for an unknown view', () => {
-    expect(readIntegrationNavigation('?view=unknown')).toEqual({
-      view: 'overview',
-      githubNotice: null,
-    })
+    expect(readGitHubNotice('?github=connected&connectionId=connection-1')).toBeNull()
   })
 })
 

@@ -28,6 +28,7 @@ const registry = createAppRegistry([
       {
         id: 'resource-groups',
         label: 'Resource groups',
+        path: '/resource-groups',
         component: () => <p>Group provider</p>,
         access: 'tenant',
       },
@@ -87,7 +88,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/web-services')
   ;({ container, root } = createTestApp())
   created = false
   failCreate = false
@@ -188,12 +189,12 @@ function render(
   role: 'Owner' | 'Viewer' = 'Owner',
   userId = 'user',
   token = 'test-token',
+  lost = false,
 ) {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   root.render(
     <TestAppShell
       registry={registry}
-      initialViewId="web-services"
       api={{ baseUrl: 'http://localhost', token }}
       auth={{
         userId,
@@ -202,14 +203,25 @@ function render(
       }}
       tenants={{
         items: [tenant, ...(tenantId === 'beta' ? [] : [{ ...tenant, id: 'beta', name: 'beta' }])],
-        activeTenant: tenant,
-        activeTenantId: tenantId,
+        activeTenant: lost ? null : tenant,
+        activeTenantId: lost ? 'lost' : tenantId,
         status: 'success',
         error: '',
         selectTenant,
       }}
     />,
   )
+}
+const tenantSelector = () => container.querySelector<HTMLSelectElement>('.tenant-selector select')!
+/** Switches the tenant like a user, who also confirms that a draft is lost. */
+async function chooseTenant(id: string) {
+  selectTenant.mockImplementationOnce((tenantId: string) => render(tenantId))
+  await act(async () => {
+    tenantSelector().value = id
+    tenantSelector().dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  if (container.querySelector('dialog')) await click('Discard and continue')
+  expect(selectTenant).toHaveBeenLastCalledWith(id)
 }
 const visible = (element: Element) => !element.closest('[hidden]')
 const button = (label: string) =>
@@ -480,13 +492,9 @@ it('opens an exact tenant/resource/section URL before storage, deduplicates tabs
     'pole.web-services.workspace.v1.user.beta',
     JSON.stringify({ tabs: [{ id: service.id, section: 'builds' }], activeId: service.id }),
   )
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=web-services&tenant=beta&resource=second&section=configuration',
-  )
+  window.history.replaceState({}, '', '/web-services/second/configuration')
   await act(async () => {
-    render()
+    render('beta')
   })
   expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe('')
   expect(workspaceTab('worker').getAttribute('aria-selected')).toBe('true')
@@ -499,7 +507,7 @@ it('opens an exact tenant/resource/section URL before storage, deduplicates tabs
     'URL_DRAFT=private',
   )
   await click('Deployments')
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('deployments')
+  expect(window.location.pathname).toBe('/web-services/second/deployments')
   await traverseHistory(-1)
   expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe(
     'URL_DRAFT=private',
@@ -515,7 +523,7 @@ it('opens an exact tenant/resource/section URL before storage, deduplicates tabs
   await act(async () => {
     root.unmount()
     root = createRoot(container)
-    render()
+    render('beta')
   })
   expect(visibleText()).toContain('Physical deployments')
   await click('Configuration')
@@ -555,26 +563,19 @@ it('keeps Back/Forward entries when cancelling departure from a dirty view', asy
   confirm.mockRestore()
 })
 
-it.each(['missing-tenant', ''])(
-  'does not issue resource reads for an unavailable URL tenant %s',
-  async (tenant) => {
-    window.history.replaceState({}, '', `/?view=web-services&tenant=${tenant}&resource=service`)
-    await act(async () => {
-      render()
-    })
-    expect(visibleText()).toContain('This tenant is unavailable to your account.')
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(selectTenant).not.toHaveBeenCalled()
-    const selector = container.querySelector<HTMLSelectElement>('.tenant-selector select')!
-    expect(selector.value).toBe('')
-    await act(async () => {
-      selector.value = 'alpha'
-      selector.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    expect(visibleText()).toContain('All web services')
-    expect(new URLSearchParams(window.location.search).get('tenant')).toBe('alpha')
-  },
-)
+it('does not issue resource reads after the user lost the tenant of the browser tab', async () => {
+  window.history.replaceState({}, '', '/web-services/service')
+  await act(async () => {
+    render('alpha', 'Owner', 'user', 'test-token', true)
+  })
+  expect(visibleText()).toContain('This tenant is unavailable to your account.')
+  expect(fetchMock).not.toHaveBeenCalled()
+  expect(selectTenant).not.toHaveBeenCalled()
+  expect(tenantSelector().value).toBe('')
+  await chooseTenant('beta')
+  expect(visibleText()).toContain('All web services')
+  expect(window.location.pathname).toBe('/web-services')
+})
 
 it('paginates and searches across the server inventory, restoring the page through history', async () => {
   const base = fetchMock.getMockImplementation()!
@@ -594,11 +595,7 @@ it('paginates and searches across the server inventory, restoring the page throu
     }
     return base(url, init)
   })
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=web-services&tenant=alpha&resource=catalog&pageSize=1',
-  )
+  window.history.replaceState({}, '', '/web-services?pageSize=1')
   await act(async () => {
     render()
   })
@@ -650,11 +647,7 @@ it('ignores a late prior-page response and keeps loaded results when refresh fai
     }
     return base(url, init)
   })
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=web-services&tenant=alpha&resource=catalog&pageSize=1',
-  )
+  window.history.replaceState({}, '', '/web-services?pageSize=1')
   await act(async () => {
     render()
   })
@@ -679,19 +672,12 @@ it('ignores a late prior-page response and keeps loaded results when refresh fai
   expect(visibleText()).not.toContain('Inventory temporarily unavailable.')
 })
 
-it('clamps a stale empty page and rejects an invalid resource link safely', async () => {
-  window.history.replaceState({}, '', '/?view=web-services&tenant=alpha&resource=catalog&page=99')
+it('clamps a stale empty page', async () => {
+  window.history.replaceState({}, '', '/web-services?page=99')
   await act(async () => {
     render()
   })
   expect(new URLSearchParams(window.location.search).get('page')).toBe('1')
-  await act(async () => {
-    window.history.pushState({}, '', '/?view=web-services&tenant=alpha&resource=')
-    window.dispatchEvent(new PopStateEvent('popstate'))
-  })
-  expect(visibleText()).toContain('This service link is invalid.')
-  await click('Open service catalog')
-  expect(visibleText()).toContain('All web services')
 })
 
 it('aborts a pending inventory on tenant change and does not accept its late response', async () => {
@@ -714,40 +700,18 @@ it('aborts a pending inventory on tenant change and does not accept its late res
   const [, oldRequest] = fetchMock.mock.calls.find(([url]) =>
     new URL(String(url)).pathname.endsWith('/web-services'),
   )!
-  const selector = container.querySelector<HTMLSelectElement>('.tenant-selector select')!
-  await act(async () => {
-    selector.value = 'beta'
-    selector.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await chooseTenant('beta')
   expect(oldRequest!.signal!.aborted).toBe(true)
   expect(visibleText()).toContain('worker')
   await act(async () => {
     finish(new Response(JSON.stringify(page([service]))))
   })
   expect(visibleText()).not.toContain('sample')
-  expect(new URLSearchParams(window.location.search).get('tenant')).toBe('beta')
-})
-
-it('retains mounted drafts while reporting an invalid history link', async () => {
-  created = true
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
-  await fill(textInput('latest'), 'retain-invalid-link-draft')
-  await act(async () => {
-    window.history.pushState({}, '', '/?view=web-services&tenant=alpha&resource=')
-    window.dispatchEvent(new PopStateEvent('popstate'))
-  })
-  expect(visibleText()).toContain('This service link is invalid.')
-  expect(visibleText()).not.toContain('Service configuration')
-  await selectTab('sample')
-  expect(textInput('latest').value).toBe('retain-invalid-link-draft')
+  expect(window.location.search).toBe('')
 })
 
 it('does not expose a creation form through a direct URL for a Viewer', async () => {
-  window.history.replaceState({}, '', '/?view=web-services&tenant=alpha&resource=create')
+  window.history.replaceState({}, '', '/web-services/new')
   await act(async () => {
     render('alpha', 'Viewer')
   })
@@ -802,11 +766,7 @@ it('returns to the previous page when its last service is deleted', async () => 
     }
     return base(url, init)
   })
-  window.history.replaceState(
-    {},
-    '',
-    '/?view=web-services&tenant=alpha&resource=catalog&page=2&pageSize=1',
-  )
+  window.history.replaceState({}, '', '/web-services?page=2&pageSize=1')
   await act(async () => {
     render()
   })
@@ -1066,6 +1026,7 @@ it('loads restored resource references directly and reports missing resources wi
     storageKey,
     JSON.stringify({ tabs: [{ id: 'missing', section: 'configuration' }], activeId: 'missing' }),
   )
+  window.history.replaceState({}, '', '/web-services/missing/configuration')
   await act(async () => {
     render()
   })
@@ -1088,6 +1049,14 @@ it('restores a service outside the catalog page and stores no configuration draf
   await act(async () => {
     render()
   })
+  // The address decides what is shown; storage only brings the open tabs back.
+  expect(workspaceTab('All services').getAttribute('aria-selected')).toBe('true')
+  await act(async () =>
+    container
+      .querySelectorAll<HTMLElement>('#web-services-workspace > [role="tablist"] [role="tab"]')[1]
+      .click(),
+  )
+  expect(window.location.pathname).toBe('/web-services/service/configuration')
   expect(textInput('latest').value).toBe('stable')
   expect(workspaceTab('sample').getAttribute('aria-selected')).toBe('true')
   await fill(
@@ -1096,9 +1065,7 @@ it('restores a service outside the catalog page and stores no configuration draf
   )
   expect(localStorage.getItem(storageKey)).not.toContain('DRAFT_ONLY')
   expect(localStorage.getItem(storageKey)).not.toContain('keep-in-memory')
-  await act(async () => {
-    render('beta')
-  })
+  await chooseTenant('beta')
   expect(workspaceTab('sample')).toBeUndefined()
   expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
     tabs: [{ id: 'service', section: 'configuration' }],
@@ -1131,9 +1098,7 @@ it('does not restore old-tenant tabs or announce an old-tenant creation completi
   })
   await fillCreateForm()
   await submit()
-  await act(async () => {
-    render('beta')
-  })
+  await chooseTenant('beta')
   await act(async () => {
     resolveCreate(new Response(JSON.stringify({ webServiceId: service.id })))
   })
@@ -1275,7 +1240,7 @@ it('recovers accepted source configuration after a lost response without creatin
   expect(container.textContent).toContain('Your service is retained.')
   expect(container.textContent).toContain('Connection lost after configuration acceptance.')
   await click('Retry source setup')
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('builds')
+  expect(window.location.pathname).toBe('/web-services/service/builds')
   expect(
     fetchMock.mock.calls.filter(
       ([url, init]) => String(url).endsWith('/web-services') && init?.method === 'POST',
@@ -1313,15 +1278,7 @@ it('does not continue a multi-step Git mutation after the originating tenant wor
   await chooseGitSource()
   await submit()
   expect(container.textContent).toContain('Service created')
-  const tenant =
-    container.querySelector<HTMLSelectElement>('#active-tenant') ??
-    [...container.querySelectorAll('select')].find((item) =>
-      item.querySelector('option[value="beta"]'),
-    )!
-  await act(async () => {
-    tenant.value = 'beta'
-    tenant.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await chooseTenant('beta')
   await act(async () =>
     resolveConfigurations(new Response('[]', { headers: { 'Content-Type': 'application/json' } })),
   )
@@ -1580,7 +1537,7 @@ it('freezes the selected Git source and delivery mode while the initial create r
   const body = JSON.parse(String(create[1]?.body))
   expect(body.creationMode).toBe('SourceBuild')
   expect(body.spec.image).toBeNull()
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('builds')
+  expect(window.location.pathname).toBe('/web-services/service/builds')
 })
 
 it('recovers an accepted build queue response without queueing the job twice', async () => {
@@ -1614,7 +1571,7 @@ it('recovers an accepted build queue response without queueing the job twice', a
   await submit()
   expect(container.textContent).toContain('Your service is retained.')
   await click('Retry source setup')
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('builds')
+  expect(window.location.pathname).toBe('/web-services/service/builds')
   expect(
     fetchMock.mock.calls.filter(
       ([url, init]) => String(url).endsWith('/builds') && init?.method === 'POST',
@@ -1748,11 +1705,7 @@ it('keeps Git-owned configuration read-only with source and blocker information'
     },
   })
   created = true
-  window.history.replaceState(
-    {},
-    '',
-    `/?view=web-services&resource=${service.id}&section=configuration`,
-  )
+  window.history.replaceState({}, '', `/web-services/${service.id}/configuration`)
   await act(async () => render())
   expect(visibleText()).toContain('Git manages this configuration')
   expect(visibleText()).toContain('SecretValuesMissing')

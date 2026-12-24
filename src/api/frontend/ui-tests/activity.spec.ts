@@ -9,7 +9,7 @@ import { ada, alpha, emptyOverview, memberOf, noResourceGroups } from './support
 
 const history = '/api/v1/audit-records'
 const platformHistory = '/api/v1/platform/audit-records'
-const view = '/?view=activity'
+const view = '/activity'
 const group = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
 const service = webService('svc-orders', group, { name: 'orders' })
 
@@ -109,7 +109,7 @@ test('a viewer has no tenant activity view', async ({ page, api }) => {
 
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible()
   await expect(
-    page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Activity' }),
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Activity' }),
   ).toHaveCount(0)
   expect(api.requestsTo('GET', history)).toHaveLength(0)
 })
@@ -167,7 +167,7 @@ test('a platform administrator reads platform activity', async ({ page, api, sig
     nextCursor: null,
   })
 
-  await page.goto('/?view=platform-activity')
+  await page.goto('/admin/activity')
 
   const entry = page.getByTestId('audit-record-platform-quota')
   await expect(entry).toContainText('Updated')
@@ -199,7 +199,7 @@ test('a tenant owner has no platform activity view', async ({ page, api }) => {
   await expect(
     page
       .getByRole('navigation', { name: 'Primary' })
-      .getByRole('button', { name: 'Platform activity' }),
+      .getByRole('link', { name: 'Platform activity' }),
   ).toHaveCount(0)
   expect(api.requestsTo('GET', platformHistory)).toHaveLength(0)
 })
@@ -208,7 +208,7 @@ test('a web service shows its own activity to a viewer', async ({ page, api }) =
   memberOf(api, { ...alpha, role: 'Viewer' })
   serviceWorkspace(api, group, [service])
 
-  await page.goto(`/?view=web-services&resource=${service.id}&tenant=${alpha.id}&section=activity`)
+  await page.goto(`/web-services/${service.id}/activity`)
 
   const entry = page.getByTestId(`audit-record-${service.id}-audit-1`)
   await expect(entry).toContainText('Image tag changed')

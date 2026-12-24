@@ -39,7 +39,7 @@ public sealed class TenantInvitationBrowserTests(
         await ownerPage.SubmitKeycloakLoginAsync(fixture.Alpha.Email, fixture.Alpha.Password);
         await Assertions.Expect(ownerPage.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
             .ToHaveValueAsync(tenant);
-        await ownerPage.GetByRole(AriaRole.Button, new() { Name = "Members", Exact = true }).ClickAsync();
+        await ownerPage.MenuEntry("Members").ClickAsync();
         await Assertions.Expect(ownerPage.GetByRole(AriaRole.Heading, new() { Name = "Invite member" }))
             .ToBeVisibleAsync();
         await ownerPage.GetByLabel("Email address").FillAsync(email);

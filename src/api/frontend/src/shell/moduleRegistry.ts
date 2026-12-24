@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { AppModule, AppRegistry } from './contracts'
+import { reservedSegments } from './routes'
 
 export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
   const assertUnique = (category: string, entries: readonly { id: string }[]) => {
@@ -20,6 +21,15 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
   assertUnique('view', views)
   assertUnique('resource type', resourceTypes)
   assertUnique('command', commands)
+  const paths = new Set<string>()
+  for (const { id, path } of views) {
+    if (!/^\/([a-z0-9-]+(\/[a-z0-9-]+)*)?$/.test(path))
+      throw new Error(`App view ${id} has an invalid path: ${path}`)
+    if (reservedSegments.some((segment) => segment === path.split('/')[1]))
+      throw new Error(`App view ${id} uses a reserved path: ${path}`)
+    if (paths.has(path)) throw new Error(`Duplicate app view path: ${path}`)
+    paths.add(path)
+  }
   const viewIds = new Set(views.map((view) => view.id))
   for (const contribution of [...resourceTypes, ...commands]) {
     if (!viewIds.has(contribution.viewId)) {
