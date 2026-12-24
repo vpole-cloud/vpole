@@ -37,8 +37,7 @@ public sealed class TenantInvitationBrowserTests(
         var ownerPage = await BrowserEvidence.NewPageAsync(ownerContext);
         await ownerPage.GotoAsync(fixture.FrontendBaseAddress.AbsoluteUri);
         await ownerPage.SubmitKeycloakLoginAsync(fixture.Alpha.Email, fixture.Alpha.Password);
-        await Assertions.Expect(ownerPage.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
-            .ToHaveValueAsync(tenant);
+        await ownerPage.ExpectTenantAsync(tenant);
         await ownerPage.MenuEntry("Members").ClickAsync();
         await Assertions.Expect(ownerPage.GetByRole(AriaRole.Heading, new() { Name = "Invite member" }))
             .ToBeVisibleAsync();
@@ -71,8 +70,7 @@ public sealed class TenantInvitationBrowserTests(
             await Button(page, "Sign in").ClickAsync();
             await page.SubmitKeycloakLoginAsync(email, fixture.Beta.Password);
             await Button(page, "Accept invitation").ClickAsync();
-            await Assertions.Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true }))
-                .ToHaveValueAsync(tenant);
+            await page.ExpectTenantAsync(tenant);
             Assert.Equal(0, Volatile.Read(ref disclosed));
             using var read = fixture.CreateAuthenticatedRequest(HttpMethod.Get, "/api/v1/tenants", fixture.Beta);
             using var response = await fixture.Api.SendAsync(read, ct);
@@ -171,9 +169,8 @@ public sealed class TenantInvitationBrowserTests(
 
             await AssertNoMemberAsync(email, ct);
             await Button(join, "Accept invitation").ClickAsync();
-            var tenant = join.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true });
-            await Assertions.Expect(tenant).ToHaveValueAsync(fixture.Alpha.DefaultTenantId);
-            await Assertions.Expect(tenant.Locator("option[value]:not([value=''])")).ToHaveCountAsync(1);
+            await join.ExpectTenantAsync(fixture.Alpha.DefaultTenantId);
+            await join.ExpectTenantCountAsync(1);
             var members = await fixture.GetMembersAsync(fixture.Alpha.DefaultTenantId, fixture.Alpha, ct);
             var member = Assert.Single(
                 members.EnumerateArray(),
@@ -222,10 +219,7 @@ public sealed class TenantInvitationBrowserTests(
         var console = await BrowserEvidence.NewPageAsync(consoleContext);
         await console.GotoAsync(fixture.FrontendBaseAddress.AbsoluteUri);
         await console.SubmitKeycloakLoginAsync(email, password);
-        await Assertions.Expect(
-                console.GetByRole(AriaRole.Combobox, new() { Name = "Tenant", Exact = true })
-                    .Locator("option[value]:not([value=''])"))
-            .ToHaveCountAsync(1);
+        await console.ExpectTenantCountAsync(1);
     }
 
     private static ILocator Button(IPage page, string name) =>

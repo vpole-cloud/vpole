@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } from '../../api'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -12,22 +12,28 @@ import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
-import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
-import type { PostgresSection } from './workspaceState'
+import { CreatePage } from '../../ui/ResourcePage'
 import type { PostgresReplicationMode } from './types'
 import { postgresReplicationLabels } from './configurationModel'
 import { postgresPermissions } from './permissions'
+import { postgresList, postgresType } from './pages'
 
-const resourceType = 'pole/postgresql'
+export function NewPostgresPage() {
+  const { navigation } = useAppServices()
+  return (
+    <CreatePage
+      parent={{ label: postgresList, href: navigation.href('postgres') }}
+      title="New PostgreSQL database"
+      description="CloudNativePG manages replication and password rotation. The target needs a configured PostgreSQL operator."
+      permission={postgresPermissions.write}
+    >
+      <NewPostgresForm />
+    </CreatePage>
+  )
+}
 
-export function NewPostgresView({
-  actions,
-  active,
-}: {
-  actions: WorkspaceActions<PostgresSection>
-  active: boolean
-}) {
-  const { api } = useAppServices()
+function NewPostgresForm() {
+  const { api, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scopeKey = `${origin.identity}:create-postgres`
   const capabilities = useScopedQuery({
@@ -55,19 +61,13 @@ export function NewPostgresView({
     storageProfile,
     profiles: storageProfiles,
     allowed: choicesReady,
-  } = useResourceChoices(
-    api,
-    resourceType,
-    postgresPermissions.write,
-    {
-      groupId,
-      isolationScopeId,
-      deploymentTargetId: targetId,
-      computeProfileId: computeId,
-      storageProfileId: storageId,
-    },
-    active,
-  )
+  } = useResourceChoices(api, postgresType, postgresPermissions.write, {
+    groupId,
+    isolationScopeId,
+    deploymentTargetId: targetId,
+    computeProfileId: computeId,
+    storageProfileId: storageId,
+  })
   const [version, setVersion] = useState<number | null>(null)
   const selectedVersion = version ?? capabilities.resource?.to ?? 0
   const [instances, setInstances] = useState(1)
@@ -77,7 +77,6 @@ export function NewPostgresView({
   const [validation, setValidation] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const mutation = useScopedMutation(scopeKey)
-  const onDirty = actions.dirty
   const dirty =
     !submitted &&
     Boolean(
@@ -94,17 +93,6 @@ export function NewPostgresView({
       size !== 1,
     )
   useUnsavedChanges(dirty, 'New PostgreSQL database')
-  useEffect(() => {
-    onDirty('create', dirty)
-    return () => onDirty('create', false)
-  }, [onDirty, dirty])
-  // Sensitive inputs are never retained in an inactive tab.
-  useEffect(() => {
-    if (!active)
-      queueMicrotask(() => {
-        setPassword('')
-      })
-  }, [active])
   const fieldError = (field: string) => validationMessage(mutation.error, field)
   const allowed = hasHealthyCurrentQueryData(capabilities) && choicesReady
   const versions = capabilities.resource
@@ -115,17 +103,6 @@ export function NewPostgresView({
     : []
   return (
     <section className="panel">
-      <header className="ui-page-header">
-        <div>
-          <p className="ui-page-eyebrow">PostgreSQL</p>
-          <h1>Create PostgreSQL database</h1>
-          <p>
-            {capabilities.status !== 'success'
-              ? 'Loading provisioning options…'
-              : 'CloudNativePG manages replication and password rotation. The target needs a configured PostgreSQL operator.'}
-          </p>
-        </div>
-      </header>
       <form
         className="database-form"
         onSubmit={(event) => {
@@ -179,7 +156,10 @@ export function NewPostgresView({
                 if (!origin.isCurrent()) return
                 setPassword('')
                 setSubmitted(true)
-                actions.created(cluster.id, cluster.name)
+                navigation.openResource(
+                  { resourceTypeId: postgresType, resourceId: cluster.id },
+                  { replace: true },
+                )
               },
             )
             .catch(() => {})
@@ -371,7 +351,7 @@ export function NewPostgresView({
         <fieldset disabled={mutation.busy}>
           <legend>Initial credentials</legend>
           <p className="field__hint">
-            Values remain only in this active form. Closing or leaving this tab clears them.
+            The password stays only in this form. Leaving the page clears it.
           </p>
           <div className="form-grid">
             <p>Administrator · postgres</p>
@@ -429,6 +409,9 @@ export function NewPostgresView({
           >
             Refresh choices
           </Button>
+          <a className="button" href={navigation.href('postgres')}>
+            Cancel
+          </a>
         </div>
       </form>
     </section>

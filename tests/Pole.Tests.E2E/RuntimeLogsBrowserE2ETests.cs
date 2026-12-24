@@ -632,7 +632,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
     private async Task LoginAsync(IPage page)
     {
         await fixture.SignInAsync(page, fixture.Alpha);
-        await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+        await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
     }
 
     private static async Task SelectAsync(

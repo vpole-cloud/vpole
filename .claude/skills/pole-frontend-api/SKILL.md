@@ -10,7 +10,7 @@ Preserve backend contracts, tenant isolation and the verified query/draft/worksp
 ## Inspect ownership first
 
 1. Read the relevant backend endpoint and feature-owned frontend API/types/model/hook.
-2. Use `modules/web-services/useWebService.ts`, `WebServiceResourceView.tsx`, and `formModel.ts` as the representative detail/draft slice; PostgreSQL `configurationModel.ts` and its resource view are the explicit concurrent-edit example.
+2. Use `modules/web-services/useWebService.ts`, `WebServiceResourceView.tsx`, and `formModel.ts` as the representative detail/draft slice; `modules/postgres` is the reference for list, creation and resource pages, and its `configurationModel.ts` for explicit concurrent edits. New views use `pages` and `ui/ResourcePage.tsx`; see the README's [pages and addresses](../../../src/api/frontend/README.md#pages-and-addresses).
 3. Inspect `data/useScopedQuery.ts`, `data/fetchScopedQuery.ts`, `data/useApiScope.ts`, `data/useProviderInvalidation.ts`, and `shell/useWorkspaceController.ts` before adding lifecycle or navigation mechanics.
 
 ## HTTP and contracts
@@ -25,7 +25,7 @@ Preserve backend contracts, tenant isolation and the verified query/draft/worksp
 
 - Server metadata: TanStack Query v5 with session/API/tenant identity, complete endpoint parameters and feature-owned query keys. Use `data/queryKeys.ts` for shared eligibility.
 - Forms: pure baseline/draft/revision models. A background read cannot replace dirty fields. An accepted save adopts current server state after its authoritative read; a conflict requires explicit review/reapply or discard.
-- Workspace: `useWorkspaceController` for tabs, labels, URL/history, persistence and dirty close guards. Persist only references. Use explicit destination fragments; ordinary links clear the previous hash.
+- Pages: the address names the page and `useUnsavedChanges` guards leaving it; nothing is persisted. Views that still use workspace tabs keep `useWorkspaceController` for tabs, labels, URL/history, persistence and dirty close guards. Persist only references. Use explicit destination fragments; ordinary links clear the previous hash.
 
 Use data presence to keep loaded content mounted during background loading/errors. Expose initial loading and background refresh separately. Retries are false; staleTime, gcTime, mount/reconnect/focus behavior and intervals are explicit. Poll only active visible screens and coalesce slow reads with `refresh()`; do not cancel them on each timer tick. `refresh()` returns null on failed current reads while retaining display data. `refreshAfterWrite()` cancels pre-write reads before fetching fresh state.
 

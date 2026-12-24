@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { act, useLayoutEffect } from 'react'
+import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -13,18 +13,35 @@ import { createAppRegistry } from '../../shell/moduleRegistry'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import type { PostgresCluster } from '../../types'
 import { postgresModule } from './PostgresModule'
-import { PostgresView } from './PostgresView'
+import { NewPostgresPage } from './NewPostgresPage'
+import { postgresSections } from './pages'
+import { PostgresListPage } from './PostgresListPage'
+import { PostgresPage } from './PostgresPage'
 
+const selectTenant = vi.fn()
 let querySession: QuerySession
-function Page() {
-  const session = useQuerySession()
-  useLayoutEffect(() => {
-    querySession = session
-  }, [session])
-  return <PostgresView />
+/** The page itself instead of its lazy import, reporting the query session it renders in. */
+function observed<Props extends object>(Page: ComponentType<Props>) {
+  return function ObservedPage(props: Props) {
+    const session = useQuerySession()
+    useLayoutEffect(() => {
+      querySession = session
+    }, [session])
+    return <Page {...props} />
+  }
 }
 const registry = createAppRegistry([
-  { ...postgresModule, views: postgresModule.views.map((view) => ({ ...view, component: Page })) },
+  {
+    ...postgresModule,
+    views: postgresModule.views.map((view) => ({
+      ...view,
+      component: observed(PostgresListPage),
+      pages: {
+        new: observed(NewPostgresPage),
+        resource: { component: observed(PostgresPage), sections: postgresSections },
+      },
+    })),
+  },
 ])
 const initial: PostgresCluster = {
   id: 'database',
@@ -68,6 +85,7 @@ let failUpdate: boolean
 let conflictUpdate: boolean
 let acceptedWithoutRefresh: boolean
 let failDetails: boolean
+let missing: number | undefined
 let pendingReveal: Promise<Response> | undefined
 let pendingDetails: Promise<Response> | undefined
 const requests = strictFetch()
@@ -100,6 +118,7 @@ beforeEach(() => {
     return 1
   })
   localStorage.clear()
+  sessionStorage.clear()
   window.history.replaceState({}, '', '/postgres')
   container = document.createElement('div')
   document.body.append(container)
@@ -109,6 +128,7 @@ beforeEach(() => {
   conflictUpdate = false
   acceptedWithoutRefresh = false
   failDetails = false
+  missing = undefined
   pendingReveal = undefined
   pendingDetails = undefined
   requests.reset()
@@ -144,6 +164,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/postgres/'))
       return init?.method === 'POST' ? json(cluster) : json(paged([cluster]))
     if (url.pathname.endsWith('/postgres/database')) {
+      if (missing) return Promise.resolve(new Response('{}', { status: missing }))
       if (!init?.method && failDetails)
         return Promise.resolve(new Response('Metadata refresh unavailable', { status: 503 }))
       if (!init?.method && pendingDetails) return pendingDetails
@@ -245,6 +266,7 @@ afterEach(async () => {
 })
 async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', token = 'token') {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
+  const other = { ...tenant, id: 'gamma', name: 'gamma' }
   await act(async () =>
     root.render(
       <TestAppShell
@@ -256,10 +278,10 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
           logout: () => {},
         }}
         tenants={{
-          items: [tenant],
+          items: [tenant, other],
           activeTenant: tenant,
           activeTenantId: tenant.id,
-          selectTenant: () => {},
+          selectTenant,
           status: 'success',
           error: '',
         }}
@@ -267,6 +289,9 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
     ),
   )
 }
+const dialog = () => container.querySelector('dialog')?.textContent
+const stored = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])
+const status = () => container.querySelector('.page-header__title')?.textContent
 const visible = (element: Element) => !element.closest('[hidden]')
 const text = () =>
   [...container.querySelectorAll('#app-content *')]
@@ -285,10 +310,10 @@ async function click(name: string) {
     element.click()
   })
 }
-async function tab(name: string) {
+async function section(name: string) {
   await act(async () =>
-    [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')]
-      .find((element) => visible(element) && element.getAttribute('title') === name)!
+    [...container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="orders sections"] a')]
+      .find((element) => element.textContent!.replace(' ●, unsaved changes', '') === name)!
       .click(),
   )
 }
@@ -342,13 +367,16 @@ it('registers typed resource routing, pages the catalog and discovers PostgreSQL
   }
   await fill('Name', 'new-database')
   await fill('Database password', 'write-only-test-value')
-  expect(localStorage.getItem('pole.postgres.workspace.v1.user.alpha')).not.toContain(
-    'write-only-test-value',
-  )
-  await tab('All databases')
-  await tab('New PostgreSQL')
-  expect(field('Database password').value).toBe('')
+  expect(stored()).not.toContain('write-only-test-value')
+  await click('PostgreSQL databases')
+  expect(dialog()).toContain('Your changes in New PostgreSQL database will be lost.')
+  await click('Cancel')
   expect(field('Name').value).toBe('new-database')
+  await click('PostgreSQL databases')
+  await click('Discard and continue')
+  await click('New PostgreSQL')
+  expect(field('Database password').value).toBe('')
+  expect(field('Name').value).toBe('')
 })
 
 it('requires an explicit synchronous HA selection and at least three instances', async () => {
@@ -379,7 +407,7 @@ it('requires an explicit synchronous HA selection and at least three instances',
 
 it('saves synchronous HA explicitly and preserves it in a conflicting draft', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Replication mode', 'SynchronousHa')
   await fill('Instances', '3')
   cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, storage: 5 } }
@@ -401,16 +429,16 @@ it('saves synchronous HA explicitly and preserves it in a conflicting draft', as
   })
 })
 
-it('preserves configuration drafts through sections and refresh, confirms dirty close and maps field errors', async () => {
+it('preserves configuration drafts through sections and refresh, confirms leaving them and maps field errors', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
-  await tab('Overview')
+  await section('Overview')
   await click('Refresh database')
-  await tab('Configuration')
+  await section('Configuration')
   expect(field('Storage per instance (GiB)').value).toBe('2')
-  await click('Close orders')
-  expect(container.querySelector('dialog')?.textContent).toContain('Discard changes')
+  await click('PostgreSQL databases')
+  expect(dialog()).toContain('Your changes in orders will be lost.')
   await click('Cancel')
   failUpdate = true
   await act(async () =>
@@ -441,9 +469,9 @@ it('keeps Git-owned configuration read-only while allowing credential operations
   await open()
   expect(text()).toContain('Git manages this configuration.')
   expect(text()).not.toContain('Delete database')
-  await tab('Configuration')
+  await section('Configuration')
   expect(text()).toContain('Database configuration is read-only.')
-  await tab('Credentials')
+  await section('Credentials')
   await click('Reveal connection string')
   expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
   expect(text()).toContain('Rotate password')
@@ -451,13 +479,13 @@ it('keeps Git-owned configuration read-only while allowing credential operations
 
 it('clears revealed values on section change, role downgrade and tenant change', async () => {
   await open()
-  await tab('Credentials')
+  await section('Credentials')
   await click('Reveal connection string')
   expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
-  expect(JSON.stringify(localStorage)).not.toContain('ephemeral-credential')
-  await tab('Overview')
+  expect(stored()).not.toContain('ephemeral-credential')
+  await section('Overview')
   expect(container.querySelector('textarea')).toBeNull()
-  await tab('Credentials')
+  await section('Credentials')
   expect(container.querySelector('textarea')).toBeNull()
   await click('Reveal connection string')
   await render('Viewer')
@@ -472,7 +500,7 @@ it('clears revealed values on section change, role downgrade and tenant change',
 
 it('shows the database activity and keeps a revealed connection string out of it', async () => {
   await open()
-  await tab('Activity')
+  await section('Activity')
   const history = () =>
     fetchMock.mock.calls
       .map(([url]) => new URL(String(url), 'http://localhost'))
@@ -480,10 +508,10 @@ it('shows the database activity and keeps a revealed connection string out of it
   expect(text()).toContain('instances: 1 → 3')
   expect(history().at(-1)?.searchParams.get('resourceType')).toBe('pole/postgresql')
   expect(history().at(-1)?.searchParams.get('resourceId')).toBe(cluster.id)
-  await tab('Credentials')
+  await section('Credentials')
   await click('Reveal connection string')
   expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
-  await tab('Activity')
+  await section('Activity')
   expect(text()).not.toContain('ephemeral-credential')
   expect(JSON.stringify(history())).not.toContain('ephemeral-credential')
 })
@@ -494,7 +522,7 @@ it('does not reveal a late response after browser blur', async () => {
     resolve = accept
   })
   await open()
-  await tab('Credentials')
+  await section('Credentials')
   await click('Reveal connection string')
   const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/connection-string'))!
   await act(async () => {
@@ -508,7 +536,7 @@ it('does not reveal a late response after browser blur', async () => {
 it('keeps credentials unavailable until the current generation is applied', async () => {
   cluster.placement.observedGeneration = 0
   await open()
-  await tab('Credentials')
+  await section('Credentials')
   const reveal = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
     (element) => element.textContent === 'Reveal connection string',
   )!
@@ -552,26 +580,29 @@ it('allows a writer to retry failed deletion without enabling configuration chan
     ),
   ).toBe(true)
   expect(text()).not.toContain('Delete database')
-  await tab('Configuration')
+  await section('Configuration')
   expect(text()).toContain('Database configuration is read-only.')
 })
 
-it('confirms closing an unsaved password rotation and clears it after switching resources', async () => {
+it('confirms leaving an unsaved password rotation and forgets it afterwards', async () => {
   await open()
-  await tab('Credentials')
+  await section('Credentials')
   await fill('New database password', 'unsubmitted-value')
-  await click('Close orders')
-  expect(container.querySelector('dialog')?.textContent).toContain('Discard changes to orders')
+  await click('PostgreSQL databases')
+  expect(dialog()).toContain('Discard unsaved changes?')
   await click('Cancel')
-  await tab('All databases')
-  await tab('orders')
+  expect(field('New database password').value).toBe('unsubmitted-value')
+  await click('PostgreSQL databases')
+  await click('Discard and continue')
+  await click('orders')
+  await section('Credentials')
   expect(field('New database password').value).toBe('')
-  expect(JSON.stringify(localStorage)).not.toContain('unsubmitted-value')
+  expect(stored()).not.toContain('unsubmitted-value')
 })
 
 it('requires explicit reapplication of changed fields after a concurrent scale', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Compute profile', 'large')
   cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3, storage: 10 } }
   await click('Refresh database')
@@ -602,7 +633,7 @@ it('requires explicit reapplication of changed fields after a concurrent scale',
 
 it('discards a conflicting draft in favor of the current server revision', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3, storage: 10 } }
   await click('Refresh database')
@@ -615,7 +646,7 @@ it('discards a conflicting draft in favor of the current server revision', async
 
 it('refreshes a stale write conflict and keeps its draft until explicit review', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   conflictUpdate = true
   await act(async () =>
@@ -640,7 +671,7 @@ it('refreshes a stale write conflict and keeps its draft until explicit review',
 
 it('preserves its draft on token renewal and sends the current credential', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   const before = fetchMock.mock.calls.length
   await render('Owner', 'alpha', 'renewed-token')
@@ -686,7 +717,7 @@ it('does not cancel a slow PostgreSQL refresh when polling repeats', async () =>
     resolve(new Response(JSON.stringify(cluster)))
   })
   expect(text()).toContain('Database overview')
-  expect(text()).toContain('Applied')
+  expect(status()).toBe('ordersApplied')
   interval.mockRestore()
 })
 
@@ -712,7 +743,7 @@ it('keeps passwords and revealed connections outside both query and mutation cac
         .map((mutation) => mutation.state),
     })
   expect(cache()).not.toContain('write-only-test-value')
-  await tab('Credentials')
+  await section('Credentials')
   await click('Reveal connection string')
   expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
   expect(cache()).not.toContain('ephemeral-credential')
@@ -721,7 +752,7 @@ it('keeps passwords and revealed connections outside both query and mutation cac
 
 it('keeps an accepted write distinct from a failed refresh and blocks duplicate saves', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   acceptedWithoutRefresh = true
   await act(async () =>
@@ -748,4 +779,65 @@ it('keeps an accepted write distinct from a failed refresh and blocks duplicate 
   await click('Refresh database')
   expect(field('Storage per instance (GiB)').value).toBe('2')
   expect(text()).not.toContain('Refresh the database to load its new revision.')
+})
+
+it('shows the deployment status once, and the state of the resource only when it is unusual', async () => {
+  await open()
+  expect(status()).toBe('ordersApplied')
+  expect(text()).toContain('Database overview')
+  const badges = () =>
+    [...container.querySelectorAll('.status-pill')].map((badge) => badge.textContent)
+  expect(badges().filter((badge) => badge === 'Applied')).toHaveLength(1)
+  expect(badges()).not.toContain('Active')
+  cluster = {
+    ...cluster,
+    lifecycle: 'Deleting',
+    placement: { ...cluster.placement, status: 'Reconciling', desiredOperation: 'Delete' },
+  }
+  await click('Refresh database')
+  expect(status()).toBe('ordersDeletingReconciling')
+})
+
+it('replaces the creation page with the page of the new database', async () => {
+  await render()
+  await click('New PostgreSQL')
+  await fill('Name', 'orders')
+  await fill('Database password', 'write-only-test-value')
+  const entries = window.history.length
+  await act(async () =>
+    field('Name')
+      .closest('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  expect(dialog()).toBeUndefined()
+  expect(window.location.pathname).toBe('/postgres/database')
+  expect(window.history.length).toBe(entries)
+  expect(status()).toBe('ordersApplied')
+})
+
+it('offers the other tenants for a database that this one does not have', async () => {
+  missing = 404
+  window.history.replaceState({}, '', '/postgres/database/configuration')
+  await render()
+  expect(text()).toContain('This database was not found in alpha')
+  expect(text()).not.toContain('orders')
+  await click('Open in gamma')
+  expect(selectTenant).toHaveBeenLastCalledWith('gamma')
+  expect(window.location.pathname).toBe('/postgres/database/configuration')
+})
+
+it('treats a malformed ID as a missing page, and a finished deletion as a deletion', async () => {
+  missing = 400
+  window.history.replaceState({}, '', '/postgres/database')
+  await render()
+  expect(text()).toContain('This database was not found in alpha')
+  missing = undefined
+  cluster.lifecycle = 'Deleting'
+  await click('PostgreSQL databases')
+  await click('orders')
+  expect(text()).toContain('This database is being deleted.')
+  missing = 404
+  await click('Refresh database')
+  expect(text()).toContain('This database was deleted')
+  expect(text()).not.toContain('Open in gamma')
 })

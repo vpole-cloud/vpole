@@ -248,7 +248,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       />
     )
   return (
-    <section className="panel">
+    <section className="panel ui-stack">
       <header className="ui-page-header">
         <h1>{instance.name}</h1>
         <Button

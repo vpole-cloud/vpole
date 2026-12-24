@@ -204,7 +204,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             await ConsoleSectionAsync(viewer, source, "Previews");
             await Assertions.Expect(ConsoleButton(ConsoleSource(viewer, source), "Build lifecycle preview"))
                 .ToBeDisabledAsync();
-            await viewer.GetByLabel("Tenant").SelectOptionAsync(fixture.Beta.DefaultTenantId);
+            await viewer.SelectTenantAsync(fixture.Beta.DefaultTenantId);
             await viewer.GotoAsync(fixture.ConsoleUrl("gitops", source));
             await Assertions.Expect(viewer.Locator("#app-content"))
                 .ToContainTextAsync("Source unavailable in this tenant.");

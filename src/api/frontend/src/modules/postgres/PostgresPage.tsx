@@ -35,15 +35,12 @@ import {
   EmptyState,
   Field,
   Notice,
-  StatusBadge,
   RequiredFieldsNote,
 } from '../../ui/components'
-import { PlacementSummary } from '../../ui/PlacementSummary'
+import { PlacementSummary, ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
-import { Tabs, TabPanel } from '../../ui/Tabs'
+import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
 import { ResourceActivity } from '../audit/ResourceActivity'
-import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
-import type { PostgresSection } from './workspaceState'
 import { PostgresCredentials } from './PostgresCredentials'
 import {
   acceptedPostgresChanges,
@@ -55,21 +52,9 @@ import {
 } from './configurationModel'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { postgresPermissions } from './permissions'
+import { postgresList, postgresSections, postgresType } from './pages'
 
-const resourceType = 'pole/postgresql'
-export function PostgresResourceView({
-  id,
-  section,
-  active,
-  onSection,
-  actions,
-}: {
-  id: string
-  section: PostgresSection
-  active: boolean
-  onSection: (section: PostgresSection) => void
-  actions: WorkspaceActions<PostgresSection>
-}) {
+export function PostgresPage({ id, section }: { id: string; section: string }) {
   const { api, tenant, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scope = [api.baseUrl, api.tenantId]
@@ -77,7 +62,6 @@ export function PostgresResourceView({
   const details = useScopedQuery<PostgresCluster>({
     scope,
     key: ['postgres', 'detail', id],
-    active,
     realtime,
     resourceGroupId: (value) => value.resourceGroupId,
     load: (signal) =>
@@ -95,7 +79,6 @@ export function PostgresResourceView({
   // A permission change fences pending writes and unmounts revealed credentials.
   const scopeKey = `${origin.identity}:${id}:${JSON.stringify(can)}`
   const interest = {
-    active,
     realtime: groupInterests(api.tenantId, cluster?.resourceGroupId),
     resourceGroupId: cluster?.resourceGroupId,
   }
@@ -129,7 +112,7 @@ export function PostgresResourceView({
   })
   const targets = useScopedQuery({
     scope,
-    key: eligibilityKeys.targets(resourceType, cluster?.placement.isolationScopeId, false),
+    key: eligibilityKeys.targets(postgresType, cluster?.placement.isolationScopeId, false),
     enabled: Boolean(cluster),
     ...interest,
     realtime: [
@@ -144,19 +127,19 @@ export function PostgresResourceView({
         api.tenantId,
         signal,
         false,
-        resourceType,
+        postgresType,
       ),
   })
   const storage = useScopedQuery({
     scope,
-    key: eligibilityKeys.storage(resourceType, cluster?.placement.deploymentTargetId),
+    key: eligibilityKeys.storage(postgresType, cluster?.placement.deploymentTargetId),
     enabled: Boolean(cluster),
     ...interest,
     realtime: [...interest.realtime, { topic: 'storage-eligibility', tenantId: api.tenantId }],
     load: (signal) =>
       fetchAvailableStorageProfiles(
         api.baseUrl,
-        resourceType,
+        postgresType,
         cluster!.placement.deploymentTargetId,
         origin.credential(),
         api.tenantId,
@@ -166,27 +149,20 @@ export function PostgresResourceView({
   const mutation = useScopedMutation(scopeKey)
   const [deleting, setDeleting] = useState(false)
   const [visited, setVisited] = useState(section === 'configuration')
-  const onLoaded = actions.loaded
-  const onDirty = actions.dirty
   const [configurationDirty, setConfigurationDirty] = useState(false)
   const [credentialsDirty, setCredentialsDirty] = useState(false)
-  const dirty = configurationDirty || credentialsDirty
   if (section === 'configuration' && !visited) setVisited(true)
-  useEffect(() => {
-    if (cluster) onLoaded(cluster.id, cluster.name)
-  }, [cluster, onLoaded])
-  useEffect(() => {
-    onDirty(id, dirty)
-    return () => onDirty(id, false)
-  }, [dirty, id, onDirty])
+  // A malformed ID is refused before it is looked up; for the reader it is the same missing page.
+  const missing = details.errorStatus === 404 || (!cluster && details.errorStatus === 400)
   const reconciling = Boolean(
     cluster &&
+    !missing &&
     (cluster.lifecycle === 'Deleting' ||
       ['WaitingForRuntimeCell', 'Pending', 'Reconciling', 'Deleting', 'Failed'].includes(
         cluster.placement.status,
       )),
   )
-  useVisibleRefresh(active && reconciling, details.refresh, 2500, realtime)
+  useVisibleRefresh(reconciling, details.refresh, 2500, realtime)
   const afterWrite = async () => {
     await Promise.all([
       details.refreshAfterWrite(),
@@ -202,17 +178,30 @@ export function PostgresResourceView({
       ]),
     ])
   }
+  const parent = { label: postgresList, href: navigation.href('postgres') }
+  if (missing)
+    return (
+      <ResourceNotFound
+        kind="database"
+        parent={parent}
+        deleted={cluster?.lifecycle === 'Deleting'}
+      />
+    )
   if (!cluster)
     return (
-      <EmptyState
-        title={details.status === 'error' ? 'Unable to open this database.' : 'Loading database…'}
-        error={details.status === 'error'}
-      >
-        {details.error && <p>{details.error}</p>}
-        <Button onClick={() => void details.refresh()}>Retry database</Button>
-      </EmptyState>
+      <div className="page">
+        <PageHeader parent={parent} title="PostgreSQL database" />
+        <EmptyState
+          title={details.status === 'error' ? 'Unable to open this database.' : 'Loading database…'}
+          error={details.status === 'error'}
+        >
+          {details.error && <p>{details.error}</p>}
+          {details.status === 'error' && (
+            <Button onClick={() => void details.refresh()}>Try again</Button>
+          )}
+        </EmptyState>
+      </div>
     )
-  const panelId = `postgres-${id}`
   const operable = cluster.lifecycle === 'Active'
   const canWrite = canEditDesiredConfiguration(can.write && operable, cluster.gitOps)
   const canDelete = canEditDesiredConfiguration(can.delete && operable, cluster.gitOps)
@@ -220,14 +209,14 @@ export function PostgresResourceView({
   const canRotateCredentials = can.credentialsRotate && operable
   const credentials = can.credentialsRead || can.credentialsRotate
   return (
-    <div>
-      <header className="ui-page-header">
-        <div>
-          <p className="ui-page-eyebrow">PostgreSQL · {group.resource?.name ?? 'Resource group'}</p>
-          <h1>{cluster.name}</h1>
-          <p>PostgreSQL {cluster.spec.version} · CloudNativePG</p>
-        </div>
-        <div className="row-actions">
+    <ResourcePage
+      id={id}
+      parent={parent}
+      title={cluster.name}
+      description={`PostgreSQL ${cluster.spec.version} · CloudNativePG · ${group.resource?.name ?? 'Resource group'}`}
+      status={<ResourceStatus lifecycle={cluster.lifecycle} placement={cluster.placement} />}
+      actions={
+        <>
           <Button onClick={() => void details.refresh()} disabled={details.status === 'loading'}>
             Refresh database
           </Button>
@@ -236,193 +225,191 @@ export function PostgresResourceView({
               Delete database
             </Button>
           )}
-        </div>
-      </header>
-      <GitOwnershipNotice status={cluster.gitOps} />
-      {details.error && (
-        <Notice tone="error">{details.error} Last fetched metadata is shown.</Notice>
-      )}
-      {cluster.lifecycle === 'Deleting' && (
-        <Notice>This database is being deleted. Wait for cleanup to complete.</Notice>
-      )}
-      <Tabs
-        id={panelId}
-        label={`${cluster.name} sections`}
-        variant="section"
-        activeId={section}
-        onSelect={(section) => onSection(section as PostgresSection)}
-        tabs={[
-          { id: 'overview', label: 'Overview' },
-          { id: 'operations', label: 'Operations' },
-          { id: 'configuration', label: 'Configuration' },
-          { id: 'activity', label: 'Activity' },
-          ...(credentials ? [{ id: 'credentials', label: 'Credentials' }] : []),
-        ]}
-      />
-      <TabPanel id={panelId} tabId="overview" activeId={section}>
-        <section className="panel">
-          <div className="panel__header">
-            <h2 className="panel__title">Database overview</h2>
-            <StatusBadge>{cluster.lifecycle}</StatusBadge>
-          </div>
-          <dl className="web-service-facts">
-            <div>
-              <dt>Resource group</dt>
-              <dd>
-                <a
-                  href={navigation.resourceHref({
-                    resourceTypeId: 'pole/resource-group',
-                    resourceId: cluster.resourceGroupId,
-                  })}
-                >
-                  {group.resource?.name ?? cluster.resourceGroupId}
-                </a>
-              </dd>
-            </div>
-            <div>
-              <dt>Isolation scope</dt>
-              <dd>
-                {scopes.resource?.find((scope) => scope.id === cluster.placement.isolationScopeId)
-                  ?.name ?? cluster.placement.isolationScopeId}
-              </dd>
-            </div>
-            <div>
-              <dt>Replication mode</dt>
-              <dd>{postgresReplicationLabels[cluster.spec.replicationMode]}</dd>
-            </div>
-            <div>
-              <dt>Instances</dt>
-              <dd>{cluster.spec.instances}</dd>
-            </div>
-            <div>
-              <dt>Storage per instance</dt>
-              <dd>{cluster.spec.storage} GiB</dd>
-            </div>
-            <div>
-              <dt>Storage profile</dt>
-              <dd>
-                {storage.resource?.find((profile) => profile.id === cluster.spec.storageProfileId)
-                  ?.displayName ?? cluster.spec.storageProfileId}
-              </dd>
-            </div>
-            <div>
-              <dt>Revision</dt>
-              <dd>{cluster.revision}</dd>
-            </div>
-            <div>
-              <dt>Group tags</dt>
-              <dd>{group.resource?.tags.join(', ') || 'No tags'}</dd>
-            </div>
-          </dl>
-          <p className="field__hint">
-            This database has one deployment target. Network access and application credentials are
-            configured separately.
-          </p>
-        </section>
-        <PlacementSummary
-          placement={cluster.placement}
-          targetName={
-            targets.resource?.find((target) => target.id === cluster.placement.deploymentTargetId)
-              ?.displayName
-          }
-        />
-        <ResourceHealth
-          resourceType="pole/postgresql"
-          placements={[cluster.placement]}
-          active={active && section === 'overview'}
-          targetNames={Object.fromEntries(
-            (targets.resource ?? []).map((target) => [target.id, target.displayName]),
+        </>
+      }
+      notices={
+        <>
+          <GitOwnershipNotice status={cluster.gitOps} />
+          {details.error && (
+            <Notice tone="error">{details.error} Last fetched metadata is shown.</Notice>
           )}
-        />
-        {active && section === 'overview' && (
-          <ResourceEndpoints resourceType="pole/postgresql" resourceId={id} />
-        )}
-        {can.retry && cluster.placement.status === 'Failed' && (
-          <Button
-            disabled={mutation.busy}
-            onClick={() => {
-              void mutation
-                .run(
-                  (signal) =>
-                    retryResourceDeployment(
-                      api.baseUrl,
-                      cluster.placement.deploymentId,
-                      cluster.placement.deploymentRevision ?? 1,
-                      cluster.placement.desiredOperation ?? 'Apply',
-                      origin.credential(),
-                      api.tenantId,
-                      signal,
-                    ),
-                  afterWrite,
-                )
-                .catch(() => {})
-            }}
-          >
-            Retry deployment
-          </Button>
-        )}
-      </TabPanel>
-      <TabPanel id={panelId} tabId="operations" activeId={section}>
-        {active && section === 'operations' && (
-          <ResourceOperations
-            filter={{ resourceType: 'pole/postgresql', resourceId: id }}
-            onAccepted={afterWrite}
-            onRetry={
-              can.retry
-                ? (operation, signal) =>
-                    retryResourceDeployment(
-                      api.baseUrl,
-                      operation.deployment.id,
-                      operation.deployment.placement.deploymentRevision!,
-                      operation.deployment.placement.desiredOperation!,
-                      origin.credential(),
-                      api.tenantId,
-                      signal,
-                    )
-                : undefined
+          {cluster.lifecycle === 'Deleting' && (
+            <Notice>This database is being deleted. Wait for cleanup to complete.</Notice>
+          )}
+          {mutation.error instanceof Error && (
+            <Notice tone="error">{mutation.error.message}</Notice>
+          )}
+        </>
+      }
+      section={section}
+      sections={postgresSections
+        .filter((item) => item.id !== 'credentials' || credentials)
+        .map((item) => ({
+          ...item,
+          dirty:
+            (item.id === 'configuration' && configurationDirty) ||
+            (item.id === 'credentials' && credentialsDirty),
+        }))}
+    >
+      {section === 'overview' && (
+        <>
+          <section className="panel">
+            <h2 className="panel__title">Database overview</h2>
+            <dl className="web-service-facts">
+              <div>
+                <dt>Resource group</dt>
+                <dd>
+                  <a
+                    href={navigation.resourceHref({
+                      resourceTypeId: 'pole/resource-group',
+                      resourceId: cluster.resourceGroupId,
+                    })}
+                  >
+                    {group.resource?.name ?? cluster.resourceGroupId}
+                  </a>
+                </dd>
+              </div>
+              <div>
+                <dt>Isolation scope</dt>
+                <dd>
+                  {scopes.resource?.find((scope) => scope.id === cluster.placement.isolationScopeId)
+                    ?.name ?? cluster.placement.isolationScopeId}
+                </dd>
+              </div>
+              <div>
+                <dt>Replication mode</dt>
+                <dd>{postgresReplicationLabels[cluster.spec.replicationMode]}</dd>
+              </div>
+              <div>
+                <dt>Instances</dt>
+                <dd>{cluster.spec.instances}</dd>
+              </div>
+              <div>
+                <dt>Storage per instance</dt>
+                <dd>{cluster.spec.storage} GiB</dd>
+              </div>
+              <div>
+                <dt>Storage profile</dt>
+                <dd>
+                  {storage.resource?.find((profile) => profile.id === cluster.spec.storageProfileId)
+                    ?.displayName ?? cluster.spec.storageProfileId}
+                </dd>
+              </div>
+              <div>
+                <dt>Revision</dt>
+                <dd>{cluster.revision}</dd>
+              </div>
+              <div>
+                <dt>Group tags</dt>
+                <dd>{group.resource?.tags.join(', ') || 'No tags'}</dd>
+              </div>
+            </dl>
+            <p className="field__hint">
+              This database has one deployment target. Network access and application credentials
+              are configured separately.
+            </p>
+          </section>
+          <PlacementSummary
+            statusInHeading
+            placement={cluster.placement}
+            targetName={
+              targets.resource?.find((target) => target.id === cluster.placement.deploymentTargetId)
+                ?.displayName
             }
           />
-        )}
-      </TabPanel>
-      <TabPanel id={panelId} tabId="configuration" activeId={section}>
-        {visited &&
-          (canWrite ? (
+          <ResourceHealth
+            active
+            resourceType={postgresType}
+            placements={[cluster.placement]}
+            targetNames={Object.fromEntries(
+              (targets.resource ?? []).map((target) => [target.id, target.displayName]),
+            )}
+          />
+          <ResourceEndpoints resourceType={postgresType} resourceId={id} />
+          {can.retry && cluster.placement.status === 'Failed' && (
+            <div className="row-actions">
+              <Button
+                disabled={mutation.busy}
+                onClick={() => {
+                  void mutation
+                    .run(
+                      (signal) =>
+                        retryResourceDeployment(
+                          api.baseUrl,
+                          cluster.placement.deploymentId,
+                          cluster.placement.deploymentRevision ?? 1,
+                          cluster.placement.desiredOperation ?? 'Apply',
+                          origin.credential(),
+                          api.tenantId,
+                          signal,
+                        ),
+                      afterWrite,
+                    )
+                    .catch(() => {})
+                }}
+              >
+                Retry deployment
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+      {section === 'operations' && (
+        <ResourceOperations
+          filter={{ resourceType: postgresType, resourceId: id }}
+          onAccepted={afterWrite}
+          onRetry={
+            can.retry
+              ? (operation, signal) =>
+                  retryResourceDeployment(
+                    api.baseUrl,
+                    operation.deployment.id,
+                    operation.deployment.placement.deploymentRevision!,
+                    operation.deployment.placement.desiredOperation!,
+                    origin.credential(),
+                    api.tenantId,
+                    signal,
+                  )
+              : undefined
+          }
+        />
+      )}
+      {/* Stays mounted, so a draft survives a look at another section. */}
+      {visited && (
+        <div hidden={section !== 'configuration'}>
+          {canWrite ? (
             <PostgresConfiguration
               cluster={cluster}
-              active={active && section === 'configuration'}
+              active={section === 'configuration'}
               onDirtyChange={setConfigurationDirty}
               onRefresh={details.refresh}
               onSaved={afterWrite}
             />
           ) : (
             <EmptyState title="Database configuration is read-only." />
-          ))}
-      </TabPanel>
-      <TabPanel id={panelId} tabId="activity" activeId={section}>
-        {active && section === 'activity' && (
-          <ResourceActivity
-            resourceType={resourceType}
-            resourceId={id}
-            resourceGroupId={inGroup.resourceGroupId}
-          />
-        )}
-      </TabPanel>
-      <TabPanel id={panelId} tabId="credentials" activeId={section}>
-        {active && section === 'credentials' && (canReadCredentials || canRotateCredentials) && (
-          <PostgresCredentials
-            key={scopeKey}
-            cluster={cluster}
-            canReveal={canReadCredentials}
-            canRotate={canRotateCredentials}
-            onDirtyChange={setCredentialsDirty}
-            onChanged={afterWrite}
-          />
-        )}
-        {!credentials && section === 'credentials' && (
-          <EmptyState title="Your tenant access does not include database credentials." />
-        )}
-      </TabPanel>
-      {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+          )}
+        </div>
+      )}
+      {section === 'activity' && (
+        <ResourceActivity
+          resourceType={postgresType}
+          resourceId={id}
+          resourceGroupId={cluster.resourceGroupId}
+        />
+      )}
+      {section === 'credentials' && (canReadCredentials || canRotateCredentials) && (
+        <PostgresCredentials
+          key={scopeKey}
+          cluster={cluster}
+          canReveal={canReadCredentials}
+          canRotate={canRotateCredentials}
+          onDirtyChange={setCredentialsDirty}
+          onChanged={afterWrite}
+        />
+      )}
+      {!credentials && section === 'credentials' && (
+        <EmptyState title="Your tenant access does not include database credentials." />
+      )}
       {deleting && canDelete && (
         <ConfirmationDialog
           title={`Delete ${cluster.name}?`}
@@ -430,7 +417,7 @@ export function PostgresResourceView({
           busy={mutation.busy}
           onCancel={() => setDeleting(false)}
           onConfirm={() => {
-            if (!canWrite) return
+            if (!canDelete) return
             void mutation
               .run(
                 (signal) =>
@@ -447,7 +434,7 @@ export function PostgresResourceView({
           access.
         </ConfirmationDialog>
       )}
-    </div>
+    </ResourcePage>
   )
 }
 
@@ -469,7 +456,7 @@ function PostgresConfiguration({
   const scopeKey = `${origin.identity}:${cluster.id}`
   const compute = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    key: eligibilityKeys.compute(resourceType, cluster.placement.deploymentTargetId),
+    key: eligibilityKeys.compute(postgresType, cluster.placement.deploymentTargetId),
     active,
     realtime: [
       ...groupInterests(api.tenantId, cluster.resourceGroupId),
@@ -483,7 +470,7 @@ function PostgresConfiguration({
         origin.credential(),
         api.tenantId,
         signal,
-        resourceType,
+        postgresType,
       ),
   })
   const [configuration, setConfiguration] = useState(() => postgresConfiguration(cluster))

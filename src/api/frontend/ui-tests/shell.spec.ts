@@ -5,6 +5,7 @@
 import { expect, test } from './support/fixtures'
 import { expectFitsViewport, mobile } from './support/layout'
 import { ada, alpha, beta, emptyOverview, memberOf } from './support/world'
+import { expectTenant, selectTenant } from './support/shell'
 
 test('switching tenant scopes every following request to the selected tenant', async ({
   page,
@@ -16,10 +17,10 @@ test('switching tenant scopes every following request to the selected tenant', a
   emptyOverview(api)
 
   await page.goto('/')
-  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
   await expect.poll(() => api.requestsTo('GET', '/api/v1/web-services').length).toBeGreaterThan(0)
 
-  await page.getByLabel('Tenant').selectOption(beta.id)
+  await selectTenant(page, beta.id)
 
   const scopes = (path: string) =>
     api.requestsTo('GET', path).map((request) => request.headers['x-pole-tenant-id'])
@@ -87,6 +88,6 @@ test('the overview fits a phone screen', async ({ page, api, signIn }) => {
 
   await page.goto('/')
 
-  await expect(page.getByLabel('Tenant')).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
   await expectFitsViewport(page)
 })

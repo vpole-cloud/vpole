@@ -9,9 +9,17 @@ import { sandboxResources, type SandboxResources } from './resources'
 import type { SandboxState } from './state'
 import { answerWrites } from './writes'
 
+/** A third tenant, so the tenant menu shows a realistic choice. It has no resources either. */
+const gamma: typeof alpha = {
+  id: 'tenant-c',
+  name: 'Payments production',
+  role: 'Member',
+  isDefault: false,
+}
+
 /** The tenants each user belongs to. A platform administrator has no access to any of them. */
 const memberships = {
-  owner: [alpha, beta],
+  owner: [alpha, beta, gamma],
   viewer: [{ ...alpha, role: 'Viewer' as const }],
   administrator: [],
 } satisfies Record<SandboxState['user'], (typeof alpha)[]>
@@ -53,8 +61,8 @@ export const scenario = (
   const signsOut = request.method === 'DELETE' && request.path === realtimeSession
   const api = new FakePoleApi(signsOut ? undefined : contract)
   const typical = sandboxResources(state)
-  // Beta is always empty and knows none of Alpha's resources, so switching tenants shows a change.
-  const isAlpha = request.headers['x-pole-tenant-id'] !== beta.id
+  // The other tenants are always empty and know none of Alpha's resources, so switching shows a change.
+  const isAlpha = ![beta.id, gamma.id].includes(request.headers['x-pole-tenant-id'])
   const none = nothing(typical)
   tenantReads(
     api,

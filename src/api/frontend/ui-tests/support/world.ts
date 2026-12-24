@@ -55,7 +55,7 @@ export const groupMemberOf = (
   api.json('GET', `/api/v1/tenants/${tenant.id}/access`, groupAccessFor(tenant.id, roles))
 }
 
-/** The resource tree beside every workspace, answered with no resource groups. */
+/** The inventory of resource groups, answered with an empty page. */
 export const noResourceGroups = (api: FakePoleApi) =>
   api.on('GET', '/api/v1/resource-groups', (request) => ({ body: page(request) }))
 

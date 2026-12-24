@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { BucketIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
@@ -16,6 +17,7 @@ export const seaweedFSModule: AppModule = {
       id: 'seaweedfs',
       label: 'SeaweedFS',
       path: '/seaweedfs',
+      navigation: { group: 'Data', icon: BucketIcon },
       component: SeaweedFSView,
       workspace: { defaultSection: 'overview' },
       access: 'tenant',

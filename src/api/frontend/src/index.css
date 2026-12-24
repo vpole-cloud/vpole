@@ -13,7 +13,6 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --top-band-height: 68px;
   --color-app-bg-top: #f4f5f7;
   --color-app-bg-bottom: #f4f5f7;
   --color-surface: #ffffff;

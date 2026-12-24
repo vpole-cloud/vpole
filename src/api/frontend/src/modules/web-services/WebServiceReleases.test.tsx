@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { act } from 'react'
 import { deferred, strictFetch } from '../../test/http'
 import { createRoot, type Root } from 'react-dom/client'
@@ -25,7 +26,14 @@ const registry = createAppRegistry([
   {
     id: 'test',
     views: [
-      { id: 'releases', label: 'Releases', path: '/releases', component: View, access: 'tenant' },
+      {
+        id: 'releases',
+        label: 'Releases',
+        path: '/releases',
+        navigation: inMenu,
+        component: View,
+        access: 'tenant',
+      },
     ],
     resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'releases' }],
   },

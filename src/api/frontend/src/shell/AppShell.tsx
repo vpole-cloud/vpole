@@ -12,7 +12,6 @@ import {
   useState,
   type MouseEvent,
 } from 'react'
-import { TopBandPlaceholder } from '../components/TopBandPlaceholder'
 import type { useTenants } from '../hooks/useTenants'
 import { useTenantAccess } from '../hooks/useTenantAccess'
 import { AppContext } from './AppContext'
@@ -20,6 +19,12 @@ import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components
 import type { AppRegistry, AppServices, AppView, Theme } from './contracts'
 import type { PageRoute } from './routes'
 import { SearchPalette } from './SearchPalette'
+import { NavigationDrawer } from './NavigationDrawer'
+import { SideNav } from './SideNav'
+import './shell.css'
+import { TenantMenu } from './TenantMenu'
+import { UserMenu } from './UserMenu'
+import { MenuIcon, SearchIcon } from '../ui/icons'
 import { ModuleViewBoundary } from './ModuleViewBoundary'
 import { clickedConsoleHref, useConsoleNavigation } from './useConsoleNavigation'
 
@@ -54,6 +59,8 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   const session = useQuerySession()
   const [theme, setTheme] = useState(initialTheme)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const closeMenu = useCallback(() => setMenuOpen(false), [])
   const [notification, setNotification] = useState<{
     message: string
     tone: 'info' | 'error'
@@ -121,6 +128,19 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     others: tenants.items.filter((tenant) => tenant.id !== activeTenant?.id),
     openPageIn: (id) => selectTenant(id, true),
   }
+  // A new page starts at its top. Focus follows when the control that opened it is gone.
+  const shownPage = useRef(page)
+  useEffect(() => {
+    if (shownPage.current === page) return
+    shownPage.current = page
+    window.scrollTo?.(0, 0)
+    if (document.activeElement === document.body)
+      document.getElementById('app-content')?.focus({ preventScroll: true })
+  }, [page])
+  const title = [view?.label, activeTenant?.name, 'Pole'].filter(Boolean).join(' · ')
+  useEffect(() => {
+    document.title = title
+  }, [title])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     try {
@@ -168,6 +188,25 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
       )
     : []
 
+  const sideNav = (
+    <SideNav
+      views={registry.views.filter(
+        (item) => (!zeroTenantAccess || item.access !== 'tenant') && viewAvailable(item),
+      )}
+      current={view}
+      href={navigation.href}
+      tenantMenu={
+        <TenantMenu
+          tenants={tenants}
+          onSelect={(id) => {
+            closeMenu()
+            selectTenant(id)
+          }}
+        />
+      }
+    />
+  )
+
   return (
     <AppContext.Provider value={services}>
       <div
@@ -176,73 +215,45 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
           const href = clickedConsoleHref(event)
           if (!href) return
           event.preventDefault()
+          closeMenu()
           open(href)
         }}
       >
         <a className="skip-link" href="#app-content">
           Skip to content
         </a>
-        <aside className="app-shell__side-nav">
-          <div className="side-nav">
-            <div className="side-nav__brand">
-              <span className="side-nav__brand-mark" aria-hidden="true">
-                P
-              </span>
-              <div>
-                <p className="side-nav__eyebrow">Control plane</p>
-                <p className="side-nav__title">Pole</p>
-              </div>
-            </div>
-            <nav className="side-nav__menu" aria-label="Primary">
-              {registry.views
-                .filter(
-                  (item) => (!zeroTenantAccess || item.access !== 'tenant') && viewAvailable(item),
-                )
-                .map((item) => (
-                  <a
-                    key={item.id}
-                    className={`side-nav__item${item === view ? ' is-active' : ''}`}
-                    aria-current={item === view ? 'page' : undefined}
-                    href={navigation.href(item.id)}
-                  >
-                    {item.label}
-                  </a>
-                ))}
-            </nav>
-            {activeTenant &&
-              registry.navigationPanels.map(({ id, component: Panel }) => (
-                <Panel key={`${scopeKey}:${id}`} />
-              ))}
-          </div>
-        </aside>
+        <aside className="app-shell__side-nav">{sideNav}</aside>
+        {menuOpen && <NavigationDrawer onClose={closeMenu}>{sideNav}</NavigationDrawer>}
         <div className="app-shell__workspace">
           <header className="app-shell__top-band">
-            <TopBandPlaceholder
-              tenants={tenants.items}
-              activeTenantId={activeTenant?.id ?? ''}
-              status={tenants.status}
-              error={tenants.error}
-              onSelectTenant={selectTenant}
-            />
-            <div className="ui-header-actions">
-              {activeTenant && (
-                <Button
-                  onClick={() => setSearchOpen(true)}
-                  aria-label="Search and commands"
-                  aria-keyshortcuts="Control+k Meta+k"
-                >
-                  Search <kbd>⌘/Ctrl K</kbd>
-                </Button>
-              )}
-              <Button
-                aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-                onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            <button
+              type="button"
+              className="button app-shell__menu-button"
+              aria-haspopup="dialog"
+              onClick={() => setMenuOpen(true)}
+            >
+              <MenuIcon />
+              Menu
+            </button>
+            <span className="app-shell__tenant">{activeTenant?.name}</span>
+            {activeTenant && (
+              <button
+                type="button"
+                className="app-shell__search"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Search and commands"
+                aria-keyshortcuts="Control+k Meta+k"
               >
-                {theme === 'light' ? 'Dark theme' : 'Light theme'}
-              </Button>
-              {auth.userName && <span className="ui-header-actions__user">{auth.userName}</span>}
-              <Button onClick={() => runGuarded(auth.logout)}>Log out</Button>
-            </div>
+                <SearchIcon />
+                <span>Search</span>
+                <kbd>⌘/Ctrl K</kbd>
+              </button>
+            )}
+            <UserMenu
+              auth={auth}
+              theme={services.theme}
+              onSignOut={() => runGuarded(auth.logout)}
+            />
           </header>
           <main id="app-content" className="app-shell__content" tabIndex={-1}>
             {notification?.scopeKey === scopeKey && (

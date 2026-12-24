@@ -48,7 +48,6 @@ export function Pagination({
   pageSize,
   onPage,
   onPageSize,
-  compact = false,
 }: {
   label: string
   page: { totalCount: number; pageNumber: number; pageSize: number } | null
@@ -56,15 +55,11 @@ export function Pagination({
   pageSize: number
   onPage: (page: number) => void
   onPageSize: (size: number) => void
-  compact?: boolean
 }) {
   const totalPages = Math.max(1, Math.ceil((page?.totalCount ?? 0) / pageSize))
   const loadedPages = page ? Math.max(1, Math.ceil(page.totalCount / page.pageSize)) : totalPages
   return (
-    <nav
-      className={`inventory-pagination${compact ? ' inventory-pagination--compact' : ''}`}
-      aria-label={`${label} pages`}
-    >
+    <nav className="inventory-pagination" aria-label={`${label} pages`}>
       <Field label="Per page">
         <select
           className="field__control"
@@ -83,19 +78,11 @@ export function Pagination({
       </Field>
       <span aria-live="polite">{`Page ${page?.pageNumber ?? pageNumber} of ${loadedPages}`}</span>
       <div className="row-actions">
-        <Button
-          aria-label="Previous page"
-          disabled={pageNumber <= 1}
-          onClick={() => onPage(pageNumber - 1)}
-        >
-          {compact ? '‹' : 'Previous page'}
+        <Button disabled={pageNumber <= 1} onClick={() => onPage(pageNumber - 1)}>
+          Previous page
         </Button>
-        <Button
-          aria-label="Next page"
-          disabled={!page || pageNumber >= totalPages}
-          onClick={() => onPage(pageNumber + 1)}
-        >
-          {compact ? '›' : 'Next page'}
+        <Button disabled={!page || pageNumber >= totalPages} onClick={() => onPage(pageNumber + 1)}>
+          Next page
         </Button>
       </div>
     </nav>

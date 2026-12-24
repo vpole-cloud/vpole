@@ -114,7 +114,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             browserAcquisition.Dispose();
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
-            await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+            await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
             await page.MenuEntry("Secrets").ClickAsync();
             var content = page.Locator("#app-content");
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Secrets", Exact = true })

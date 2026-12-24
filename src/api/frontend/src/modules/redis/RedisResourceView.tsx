@@ -214,7 +214,7 @@ export function RedisResourceView({
     canEditDesiredConfiguration(can.delete, redis.gitOps) && redis.lifecycle !== 'Deleting'
   const panelId = `redis-${id}`
   return (
-    <div>
+    <div className="ui-stack">
       <header className="ui-page-header">
         <div>
           <p className="ui-page-eyebrow">Redis · {group.resource?.name ?? 'Resource group'}</p>

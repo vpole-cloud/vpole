@@ -43,27 +43,6 @@ public sealed class BrowserSmokeE2ETests(
             await using var browserDisposal = _timings.MeasureDisposal(browser, "e2e.browser.dispose");
             browserAcquisition.Dispose();
 
-            var sidebarGroupName = $"aa-rename-{Guid.NewGuid():N}"[..20];
-            using var sidebarRequest = fixture.CreateAuthenticatedRequest(
-                HttpMethod.Post,
-                "/api/v1/resource-groups",
-                fixture.Alpha,
-                tenantId);
-            sidebarRequest.Content = JsonContent.Create(
-                new
-                {
-                    name = sidebarGroupName,
-                    description = "A sidebar label containing the form field name",
-                    tags = new[] { "e2e" },
-                });
-            using var sidebarResponse = await fixture.Api.SendAsync(sidebarRequest, cancellation.Token);
-            Assert.True(sidebarResponse.IsSuccessStatusCode, "The selector regression group must be created.");
-            var sidebarGroup = await sidebarResponse.Content.ReadFromJsonAsync<JsonElement>(cancellation.Token);
-            var sidebarGroupId = sidebarGroup.GetProperty("id").GetString()!;
-            resources.Defer(
-                "delete selector regression group",
-                token => DeleteResourceGroupAsync(sidebarGroupId, tenantId, token));
-
             var servicePrefix = $"browser-{Guid.NewGuid():N}"[..16];
             string? previousServiceName = null;
             var services = new List<JourneyService>();
@@ -131,27 +110,11 @@ public sealed class BrowserSmokeE2ETests(
                     .FillAsync(fixture.Alpha.Password);
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign In" }).ClickAsync();
 
-                var tenantSelector = page.GetByLabel("Tenant");
-                await tenantSelector.WaitForAsync();
-                await tenantSelector.SelectOptionAsync(tenantId);
-                await page.MenuEntry("Resource groups").ClickAsync();
+                await page.SelectTenantAsync(tenantId);
+                await page.OpenViewAsync("Resource groups");
                 await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Environment boundaries" })
                     .WaitForAsync();
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New group" }).ClickAsync();
-                var sidebarTree = page.GetByTestId("resource-tree");
-                if (await sidebarTree.GetAttributeAsync("open") is null)
-                    await sidebarTree.Locator("summary").ClickAsync();
-
-                await Assertions.Expect(
-                        page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions
-                            {
-                                Name = $"Expand {sidebarGroupName}",
-                                Exact = true,
-                            }))
-                    .ToBeVisibleAsync();
-
                 var resourceGroupName = $"{name}-{Guid.NewGuid():N}"[..20];
                 await content.GetByRole(AriaRole.Textbox, new LocatorGetByRoleOptions { Name = "Name", Exact = true })
                     .FillAsync(resourceGroupName);
@@ -222,11 +185,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = resourceGroupName })
                     .WaitForAsync();
 
-                await page.MenuEntry("Web services").ClickAsync();
-                Assert.Equal(
-                    1,
-                    await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Tenant", Exact = true })
-                        .CountAsync());
+                await page.OpenViewAsync("Web services");
                 Assert.Equal(
                     0,
                     await page.GetByText("Active tenant", new PageGetByTextOptions { Exact = true }).CountAsync());
@@ -318,7 +277,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByLabel("Environment variables").FillAsync("UI_REVIEW=true");
                 var configurationUrl = page.Url;
                 Assert.Equal(fixture.ConsoleUrl("web-services", serviceId, "configuration"), configurationUrl);
-                Assert.Equal(tenantId, await tenantSelector.InputValueAsync());
+                await page.ExpectTenantAsync(tenantId);
                 var beforeRenewal = await page.RunAndWaitForResponseAsync(
                     () => page.GetByRole(
                             AriaRole.Button,
@@ -521,20 +480,6 @@ public sealed class BrowserSmokeE2ETests(
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
                 await ExpectWorkspaceAsync(page, "group-resources", resourceGroupId);
-                if (await page.GetByTestId("resource-tree").GetAttributeAsync("open") is null)
-                    await page.GetByTestId("resource-tree")
-                        .GetByText("Resources", new LocatorGetByTextOptions { Exact = true })
-                        .ClickAsync();
-                var tree = page.GetByRole(
-                    AriaRole.Navigation,
-                    new PageGetByRoleOptions { Name = "Resource tree", Exact = true });
-                await tree.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = $"Expand {resourceGroupName}", Exact = true })
-                    .ClickAsync();
-                await tree.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
-                    .WaitForAsync();
-                await ExpectWorkspaceAsync(page, "resource-tree", resourceGroupId);
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .ClickAsync();
                 await content.GetByRole(
@@ -542,15 +487,6 @@ public sealed class BrowserSmokeE2ETests(
                         new LocatorGetByRoleOptions { Name = "Service overview", Exact = true })
                     .WaitForAsync();
                 Assert.Equal(fixture.ConsoleUrl("web-services", serviceId), page.Url);
-                Assert.Equal(
-                    1,
-                    await page.GetByRole(
-                            AriaRole.Tablist,
-                            new PageGetByRoleOptions { Name = "Web service workspace", Exact = true })
-                        .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
-                        .CountAsync());
-                await tree.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
-                    .ClickAsync();
                 Assert.Equal(
                     1,
                     await page.GetByRole(
@@ -604,7 +540,7 @@ public sealed class BrowserSmokeE2ETests(
         {
             "group-create" => "New resource group",
             "group-configuration" => "Edit resource group",
-            "group-resources" or "resource-tree" => "Group resources",
+            "group-resources" => "Group resources",
             "create" => "Create a web service",
             "overview" => "Service overview",
             "deployments" => "Physical deployments",
@@ -912,7 +848,7 @@ public sealed class BrowserSmokeE2ETests(
             await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Service overview", Exact = true })
                 .WaitForAsync();
             Assert.Equal(replacementId, ConsoleAddress.Page(page.Url));
-            Assert.Equal(tenantId, await page.GetByLabel("Tenant").InputValueAsync());
+            await page.ExpectTenantAsync(tenantId);
             await WaitForImageDeploymentAsync(mobile.GroupId, replacementId, mobile.Name, tenantId, ct);
             var deployment = await fixture.GetWebServiceDeploymentAsync(mobile.GroupId, mobile.Name, ct);
             var replacementUid = deployment.GetProperty("metadata").GetProperty("uid").GetString()!;

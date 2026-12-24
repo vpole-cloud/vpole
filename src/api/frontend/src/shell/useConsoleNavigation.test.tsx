@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../test/inMenu'
+import { chooseTenantInMenu } from '../test/tenantMenu'
 import { act, useState } from 'react'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -63,6 +65,7 @@ const registry = createAppRegistry([
         id: 'items',
         label: 'Items',
         path: '/items',
+        navigation: inMenu,
         component: List,
         pages: {
           new: () => <p>New item</p>,
@@ -221,11 +224,7 @@ it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }
 
 it('opens the list in a tenant chosen from the menu, and the same page when asked for it', async () => {
   await open('/items/a/settings')
-  const select = container.querySelector<HTMLSelectElement>('.tenant-selector select')!
-  await act(async () => {
-    select.value = 'beta'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await chooseTenantInMenu(container, 'beta')
   expect(selected).toHaveBeenLastCalledWith('beta')
   expect(window.location.pathname).toBe('/items')
   expect(main()).toContain('List of beta')

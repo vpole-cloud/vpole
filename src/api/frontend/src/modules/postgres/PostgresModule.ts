@@ -1,12 +1,20 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { DatabaseIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
 import { postgresPermissions } from './permissions'
-const PostgresView = lazy(() =>
-  import('./PostgresView').then((module) => ({ default: module.PostgresView })),
+import { postgresSections } from './pages'
+const PostgresListPage = lazy(() =>
+  import('./PostgresListPage').then((module) => ({ default: module.PostgresListPage })),
+)
+const NewPostgresPage = lazy(() =>
+  import('./NewPostgresPage').then((module) => ({ default: module.NewPostgresPage })),
+)
+const PostgresPage = lazy(() =>
+  import('./PostgresPage').then((module) => ({ default: module.PostgresPage })),
 )
 
 export const postgresModule: AppModule = {
@@ -16,8 +24,12 @@ export const postgresModule: AppModule = {
       id: 'postgres',
       label: 'PostgreSQL',
       path: '/postgres',
-      component: PostgresView,
-      workspace: { defaultSection: 'overview' },
+      navigation: { group: 'Data', icon: DatabaseIcon },
+      component: PostgresListPage,
+      pages: {
+        new: NewPostgresPage,
+        resource: { component: PostgresPage, sections: postgresSections },
+      },
       access: 'tenant',
     },
   ],

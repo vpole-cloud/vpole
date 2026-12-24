@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { lazy } from 'react'
+import { PeopleIcon, RecoveryIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { accessDenied } from '../../shell/permissions'
 import { tenantMemberPermissions } from './permissions'
@@ -18,6 +19,7 @@ export const tenantsModule: AppModule = {
       id: 'members',
       label: 'Members',
       path: '/members',
+      navigation: { group: 'Tenant', icon: PeopleIcon },
       component: MembersView,
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, tenantMemberPermissions.membersRead),
@@ -26,6 +28,7 @@ export const tenantsModule: AppModule = {
       id: 'owner-recovery',
       label: 'Owner recovery',
       path: '/admin/owner-recovery',
+      navigation: { group: 'Platform', icon: RecoveryIcon },
       component: OwnerRecoveryView,
       access: 'authenticated',
       available: ({ auth }) => auth.isPlatformAdmin,

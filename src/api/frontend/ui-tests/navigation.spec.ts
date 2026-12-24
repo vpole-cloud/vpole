@@ -13,6 +13,7 @@ import {
   serviceWorkspace,
 } from './support/resources'
 import { ada, alpha, beta, emptyOverview, memberOf, page as pageOf } from './support/world'
+import { expectTenant, selectTenant } from './support/shell'
 
 const group = resourceGroup('group-data', { name: 'Customer data' })
 const redis = redisService('rd-sessions', group, { name: 'sessions-cache' })
@@ -29,7 +30,6 @@ const world = (api: FakePoleApi) => {
   api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
   running(api, 'pole/redis', redis, group.id, [redis.placement])
 }
-const tenant = (page: Page) => page.getByLabel('Tenant')
 const service = (page: Page) => page.getByRole('main').getByRole('link', { name: redis.name })
 const heading = (page: Page) =>
   page.getByRole('main').getByRole('heading', { name: redis.name, exact: true }).first()
@@ -78,15 +78,15 @@ test('each browser tab keeps its own tenant, and a link opens in the tenant it w
 
   const tabB = await context.newPage()
   await tabB.goto('/redis')
-  await tenant(tabB).selectOption(beta.id)
+  await selectTenant(tabB, beta.id)
   await expect(service(tabB)).toHaveCount(0)
-  await expect(tenant(tabB)).toHaveValue(beta.id)
+  await expectTenant(tabB, beta.id)
 
   await tabA.reload()
-  await expect(tenant(tabA)).toHaveValue(alpha.id)
+  await expectTenant(tabA, alpha.id)
   await expect(service(tabA)).toBeVisible()
   await tabB.reload()
-  await expect(tenant(tabB)).toHaveValue(beta.id)
+  await expectTenant(tabB, beta.id)
 
   // The reload above made Beta the tenant of the tab used last. Returning to A changes that.
   await tabA.bringToFront()
@@ -97,14 +97,14 @@ test('each browser tab keeps its own tenant, and a link opens in the tenant it w
   ])
   await expect(opened).toHaveURL(`/redis/${redis.id}`)
   await expect(heading(opened)).toBeVisible()
-  await expect(tenant(opened)).toHaveValue(alpha.id)
+  await expectTenant(opened, alpha.id)
   await expect(tabA).toHaveURL('/redis')
 })
 
 test('an ordinary link cannot choose the tenant', async ({ page, api }) => {
   world(api)
   await page.goto(`/redis?tenant=${beta.id}`)
-  await expect(tenant(page)).toHaveValue(alpha.id)
+  await expectTenant(page, alpha.id)
   await expect(service(page)).toBeVisible()
 })
 

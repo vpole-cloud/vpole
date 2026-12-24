@@ -96,7 +96,7 @@ export function GroupResourceView({
     )
   const panelId = `resource-group-${id}`
   return (
-    <div className="group-resource-view">
+    <div className="ui-stack">
       <header className="ui-page-header">
         <div>
           <p className="ui-page-eyebrow">Resource group</p>

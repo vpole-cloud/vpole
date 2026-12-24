@@ -143,20 +143,20 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Beta);
-            await page.GetByLabel("Tenant").SelectOptionAsync(betaTenant);
+            await page.SelectTenantAsync(betaTenant);
             await page.MenuEntry("Web services").ClickAsync();
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
             await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync("unsaved-owner-draft");
-            await page.GetByLabel("Tenant").SelectOptionAsync(alphaTenant);
+            await page.SelectTenantAsync(alphaTenant);
             await page.GetByRole(AriaRole.Dialog)
                 .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Cancel", Exact = true })
                 .ClickAsync();
-            Assert.Equal(betaTenant, await page.GetByLabel("Tenant").InputValueAsync());
+            await page.ExpectTenantAsync(betaTenant);
             Assert.Equal(
                 "unsaved-owner-draft",
                 await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).InputValueAsync());
-            await page.GetByLabel("Tenant").SelectOptionAsync(alphaTenant);
+            await page.SelectTenantAsync(alphaTenant);
             await page.GetByRole(AriaRole.Dialog)
                 .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Discard and continue", Exact = true })
                 .ClickAsync();
@@ -322,7 +322,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
                 await held.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
                 switchingTenant = true;
-                await page.GetByLabel("Tenant").SelectOptionAsync(betaTenant);
+                await page.SelectTenantAsync(betaTenant);
                 await canceled.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
                 release.TrySetResult();
                 await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);

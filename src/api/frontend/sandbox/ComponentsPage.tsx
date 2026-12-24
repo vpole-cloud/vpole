@@ -3,6 +3,7 @@
 
 import '../src/index.css'
 import '../src/App.css'
+import '../src/shell/shell.css'
 import './panel.css'
 import { useState, type ReactNode } from 'react'
 import { appRegistry } from '../src/modules'
@@ -24,7 +25,9 @@ import {
 import { GitOwnershipNotice } from '../src/ui/GitOwnershipNotice'
 import { GroupOptions } from '../src/ui/GroupOptions'
 import { InventorySearch, Pagination } from '../src/ui/InventoryControls'
-import { PlacementSummary } from '../src/ui/PlacementSummary'
+import { Menu } from '../src/ui/Menu'
+import { PlacementSummary, ResourceStatus } from '../src/ui/PlacementSummary'
+import { PageHeader } from '../src/ui/ResourcePage'
 import { ResourceEndpoints } from '../src/ui/ResourceEndpoints'
 import { ResourceHealth } from '../src/ui/ResourceHealth'
 import { ResourceLink } from '../src/ui/ResourceLink'
@@ -218,18 +221,48 @@ export function Components({ theme }: { theme: Theme }) {
             { id: 'status', label: 'Status', render: (item) => item.status },
           ]}
         />
-        {[false, true].map((compact) => (
-          <Pagination
-            key={String(compact)}
-            label={compact ? 'Compact' : 'Services'}
-            page={{ totalCount: 63, pageNumber, pageSize }}
-            pageNumber={pageNumber}
-            pageSize={pageSize}
-            onPage={setPageNumber}
-            onPageSize={setPageSize}
-            compact={compact}
-          />
-        ))}
+        <Pagination
+          label="Services"
+          page={{ totalCount: 63, pageNumber, pageSize }}
+          pageNumber={pageNumber}
+          pageSize={pageSize}
+          onPage={setPageNumber}
+          onPageSize={setPageSize}
+        />
+      </Group>
+      <Group title="Page header">
+        <PageHeader
+          parent={{ label: 'Services', href: '#' }}
+          title="checkout"
+          status={
+            <ResourceStatus
+              lifecycle="Deleting"
+              placement={service('progressing').deployments[0] as ResourcePlacement}
+            />
+          }
+          actions={<Button>Refresh</Button>}
+        >
+          One line about the page.
+        </PageHeader>
+      </Group>
+      <Group title="Menu">
+        <Menu
+          label="Example menu"
+          trigger="Open the menu"
+          groups={[
+            {
+              label: 'A choice',
+              items: ['First', 'Second'].map((label) => ({
+                id: label,
+                label,
+                detail: 'With a detail',
+                checked: label === 'First',
+                onSelect: ignore,
+              })),
+            },
+            { items: [{ id: 'action', label: 'An action', onSelect: ignore }] },
+          ]}
+        />
       </Group>
       <Group title="Tabs">
         {(['workspace', 'section'] as const).map((variant) => (

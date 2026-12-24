@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { strictFetch } from '../../test/http'
 import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
@@ -35,6 +36,7 @@ const registry = createAppRegistry([
         id: 'custom',
         label: 'Custom resource',
         path: '/custom',
+        navigation: inMenu,
         component: () => null,
         access: 'tenant',
       },

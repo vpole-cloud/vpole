@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
+import { chooseTenantInMenu } from '../../test/tenantMenu'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createTestApp } from '../../test/TestApp'
@@ -29,6 +31,7 @@ const registry = createAppRegistry([
         id: 'resource-groups',
         label: 'Resource groups',
         path: '/resource-groups',
+        navigation: inMenu,
         component: () => <p>Group provider</p>,
         access: 'tenant',
       },
@@ -212,14 +215,10 @@ function render(
     />,
   )
 }
-const tenantSelector = () => container.querySelector<HTMLSelectElement>('.tenant-selector select')!
 /** Switches the tenant like a user, who also confirms that a draft is lost. */
 async function chooseTenant(id: string) {
   selectTenant.mockImplementationOnce((tenantId: string) => render(tenantId))
-  await act(async () => {
-    tenantSelector().value = id
-    tenantSelector().dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await chooseTenantInMenu(container, id)
   if (container.querySelector('dialog')) await click('Discard and continue')
   expect(selectTenant).toHaveBeenLastCalledWith(id)
 }
@@ -571,7 +570,9 @@ it('does not issue resource reads after the user lost the tenant of the browser 
   expect(visibleText()).toContain('This tenant is unavailable to your account.')
   expect(fetchMock).not.toHaveBeenCalled()
   expect(selectTenant).not.toHaveBeenCalled()
-  expect(tenantSelector().value).toBe('')
+  expect(
+    container.querySelector('[data-testid="tenant-menu"] button')?.getAttribute('aria-label'),
+  ).toBe('Tenant: Select a tenant')
   await chooseTenant('beta')
   expect(visibleText()).toContain('All web services')
   expect(window.location.pathname).toBe('/web-services')
@@ -869,11 +870,7 @@ it('guards module navigation, tenant selection and browser unload without persis
   await click('Resource groups')
   expect(container.querySelector('dialog')?.textContent).toContain('Discard unsaved changes?')
   await click('Cancel')
-  const selector = container.querySelector<HTMLSelectElement>('.top-band select')!
-  await act(async () => {
-    selector.value = 'beta'
-    selector.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await chooseTenantInMenu(container, 'beta')
   expect(selectTenant).not.toHaveBeenCalled()
   await click('Cancel')
   const unload = new Event('beforeunload', { cancelable: true })

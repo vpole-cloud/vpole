@@ -42,8 +42,5 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
     views,
     resourceTypes,
     commands,
-    navigationPanels: modules.flatMap((module) =>
-      module.navigationPanel ? [{ id: module.id, component: module.navigationPanel }] : [],
-    ),
   }
 }

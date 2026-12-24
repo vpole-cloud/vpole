@@ -255,7 +255,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
     private async Task LoginAsync(IPage page)
     {
         await fixture.SignInAsync(page, fixture.Alpha);
-        await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+        await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
     }
 
     private async Task<JsonElement> SendAsync(

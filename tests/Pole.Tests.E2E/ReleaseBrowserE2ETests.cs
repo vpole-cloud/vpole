@@ -93,7 +93,7 @@ public sealed class ReleaseBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
-            await page.GetByLabel("Tenant").SelectOptionAsync(fixture.Alpha.DefaultTenantId);
+            await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
             await page.GotoAsync(Url(id, "releases"));
             var content = page.Locator("#app-content");
             await Assertions.Expect(

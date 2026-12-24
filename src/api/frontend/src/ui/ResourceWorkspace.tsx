@@ -81,7 +81,7 @@ export function ResourceWorkspace<S extends string>({
   const name = (id: string) =>
     id === createId ? newLabel : (names[id] ?? `Resource ${id.slice(0, 8)}`)
   return (
-    <div id={workspaceId}>
+    <div className="ui-stack" id={workspaceId}>
       <Tabs
         id={workspaceId}
         label={`${label} workspace`}

@@ -338,7 +338,7 @@ public sealed class RealtimeBrowserE2ETests(
                 "Refreshed credentials did not bootstrap and acknowledge a new cookie connection.",
                 ct);
 
-            Assert.Equal(fixture.Alpha.DefaultTenantId, await page.GetByLabel("Tenant").InputValueAsync());
+            await page.ExpectTenantAsync(fixture.Alpha.DefaultTenantId);
             Assert.Equal(workspaceTabCount, await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync());
             await Assertions.Expect(selectedResource).ToHaveAttributeAsync("aria-selected", "true");
             await Assertions
@@ -483,7 +483,7 @@ public sealed class RealtimeBrowserE2ETests(
                 await environment.EvaluateAsync<bool>("(element, original) => element === original", originalEditor),
                 "Outage recovery must retain the original dirty editor DOM node.");
             Assert.Equal(draft, await environment.InputValueAsync());
-            Assert.Equal(fixture.Alpha.DefaultTenantId, await page.GetByLabel("Tenant").InputValueAsync());
+            await page.ExpectTenantAsync(fixture.Alpha.DefaultTenantId);
             Assert.Equal(tabCount, await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync());
             await Assertions.Expect(selectedResource).ToHaveAttributeAsync("aria-selected", "true");
             Assert.Equal(navigationCount, journal.DocumentNavigations);
@@ -1122,7 +1122,7 @@ public sealed class RealtimeBrowserE2ETests(
     {
         owner ??= fixture.Alpha;
         await fixture.SignInAsync(page, owner);
-        await page.GetByLabel("Tenant").SelectOptionAsync(owner.DefaultTenantId);
+        await page.SelectTenantAsync(owner.DefaultTenantId);
     }
 
     private string ResourceUrl(string id, string section) => fixture.ConsoleUrl("web-services", id, section);

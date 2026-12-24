@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ApiError } from '../api/transport'
 import type { LoadStatus } from '../types'
 import { scopedQueryKey, useQuerySession, type ScopedQueryData } from './querySession'
 import { useRealtime, useRealtimeInterest } from '../realtime/context'
@@ -152,6 +153,8 @@ export function useScopedQuery<T>({
     resource: enabled && allowed ? (query.data?.value ?? null) : null,
     status,
     error: query.error instanceof Error ? query.error.message : '',
+    /** The HTTP status of the failed read, when the server answered. */
+    errorStatus: query.error instanceof ApiError ? query.error.status : undefined,
     refresh,
     refreshAfterWrite,
     isInitialLoading: enabled && query.isPending,

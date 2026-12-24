@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { lazy } from 'react'
+import { BranchIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { gitOpsSourceResourceType } from '../../data/gitOps'
 import { accessDenied } from '../../shell/permissions'
@@ -16,6 +17,7 @@ export const gitOpsModule: AppModule = {
       id: 'gitops',
       label: 'GitOps',
       path: '/gitops',
+      navigation: { group: 'Delivery', icon: BranchIcon },
       component: GitOpsView,
       workspace: { defaultSection: 'overview' },
       access: 'tenant',

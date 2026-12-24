@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -15,7 +16,14 @@ const registry = createAppRegistry([
   {
     id: 'home',
     views: [
-      { id: 'home', label: 'Home', path: '/home', component: () => <p>Home</p>, access: 'tenant' },
+      {
+        id: 'home',
+        label: 'Home',
+        path: '/home',
+        navigation: inMenu,
+        component: () => <p>Home</p>,
+        access: 'tenant',
+      },
     ],
   },
   {
@@ -25,6 +33,7 @@ const registry = createAppRegistry([
         id: 'platform-activity',
         label: 'Platform activity',
         path: '/admin/activity',
+        navigation: inMenu,
         component: PlatformActivityView,
         access: 'authenticated',
         available: ({ auth }) => auth.isPlatformAdmin,

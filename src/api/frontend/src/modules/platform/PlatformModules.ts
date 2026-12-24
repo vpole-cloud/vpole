@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { DiskIcon, FolderIcon, GlobeIcon, OverviewIcon, PlugIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
-import { ResourceTree } from '../resource-groups/ResourceTree'
 import { accessDenied } from '../../shell/permissions'
 import { domainPermissions } from '../domains/permissions'
 import { resourceGroupPermissions } from '../resource-groups/permissions'
@@ -29,17 +29,24 @@ const ResourceGroupsView = lazy(() =>
 export const overviewModule: AppModule = {
   id: 'overview',
   views: [
-    { id: 'overview', label: 'Overview', path: '/', component: OverviewView, access: 'tenant' },
+    {
+      id: 'overview',
+      label: 'Overview',
+      path: '/',
+      navigation: { group: 'General', icon: OverviewIcon },
+      component: OverviewView,
+      access: 'tenant',
+    },
   ],
 }
 export const resourceGroupsModule: AppModule = {
   id: 'resource-groups',
-  navigationPanel: ResourceTree,
   views: [
     {
       id: 'resource-groups',
       label: 'Resource groups',
       path: '/resource-groups',
+      navigation: { group: 'General', icon: FolderIcon },
       component: ResourceGroupsView,
       workspace: { defaultSection: 'resources' },
       access: 'tenant',
@@ -67,6 +74,7 @@ export const domainsModule: AppModule = {
       id: 'domains',
       label: 'Domains',
       path: '/domains',
+      navigation: { group: 'Applications', icon: GlobeIcon },
       component: DomainsView,
       workspace: { defaultSection: 'overview' },
       access: 'tenant',
@@ -81,6 +89,7 @@ export const integrationsModule: AppModule = {
       id: 'integrations',
       label: 'Integrations',
       path: '/integrations',
+      navigation: { group: 'Delivery', icon: PlugIcon },
       component: IntegrationsView,
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, gitProviderPermissions.read),
@@ -94,6 +103,7 @@ export const storageModule: AppModule = {
       id: 'storage',
       label: 'Storage',
       path: '/admin/storage',
+      navigation: { group: 'Platform', icon: DiskIcon },
       component: StorageView,
       access: 'authenticated',
     },

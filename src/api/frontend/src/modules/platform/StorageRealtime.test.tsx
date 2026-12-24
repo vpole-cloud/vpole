@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { inMenu } from '../../test/inMenu'
 import { act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -206,6 +207,7 @@ const registry = createAppRegistry([
         id: 'storage',
         label: 'Storage',
         path: '/admin/storage',
+        navigation: inMenu,
         component: StorageView,
         access: 'authenticated',
       },
@@ -213,6 +215,7 @@ const registry = createAppRegistry([
         id: 'tenant-draft',
         label: 'Tenant draft',
         path: '/tenant-draft',
+        navigation: inMenu,
         component: TenantDraftView,
         access: 'tenant',
       },
