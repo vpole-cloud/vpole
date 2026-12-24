@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using MongoDB.Driver;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceGroups.Application.Common;
@@ -186,6 +187,73 @@ public sealed class RuntimeCellVerificationAttemptTests(
         Assert.Equal(1, cell.ConsecutiveFailures);
         Assert.Equal(verifying, cell.ServesObservedGeneration);
         Assert.Equal(verifying, cell.State is VerifyingRuntimeCellState);
+    }
+
+    [Fact]
+    public async Task Answer_that_is_not_json_is_a_failed_attempt()
+    {
+        var cell = await VerifyingCellAsync();
+        var api = new FakeKubernetesApi();
+        api.Respond(_ => true, HttpStatusCode.OK, "<html></html>");
+        using var client = api.CreateClient();
+        var manager = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client));
+
+        await CreateReconciliationProgress(VerifiedAt, manager.EnsureCreatedAsync).HandleAsync(ReconciliationEvent(cell));
+
+        await AssertOneFailedAttemptAsync(cell);
+    }
+
+    [Fact]
+    public async Task Broken_answer_is_a_failed_attempt()
+    {
+        var cell = await VerifyingCellAsync();
+
+        await CreateReconciliationProgress(
+                VerifiedAt,
+                (_, _) => throw new HttpIOException(HttpRequestError.ResponseEnded))
+            .HandleAsync(ReconciliationEvent(cell));
+
+        await AssertOneFailedAttemptAsync(cell);
+    }
+
+    [Fact]
+    public async Task Unfinished_check_is_a_failed_attempt()
+    {
+        var cell = await VerifyingCellAsync();
+        var never = new TaskCompletionSource<RuntimeCellEnsureOutcome>();
+
+        await CreateReconciliationProgress(VerifiedAt, (_, _) => never.Task, TimeSpan.FromMilliseconds(100))
+            .HandleAsync(ReconciliationEvent(cell))
+            .WaitAsync(TimeSpan.FromSeconds(20));
+
+        await AssertOneFailedAttemptAsync(cell);
+    }
+
+    private async Task AssertOneFailedAttemptAsync(RuntimeCell cell)
+    {
+        cell = await CellAsync(cell.Id);
+        Assert.Equal(1, cell.ConsecutiveFailures);
+        Assert.True(cell.ServesObservedGeneration);
+    }
+
+    [Fact]
+    public async Task Late_success_does_not_settle_the_next_verification()
+    {
+        var cell = await VerifyingCellAsync();
+
+        // Both verifications have the same generation and no failures, so only their time tells them apart.
+        await CreateReconciliationProgress(
+                VerifiedAt.AddMinutes(8),
+                async (_, _) =>
+                {
+                    await AttemptAsync(cell, VerifiedAt, Unit.Value);
+                    await CreateRecoveryJob(VerifiedAt.AddMinutes(6)).RecoverAsync();
+                    return Unit.Value;
+                })
+            .HandleAsync(ReconciliationEvent(cell));
+
+        var next = Assert.IsType<VerifyingRuntimeCellState>((await CellAsync(cell.Id)).State);
+        Assert.Equal(VerifiedAt.AddMinutes(6), next.RequestedAtUtc);
     }
 
     [Fact]

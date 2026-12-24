@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json;
+using k8s;
 using Microsoft.Extensions.Logging;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Domain;
@@ -17,6 +19,9 @@ public sealed class RuntimeCellReconciliationProgress(
     ILogger<RuntimeCellReconciliationProgress>? logger = null
 )
 {
+    /// <summary>How long one attempt may take before it counts as failed.</summary>
+    private static readonly TimeSpan AttemptLimit = TimeSpan.FromSeconds(30);
+
     public async Task HandleAsync(
         RuntimeCellReconciliationRequestedEvent message,
         CancellationToken cancellationToken = default)
@@ -45,23 +50,25 @@ public sealed class RuntimeCellReconciliationProgress(
         };
 
     /// <summary>
-    ///     An API server that cannot be reached is a failed attempt too. Left as an exception, it would never be
-    ///     counted, and a cell under verification would go on serving without a limit.
+    ///     An API server that cannot be reached, or a broken or unfinished answer, is a failed attempt too. Otherwise it
+    ///     would never be counted, and a cell under verification would go on serving without a limit.
     /// </summary>
     private async Task<RuntimeCellEnsureOutcome> EnsureAsync(
         RuntimeCell runtimeCell,
         CancellationToken cancellationToken)
     {
+        using var limit = new CancellationTokenSource(AttemptLimit, timeProvider);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            return await ensureRuntimeCellNamespace(runtimeCell, cancellationToken);
+            return await ensureRuntimeCellNamespace(runtimeCell, attempt.Token).WaitAsync(attempt.Token);
         }
-        catch (Exception exception) when (exception is HttpRequestException ||
-                                          exception is OperationCanceledException &&
-                                          !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException
+                                              or KubernetesException || (exception is OperationCanceledException &&
+                                              !cancellationToken.IsCancellationRequested))
         {
             logger?.LogWarning(
-                "Kubernetes could not be reached for runtime cell {RuntimeCellId}: {FailureType}",
+                "Kubernetes gave no usable answer for runtime cell {RuntimeCellId}: {FailureType}",
                 runtimeCell.Id,
                 exception.GetType().Name);
             return new RuntimeCellNamespaceUnavailable(runtimeCell.KubernetesNamespace);
