@@ -110,20 +110,21 @@ public sealed class ResourceDeploymentOperationsPersistence(
                     });
         }
 
-        var retrying = ResourceDeploymentFilters.ForRetryingOperations();
         var counts = new ResourceDeploymentOperationCounts(
             await CountAsync<WaitingForRuntimeCellResourceDeploymentState>() +
             await CountAsync<PreparedResourceDeploymentState>(),
-            await CountAsync<PendingResourceDeploymentState>(excluded: retrying),
-            await CountAsync<ReconcilingResourceDeploymentState>(excluded: retrying),
+            await CountAsync<PendingResourceDeploymentState>(),
+            await CountAsync<ReconcilingResourceDeploymentState>(),
             await CountAsync<AppliedResourceDeploymentState>(),
-            await deployments.CountDocumentsAsync(filter & retrying, cancellationToken: cancellationToken),
-            await CountAsync<FailedResourceDeploymentState>(excluded: retrying));
+            await deployments.CountDocumentsAsync(
+                ResourceDeploymentFilters.ForRetryingOperations(filter),
+                cancellationToken: cancellationToken),
+            await CountAsync<FailedResourceDeploymentState>());
         return new ResourceDeploymentOperationsPage(items, count, page, size, counts, clock.GetUtcNow().UtcDateTime);
 
-        Task<long> CountAsync<TState>(FilterDefinition<ResourceDeployment>? excluded = null)
+        Task<long> CountAsync<TState>()
             where TState : ResourceDeploymentState => deployments.CountDocumentsAsync(
-            ResourceDeploymentFilters.ForOperationState<TState>(excluded is null ? filter : filter & !excluded),
+            ResourceDeploymentFilters.ForOperationState<TState>(filter),
             cancellationToken: cancellationToken);
     }
 

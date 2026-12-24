@@ -40,16 +40,20 @@ internal static class ObservationStoreFilters
 
 internal static class ResourceDeploymentFilters
 {
+    /// <summary>One state of the operations view, without the deployments of <see cref="ForRetryingOperations" />.</summary>
     public static FilterDefinition<ResourceDeployment> ForOperationState<TState>(
         FilterDefinition<ResourceDeployment> scope)
-        where TState : ResourceDeploymentState => scope &
+        where TState : ResourceDeploymentState => scope & !IsRetrying() &
         Builders<ResourceDeployment>.Filter.OfType<ResourceDeploymentState, TState>(deployment => deployment.State);
 
     /// <summary>
     ///     Deployments whose last attempt failed and that Pole repeats: waiting for the time of the next attempt, waiting
     ///     for a worker, or running that attempt, which is already part of its count.
     /// </summary>
-    public static FilterDefinition<ResourceDeployment> ForRetryingOperations() =>
+    public static FilterDefinition<ResourceDeployment> ForRetryingOperations(
+        FilterDefinition<ResourceDeployment> scope) => scope & IsRetrying();
+
+    private static FilterDefinition<ResourceDeployment> IsRetrying() =>
         Builders<ResourceDeployment>.Filter.Or(
             IsRetryableFailure(),
             IsPending() & Builders<ResourceDeployment>.Filter.Gt(
