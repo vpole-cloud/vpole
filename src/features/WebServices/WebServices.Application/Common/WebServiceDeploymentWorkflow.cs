@@ -43,15 +43,19 @@ internal static class WebServiceDeploymentWorkflow
             fixedReplicas);
     }
 
-    public static WebServiceReleaseDeployment ToReleaseDeployment(PlacementSummaryDto deployment) => new(
-        deployment.DeploymentId,
-        deployment.DeploymentTargetId,
-        deployment.ResourceRevision,
-        deployment.DesiredGeneration,
-        InitialOutcome(deployment),
-        CompletedAtUtc: null,
-        FailureCode: null,
-        FailureMessage: null);
+    public static WebServiceReleaseDeployment ToReleaseDeployment(PlacementSummaryDto deployment)
+    {
+        var outcome = InitialOutcome(deployment);
+        return new WebServiceReleaseDeployment(
+            deployment.DeploymentId,
+            deployment.DeploymentTargetId,
+            deployment.ResourceRevision,
+            deployment.DesiredGeneration,
+            outcome,
+            CompletedAtUtc: null,
+            FailureCode: outcome is WebServiceReleaseDeploymentOutcome.Failed ? deployment.FailureCode : null,
+            FailureMessage: null);
+    }
 
     public static WebServiceDesiredDeploymentSnapshot ToEventDeployment(PlacementSummaryDto deployment) => new(
         deployment.DeploymentId,

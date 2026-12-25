@@ -302,7 +302,7 @@ function ReleaseHistory({
               </p>
               {release.deployment.failureCode && (
                 <a href={navigation.resourceHref({ ...resource, section: 'operations' })}>
-                  Inspect the deployment and retry it
+                  Inspect the failure in Operations
                 </a>
               )}
             </details>

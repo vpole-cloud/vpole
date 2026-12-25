@@ -385,7 +385,9 @@ public sealed class WebServiceIntegrationTests(
                 Data.User))).AssertSuccess();
 
         Assert.Equal(created.Placement.DesiredGeneration, updated.Placement.DesiredGeneration);
-        Assert.Equal(recorded, (await LoadReleaseAsync()).Outcome);
+        var release = await LoadReleaseAsync();
+        Assert.Equal(recorded, release.Outcome);
+        Assert.Equal(retryable ? null : "Transient", release.Deployment.FailureCode);
 
         (await Services.GetRequiredService<CompleteWebServiceDeployment>()(
             Data.TenantId,

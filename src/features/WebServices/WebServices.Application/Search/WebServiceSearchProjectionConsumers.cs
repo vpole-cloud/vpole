@@ -77,7 +77,7 @@ public sealed class UpdateWebServiceInSearchOnWebServiceUpdatedConsumer(
             message.WebServiceId,
             message.Name,
             message.ResourceGroupId,
-            message.Deployment?.Hostnames ?? [],
+            message.Deployment.Hostnames,
             message.Spec.Image.ResolvedImageReference,
             message.ResourceRevision),
         cancellationToken);
