@@ -300,6 +300,24 @@ public sealed class HarborContainerRegistryClientTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RobotCleanupByName_DeletesNothingAndReportsAFailureWhenARobotPageFails(int failingPage)
+    {
+        using var harbor = new FakeHarborApi { FailingRobotPage = failingPage };
+        harbor.AddProject(17, "project");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+        for (var index = 0; index < 100; index++)
+            harbor.AddProjectRobot(1000 + index, projectId: 17, $"{BuildRobotName}-{index}");
+
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
+
+        var failed = Assert.IsType<ContainerRegistryProviderError>(result.Value);
+        Assert.IsType<ContainerRegistryProviderUnavailable>(failed.Value);
+        Assert.Equal(101, harbor.RobotIds.Count);
+    }
+
+    [Theory]
     [InlineData("~build")]
     [InlineData("buil")]
     [InlineData("a_b")]

@@ -66,7 +66,8 @@ rules and operator guidance.
 When Pole does not know the ID of a robot, the cleanup searches it by name in its Harbor project. Harbor does not list a
 project that is gone or that the account cannot see. The cleanup then has nothing to delete and logs that the project was
 not found. The prefixes `pole-build-` and `pole-runtime-` are not enough to recognize a leftover robot, because the robots
-in use have them too. `ExternalRobotId` in `RegistryCredentials` names the robots in use.
+in use have them too. `ExternalRobotId` in `RegistryCredentials` names the robots in use, but only after provisioning has
+finished: do not delete robots by hand while the provisioning or cleanup of their project is unfinished.
 
 ## Configuration
 

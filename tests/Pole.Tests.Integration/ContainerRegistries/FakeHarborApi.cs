@@ -25,6 +25,9 @@ internal sealed class FakeHarborApi : HttpMessageHandler
     public IReadOnlyCollection<long> RobotIds => _robots.Keys;
     public HttpStatusCode? ProjectListFailure { get; set; }
 
+    /// <summary>The page of a robot search that Harbor answers with an error.</summary>
+    public int? FailingRobotPage { get; set; }
+
     /// <summary>Runs before Harbor handles a robot deletion, to simulate a concurrent change.</summary>
     public Action<long>? BeforeRobotDeletion { get; set; }
 
@@ -68,6 +71,9 @@ internal sealed class FakeHarborApi : HttpMessageHandler
 
     private HttpResponseMessage ListRobots(string query, string page, string pageSize)
     {
+        if (ParseNumber(page) == FailingRobotPage)
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
         var keywords = new Dictionary<string, string>(StringComparer.Ordinal);
         // Harbor decodes the value of q once more before it splits it.
         foreach (var condition in HttpUtility.UrlDecode(query).Split(','))
