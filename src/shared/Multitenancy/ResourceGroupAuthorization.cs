@@ -60,6 +60,30 @@ public interface ITenantNamedResourceOperation : ITenantOperation
     string? ResourceTypeField { get; }
 }
 
+/// <summary>
+///     A resource as a request or a manifest names it: its manifest kind, such as <c>WebService</c>, and its
+///     tenant-unique name.
+/// </summary>
+public sealed record ResourceReference(
+    string Kind,
+    string Name
+);
+
+/// <summary>
+///     Acts on, or creates something for, one existing resource whose kind and name the request gives, such as the
+///     source of a new connection: the operation is authorized in that resource's group. The kind resolves through
+///     <see cref="NamedResourceType.Kind" />; one that no feature can find by name is a 400 validation problem keyed by
+///     <see cref="PrimaryResourceKindField" />. A missing resource and a hidden one get the same 404 of the owning
+///     feature. The handler reads the authorized type and ID from <see cref="AuthorizedNames.ResourceOf" />.
+/// </summary>
+public interface ITenantResourceByKindOperation : ITenantOperation
+{
+    ResourceReference PrimaryResource { get; }
+
+    /// <summary>The request field that gives the kind, such as <c>source.kind</c>.</summary>
+    string PrimaryResourceKindField { get; }
+}
+
 /// <summary>Creates a resource in a group: the operation is authorized in <see cref="ResourceGroupId" />.</summary>
 public interface ITenantResourceGroupTarget : ITenantOperation
 {
@@ -149,7 +173,8 @@ public enum ResourceAccess
 ///     <see cref="ResourceAccess" />, which the named type maps to its own permission. <see cref="Field" /> names the
 ///     request field that chose a named type, for the 400 an unknown name produces. A named type the server chooses (a
 ///     constant of another feature's contracts, or a stored value) has no field: an unregistered one is a server error.
-///     A command that names its resources gives <see cref="ResourceName" /> instead of the ID.
+///     A command that names its resources gives <see cref="ResourceName" /> instead of the ID, and
+///     <see cref="ResourceKind" /> instead of the type when the request chooses that too.
 /// </summary>
 public sealed record ResourceTarget
 {
@@ -177,6 +202,9 @@ public sealed record ResourceTarget
 
     /// <summary>The name to look the resource up by, or null when <see cref="ResourceId" /> identifies it.</summary>
     public string? ResourceName { get; private init; }
+
+    /// <summary>The manifest kind the request gives, or null when the type is given directly.</summary>
+    public string? ResourceKind { get; private init; }
 
     public string? Permission { get; }
 
@@ -234,16 +262,48 @@ public sealed record ResourceTarget
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
         return new ResourceTarget(null, resourceTypeName, "", null, access, null) { ResourceName = resourceName ?? "" };
     }
+
+    /// <summary>
+    ///     A resource whose kind and name the request gives, needing the type's own permission for
+    ///     <paramref name="access" />. The handler reads the type and ID that were authorized from
+    ///     <see cref="AuthorizedNames.TargetOf" />. <paramref name="kindField" /> is the request field of the kind.
+    /// </summary>
+    public static ResourceTarget ByKind(ResourceReference resource, ResourceAccess access, string kindField) =>
+        ByKind(resource, null, access, kindField);
+
+    /// <summary>A resource whose kind and name the request gives, needing <paramref name="permission" /> in its group.</summary>
+    public static ResourceTarget ByKind(ResourceReference resource, string permission, string kindField)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
+        return ByKind(resource, permission, null, kindField);
+    }
+
+    private static ResourceTarget ByKind(
+        ResourceReference resource,
+        string? permission,
+        ResourceAccess? access,
+        string kindField)
+    {
+        ArgumentNullException.ThrowIfNull(resource);
+        ArgumentException.ThrowIfNullOrWhiteSpace(kindField);
+        return new ResourceTarget(null, null, "", permission, access, kindField)
+        {
+            ResourceKind = resource.Kind ?? "",
+            ResourceName = resource.Name ?? "",
+        };
+    }
 }
 
 /// <summary>
 ///     The stable name under which a feature registers a resource type for targets named at runtime, such as a secret
-///     consumer's resource type ID, and its permissions for each <see cref="ResourceAccess" />.
+///     consumer's resource type ID, and its permissions for each <see cref="ResourceAccess" />. <see cref="Kind" /> is
+///     the type's kind in a manifest, for requests that give a resource by kind and name.
 /// </summary>
 public sealed record NamedResourceType(
     string Name,
     string ReadPermission,
-    string WritePermission
+    string WritePermission,
+    string? Kind = null
 )
 {
     public string PermissionFor(ResourceAccess access) => access switch
@@ -265,6 +325,7 @@ public enum ResourceGroupDeclarationKind
     Resource,
     ResourceByName,
     NamedResource,
+    ResourceByKind,
     ResourceGroup,
     ResourceGroupByName,
     ReadScopedList,
@@ -304,6 +365,8 @@ public static class ResourceGroupDeclarations
                 .ToList();
             if (typeof(ITenantNamedResourceOperation).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.NamedResource));
+            if (typeof(ITenantResourceByKindOperation).IsAssignableFrom(type))
+                declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceByKind));
             if (typeof(ITenantResourceGroupTarget).IsAssignableFrom(type))
                 declarations.Add(new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup));
             if (typeof(ITenantResourceGroupByNameTarget).IsAssignableFrom(type))
@@ -347,6 +410,12 @@ public interface IResourceNameLocator<TResource> : IResourceGroupLocator<TResour
     Task<LocatedResource?> LocateByNameAsync(TenantReadScope scope, string name, CancellationToken cancellationToken);
 }
 
+/// <summary>The resource that authorization found behind a kind and a name: its stable type name and its ID.</summary>
+public sealed record AuthorizedResource(
+    string ResourceTypeName,
+    string ResourceId
+);
+
 /// <summary>
 ///     The IDs behind the names that authorization accepted in this scope. A name can move to another resource, possibly
 ///     in another group, before the handler writes, so the handler compares what it loads with the authorized ID.
@@ -355,7 +424,10 @@ public sealed class AuthorizedNames
 {
     private readonly Dictionary<ITenantOperation, string> ids = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<ITenantOperation, Dictionary<NamedTargetKey, string>> targetIds =
+    private readonly Dictionary<ITenantOperation, AuthorizedResource> resources =
+        new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<ITenantOperation, Dictionary<NamedTargetKey, AuthorizedResource>> targets =
         new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
@@ -366,7 +438,18 @@ public sealed class AuthorizedNames
     ///     Another actor sent an instance that the pipeline did not authorize by name, such as a copy of the command.
     /// </exception>
     public string? IdOf(ITenantOperation operation, Actor actor) =>
-        ids.TryGetValue(operation, out var id) ? id : Unauthorized(operation, actor);
+        ids.TryGetValue(operation, out var id) ? id : Unauthorized<string>(operation, actor);
+
+    /// <summary>
+    ///     The primary resource of <paramref name="operation" /> that <paramref name="actor" /> was authorized for with
+    ///     this operation instance. Null only for an automation actor: as with <see cref="TargetOf" />, the handler takes
+    ///     the type and ID that the actor's accepted plan contains and never looks the name up.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The same as for <see cref="IdOf" />.</exception>
+    public AuthorizedResource? ResourceOf(ITenantResourceByKindOperation operation, Actor actor) =>
+        resources.TryGetValue(operation, out var resource)
+            ? resource
+            : Unauthorized<AuthorizedResource>(operation, actor);
 
     /// <summary>
     ///     The ID of the additional target <paramref name="target" />, given by <see cref="ResourceTarget.KnownByName" />,
@@ -375,39 +458,50 @@ public sealed class AuthorizedNames
     ///     ID that the actor's accepted plan contains and never looks the name up.
     /// </summary>
     /// <exception cref="InvalidOperationException">The same as for <see cref="IdOf" />, or another access.</exception>
-    public string? TargetIdOf(ITenantOperation operation, ResourceTarget target, Actor actor)
+    public string? TargetIdOf(ITenantOperation operation, ResourceTarget target, Actor actor) =>
+        TargetOf(operation, target, actor)?.ResourceId;
+
+    /// <summary>
+    ///     Like <see cref="TargetIdOf" />, with the type: the handler of a target given by kind and name learns both from
+    ///     authorization. The target must state the same kind or type, name, and access or permission.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The same as for <see cref="TargetIdOf" />.</exception>
+    public AuthorizedResource? TargetOf(ITenantOperation operation, ResourceTarget target, Actor actor)
     {
         var key = KeyOf(target);
-        return targetIds.TryGetValue(operation, out var targets) && targets.TryGetValue(key, out var id)
-            ? id
-            : Unauthorized(operation, actor);
+        return targets.TryGetValue(operation, out var authorized) && authorized.TryGetValue(key, out var resource)
+            ? resource
+            : Unauthorized<AuthorizedResource>(operation, actor);
     }
 
     internal void Record(ITenantOperation operation, string id) => ids[operation] = id;
 
-    internal void RecordTarget(ITenantOperation operation, ResourceTarget target, string id)
+    internal void Record(ITenantResourceByKindOperation operation, AuthorizedResource resource) =>
+        resources[operation] = resource;
+
+    internal void RecordTarget(ITenantOperation operation, ResourceTarget target, AuthorizedResource resource)
     {
-        if (!targetIds.TryGetValue(operation, out var targets))
-            targetIds[operation] = targets = [];
-        targets[KeyOf(target)] = id;
+        if (!targets.TryGetValue(operation, out var authorized))
+            targets[operation] = authorized = [];
+        authorized[KeyOf(target)] = resource;
     }
 
-    private static NamedTargetKey KeyOf(ResourceTarget target) => target is
-    {
-        ResourceTypeName: { } type, ResourceName: { } name, Access: { } access,
-    }
-        ? new NamedTargetKey(type, name, access)
+    private static NamedTargetKey KeyOf(ResourceTarget target) => target.ResourceName is { } name
+        ? new NamedTargetKey(target.ResourceTypeName, target.ResourceKind, name, target.Access, target.Permission)
         : throw new ArgumentException("The target is not given by name.", nameof(target));
 
-    private static string? Unauthorized(ITenantOperation operation, Actor actor) => actor is AutomationActor
+    private static T? Unauthorized<T>(ITenantOperation operation, Actor actor)
+        where T : class => actor is AutomationActor
         ? null
         : throw new InvalidOperationException(
             $"Operation '{operation.GetType().FullName}' was not authorized by name in this scope.");
 
     private readonly record struct NamedTargetKey(
-        string Type,
+        string? Type,
+        string? Kind,
         string Name,
-        ResourceAccess Access
+        ResourceAccess? Access,
+        string? Permission
     );
 }
 
@@ -427,6 +521,26 @@ public interface IMultiGroupResourceLocator<TResource>
     Task<IReadOnlyList<string>?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken);
 }
 
+/// <summary>A resource of several groups found by name, with every one of its groups, primary first.</summary>
+public sealed record LocatedMultiGroupResource(
+    string ResourceId,
+    IReadOnlyList<string> ResourceGroupIds
+);
+
+/// <summary>A locator that also finds a resource of several groups by its tenant-unique name.</summary>
+public interface IMultiGroupResourceNameLocator<TResource> : IMultiGroupResourceLocator<TResource>
+    where TResource : ITenantOwned
+{
+    /// <summary>
+    ///     The resource, or null when the name does not exist in the scope's tenant or any of the resource's groups lies
+    ///     outside the scope.
+    /// </summary>
+    Task<LocatedMultiGroupResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken);
+}
+
 /// <summary>
 ///     The feature's own 404 for a missing or hidden resource, such as <c>web-services.not-found</c> with the
 ///     resource ID in the <paramref name="ResourceIdName" /> extension.
@@ -441,7 +555,8 @@ public sealed record ResourceNotFoundProblem(
 ///     A feature's locator for one resource type, registered with its permission set. <see cref="Named" /> also
 ///     registers the type under a stable name, for targets whose type the request names. <see cref="LocateAll" /> is
 ///     set for a resource that belongs to several groups (<see cref="IMultiGroupResourceLocator{TResource}" />); then
-///     <see cref="Locate" /> answers with its primary group, and authorization needs the permission in every group.
+///     <see cref="Locate" /> answers with its primary group, and authorization needs the permission in every group. A
+///     lookup by name is <see cref="LocateByName" /> or, for a resource of several groups, <see cref="LocateAllByName" />.
 /// </summary>
 public sealed record ResourceGroupLocatorRegistration(
     Type ResourceType,
@@ -450,9 +565,32 @@ public sealed record ResourceGroupLocatorRegistration(
     NamedResourceType? Named = null,
     Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<IReadOnlyList<string>?>>? LocateAll = null,
     Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<LocatedResource?>>? LocateByName = null,
-    bool IsResourceGroup = false
+    bool IsResourceGroup = false,
+    Func<IServiceProvider, TenantReadScope, string, CancellationToken, Task<LocatedMultiGroupResource?>>?
+        LocateAllByName = null
 )
 {
+    public bool FindsByName => LocateByName is not null || LocateAllByName is not null;
+
+    /// <summary>The named resource with every one of its groups, or null when it is missing or any group is hidden.</summary>
+    public async Task<LocatedMultiGroupResource?> LocateGroupsByNameAsync(
+        IServiceProvider services,
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken)
+    {
+        if (LocateAllByName is not null)
+            return await LocateAllByName(services, scope, name, cancellationToken) is
+                { ResourceGroupIds.Count: > 0 } resource
+                ? resource
+                : null;
+        var locate = LocateByName ?? throw new InvalidOperationException(
+            $"Resource type '{ResourceType.FullName}' has no registered locator by name.");
+        return await locate(services, scope, name, cancellationToken) is { } located
+            ? new LocatedMultiGroupResource(located.ResourceId, [located.ResourceGroupId])
+            : null;
+    }
+
     /// <summary>Every group of the resource, primary first, or null when it is missing or any group is hidden.</summary>
     public async Task<IReadOnlyList<string>?> LocateGroupsAsync(
         IServiceProvider services,
@@ -477,6 +615,7 @@ public sealed class ResourceGroupLocators
 {
     private readonly FrozenDictionary<Type, ResourceGroupLocatorRegistration> registrations;
     private readonly FrozenDictionary<string, ResourceGroupLocatorRegistration> named;
+    private readonly FrozenDictionary<string, ResourceGroupLocatorRegistration> kinds;
     private readonly FrozenDictionary<Type, StoredResourceTargetsRegistration> storedTargets;
 
     public ResourceGroupLocators(
@@ -485,6 +624,7 @@ public sealed class ResourceGroupLocators
     {
         var byType = new Dictionary<Type, ResourceGroupLocatorRegistration>();
         var byName = new Dictionary<string, ResourceGroupLocatorRegistration>(StringComparer.Ordinal);
+        var byKind = new Dictionary<string, ResourceGroupLocatorRegistration>(StringComparer.Ordinal);
         foreach (var registration in registrations)
         {
             if (!byType.TryAdd(registration.ResourceType, registration) &&
@@ -496,6 +636,11 @@ public sealed class ResourceGroupLocators
                     !ReferenceEquals(byName[name.Name], registration)))
                 throw new InvalidOperationException(
                     $"Resource type name '{name.Name}' is blank or registered for more than one resource type.");
+            if (registration.Named?.Kind is { } kind &&
+                (string.IsNullOrWhiteSpace(kind) || !byKind.TryAdd(kind, registration) &&
+                    !ReferenceEquals(byKind[kind], registration)))
+                throw new InvalidOperationException(
+                    $"Resource kind '{kind}' is blank or registered for more than one resource type.");
         }
 
         var resolvers = new Dictionary<Type, StoredResourceTargetsRegistration>();
@@ -508,6 +653,7 @@ public sealed class ResourceGroupLocators
         this.registrations = byType.ToFrozenDictionary();
         ResourceGroup = byType.Values.SingleOrDefault(registration => registration.IsResourceGroup);
         named = byName.ToFrozenDictionary(StringComparer.Ordinal);
+        kinds = byKind.ToFrozenDictionary(StringComparer.Ordinal);
         this.storedTargets = resolvers.ToFrozenDictionary();
     }
 
@@ -522,6 +668,9 @@ public sealed class ResourceGroupLocators
     /// <summary>The registration of a resource type named at runtime, or null for an unknown name.</summary>
     public ResourceGroupLocatorRegistration? FindNamed(string resourceTypeName) =>
         named.GetValueOrDefault(resourceTypeName);
+
+    /// <summary>The registration of a resource type by its manifest kind, or null for an unknown kind.</summary>
+    public ResourceGroupLocatorRegistration? FindKind(string kind) => kinds.GetValueOrDefault(kind);
 
     public IReadOnlyCollection<NamedResourceType> NamedTypes =>
         named.Values.Select(registration => registration.Named!).ToArray();
@@ -560,7 +709,10 @@ public sealed record ResourceGroupPermissionRequired(
     string Permission
 );
 
-/// <summary>A target names a resource type that no feature registered; the request field <see cref="Field" /> chose it.</summary>
+/// <summary>
+///     A target names a resource type that no feature registered, or a kind that no locator finds by name; the request
+///     field <see cref="Field" /> chose it.
+/// </summary>
 public sealed record ResourceGroupTargetTypeUnknown(
     string ResourceTypeName,
     string Field
@@ -609,21 +761,78 @@ public sealed class ResourceGroupAuthorizer(
         cancellationToken);
 
     /// <summary>
-    ///     Checks an additional target. A target whose named type the request chose and no feature registered is
-    ///     rejected as invalid input; one the server chose is a server error, like a typed target without a locator. For
-    ///     a target given by name, the ID that was authorized is recorded for <paramref name="operation" />.
+    ///     The kinds in a request that no locator finds by name. The Mediator rejects them before it looks for any
+    ///     resource, so this answer never depends on what exists.
     /// </summary>
-    public async Task<ResourceTargetAccess> AuthorizeTargetAsync(
+    public IReadOnlyList<ResourceGroupTargetTypeUnknown> UnknownKindsOf(ITenantOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var kinds = new List<(string Kind, string Field)>();
+        if (operation is ITenantResourceByKindOperation primary)
+            kinds.Add((primary.PrimaryResource.Kind ?? "", primary.PrimaryResourceKindField));
+        if (operation is ITenantMultiResourceOperation multi)
+            kinds.AddRange(
+                multi.AdditionalTargets
+                    .Where(target => target.ResourceKind is not null)
+                    .Select(target => (target.ResourceKind!, target.Field!)));
+        return kinds
+            .Where(item => locators.FindKind(item.Kind) is not { FindsByName: true })
+            .Select(item => new ResourceGroupTargetTypeUnknown(item.Kind, item.Field))
+            .ToArray();
+    }
+
+    /// <summary>
+    ///     Checks an additional target. A target whose named type or kind the request chose and no feature registered is
+    ///     rejected as invalid input; one the server chose is a server error, like a typed target without a locator. For
+    ///     a target given by name, the resource that was authorized is recorded for <paramref name="operation" />.
+    /// </summary>
+    public Task<ResourceTargetAccess> AuthorizeTargetAsync(
         ITenantOperation operation,
         ResourceTarget target,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(target);
+        return AuthorizeTargetAsync(
+            operation,
+            target,
+            resource => authorizedNames.RecordTarget(operation, target, resource),
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     Checks the primary target of an <see cref="ITenantResourceByKindOperation" /> with the operation's own
+    ///     permission and records the resource that was authorized.
+    /// </summary>
+    public Task<ResourceTargetAccess> AuthorizeResourceByKindAsync(
+        ITenantResourceByKindOperation operation,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return AuthorizeTargetAsync(
+            operation,
+            ResourceTarget.ByKind(operation.PrimaryResource, permission, operation.PrimaryResourceKindField),
+            resource => authorizedNames.Record(operation, resource),
+            cancellationToken);
+    }
+
+    private async Task<ResourceTargetAccess> AuthorizeTargetAsync(
+        ITenantOperation operation,
+        ResourceTarget target,
+        Action<AuthorizedResource> record,
+        CancellationToken cancellationToken)
+    {
         ResourceGroupLocatorRegistration registration;
         if (target.ResourceType is { } type)
             registration = locators.Find(type) ?? throw new InvalidOperationException(
                 $"Resource type '{type.FullName}' has no registered resource-group locator.");
+        else if (target.ResourceKind is { } kind)
+        {
+            if (locators.FindKind(kind) is not { FindsByName: true } byKind)
+                return new ResourceGroupTargetTypeUnknown(kind, target.Field!);
+            registration = byKind;
+        }
         else if (locators.FindNamed(target.ResourceTypeName ?? "") is { } found)
             registration = found;
         else if (target.Field is { } field)
@@ -645,7 +854,7 @@ public sealed class ResourceGroupAuthorizer(
                 name,
                 "resourceName",
                 permission,
-                id => authorizedNames.RecordTarget(operation, target, id),
+                id => record(new AuthorizedResource(registration.Named!.Name, id)),
                 cancellationToken)
             : await AuthorizeAsync(registration, target.ResourceId, permission, cancellationToken);
         return access switch
@@ -738,18 +947,19 @@ public sealed class ResourceGroupAuthorizer(
         Action<string> record,
         CancellationToken cancellationToken)
     {
-        if (locator?.LocateByName is not { } locate)
+        if (locator is not { FindsByName: true })
             throw new InvalidOperationException(
                 $"Operation '{operation.GetType().FullName}' names a target that no registered locator finds by name.");
         var located = string.IsNullOrWhiteSpace(name)
             ? null
-            : await locate(services, permissions.ReadScope, name, cancellationToken);
+            : await locator.LocateGroupsByNameAsync(services, permissions.ReadScope, name, cancellationToken);
         if (located is null)
             return new ResourceGroupResourceNotFound(name ?? "", locator.NotFound with { ResourceIdName = nameField });
-        if (!permissions.Has(permission, located.ResourceGroupId))
+        // A resource of several groups needs the permission in each of them.
+        if (!located.ResourceGroupIds.All(group => permissions.Has(permission, group)))
             return new ResourceGroupPermissionRequired(permission);
         record(located.ResourceId);
-        return new ResourceGroupAccessGranted(located.ResourceGroupId);
+        return new ResourceGroupAccessGranted(located.ResourceGroupIds[0]);
     }
 
     public bool AuthorizeReadScopedList(string permission) => !permissions.ReadScopeFor(permission).IsEmpty;

@@ -7,7 +7,9 @@ adds a narrow Kubernetes ingress allowance over the runtime cell's default-deny 
 ## Scope and identity
 
 A connection has an immutable `Name`, source resource, destination resource, and endpoint ID.
-Names are unique within the tenant and this resource kind. References use stable resource IDs;
+Names are unique within the tenant and this resource kind. A new name is a technical name of at most 30 characters
+(`ResourceConnectionName`): lowercase letters, digits and hyphens, starting with a letter and ending with a letter or
+digit. REST, GitOps and the console use this one rule. References use stable resource IDs;
 deleting and recreating a resource with the same name never reconnects an old declaration.
 This preserves the future IaC address model of `kind/name` without implementing an IaC engine.
 

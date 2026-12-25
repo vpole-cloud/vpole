@@ -1,7 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/** The server's `RedisName` and `SeaweedFSName` rule for a resource that other resources and Git refer to by name. */
+/**
+ * The server's `RedisName`, `SeaweedFSName` and `ResourceConnectionName` rule for a resource that other resources
+ * and Git refer to by name.
+ */
 export const resourceNameMaximumLength = 30
 /** Also an input `pattern`, where browsers require the escaped hyphen. */
 export const resourceNamePattern = '[a-z]([a-z0-9\\-]*[a-z0-9])?'

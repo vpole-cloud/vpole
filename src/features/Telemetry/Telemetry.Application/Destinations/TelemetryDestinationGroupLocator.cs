@@ -24,7 +24,8 @@ internal sealed class TelemetryDestinationGroupLocator(
     public static NamedResourceType Named { get; } = new(
         TelemetryResourceTypes.Destination.Value,
         TelemetryPermissions.DestinationsRead,
-        TelemetryPermissions.DestinationsWrite);
+        TelemetryPermissions.DestinationsWrite,
+        TelemetryDeclarationKinds.Destination);
 
     public Task<string?> LocateAsync(
         TenantReadScope scope,

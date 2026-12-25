@@ -105,6 +105,10 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         if (declarations.Count != 1)
             return new OperationAccessUndeclared(operation.GetType().Name);
 
+        // Kinds are public names, so an unknown one is rejected before any lookup and says nothing about resources.
+        if (resourceGroups.UnknownKindsOf(operation) is { Count: > 0 } unknownKinds)
+            return Unsupported(unknownKinds);
+
         // No tenant-level check: the target's group decides, so group-only memberships need nothing more here.
         var rejection = await AuthorizePrimaryAsync(operation, declarations[0], permission, cancellationToken);
         if (rejection is not null || !ResourceGroupDeclarations.DeclaresAdditionalTargets(operation.GetType()))
@@ -126,12 +130,16 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
         ResourceGroupAccessGranted => null,
         ResourceGroupResourceNotFound notFound => new TenantResourceNotFound(notFound.ResourceId, notFound.Problem),
         ResourceGroupPermissionRequired required => new TenantPermissionRequired(required.Permission),
-        ResourceGroupTargetTypeUnknown unknown => new RequestValidationRejected(
-            new Dictionary<string, string[]>
-            {
-                [unknown.Field] = [$"Resource type '{unknown.ResourceTypeName}' is not supported."],
-            }),
+        ResourceGroupTargetTypeUnknown unknown => Unsupported([unknown]),
     };
+
+    private static RequestValidationRejected Unsupported(IEnumerable<ResourceGroupTargetTypeUnknown> types) => new(
+        types
+            .GroupBy(type => type.Field, StringComparer.Ordinal)
+            .ToDictionary(
+                field => field.Key,
+                field => field.Select(type => $"Resource type '{type.ResourceTypeName}' is not supported.").ToArray(),
+                StringComparer.Ordinal));
 
     private async Task<IMediatorRejection?> AuthorizePrimaryAsync(
         ITenantOperation operation,
@@ -153,6 +161,12 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
                 return Rejection(
                     await resourceGroups.AuthorizeNamedResourceAsync(
                         (ITenantNamedResourceOperation)operation,
+                        permission,
+                        cancellationToken));
+            case ResourceGroupDeclarationKind.ResourceByKind:
+                return Rejection(
+                    await resourceGroups.AuthorizeResourceByKindAsync(
+                        (ITenantResourceByKindOperation)operation,
                         permission,
                         cancellationToken));
         }

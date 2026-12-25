@@ -439,17 +439,10 @@ public static class ResourceConnectionFactory
         if (!ObjectId.TryParse(id, out _))
             throw new ArgumentException("Connection ID must be a Mongo ObjectId.", nameof(id));
 
-        var normalizedName = ResourceConnection.RequireValue(name, nameof(name));
-        if (normalizedName.Length > 30 || normalizedName.Any(character =>
-                character is not (>= 'a' and <= 'z') and not (>= '0' and <= '9') and not '-'))
-            throw new ArgumentException(
-                "Name must contain at most 30 lowercase letters, numbers, or hyphens.",
-                nameof(name));
-
         return new ResourceConnection(
             id,
             ResourceConnection.RequireValue(tenantId, nameof(tenantId)),
-            normalizedName,
+            ResourceConnectionName.Require(name),
             ResourceTypeId.Create(sourceResourceTypeId.Value).Value,
             ResourceConnection.RequireValue(sourceResourceId, nameof(sourceResourceId)),
             ResourceConnection.RequireValue(sourceResourceGroupId, nameof(sourceResourceGroupId)),

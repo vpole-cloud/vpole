@@ -47,7 +47,8 @@ public static class WebServicesFeatureRegistration
             new NamedResourceType(
                 WebServiceResourceDeployment.ResourceType.Value,
                 WebServicesPermissions.Read,
-                WebServicesPermissions.Write))
+                WebServicesPermissions.Write,
+                "WebService"))
         .AddStoredResourceTargets<UpdateWebServiceRequest, UpdateWebServiceTargets>()
         .AddStoredResourceTargets<RollbackWebServiceRequest, RollbackWebServiceTargets>();
 
@@ -67,8 +68,6 @@ public static class WebServicesFeatureRegistration
         services.AddSingleton(WebServiceAudit.Actions);
         services.AddWebServicePersistence();
         services.AddScoped<IHostnameBindingWorkloadCapability, WebServiceHostnameAttachmentCapability>();
-        services.AddSingleton(
-            new ResourceConnectionDeclarationKind("WebService", WebServiceResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(WebServiceResourceDeployment.ResourceType));
         services.AddSingleton(new BindableTelemetryResource(WebServiceResourceDeployment.ResourceType, "WebService"));
         services.TryAddSingleton<WebServiceCountQuota>();

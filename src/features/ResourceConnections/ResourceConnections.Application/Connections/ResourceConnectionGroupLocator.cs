@@ -15,7 +15,7 @@ namespace Pole.Features.ResourceConnections.Application.Connections;
 /// </summary>
 internal sealed class ResourceConnectionGroupLocator(
     IMongoCollection<ResourceConnection> connections
-) : IMultiGroupResourceLocator<ResourceConnection>
+) : IMultiGroupResourceNameLocator<ResourceConnection>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "resource-connections.not-found",
@@ -32,5 +32,28 @@ internal sealed class ResourceConnectionGroupLocator(
             .Project(connection => new[] { connection.SourceResourceGroupId, connection.DestinationResourceGroupId })
             .FirstOrDefaultAsync(cancellationToken);
         return groups?.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    public async Task<LocatedMultiGroupResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken)
+    {
+        var located = await connections
+            .Find(ResourceConnectionFilters.VisibleByName(scope, name))
+            .Project(connection => new
+            {
+                connection.Id,
+                connection.SourceResourceGroupId,
+                connection.DestinationResourceGroupId,
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        return located is null
+            ? null
+            : new LocatedMultiGroupResource(
+                located.Id,
+                new[] { located.SourceResourceGroupId, located.DestinationResourceGroupId }
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray());
     }
 }

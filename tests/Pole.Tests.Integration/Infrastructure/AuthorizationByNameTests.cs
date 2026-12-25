@@ -244,6 +244,216 @@ public sealed class AuthorizationByNameTests
         Assert.NotNull(ProductionFeatures.Locators.ResourceGroup?.LocateByName);
     }
 
+    [Theory]
+    [InlineData(TenantRole.Viewer, TenantRole.Owner, Write)]
+    [InlineData(TenantRole.Owner, TenantRole.Viewer, Write)]
+    [InlineData(TenantRole.Member, TenantRole.Member, null)]
+    public async Task Both_resources_given_by_kind_need_the_permission_in_their_own_groups(
+        TenantRole sourceRole,
+        TenantRole targetRole,
+        string? missing)
+    {
+        var command = new ConnectGadgets(Tenant, Gadget("a"), Gadget("b"));
+
+        var rejection = await SendAsync(command, Roles((GroupA, sourceRole), (GroupB, targetRole)));
+
+        if (missing is null)
+        {
+            Assert.Null(rejection);
+            Assert.Equal(AuthorizedGadget("gadget-a"), authorized.ResourceOf(command, User));
+            Assert.Equal(AuthorizedGadget("gadget-b"), authorized.TargetOf(command, command.Target, User));
+        }
+        else
+        {
+            Assert.Equal(missing, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
+            AssertTargetNotAuthorized(command, command.Target);
+        }
+    }
+
+    [Theory]
+    [InlineData("b")]
+    [InlineData("missing")]
+    [InlineData("")]
+    public async Task A_resource_given_by_kind_with_a_hidden_or_missing_name_gets_the_same_not_found(string name)
+    {
+        foreach (var command in new[]
+                 {
+                     new ConnectGadgets(Tenant, Gadget(name), Gadget("a")),
+                     new ConnectGadgets(Tenant, Gadget("a"), Gadget(name)),
+                 })
+        {
+            var rejection = Assert.IsType<TenantResourceNotFound>(
+                await SendAsync(command, Roles((GroupA, TenantRole.Owner))));
+
+            Assert.Equal(name, rejection.ResourceId);
+            Assert.Equal(
+                TenantAuthorizationPipeline.GadgetLocator.NotFound with { ResourceIdName = "resourceName" },
+                rejection.Problem);
+            AssertTargetNotAuthorized(command, command.Target);
+        }
+    }
+
+    /// <summary>
+    ///     A kind that no feature registers, one in another case, a type name and a kind whose resources are found by ID
+    ///     only. The answer is the same whether the other resource exists, is hidden or is missing.
+    /// </summary>
+    [Theory]
+    [InlineData("Unknown")]
+    [InlineData("gadget")]
+    [InlineData(TenantAuthorizationPipeline.GadgetLocator.TypeName)]
+    [InlineData(UnnamedLocator.Kind)]
+    [InlineData("")]
+    public async Task An_unsupported_kind_is_invalid_input_whatever_exists(string kind)
+    {
+        var access = Roles((GroupA, TenantRole.Owner));
+        var unsupported = new ResourceReference(kind, "a");
+        foreach (var other in new[] { "a", "b", "missing" })
+        {
+            var source = await SendAsync(new ConnectGadgets(Tenant, unsupported, Gadget(other)), access);
+            Assert.Equal("source.kind", Assert.Single(Assert.IsType<RequestValidationRejected>(source).Errors).Key);
+
+            var target = await SendAsync(new ConnectGadgets(Tenant, Gadget(other), unsupported), access);
+            var error = Assert.Single(Assert.IsType<RequestValidationRejected>(target).Errors);
+            Assert.Equal("target.kind", error.Key);
+            Assert.Contains($"'{kind}'", Assert.Single(error.Value));
+        }
+
+        var both = await SendAsync(new ConnectGadgets(Tenant, unsupported, unsupported), access);
+        Assert.Equal(
+            ["source.kind", "target.kind"],
+            Assert.IsType<RequestValidationRejected>(both).Errors.Keys.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A handler that asks for anything but the authorized target gets an error, never another resource.</summary>
+    [Fact]
+    public async Task The_authorized_resource_belongs_to_one_command_kind_name_and_access()
+    {
+        var command = new ConnectGadgets(Tenant, Gadget("a"), Gadget("a"));
+        Assert.Null(await SendAsync(command, Roles((GroupA, TenantRole.Owner))));
+
+        Assert.Equal(AuthorizedGadget("gadget-a"), authorized.TargetOf(command, command.Target, User));
+        foreach (var other in new[]
+                 {
+                     ResourceTarget.ByKind(Gadget("b"), Write, "target.kind"),
+                     ResourceTarget.ByKind(new ResourceReference("Thing", "a"), Write, "target.kind"),
+                     ResourceTarget.ByKind(
+                         Gadget("a"),
+                         TenantAuthorizationPipeline.GadgetLocator.Write,
+                         "target.kind"),
+                     ResourceTarget.ByKind(Gadget("a"), ResourceAccess.Write, "target.kind"),
+                     GadgetNamed("a"),
+                 })
+            AssertTargetNotAuthorized(command, other);
+
+        var copy = command with { };
+        AssertTargetNotAuthorized(copy, copy.Target);
+        Assert.Throws<InvalidOperationException>(() => authorized.ResourceOf(copy, User));
+        // The ID alone would leave the handler to guess the type.
+        AssertNotAuthorized(command);
+    }
+
+    [Fact]
+    public async Task A_target_given_by_kind_can_ask_for_the_permission_of_its_own_type()
+    {
+        var command = new UseGadget(Tenant, "a", Gadget("b"));
+
+        var rejection = await SendAsync(command, Roles((GroupA, TenantRole.Owner), (GroupB, TenantRole.Member)));
+        Assert.Equal(
+            TenantAuthorizationPipeline.GadgetLocator.Write,
+            Assert.IsType<TenantPermissionRequired>(rejection).Permission);
+
+        Assert.Null(await SendAsync(command, Roles((GroupA, TenantRole.Owner), (GroupB, TenantRole.Admin))));
+        Assert.Equal(AuthorizedGadget("gadget-b"), authorized.TargetOf(command, command.Target, User));
+    }
+
+    [Fact]
+    public async Task An_automation_actor_gets_no_authorized_resource_given_by_kind()
+    {
+        var command = new ConnectGadgets(Tenant, Gadget("a"), Gadget("b"));
+        var actor = new ThingAutomation(new ResourceCommandTarget(Tenant, "Thing", "a", ResourceCommandEffect.Apply));
+
+        Assert.Null(await SendAsync(command, Roles(), actor));
+        Assert.Null(authorized.ResourceOf(command, actor));
+        Assert.Null(authorized.TargetOf(command, command.Target, actor));
+    }
+
+    [Theory]
+    [InlineData(TenantRole.Member, TenantRole.Viewer, false)]
+    [InlineData(TenantRole.Viewer, TenantRole.Member, false)]
+    [InlineData(TenantRole.Member, TenantRole.Member, true)]
+    public async Task A_named_resource_of_two_groups_needs_the_permission_in_both(
+        TenantRole roleInA,
+        TenantRole roleInB,
+        bool allowed)
+    {
+        var command = new ChangeLink(Tenant, "a-b");
+
+        var rejection = await SendAsync(command, Roles((GroupA, roleInA), (GroupB, roleInB)));
+
+        if (allowed)
+        {
+            Assert.Null(rejection);
+            Assert.Equal(LinkLocator.AToB, authorized.IdOf(command, User));
+        }
+        else
+        {
+            Assert.Equal(Write, Assert.IsType<TenantPermissionRequired>(rejection).Permission);
+            AssertNotAuthorized(command);
+        }
+    }
+
+    [Theory]
+    [InlineData("a-b", GroupA)]
+    [InlineData("a-b", GroupB)]
+    [InlineData("missing", GroupA)]
+    [InlineData("without-groups", GroupA)]
+    public async Task A_named_resource_with_either_group_hidden_is_not_found_like_a_missing_one(
+        string name,
+        string visible)
+    {
+        var command = new ChangeLink(Tenant, name);
+
+        var rejection = Assert.IsType<TenantResourceNotFound>(
+            await SendAsync(command, Roles((visible, TenantRole.Owner))));
+
+        Assert.Equal(name, rejection.ResourceId);
+        Assert.Equal(LinkLocator.NotFound with { ResourceIdName = "resourceName" }, rejection.Problem);
+        AssertNotAuthorized(command);
+    }
+
+    [Fact]
+    public void A_primary_resource_given_by_kind_is_one_declaration()
+    {
+        Assert.Equal(
+            new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceByKind),
+            Assert.Single(ResourceGroupDeclarations.Of(typeof(ConnectGadgets))));
+        Assert.Null(OperationAccess.Validate(typeof(ConnectGadgets), Catalog));
+    }
+
+    [Theory]
+    [InlineData("Gadget", "Gadget")]
+    [InlineData(" ", "Other")]
+    public void A_kind_is_registered_for_one_resource_type(string first, string second)
+    {
+        static ResourceGroupLocatorRegistration Registration(Type type, string kind) => new(
+            type,
+            TenantAuthorizationPipeline.GadgetLocator.NotFound,
+            (_, _, _, _) => Task.FromResult<string?>(null),
+            new NamedResourceType("test/" + type.Name, Write, Write, kind));
+
+        Assert.Throws<InvalidOperationException>(() => new ResourceGroupLocators(
+        [
+            Registration(typeof(TenantAuthorizationPipeline.Thing), first),
+            Registration(typeof(TenantAuthorizationPipeline.Gadget), second),
+        ]));
+    }
+
+    private static ResourceReference Gadget(string name) =>
+        new(TenantAuthorizationPipeline.GadgetLocator.Kind, name);
+
+    private static AuthorizedResource AuthorizedGadget(string id) =>
+        new(TenantAuthorizationPipeline.GadgetLocator.TypeName, id);
+
     private static TestResourceGroupAccess Roles(params (string Group, TenantRole Role)[] roles)
     {
         var access = new TestResourceGroupAccess();
@@ -259,6 +469,9 @@ public sealed class AuthorizationByNameTests
         ChangeThing change => await SendAsync(change, access, actor),
         CreateThing create => await SendAsync(create, access, actor),
         CreateWithGadget create => await SendAsync(create, access, actor),
+        ConnectGadgets connect => await SendAsync(connect, access, actor),
+        UseGadget use => await SendAsync(use, access, actor),
+        ChangeLink change => await SendAsync(change, access, actor),
         _ => throw new ArgumentOutOfRangeException(nameof(command)),
     };
 
@@ -289,7 +502,8 @@ public sealed class AuthorizationByNameTests
                     new NamedResourceType(
                         UnnamedLocator.TypeName,
                         TenantAuthorizationPipeline.GadgetLocator.Read,
-                        TenantAuthorizationPipeline.GadgetLocator.Write)),
+                        TenantAuthorizationPipeline.GadgetLocator.Write,
+                        UnnamedLocator.Kind)),
             ],
             authorizedNames: authorized,
             actor: actor);
@@ -353,6 +567,43 @@ public sealed class AuthorizationByNameTests
         IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => [Target];
     }
 
+    /// <summary>Both resources are given by kind and name, like the source and destination of a connection.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record ConnectGadgets(
+        string TenantId,
+        ResourceReference Source,
+        ResourceReference Destination
+    ) : IMediatorRequest<string>, ITenantResourceCommand, ITenantResourceByKindOperation,
+        ITenantMultiResourceOperation
+    {
+        public string ResourceKind => "Thing";
+        public string ResourceName => "a";
+        public ResourceCommandEffect Effect => ResourceCommandEffect.Apply;
+        public ResourceTarget Target => ResourceTarget.ByKind(Destination, Write, "target.kind");
+        ResourceReference ITenantResourceByKindOperation.PrimaryResource => Source;
+        string ITenantResourceByKindOperation.PrimaryResourceKindField => "source.kind";
+        IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => [Target];
+    }
+
+    /// <summary>Changes a thing that uses a gadget, like a Secret that is bound to its consumer.</summary>
+    [RequiresTenantPermission(Write)]
+    private sealed record UseGadget(
+        string TenantId,
+        string ResourceName,
+        ResourceReference Gadget
+    ) : IMediatorRequest<string>, ITenantResourceByNameOperation<TenantAuthorizationPipeline.Thing>,
+        ITenantMultiResourceOperation
+    {
+        public ResourceTarget Target => ResourceTarget.ByKind(Gadget, ResourceAccess.Write, "gadget.kind");
+        IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => [Target];
+    }
+
+    [RequiresTenantPermission(Write)]
+    private sealed record ChangeLink(
+        string TenantId,
+        string ResourceName
+    ) : IMediatorRequest<string>, ITenantResourceByNameOperation<Link>;
+
     /// <summary>A named type whose resources are found by ID only.</summary>
     private sealed record Unnamed(
         string Id,
@@ -363,6 +614,7 @@ public sealed class AuthorizationByNameTests
     private sealed class UnnamedLocator : IResourceGroupLocator<Unnamed>
     {
         public const string TypeName = "test/unnamed";
+        public const string Kind = "Unnamed";
 
         public Task<string?> LocateAsync(
             TenantReadScope scope,

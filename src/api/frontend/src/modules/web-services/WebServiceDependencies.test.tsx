@@ -4,6 +4,11 @@
 // @vitest-environment jsdom
 import type { QueryClient } from '@tanstack/react-query'
 import { useQuerySession } from '../../data/querySession'
+import {
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { act, useLayoutEffect } from 'react'
 import { deferred, strictFetch } from '../../test/http'
 import type { Root } from 'react-dom/client'
@@ -353,7 +358,7 @@ it('creates a custom provider declaration, then prevents duplicate declarations 
   await render()
   await input(controls('Destination resource')[0], 'registration')
   await input(controls('Connection endpoint')[0], 'orders')
-  await input(controls('Connection name')[0], 'Orders network')
+  await input(controls('Connection name')[0], 'orders-network')
   connectionItems = [connection]
   await click('Create network access')
   const write = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
@@ -366,6 +371,17 @@ it('creates a custom provider declaration, then prevents duplicate declarations 
   await input(controls('Connection endpoint')[0], 'orders')
   expect(button('Create network access').disabled).toBe(true)
   expect(container.textContent).toContain('already exists')
+})
+it('states the name rule of the server for a new connection', async () => {
+  await render()
+  const name = controls('Connection name')[0] as HTMLInputElement
+  expect(name.maxLength).toBe(resourceNameMaximumLength)
+  expect(name.pattern).toBe(resourceNamePattern)
+  expect(container.textContent).toContain(resourceNameRule)
+  await input(name, 'Orders network')
+  expect(name.validity.patternMismatch).toBe(true)
+  await input(name, 'orders-network')
+  expect(name.validity.valid).toBe(true)
 })
 it('applies explicitly chosen references with current revision and preserves literal values and tags', async () => {
   await render()
@@ -499,7 +515,7 @@ it('creates network access only with the write permission in the source and dest
   await render(service, true, 'alpha', true, false, writeOnlyInGroup)
   await input(controls('Destination resource')[0], 'registration')
   await input(controls('Connection endpoint')[0], 'orders')
-  await input(controls('Connection name')[0], 'Orders')
+  await input(controls('Connection name')[0], 'orders')
   expect(button('Create network access').disabled).toBe(false)
 
   await input(controls('Destination resource group')[0], 'other-group')
@@ -512,7 +528,7 @@ it('keeps network writes available during a discovery refresh and blocks them af
   await render()
   await input(controls('Destination resource')[0], 'registration')
   await input(controls('Connection endpoint')[0], 'orders')
-  await input(controls('Connection name')[0], 'Orders')
+  await input(controls('Connection name')[0], 'orders')
   expect(button('Create network access').disabled).toBe(false)
   const read = deferred<Response>()
   const baseline = fetchMock.getMockImplementation()!

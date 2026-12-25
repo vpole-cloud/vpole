@@ -38,7 +38,11 @@ internal static class TenantAuthorizationPipeline
         services.AddResourceGroupLocator<Thing, ThingLocator>(ThingLocator.NotFound);
         services.AddResourceGroupLocator<Gadget, GadgetLocator>(
             GadgetLocator.NotFound,
-            new NamedResourceType(GadgetLocator.TypeName, GadgetLocator.Read, GadgetLocator.Write));
+            new NamedResourceType(
+                GadgetLocator.TypeName,
+                GadgetLocator.Read,
+                GadgetLocator.Write,
+                GadgetLocator.Kind));
         services.AddMultiGroupResourceLocator<Link, LinkLocator>(LinkLocator.NotFound);
         services.AddResourceGroupLocator<ThingGroup, ThingGroupLocator>(ThingGroupLocator.NotFound, isResourceGroup: true);
         services.AddSingleton(new ThingGroups(thingGroups ?? new Dictionary<string, string>()));
@@ -137,6 +141,7 @@ internal static class TenantAuthorizationPipeline
     public sealed class GadgetLocator(ThingGroups things) : IResourceNameLocator<Gadget>
     {
         public const string TypeName = "test/gadget";
+        public const string Kind = "Gadget";
         public const string Read = "test/gadgets.read";
         public const string Write = "test/gadgets.write";
 
@@ -163,8 +168,11 @@ internal sealed record Link(
     string TenantId
 ) : ITenantOwned;
 
-/// <summary>Returns the groups as stored, without removing a repeated group, so the authorizer must handle it.</summary>
-internal sealed class LinkLocator : IMultiGroupResourceLocator<Link>
+/// <summary>
+///     Returns the groups as stored, without removing a repeated group, so the authorizer must handle it. A link's name
+///     is its ID without the "link-" prefix.
+/// </summary>
+internal sealed class LinkLocator : IMultiGroupResourceNameLocator<Link>
 {
     public const string AToB = "link-a-b";
     public const string AToA = "link-a-a";
@@ -185,6 +193,14 @@ internal sealed class LinkLocator : IMultiGroupResourceLocator<Link>
         CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>?>(
             GroupsById.TryGetValue(resourceId, out var groups) && groups.All(scope.Includes) ? groups : null);
+
+    public async Task<LocatedMultiGroupResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) =>
+        await LocateAsync(scope, "link-" + name, cancellationToken) is { } groups
+            ? new LocatedMultiGroupResource("link-" + name, groups)
+            : null;
 }
 
 /// <summary>The pipeline's resource-group check for each declared target.</summary>

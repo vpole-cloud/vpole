@@ -22,9 +22,15 @@ internal static class WebServiceFilters
         Builders<WebService>.Filter.Eq(item => item.PlanningFence, service.PlanningFence);
 
     public static FilterDefinition<WebService> ByTechnicalName(string tenantId, string name) =>
-        Builders<WebService>.Filter.ForTenant(tenantId) & Builders<WebService>.Filter.Regex(
-            item => item.Name,
-            new BsonRegularExpression("^" + Regex.Escape(name) + "$", "i"));
+        Builders<WebService>.Filter.ForTenant(tenantId) & Named(name);
+
+    /// <summary>A service the caller can see, by its name. Names are unique without regard to case.</summary>
+    public static FilterDefinition<WebService> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<WebService>.Filter.ForReadScope(scope) & Named(name);
+
+    private static FilterDefinition<WebService> Named(string name) => Builders<WebService>.Filter.Regex(
+        item => item.Name,
+        new BsonRegularExpression("^" + Regex.Escape(name) + "$", "i"));
 
     public static FilterDefinition<WebService> VisibleToTenant(string tenantId) =>
         Builders<WebService>.Filter.ForTenant(tenantId);

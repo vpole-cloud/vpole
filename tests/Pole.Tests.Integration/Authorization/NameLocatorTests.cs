@@ -6,8 +6,10 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.Functions.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -102,6 +104,47 @@ public sealed class NameLocatorTests(
             new LocatedResource(successor.Id, otherGroup),
             await FindSeaweedFSAsync(Selected(group, otherGroup), "media"));
     }
+
+    /// <summary>Web service names are unique without regard to case, and Git finds them the same way.</summary>
+    [Fact]
+    public async Task A_web_service_is_found_by_name_without_regard_to_case()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var service = await DbContext.InsertWebServiceAsync(
+            Data.SeedWebService(group, Data.TenantId, "Orders.API", ObjectId.GenerateNewId().ToString()));
+        await DbContext.InsertWebServiceAsync(
+            Data.SeedWebService(group, OtherTenant, "foreign", ObjectId.GenerateNewId().ToString()));
+        var located = new LocatedResource(service.Id, group);
+
+        Assert.Equal(located, await FindAsync<WebService>(TenantReadScope.AllGroups(Data.TenantId), "Orders.API"));
+        Assert.Equal(located, await FindAsync<WebService>(Selected(group), "orders.api"));
+        Assert.Null(await FindAsync<WebService>(Selected(group), "ordersxapi"));
+        Assert.Null(await FindAsync<WebService>(Selected(group), "orders"));
+        Assert.Null(await FindAsync<WebService>(Selected(otherGroup), "orders.api"));
+        Assert.Null(await FindAsync<WebService>(Selected(), "orders.api"));
+        Assert.Null(await FindAsync<WebService>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+    }
+
+    [Fact]
+    public async Task A_function_app_is_found_by_name_within_the_read_scope()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var app = await Fixture.Database.InsertPreparedFunctionAppAsync(Data.TenantId, group, "resize");
+        await Fixture.Database.InsertPreparedFunctionAppAsync(OtherTenant, group, "foreign");
+        var located = new LocatedResource(app.Id, group);
+
+        Assert.Equal(located, await FindAsync<FunctionApp>(TenantReadScope.AllGroups(Data.TenantId), "resize"));
+        Assert.Equal(located, await FindAsync<FunctionApp>(Selected(group), "resize"));
+        Assert.Null(await FindAsync<FunctionApp>(Selected(otherGroup), "resize"));
+        Assert.Null(await FindAsync<FunctionApp>(Selected(), "resize"));
+        Assert.Null(await FindAsync<FunctionApp>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+        Assert.Null(await FindAsync<FunctionApp>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+    }
+
+    private Task<LocatedResource?> FindAsync<TResource>(TenantReadScope scope, string name) =>
+        FindAsync(ProductionFeatures.Locators.Find(typeof(TResource)), scope, name);
 
     private Task StoreAsync(SeaweedFSService service) => Fixture.Database.SeaweedFSServices()
         .ReplaceOneAsync(item => item.Id == service.Id, service);

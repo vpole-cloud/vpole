@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceConnections.Application.Auditing;
@@ -30,7 +31,7 @@ public sealed record ConnectionDeclarationTopologyUnavailable : IDeclarationFail
 
 internal sealed class DeclarativeResourceConnectionProvider(
     IMongoCollection<ResourceConnection> connections,
-    IEnumerable<ResourceConnectionDeclarationKind> registeredKinds,
+    ResourceGroupLocators resourceTypes,
     ResourceConnectionEndpointCatalog endpoints,
     ResourceConnectionTopologyAdmission admission,
     MongoCreateResourceConnection creation,
@@ -46,11 +47,6 @@ internal sealed class DeclarativeResourceConnectionProvider(
     private const string SourceField = "spec.source";
 
     internal const string ResourceKind = "ResourceConnection";
-
-    private readonly IReadOnlyDictionary<string, ResourceTypeId> kinds = registeredKinds.ToDictionary(
-        item => item.Kind,
-        item => item.ResourceType,
-        StringComparer.Ordinal);
 
     public async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
         PreviewLifecycleAdoptionRequest request,
@@ -69,8 +65,8 @@ internal sealed class DeclarativeResourceConnectionProvider(
         var spec = DeclarationJson.Read<ResourceConnectionDeclaration>(request.Declaration.Spec);
         var sourceId = ReferenceId(spec.Source);
         var destinationId = ReferenceId(spec.Destination);
-        if (sourceId is null || destinationId is null || !kinds.TryGetValue(spec.Source.Kind, out var sourceType) ||
-            !kinds.TryGetValue(spec.Destination.Kind, out var destinationType))
+        if (sourceId is null || destinationId is null || TypeOf(spec.Source.Kind) is not { } sourceType ||
+            TypeOf(spec.Destination.Kind) is not { } destinationType)
             return new DeclarationReadBlocked(
                 new DeclarationReferenceUnavailable(sourceId is null ? spec.Source : spec.Destination));
 
@@ -140,7 +136,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        if (!kinds.TryGetValue(request.Resource.Address.Kind, out var resourceType))
+        if (TypeOf(request.Resource.Address.Kind) is not { } resourceType)
             return [];
 
         var affected = await connections
@@ -174,7 +170,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
                 expected.Order == item.Order && SameVersions(expected.Version, item.Version))))
             return new DeclarationPreconditionsChanged();
 
-        if (!kinds.TryGetValue(request.Resource.Address.Kind, out var resourceType))
+        if (TypeOf(request.Resource.Address.Kind) is not { } resourceType)
             return new DeclarationFenced();
 
         // Connection admission writes this same registration. This closes the phantom-reference race
@@ -281,7 +277,14 @@ internal sealed class DeclarativeResourceConnectionProvider(
 
     public string Kind => ResourceKind;
 
-    public int MaximumNameLength => 30;
+    public int MaximumNameLength => ResourceConnectionName.MaximumLength;
+
+    /// <summary>The type of a kind that a connection can start or end at, or null for any other kind.</summary>
+    private ResourceTypeId? TypeOf(string kind) =>
+        resourceTypes.FindKind(kind)?.Named is { } named && ResourceTypeId.Create(named.Name) is var type &&
+        (endpoints.SupportsSource(type) || endpoints.SupportsDestination(type))
+            ? type
+            : null;
 
     public string DescribeFailure(IDeclarationFailure failure) => failure switch
     {
@@ -296,12 +299,11 @@ internal sealed class DeclarativeResourceConnectionProvider(
         var declaration = DeclarationJson.Read<ResourceConnectionDeclaration>(spec);
         DeclarationJson.Require(
             declaration.Source is { Kind: not null } && DeclarationNames.Valid(declaration.Source.Name) &&
-            kinds.TryGetValue(declaration.Source.Kind, out var source) && endpoints.SupportsSource(source),
+            TypeOf(declaration.Source.Kind) is { } source && endpoints.SupportsSource(source),
             SourceField);
         DeclarationJson.Require(
             declaration.Destination is { Kind: not null } && DeclarationNames.Valid(declaration.Destination.Name) &&
-            kinds.TryGetValue(declaration.Destination.Kind, out var destination) &&
-            endpoints.SupportsDestination(destination),
+            TypeOf(declaration.Destination.Kind) is { } destination && endpoints.SupportsDestination(destination),
             DestinationField);
         DeclarationJson.Require(
             !string.IsNullOrWhiteSpace(declaration.Endpoint) && declaration.Endpoint.Length <= 100 &&
@@ -525,11 +527,11 @@ internal sealed class DeclarativeResourceConnectionProvider(
             return null;
 
         var source = await loadRegistration(
-            new LoadRegisteredResourceRequest(tenantId, kinds[spec.Source.Kind], sourceId),
+            new LoadRegisteredResourceRequest(tenantId, TypeOf(spec.Source.Kind)!.Value, sourceId),
             session,
             cancellationToken);
         var destination = await loadRegistration(
-            new LoadRegisteredResourceRequest(tenantId, kinds[spec.Destination.Kind], destinationId),
+            new LoadRegisteredResourceRequest(tenantId, TypeOf(spec.Destination.Kind)!.Value, destinationId),
             session,
             cancellationToken);
         return source is null || destination is null
@@ -538,9 +540,9 @@ internal sealed class DeclarativeResourceConnectionProvider(
                 new CreateResourceConnectionCommand(
                     tenantId,
                     declaration.Address.Name,
-                    kinds[spec.Source.Kind],
+                    TypeOf(spec.Source.Kind)!.Value,
                     sourceId,
-                    kinds[spec.Destination.Kind],
+                    TypeOf(spec.Destination.Kind)!.Value,
                     destinationId,
                     spec.Endpoint),
                 new[] { source, destination }.DistinctBy(item => item.Resource.RegistrationId)

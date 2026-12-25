@@ -58,8 +58,6 @@ public static class FunctionAppApplicationRegistration
                 SecretConsumerProjectionPolicy.RuntimeBindings,
                 SecretConsumerPlacementRequirement.LiveDeployments,
                 SecretConsumerValueAccess.ProjectionOnly));
-        services.AddSingleton(
-            new ResourceConnectionDeclarationKind("FunctionApp", FunctionResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(FunctionResourceDeployment.ResourceType));
         services.AddSingleton(new BindableTelemetryResource(FunctionResourceDeployment.ResourceType, "FunctionApp"));
         services.AddSingleton(FunctionAudit.Actions);

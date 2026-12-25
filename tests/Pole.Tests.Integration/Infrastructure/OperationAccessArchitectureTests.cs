@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.Secrets.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Xunit;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -129,6 +131,43 @@ public sealed class OperationAccessArchitectureTests
         Assert.All(declared, type => Assert.True(
             Locators.FindNamed(type) is not null,
             $"Resource type '{type}' has no named resource-group locator."));
+    }
+
+    /// <summary>
+    ///     The registered type states its manifest kind once. Features that keep a list of kinds must agree with it, and
+    ///     a kind that a request can already give is found by name.
+    /// </summary>
+    [Fact]
+    public void Every_named_resource_type_states_the_kind_that_other_features_use()
+    {
+        Assert.Equal(
+            [
+                "BackupDestination=pole/backup-destination", "FunctionApp=pole/function-app",
+                "PostgresCluster=pole/postgresql", "RedisService=pole/redis",
+                "ResourceConnection=pole/resource-connection", "SeaweedFSService=pole/seaweedfs",
+                "Secret=pole/secret", "TelemetryDestination=pole/telemetry-destination", "WebService=pole/web-service",
+            ],
+            Locators.NamedTypes.Select(type => $"{type.Kind}={type.Name}").Order(StringComparer.Ordinal));
+
+        var registered = ProductionFeatures.ProductionRegistrations
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .ToArray();
+        var used = registered.OfType<SecretDeclarationConsumer>()
+            .Select(consumer => (consumer.Kind, Type: consumer.ResourceType.Value))
+            .Concat(
+                registered.OfType<BindableTelemetryResource>()
+                    .Select(resource => (Kind: resource.DeclarationKind, Type: resource.ResourceType.Value)))
+            .ToArray();
+        Assert.NotEmpty(used);
+        Assert.All(used, item => Assert.Equal(item.Type, Locators.FindKind(item.Kind)?.Named?.Name));
+
+        var ends = registered.OfType<ResourceConnectionSourceCapability>()
+            .Select(source => source.ResourceType.Value)
+            .Append("pole/seaweedfs")
+            .ToArray();
+        Assert.All(ends, type => Assert.True(
+            Locators.FindNamed(type) is { FindsByName: true },
+            $"Connections start or end at '{type}', which no locator finds by name."));
     }
 
     /// <summary>

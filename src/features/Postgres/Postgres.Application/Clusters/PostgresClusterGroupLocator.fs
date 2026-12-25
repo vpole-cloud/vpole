@@ -22,7 +22,8 @@ type PostgresClusterGroupLocator(clusters: IMongoCollection<PostgresCluster>) =
         NamedResourceType(
             PostgresResourceDeployment.ResourceType.Value,
             PostgresPermissions.Read,
-            PostgresPermissions.Write
+            PostgresPermissions.Write,
+            "PostgresCluster"
         )
 
     interface IResourceGroupLocator<PostgresCluster> with
