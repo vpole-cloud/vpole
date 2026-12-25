@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Text.Json;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Options;
@@ -18,7 +17,6 @@ using Pole.Features.Secrets.Contracts;
 using Pole.Testing;
 using Pole.Workloads;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Pole.Features.SeaweedFS.Tests.Kubernetes;
 
@@ -27,8 +25,7 @@ namespace Pole.Features.SeaweedFS.Tests.Kubernetes;
 [Trait("Scope", "SingleCluster")]
 [Trait("Feature", "SeaweedFS")]
 public sealed class SeaweedFSKubernetesTests(
-    KubernetesClusterFixture fixture,
-    ITestOutputHelper output
+    KubernetesClusterFixture fixture
 ) : KubernetesIntegrationTestBase(fixture)
 {
     private const string ComputePoolLabel = "pole.dev/compute-pool";
@@ -79,7 +76,6 @@ public sealed class SeaweedFSKubernetesTests(
             NamespaceName,
             cancellationToken: ct);
         Assert.Equal(3, stuck.Status.AvailableReplicas);
-        output.WriteLine($"Instance conditions during the stuck rollout: {await ConditionsAsync(name, ct)}");
 
         await SeaweedFSGatewayRollout.ReplaceInPlaceAsync(
             Kubernetes,
@@ -165,19 +161,6 @@ public sealed class SeaweedFSKubernetesTests(
 
     private static bool IsUnschedulable(V1Pod pod) => pod.Status?.Conditions?.Any(condition =>
         condition is { Type: "PodScheduled", Status: "False", Reason: "Unschedulable" }) == true;
-
-    private async Task<string> ConditionsAsync(string name, CancellationToken ct)
-    {
-        var instance = await Kubernetes.CustomObjects.GetNamespacedCustomObjectAsync<JsonElement>(
-            SeaweedFSObjectKind.Cluster.Group,
-            "v1",
-            NamespaceName,
-            SeaweedFSObjectKind.Cluster.Plural,
-            name,
-            ct);
-        return $"generation {instance.GetProperty("metadata").GetProperty("generation")}, " +
-            instance.GetProperty("status").GetRawText();
-    }
 
     private async Task WaitUntilAsync(
         Func<Task<bool>> condition,
