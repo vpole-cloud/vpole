@@ -22,7 +22,7 @@ public sealed class ResourceConnectionPolicyManifestTests
             "cache-svc",
             80,
             8080,
-            [new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace")]);
+            new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace"));
         var connection = ResourceConnectionFactory.Create(
             ObjectId.GenerateNewId().ToString(),
             "tenant-id",
@@ -34,7 +34,7 @@ public sealed class ResourceConnectionPolicyManifestTests
             ObjectId.GenerateNewId().ToString(),
             "destination-group",
             "http",
-            [snapshot]);
+            snapshot);
 
         var policy = ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot);
 
@@ -76,7 +76,7 @@ public sealed class ResourceConnectionPolicyManifestTests
                 connection.Id,
                 snapshot.PolicyLocation));
 
-        var egress = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot, snapshot.Sources[0]);
+        var egress = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot);
         Assert.Equal("source-namespace", egress.Metadata.NamespaceProperty);
         Assert.Equal(["Egress"], egress.Spec.PolicyTypes);
         Assert.Equal(
@@ -94,35 +94,5 @@ public sealed class ResourceConnectionPolicyManifestTests
         Assert.Equal(
             "tenant-id",
             destination.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.TenantLabel]);
-    }
-
-    // Kubernetes reads an empty "from" as every source.
-    [Fact]
-    public void Build_WithoutSources_IsRefused()
-    {
-        var snapshot = ConnectionTargetSnapshot.Create(
-            "target-id",
-            "destination-deployment",
-            "destination-cell",
-            "destination-namespace",
-            "cache-svc",
-            80,
-            8080,
-            [new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace")]);
-        var connection = ResourceConnectionFactory.Create(
-            ObjectId.GenerateNewId().ToString(),
-            "tenant-id",
-            "orders-cache",
-            ResourceTypeId.Create("pole/web-service"),
-            ObjectId.GenerateNewId().ToString(),
-            "source-group",
-            ResourceTypeId.Create("pole/web-service"),
-            ObjectId.GenerateNewId().ToString(),
-            "destination-group",
-            "http",
-            [snapshot]);
-
-        Assert.Throws<ArgumentException>(() =>
-            ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot with { Sources = [] }));
     }
 }

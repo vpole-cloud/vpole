@@ -23,7 +23,7 @@ namespace Pole.Features.ResourceConnections.Tests;
 public sealed class ResourceConnectionPolicyTargetTests
 {
     [Fact]
-    public async Task Apply_OpensEgressForEverySourceAndIngressAtTheDestination()
+    public async Task Apply_OpensEgressAtTheSourceAndThenIngressAtTheDestination()
     {
         using var fixture = new Fixture();
 
@@ -32,7 +32,6 @@ public sealed class ResourceConnectionPolicyTargetTests
         Assert.Equal(
             [
                 $"destination-namespace/pole-connection-{fixture.Connection.Id}",
-                fixture.EgressKey("other-source-namespace", "other-source-deployment"),
                 fixture.EgressKey("source-namespace", "source-deployment"),
             ],
             fixture.PolicyKeys);
@@ -103,22 +102,17 @@ public sealed class ResourceConnectionPolicyTargetTests
     }
 
     [Fact]
-    public async Task RemovedSource_LosesItsEgressPolicy()
+    public async Task ReplacedSource_LosesItsEgressPolicy()
     {
         using var fixture = new Fixture();
         await fixture.ApplyAsync();
-        var remaining = fixture.Snapshot with { Sources = [fixture.Snapshot.Sources[0]] };
-        fixture.ConnectionInStore = fixture.Connection.RefreshResolvedTargets([remaining]);
 
         Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(fixture.ConnectionInStore, remaining)).Value);
+            (await fixture.ApplyNextAsync(fixture.WithSource("new-source"))).Value);
 
-        var source = remaining.Sources[0];
+        Assert.Equal(["new-source-deployment"], fixture.IngressSources);
         Assert.Equal(
-            [
-                $"destination-namespace/pole-connection-{fixture.Connection.Id}",
-                fixture.EgressKey(source.Namespace, source.ResourceDeploymentId),
-            ],
+            [fixture.IngressKey, fixture.EgressKey("new-source-namespace", "new-source-deployment")],
             fixture.PolicyKeys);
     }
 
@@ -132,7 +126,7 @@ public sealed class ResourceConnectionPolicyTargetTests
             DestinationRuntimeCellId = "new-destination-cell",
             DestinationNamespace = "new-destination-namespace",
         };
-        var moved = fixture.Connection.RefreshResolvedTargets([movedSnapshot]);
+        var moved = fixture.Connection.RefreshResolvedTarget(movedSnapshot);
         fixture.ConnectionInStore = moved;
 
         Assert.IsType<ResourceConnectionPolicySucceeded>(
@@ -143,7 +137,6 @@ public sealed class ResourceConnectionPolicyTargetTests
         Assert.Equal(
             [
                 $"new-destination-namespace/pole-connection-{fixture.Connection.Id}",
-                fixture.EgressKey("other-source-namespace", "other-source-deployment"),
                 fixture.EgressKey("source-namespace", "source-deployment"),
             ],
             fixture.PolicyKeys);
@@ -211,7 +204,7 @@ public sealed class ResourceConnectionPolicyTargetTests
             DestinationRuntimeCellId = "new-destination-cell",
             DestinationNamespace = "new-destination-namespace",
         };
-        var moved = fixture.Connection.RefreshResolvedTargets([movedSnapshot]);
+        var moved = fixture.Connection.RefreshResolvedTarget(movedSnapshot);
         var completed = Assert.IsType<ConnectionCleanupRecorded>(
                 moved.RecordCleanupCompleted(fixture.Snapshot.PolicyLocation, moved.Generation, DateTime.UtcNow).Value)
             .Connection;
@@ -235,21 +228,17 @@ public sealed class ResourceConnectionPolicyTargetTests
 
         Assert.IsType<ResourceConnectionPolicySucceeded>(result.Value);
         Assert.Equal(
-            [
-                ("update", "other-source-namespace"), ("update", "source-namespace"),
-                ("update", "destination-namespace"),
-            ],
+            [("update", "source-namespace"), ("update", "destination-namespace")],
             fixture.Writes.Skip(written).Select(request => (request.Verb, request.Namespace)));
         Assert.All(fixture.Api.List<V1NetworkPolicy>(), policy => Assert.Equal("9090", Port(policy).Port.Value));
     }
 
     [Fact]
-    public async Task ChangedPort_WhenNoEgressCanBeWritten_ClosesTheOldPortUntilARetrySucceeds()
+    public async Task ChangedPort_WhenTheEgressCannotBeWritten_ClosesTheOldPortUntilARetrySucceeds()
     {
         using var fixture = new Fixture();
         await fixture.ApplyAsync();
         fixture.Refuse("update", "source-namespace");
-        fixture.Refuse("update", "other-source-namespace");
         var moved = fixture.Snapshot with { DestinationPort = 9090 };
 
         Assert.IsType<ResourceConnectionPolicyRequestRejected>((await fixture.ApplyNextAsync(moved)).Value);
@@ -258,27 +247,12 @@ public sealed class ResourceConnectionPolicyTargetTests
         Assert.All(fixture.Writes.Where(request => request.Verb == "delete"), AssertFenced);
         Assert.IsType<ResourceConnectionPolicySucceeded>(
             (await fixture.Target.ApplyAsync(fixture.ConnectionInStore!, moved)).Value);
-        Assert.Equal(3, fixture.PolicyKeys.Count());
+        Assert.Equal(2, fixture.PolicyKeys.Count());
         Assert.All(fixture.Api.List<V1NetworkPolicy>(), policy => Assert.Equal("9090", Port(policy).Port.Value));
     }
 
     [Fact]
-    public async Task ChangedPort_WhenOneEgressFails_OpensTheNewPortOnlyForTheOtherSource()
-    {
-        using var fixture = new Fixture();
-        await fixture.ApplyAsync();
-        fixture.Refuse("update", "source-namespace");
-
-        var result = await fixture.ApplyNextAsync(fixture.Snapshot with { DestinationPort = 9090 });
-
-        Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
-        Assert.Equal(["other-source-deployment"], fixture.IngressSources);
-        Assert.Equal([fixture.IngressKey, OtherEgress(fixture)], fixture.PolicyKeys);
-        Assert.All(fixture.Api.List<V1NetworkPolicy>(), policy => Assert.Equal("9090", Port(policy).Port.Value));
-    }
-
-    [Fact]
-    public async Task ChangedPort_WhenTheIngressWriteFails_ClosesTheOldPortAtTheSources()
+    public async Task ChangedPort_WhenTheIngressWriteFails_ClosesTheOldPortAtTheSource()
     {
         using var fixture = new Fixture();
         await fixture.ApplyAsync();
@@ -306,12 +280,11 @@ public sealed class ResourceConnectionPolicyTargetTests
     }
 
     [Fact]
-    public async Task ReplacedDestination_WhenNoEgressCanBeWritten_ClosesTheOldDestinationAtBothEnds()
+    public async Task ReplacedDestination_WhenTheEgressCannotBeWritten_ClosesTheOldDestinationAtBothEnds()
     {
         using var fixture = new Fixture();
         await fixture.ApplyAsync();
         fixture.Refuse("update", "source-namespace");
-        fixture.Refuse("update", "other-source-namespace");
 
         var result = await fixture.ApplyNextAsync(
             fixture.Snapshot with { DestinationResourceDeploymentId = "new-destination-deployment" });
@@ -321,44 +294,44 @@ public sealed class ResourceConnectionPolicyTargetTests
     }
 
     [Fact]
-    public async Task RemovedSource_WhenTheBaselineIsNotReady_LosesAccessAndTheOtherSourceKeepsIt()
+    public async Task ReplacedSource_WhenTheBaselineIsNotReady_LosesAccessAndTheNewOneGetsNone()
     {
         using var fixture = new Fixture();
         await fixture.ApplyAsync();
         fixture.BaselineOutcome = new RuntimeCellIngressBaselineNotReady(fixture.Snapshot.DestinationRuntimeCellId);
 
-        var result = await fixture.ApplyNextAsync(fixture.WithSources("other-source"));
+        var result = await fixture.ApplyNextAsync(fixture.WithSource("new-source"));
 
         Assert.IsType<ResourceConnectionPolicyBaselineUnavailable>(result.Value);
-        Assert.Equal(["other-source-deployment"], fixture.IngressSources);
-        Assert.Equal([fixture.IngressKey, OtherEgress(fixture)], fixture.PolicyKeys);
+        Assert.Empty(fixture.PolicyKeys);
+    }
+
+    [Fact]
+    public async Task UnchangedSource_WhenTheBaselineIsNotReady_KeepsItsAccess()
+    {
+        using var fixture = new Fixture();
+        await fixture.ApplyAsync();
+        var before = fixture.PolicyKeys.ToArray();
+        fixture.BaselineOutcome = new RuntimeCellIngressBaselineNotReady(fixture.Snapshot.DestinationRuntimeCellId);
+
+        var result = await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot);
+
+        Assert.IsType<ResourceConnectionPolicyBaselineUnavailable>(result.Value);
+        Assert.Equal(before, fixture.PolicyKeys);
+        Assert.Equal(["source-deployment"], fixture.IngressSources);
     }
 
     [Fact]
     public async Task ReplacedSource_WhenTheNewEgressFails_LosesAccess()
     {
         using var fixture = new Fixture();
-        await fixture.ApplyNextAsync(fixture.WithSources("source"));
-        fixture.Refuse("create", "new-source-namespace");
-
-        var result = await fixture.ApplyNextAsync(fixture.WithSources("new-source"));
-
-        Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
-        Assert.Empty(fixture.PolicyKeys);
-    }
-
-    [Fact]
-    public async Task RemovedSource_WhenAnotherEgressFails_LosesAccessAndTheHealthySourceKeepsIt()
-    {
-        using var fixture = new Fixture();
         await fixture.ApplyAsync();
         fixture.Refuse("create", "new-source-namespace");
 
-        var result = await fixture.ApplyNextAsync(fixture.WithSources("new-source", "other-source"));
+        var result = await fixture.ApplyNextAsync(fixture.WithSource("new-source"));
 
         Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
-        Assert.Equal(["other-source-deployment"], fixture.IngressSources);
-        Assert.Equal([fixture.IngressKey, OtherEgress(fixture)], fixture.PolicyKeys);
+        Assert.Empty(fixture.PolicyKeys);
     }
 
     [Fact]
@@ -373,37 +346,18 @@ public sealed class ResourceConnectionPolicyTargetTests
 
         Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
         Assert.Equal(before, fixture.PolicyKeys);
-        Assert.Equal(["other-source-deployment", "source-deployment"], fixture.IngressSources);
+        Assert.Equal(["source-deployment"], fixture.IngressSources);
     }
 
     [Fact]
-    public async Task NewConnection_WhenNoEgressCanBeWritten_CreatesNoIngress()
+    public async Task NewConnection_WhenTheEgressCannotBeWritten_CreatesNoIngress()
     {
         using var fixture = new Fixture();
         fixture.Refuse("create", "source-namespace");
-        fixture.Refuse("create", "other-source-namespace");
 
         var result = await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot);
 
         Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
-        Assert.Empty(fixture.PolicyKeys);
-    }
-
-    [Fact]
-    public async Task SnapshotWithoutSources_NeverWritesAnIngressForEverySource()
-    {
-        using var fixture = new Fixture();
-        await fixture.ApplyAsync();
-        var empty = fixture.Snapshot with { Sources = [] };
-        var active = (ActiveResourceConnection)fixture.Connection.Lifecycle;
-        // The factory refuses this, but a stored record is loaded without it.
-        fixture.ConnectionInStore = fixture.Connection with
-        {
-            Lifecycle = active with { Targets = [active.Targets[0] with { Snapshot = empty }] },
-        };
-
-        await fixture.Target.ApplyAsync(fixture.ConnectionInStore, empty);
-
         Assert.Empty(fixture.PolicyKeys);
     }
 
@@ -413,10 +367,10 @@ public sealed class ResourceConnectionPolicyTargetTests
         using var fixture = new Fixture();
         await fixture.ApplyAsync();
         fixture.Refuse("create", "new-source-namespace", HttpStatusCode.NotFound);
-        fixture.Refuse("update", "destination-namespace", HttpStatusCode.Conflict);
+        fixture.Refuse("delete", "destination-namespace", HttpStatusCode.Conflict);
         fixture.Refuse("delete", "source-namespace");
 
-        var result = await fixture.ApplyNextAsync(fixture.WithSources("new-source", "other-source"));
+        var result = await fixture.ApplyNextAsync(fixture.WithSource("new-source"));
 
         Assert.IsType<ResourceConnectionPolicyNamespaceUnavailable>(result.Value);
     }
@@ -428,7 +382,7 @@ public sealed class ResourceConnectionPolicyTargetTests
         await fixture.ApplyAsync();
         fixture.Refuse("create", "new-source-namespace", HttpStatusCode.NotFound);
         fixture.Api.Disconnect(request => request.Namespace == "destination-namespace", times: 1);
-        var next = fixture.WithSources("new-source", "other-source");
+        var next = fixture.WithSource("new-source");
 
         var result = await fixture.ApplyNextAsync(next);
 
@@ -442,10 +396,10 @@ public sealed class ResourceConnectionPolicyTargetTests
     public async Task FailedDeletionOfOneOldEgress_DoesNotKeepTheOthers()
     {
         using var fixture = new Fixture();
-        await fixture.ApplyAsync();
+        await fixture.LeaveAnOldEgressAsync();
         fixture.Refuse("delete", "other-source-namespace");
 
-        var result = await fixture.ApplyNextAsync(fixture.WithSources("new-source"));
+        var result = await fixture.ApplyNextAsync(fixture.WithSource("new-source"));
 
         Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
         Assert.Equal(["new-source-deployment"], fixture.IngressSources);
@@ -463,13 +417,13 @@ public sealed class ResourceConnectionPolicyTargetTests
     public async Task DesiredStateChangedBetweenTwoSteps_StopsTheRemainingRevocation(string verb, string step)
     {
         using var fixture = new Fixture();
-        await fixture.ApplyAsync();
+        await fixture.LeaveAnOldEgressAsync();
         fixture.Refuse("create", "new-source-namespace");
         var gate = fixture.Api.Gate(request => request.Is(verb, "networkpolicies") && request.Namespace == step);
-        var delayed = fixture.ApplyNextAsync(fixture.WithSources("new-source"));
+        var delayed = fixture.ApplyNextAsync(fixture.WithSource("new-source"));
         await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
 
-        fixture.ConnectionInStore = fixture.ConnectionInStore!.RefreshResolvedTargets([fixture.Snapshot]);
+        fixture.ConnectionInStore = fixture.ConnectionInStore!.RefreshResolvedTarget(fixture.Snapshot);
         gate.Release();
 
         Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>((await delayed).Value);
@@ -523,7 +477,7 @@ public sealed class ResourceConnectionPolicyTargetTests
         gate.Release();
 
         Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>((await delayed).Value);
-        Assert.Equal(2, fixture.PolicyKeys.Count());
+        Assert.Equal([fixture.EgressKey("source-namespace", "source-deployment")], fixture.PolicyKeys);
     }
 
     private static string OtherEgress(Fixture fixture) =>
@@ -569,13 +523,7 @@ public sealed class ResourceConnectionPolicyTargetTests
                 "receiver-svc",
                 80,
                 8080,
-                [
-                    new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace"),
-                    new ConnectionSourcePlacement(
-                        "other-source-deployment",
-                        "other-source-cell",
-                        "other-source-namespace"),
-                ]);
+                new ConnectionSourcePlacement("source-deployment", "source-cell", "source-namespace"));
             Connection = ResourceConnectionFactory.Create(
                 ObjectId.GenerateNewId().ToString(),
                 "tenant",
@@ -587,7 +535,7 @@ public sealed class ResourceConnectionPolicyTargetTests
                 ObjectId.GenerateNewId().ToString(),
                 "destination-group",
                 "http",
-                [Snapshot]);
+                Snapshot);
             ConnectionInStore = Connection;
             client = Api.CreateClient();
             var collection = new ServiceCollection();
@@ -632,18 +580,27 @@ public sealed class ResourceConnectionPolicyTargetTests
         /// <summary>Gives the connection new resolved values and applies them.</summary>
         public Task<ResourceConnectionPolicyApplyOutcome> ApplyNextAsync(ConnectionTargetSnapshot next)
         {
-            ConnectionInStore = ConnectionInStore!.RefreshResolvedTargets([next]);
+            ConnectionInStore = ConnectionInStore!.RefreshResolvedTarget(next);
             return Target.ApplyAsync(ConnectionInStore, next);
         }
 
-        public ConnectionTargetSnapshot WithSources(params string[] names) => Snapshot with
+        public ConnectionTargetSnapshot WithSource(string name) => Snapshot with
         {
-            Sources =
-            [
-                .. names.Select(name =>
-                    new ConnectionSourcePlacement($"{name}-deployment", $"{name}-cell", $"{name}-namespace")),
-            ],
+            Source = new ConnectionSourcePlacement($"{name}-deployment", $"{name}-cell", $"{name}-namespace"),
         };
+
+        /// <summary>
+        ///     The source is replaced by "other-source", but the egress policy of the first source cannot be deleted. So two
+        ///     egress policies exist, as they do after a failed clean-up.
+        /// </summary>
+        public async Task LeaveAnOldEgressAsync()
+        {
+            await ApplyAsync();
+            Refuse("delete", "source-namespace");
+            Assert.IsType<ResourceConnectionPolicyRequestRejected>(
+                (await ApplyNextAsync(WithSource("other-source"))).Value);
+            Assert.Equal(3, PolicyKeys.Count());
+        }
 
         /// <summary>Kubernetes refuses the next matching request for a network policy.</summary>
         public void Refuse(string verb, string ns, HttpStatusCode status = HttpStatusCode.Forbidden) =>

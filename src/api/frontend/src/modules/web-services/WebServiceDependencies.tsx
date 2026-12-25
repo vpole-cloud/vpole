@@ -63,9 +63,7 @@ const sourceType = 'pole/web-service'
 const discoveryReasons: Record<string, string> = {
   SourceHasNoPlacements: 'Deploy this application before creating network access.',
   DestinationTargetMissing:
-    'The destination must have a deployment on every application target. Cross-target transport is unavailable.',
-  DestinationTargetAmbiguous:
-    'More than one destination deployment exists on an application target.',
+    'The destination has no deployment on the target of this application. Cross-target transport is unavailable.',
   SourceUnsupported: 'This resource cannot initiate connections.',
   DestinationUnsupported: 'This resource does not publish connection endpoints.',
 }

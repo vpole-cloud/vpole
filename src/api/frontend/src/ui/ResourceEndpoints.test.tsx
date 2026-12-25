@@ -108,7 +108,7 @@ it.each(['empty', 'unsupported', 'unavailable', 'ineligible'])(
         empty: 'publishes no connection endpoints',
         unsupported: 'does not support connection endpoints',
         unavailable: 'Endpoint discovery is unavailable',
-        ineligible: 'missing on at least one source deployment target',
+        ineligible: 'no deployment on the target of the source',
       }[state]!,
     )
     if (state === 'unavailable')

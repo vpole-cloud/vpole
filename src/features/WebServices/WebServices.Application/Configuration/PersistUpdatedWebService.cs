@@ -192,9 +192,6 @@ internal sealed class MongoPersistUpdatedWebService(
             ResourceConnectionDestinationTargetMissing error => new WebServiceConnectionConflict(
                 current.Id,
                 error.ConnectionId),
-            ResourceConnectionDestinationTargetAmbiguous error => new WebServiceConnectionConflict(
-                current.Id,
-                error.ConnectionId),
             ResourceConnectionEndpointMissing error => new WebServiceConnectionConflict(current.Id, error.ConnectionId),
             ResourceConnectionDestinationDeletingConflict error => new WebServiceConnectionConflict(
                 current.Id,

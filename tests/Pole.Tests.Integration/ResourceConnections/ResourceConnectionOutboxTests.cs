@@ -35,7 +35,7 @@ public sealed class ResourceConnectionOutboxTests(
             "service",
             6379,
             6379,
-            [new ConnectionSourcePlacement("source-deployment", "cell", "namespace")]);
+            new ConnectionSourcePlacement("source-deployment", "cell", "namespace"));
 
     private static ConnectionPolicyLocation Location => Target.PolicyLocation;
 
@@ -45,20 +45,19 @@ public sealed class ResourceConnectionOutboxTests(
         var connection = Connection();
         await Connections.InsertOneAsync(connection);
         var apply = Services.GetRequiredService<RecordResourceConnectionApply>();
-        await apply(connection.TenantId, connection.Id, "target", connection.Generation, null);
-        await apply(connection.TenantId, connection.Id, "target", connection.Generation, null);
-        await apply(connection.TenantId, connection.Id, "target", connection.Generation - 1, "stale");
-        await apply(ObjectId.GenerateNewId().ToString(), connection.Id, "target", connection.Generation, "foreign");
+        await apply(connection.TenantId, connection.Id, connection.Generation, null);
+        await apply(connection.TenantId, connection.Id, connection.Generation, null);
+        await apply(connection.TenantId, connection.Id, connection.Generation - 1, "stale");
+        await apply(ObjectId.GenerateNewId().ToString(), connection.Id, connection.Generation, "foreign");
         var current = await Connections.Find(row => row.Id == connection.Id).SingleAsync();
         var verify = Services.GetRequiredService<RecordResourceConnectionReverificationFailure>();
         await verify(
             connection.TenantId,
             connection.Id,
-            "target",
             current.Generation,
             current.Revision,
             "private-failure-detail");
-        await verify(connection.TenantId, connection.Id, "target", current.Generation, current.Revision, "stale");
+        await verify(connection.TenantId, connection.Id, current.Generation, current.Revision, "stale");
         var rows = await DbContext.OutboxMessages
             .Find(row => row.TenantId == Data.TenantId && row.EventType == EventName)
             .ToListAsync();
@@ -103,7 +102,7 @@ public sealed class ResourceConnectionOutboxTests(
                 .Connection;
         if (mutation == "verification")
             connection = Assert.IsType<ConnectionApplyRecorded>(
-                    connection.RecordApplied("target", connection.Generation, DateTime.UtcNow).Value)
+                    connection.RecordApplied(connection.Generation, DateTime.UtcNow).Value)
                 .Connection;
         await Connections.InsertOneAsync(connection);
         var before = (await Fixture.Database
@@ -123,7 +122,6 @@ public sealed class ResourceConnectionOutboxTests(
             "verification" => scope.ServiceProvider.GetRequiredService<RecordResourceConnectionReverificationFailure>()(
                 connection.TenantId,
                 connection.Id,
-                "target",
                 connection.Generation,
                 connection.Revision,
                 "failure"),
@@ -139,7 +137,6 @@ public sealed class ResourceConnectionOutboxTests(
             _ => scope.ServiceProvider.GetRequiredService<RecordResourceConnectionApply>()(
                 connection.TenantId,
                 connection.Id,
-                "target",
                 connection.Generation,
                 null),
         });
@@ -181,5 +178,5 @@ public sealed class ResourceConnectionOutboxTests(
         ObjectId.GenerateNewId().ToString(),
         "destination-group",
         "redis",
-        [Target]);
+        Target);
 }

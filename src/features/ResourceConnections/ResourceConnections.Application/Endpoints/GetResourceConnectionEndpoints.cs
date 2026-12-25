@@ -156,12 +156,10 @@ public sealed class GetResourceConnectionEndpointsHandler(
                         ResourceType: type,
                         ResourceId: id),
                     cancellationToken: cancellationToken);
-                var assessment = ResourceConnectionTopology.Evaluate(
-                    DesiredTargets(source),
-                    DesiredTargets(destination));
-                topology = assessment.Kind == ConnectionTopologyKind.Eligible
+                var assessment = ResourceConnectionTopology.Evaluate(DesiredTarget(source), DesiredTarget(destination));
+                topology = assessment == ConnectionTopologyKind.Eligible
                     ? new ConnectionEndpointTopology("Eligible")
-                    : new ConnectionEndpointTopology("Ineligible", assessment.Kind.ToString());
+                    : new ConnectionEndpointTopology("Ineligible", assessment.ToString());
             }
         }
 
@@ -182,10 +180,10 @@ public sealed class GetResourceConnectionEndpointsHandler(
             topology);
     }
 
-    private static IEnumerable<string> DesiredTargets(IEnumerable<PlacementSummaryDto> placements) => placements
-        .Where(item => item.DesiredOperation != ResourceDeploymentDesiredOperation.Delete &&
+    private static string? DesiredTarget(IEnumerable<PlacementSummaryDto> placements) => placements
+        .SingleOrDefault(item => item.DesiredOperation != ResourceDeploymentDesiredOperation.Delete &&
             item.Status != ResourceDeploymentStatus.Deleted)
-        .Select(item => item.DeploymentTargetId);
+        ?.DeploymentTargetId;
 }
 
 public static class GetResourceConnectionEndpointsEndpoint

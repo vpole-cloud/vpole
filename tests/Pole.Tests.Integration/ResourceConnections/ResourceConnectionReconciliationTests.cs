@@ -69,39 +69,39 @@ public sealed class ResourceConnectionReconciliationTests(
     }
 
     [Fact]
-    public async Task FailureIsPerTarget_RecoveryAppliesAndReverifiesDrift()
+    public async Task FailedApply_DoesNotStopTheCleanupAndRecoveryAppliesAndReverifiesDrift()
     {
-        var connection = ConnectionWithTwoTargets();
+        var connection = ConnectionWithAnOldLocation();
         await Connections.InsertOneAsync(connection);
         var reconciler = scope.ServiceProvider.GetRequiredService<ResourceConnectionReconciler>();
         policy.ApplyFailureTarget = "target-2";
 
         await reconciler.ReconcileAsync(connection.TenantId, connection.Id, connection.Generation);
 
-        var partial = await LoadAsync(connection.Id);
-        var active = Assert.IsType<ActiveResourceConnection>(partial.Lifecycle);
-        Assert.IsType<AppliedConnectionApply>(active.Targets[0].Status);
-        Assert.Equal("TargetUnavailable", Assert.IsType<FailedConnectionApply>(active.Targets[1].Status).Reason);
+        var partial = Assert.IsType<ActiveResourceConnection>((await LoadAsync(connection.Id)).Lifecycle);
+        Assert.Equal("TargetUnavailable", Assert.IsType<FailedConnectionApply>(partial.Target.Status).Reason);
+        Assert.IsType<CompletedConnectionCleanup>(Assert.Single(partial.RetiringTargets).Status);
 
         policy.ApplyFailureTarget = null;
         await scope.ServiceProvider.GetRequiredService<ResourceConnectionRecoveryJob>().RecoverAsync();
         var applied = Assert.IsType<ActiveResourceConnection>((await LoadAsync(connection.Id)).Lifecycle);
-        Assert.All(applied.Targets, target => Assert.IsType<AppliedConnectionApply>(target.Status));
-        Assert.True(policy.ApplyAttempts["target-1"] >= 2);
+        Assert.IsType<AppliedConnectionApply>(applied.Target.Status);
+        Assert.Equal(["target-2"], policy.ApplyAttempts.Keys);
+        Assert.True(policy.ApplyAttempts["target-2"] >= 2);
 
-        policy.ApplyFailureTarget = "target-1";
+        policy.ApplyFailureTarget = "target-2";
         await scope.ServiceProvider.GetRequiredService<ResourceConnectionRecoveryJob>().RecoverAsync();
         var drift = Assert.IsType<ActiveResourceConnection>((await LoadAsync(connection.Id)).Lifecycle);
-        Assert.Equal("TargetUnavailable", Assert.IsType<FailedConnectionApply>(drift.Targets[0].Status).Reason);
+        Assert.Equal("TargetUnavailable", Assert.IsType<FailedConnectionApply>(drift.Target.Status).Reason);
     }
 
     [Fact]
-    public async Task DeleteRetriesFailedTargetThenPermanentlyRetainsHiddenCleanupAuthority()
+    public async Task DeleteRetriesFailedLocationThenPermanentlyRetainsHiddenCleanupAuthority()
     {
-        var connection = ConnectionWithTwoTargets();
+        var connection = ConnectionWithAnOldLocation();
         var deleting = connection.BeginDeletion(DateTime.UtcNow);
         await Connections.InsertOneAsync(deleting);
-        policy.CleanupFailureTarget = "target-2";
+        policy.CleanupFailureTarget = "target-1";
 
         await scope.ServiceProvider
             .GetRequiredService<ResourceConnectionReconciler>()
@@ -113,7 +113,7 @@ public sealed class ResourceConnectionReconciliationTests(
         Assert.Equal("TargetUnavailable", Assert.IsType<FailedConnectionCleanup>(cleanup.Targets[1].Status).Reason);
         Assert.Equal(0, await Tombstones.CountDocumentsAsync(item => item.Id == connection.Id));
 
-        policy.CleanupFailureTarget = "target-1";
+        policy.CleanupFailureTarget = "target-2";
         await scope.ServiceProvider.GetRequiredService<ResourceConnectionRecoveryJob>().RecoverAsync();
         var rechecked = Assert.IsType<DeletingResourceConnection>((await LoadAsync(connection.Id)).Lifecycle);
         Assert.Equal("TargetUnavailable", Assert.IsType<FailedConnectionCleanup>(rechecked.Targets[0].Status).Reason);
@@ -127,7 +127,7 @@ public sealed class ResourceConnectionReconciliationTests(
         var tombstone = await Tombstones.Find(item => item.Id == connection.Id).SingleAsync();
         Assert.Equal(connection.TenantId, tombstone.TenantId);
         Assert.Equal(2, tombstone.Targets.Count);
-        Assert.Equal("source-namespace-target-1", tombstone.Targets[0].Sources[0].Namespace);
+        Assert.Equal("source-namespace-target-2", tombstone.Targets[0].Source.Namespace);
         Assert.Equal(2, policy.TombstoneCleanupAttempts);
         await scope.ServiceProvider.GetRequiredService<ResourceConnectionRecoveryJob>().RecoverAsync();
         Assert.Equal(4, policy.TombstoneCleanupAttempts);
@@ -136,17 +136,14 @@ public sealed class ResourceConnectionReconciliationTests(
     [Fact]
     public async Task RecoveryFailure_DowngradesCompletedRetiredLocationForDiagnosis()
     {
-        var original = ConnectionWithTwoTargets();
-        var oldSnapshot = Assert.IsType<ActiveResourceConnection>(original.Lifecycle).Targets[0].Snapshot;
-        var moved = original.RefreshResolvedTargets(
-        [
+        var original = Connection(Target("target-1"));
+        var oldSnapshot = Assert.IsType<ActiveResourceConnection>(original.Lifecycle).Target.Snapshot;
+        var moved = original.RefreshResolvedTarget(
             oldSnapshot with
             {
                 DestinationRuntimeCellId = "new-destination-cell",
                 DestinationNamespace = "new-destination-namespace",
-            },
-            Target("target-2"),
-        ]);
+            });
         var completed = Assert.IsType<ConnectionCleanupRecorded>(
                 moved.RecordCleanupCompleted(oldSnapshot.PolicyLocation, moved.Generation, DateTime.UtcNow).Value)
             .Connection;
@@ -162,7 +159,11 @@ public sealed class ResourceConnectionReconciliationTests(
 
     private Task<ResourceConnection> LoadAsync(string id) => Connections.Find(item => item.Id == id).SingleAsync();
 
-    private static ResourceConnection ConnectionWithTwoTargets() => ResourceConnectionFactory.Create(
+    /// <summary>Its policy moved from "target-1" to "target-2", so both locations need work.</summary>
+    private static ResourceConnection ConnectionWithAnOldLocation() =>
+        Connection(Target("target-1")).RefreshResolvedTarget(Target("target-2"));
+
+    private static ResourceConnection Connection(ConnectionTargetSnapshot target) => ResourceConnectionFactory.Create(
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
         "caller-to-cache",
@@ -173,7 +174,7 @@ public sealed class ResourceConnectionReconciliationTests(
         ObjectId.GenerateNewId().ToString(),
         "destination-group",
         "redis",
-        [Target("target-1"), Target("target-2")]);
+        target);
 
     private static ConnectionTargetSnapshot Target(string targetId) => ConnectionTargetSnapshot.Create(
         targetId,
@@ -183,12 +184,10 @@ public sealed class ResourceConnectionReconciliationTests(
         "cache-svc",
         6379,
         6379,
-        [
-            new ConnectionSourcePlacement(
-                $"source-deployment-{targetId}",
-                $"source-cell-{targetId}",
-                $"source-namespace-{targetId}"),
-        ]);
+        new ConnectionSourcePlacement(
+            $"source-deployment-{targetId}",
+            $"source-cell-{targetId}",
+            $"source-namespace-{targetId}"));
 
     private sealed class FakePolicyTarget : IResourceConnectionPolicyTarget
     {

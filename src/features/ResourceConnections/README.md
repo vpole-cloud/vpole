@@ -42,9 +42,9 @@ The client uses the returned service host and service port and supplies its own 
 ## Placement and tenant boundary
 
 Both resources must belong to the active tenant. Cross-resource-group and cross-isolation-scope
-connections are supported. Every desired source deployment must have exactly one desired
-destination deployment on the same deployment target. At least one source deployment is required.
-A missing or ambiguous destination rejects the whole declaration before any policy is written.
+connections are supported. A connectable resource has exactly one placement, so a connection joins one
+source deployment and one destination deployment, both on the same deployment target. A missing source or
+destination deployment rejects the whole declaration before any policy is written.
 No cross-cluster networking is synthesized.
 
 Creation fences both resource registrations in deterministic order, resolves placements and the
@@ -52,10 +52,9 @@ provider endpoint in one Mongo transaction, and inserts the connection with its 
 Placement and endpoint writers acquire the same registration fence. After their tentative writes,
 they validate all affected connections in the same transaction:
 
-- Removing a destination needed by a remaining source rejects and rolls back the operation.
-- Removing a source target can succeed when the remaining topology is valid; old policy locations
-  remain as cleanup snapshots, including after cleanup succeeds, so later writes at an old
-  location can be found and removed.
+- Removing the deployment of either end rejects and rolls back the operation.
+- A changed placement refreshes the connection. Old policy locations remain as cleanup snapshots,
+  including after cleanup succeeds, so later writes at an old location can be found and removed.
 - Removing or renaming a referenced WebService endpoint rejects the update.
 - Changing ports under the same endpoint ID refreshes connection snapshots and requests a new
   policy generation.
@@ -124,7 +123,7 @@ discovery and transactional admission. PostgreSQL publishes its database name, R
 default database index, and named WebService ports remain `tcp` because a name such as `http`
 does not prove an application protocol. The frontend renders these contributions generically.
 Discovery uses read-only registration and deployment snapshots. Creation and mutation keep
-their transaction fences and share the same target-cardinality evaluator, so a stale eligible
+their transaction fences and share the same placement evaluator, so a stale eligible
 response never authorizes a connection after topology changes.
 
 Example creation body, with the shape of a `ResourceConnection` manifest:
@@ -144,7 +143,7 @@ returns the `kind` of each one.
 
 The `ETag` is the connection's ID and `Generation`. `Generation` changes with the desired policy, not when a policy is
 applied. This also happens without a user's change: when a resource moves or its provider changes the published port,
-`RefreshResolvedTargets` raises it. A client that then gets a 412 reads the connection again and asks the user again.
+`RefreshResolvedTarget` raises it. A client that then gets a 412 reads the connection again and asks the user again.
 
 There is no update operation for declaration identity. Create a new connection when those
 references change. An accepted declaration has not yet established network access. `Applied`
@@ -171,15 +170,15 @@ target port 8080 therefore returns port 80 to clients and permits port 8080 in t
 The writer ensures the destination baseline before allowing traffic. It checks current authority
 around cluster writes and uses Kubernetes resource versions and UID preconditions to avoid
 changing a foreign or newer policy. Periodic recovery retries failed work and rechecks applied
-policies for drift. A new generation supersedes older work. Connections are independently applied
-per target; there is no atomic operation across clusters.
+policies for drift. A new generation supersedes older work. The current policy and the clean-up of each old
+location are independent; there is no atomic operation across clusters.
 
 Closing access does not depend on opening other access. Egress policies are written first and the ingress policy last.
-When the baseline is not ready or Kubernetes refuses a write, the attempt opens nothing more for that source, but still:
+When the baseline is not ready or Kubernetes refuses a write, the attempt opens nothing more, but still:
 
-- narrows the ingress policy to the sources whose egress is open, and to those it already allows on the same port. With
-  no source left it deletes the policy, because Kubernetes reads an empty `from` as every source;
-- deletes the egress policies of removed sources and those that still open an old port or destination.
+- deletes an ingress policy that allows an earlier source or an old port. One that already allows the current source on
+  the current port stays;
+- deletes the egress policies of earlier sources, and the current one when it still opens an old port or destination.
 
 The first failure is reported and retried. A changed desired state stops the whole attempt. So does a transport error or
 a timeout, which postpones closing access to the next attempt.

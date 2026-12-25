@@ -90,7 +90,7 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
             serviceName,
             80,
             8080,
-            [new ConnectionSourcePlacement(SourceDeploymentId, SourceCellId, sourceNamespace.Name)]);
+            new ConnectionSourcePlacement(SourceDeploymentId, SourceCellId, sourceNamespace.Name));
         var current = ResourceConnectionFactory.Create(
             ConnectionId,
             TenantId,
@@ -102,7 +102,7 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
             ResourceId,
             "destination-group",
             "http",
-            [snapshot]);
+            snapshot);
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IKubernetesClientProvider>(clients);
         registrations.AddSingleton<EnsureRuntimeCellIngressBaseline>(async (request, token) =>

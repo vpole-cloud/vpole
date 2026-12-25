@@ -150,29 +150,27 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
     }
 
     [Theory]
-    [InlineData(false, false, "SourceHasNoPlacements")]
+    [InlineData(false, true, "SourceHasNoPlacements")]
+    [InlineData(true, true, "DestinationTargetMissing")]
     [InlineData(true, false, "DestinationTargetMissing")]
-    [InlineData(true, true, "DestinationTargetAmbiguous")]
     public async Task Reports_fixed_topology_reasons(
         bool withSource,
-        bool ambiguous,
+        bool withDestination,
         string reason)
     {
         var source = await SeedAsync(SourceType);
         var destination = await SeedAsync(DestinationType);
-        var target = Id();
         if (withSource)
-            await PlaceAsync(source, SourceType, target);
-        await PlaceAsync(destination, DestinationType, ambiguous ? target : Id());
-        if (ambiguous)
-            await PlaceAsync(destination, DestinationType, target);
+            await PlaceAsync(source, SourceType, Id());
+        if (withDestination)
+            await PlaceAsync(destination, DestinationType, Id());
         var result = await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(UriFor(destination.Id, source.Id));
         Assert.Equal("Ineligible", result!.Topology.Status);
         Assert.Equal(reason, result.Topology.ReasonCode);
     }
 
     [Fact]
-    public async Task Stale_cross_group_and_scope_discovery_cannot_admit_a_new_uncovered_source_target()
+    public async Task Stale_cross_group_and_scope_discovery_cannot_admit_a_source_that_moved_to_another_target()
     {
         var source = await SeedAsync(SourceType);
         var destination = await SeedAsync(DestinationType);
@@ -183,6 +181,7 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
             = await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(UriFor(destination.Id, source.Id));
         Assert.Equal("Eligible", discovered!.Topology.Status);
         Assert.NotEqual(source.Group.DefaultIsolationScopeId, destination.Group.DefaultIsolationScopeId);
+        await Fixture.DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == source.Id);
         await PlaceAsync(source, SourceType, Id());
         var sourceName = (await Fixture.Database.GetCollection<WebService>("WebServices")
             .Find(item => item.Id == source.Id)
@@ -277,7 +276,7 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
                 reference.Group.Id,
                 reference.Group.DefaultIsolationScopeId,
                 placement,
-                ResourcePlacementCapability.MultiTarget,
+                ResourcePlacementCapability.SingleTarget,
                 true,
                 ResourceDeploymentFactory.DefaultOptions with
                 {

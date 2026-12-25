@@ -194,8 +194,7 @@ public sealed class FunctionLifecycleTests(
             ObjectId.GenerateNewId().ToString(),
             "destination-group",
             "redis",
-            [
-                ConnectionTargetSnapshot.Create(
+            ConnectionTargetSnapshot.Create(
                     "target",
                     "destination",
                     "cell",
@@ -203,8 +202,7 @@ public sealed class FunctionLifecycleTests(
                     "redis",
                     6379,
                     6379,
-                    [new ConnectionSourcePlacement(current.Placement.ResourceDeploymentId, "cell", "namespace")]),
-            ]);
+                    new ConnectionSourcePlacement(current.Placement.ResourceDeploymentId, "cell", "namespace")));
         await Fixture.Database.GetCollection<ResourceConnection>("ResourceConnections").InsertOneAsync(connection);
         var before = await State();
         using var session = await Fixture.Client.StartSessionAsync();

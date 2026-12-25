@@ -18,10 +18,6 @@ public sealed record ResourceConnectionDestinationTargetMissing(
     string ConnectionId
 );
 
-public sealed record ResourceConnectionDestinationTargetAmbiguous(
-    string ConnectionId
-);
-
 public sealed record ResourceConnectionEndpointMissing(
     string ConnectionId
 );
@@ -38,7 +34,6 @@ public union ReconcileConnectionsForResourceOutcome(
     ResourceConnectionTopologyValid,
     ResourceConnectionSourceHasNoPlacements,
     ResourceConnectionDestinationTargetMissing,
-    ResourceConnectionDestinationTargetAmbiguous,
     ResourceConnectionEndpointMissing,
     ResourceConnectionDestinationDeletingConflict,
     ResourceConnectionConcurrentMutation);

@@ -38,46 +38,27 @@ internal static class ResourceConnectionDtoMapping
     {
         var targets = connection.Lifecycle switch
         {
-            ActiveResourceConnection active => active.Targets
-                .Select(target => ToTargetDto(
-                    target.Snapshot,
-                    "Apply",
-                    target.Status switch
-                    {
-                        PendingConnectionApply => ("Pending", null),
-                        AppliedConnectionApply => ("Applied", null),
-                        FailedConnectionApply failed => ("Failed", failed.Reason),
-                    }))
-                .Concat(
-                    active.RetiringTargets.Select(target => ToTargetDto(
-                        target.Snapshot,
-                        "Cleanup",
-                        target.Status switch
+            ActiveResourceConnection active => active.RetiringTargets
+                .Select(ToCleanupDto)
+                .Prepend(
+                    ToTargetDto(
+                        active.Target.Snapshot,
+                        "Apply",
+                        active.Target.Status switch
                         {
-                            PendingConnectionCleanup => ("Pending", null),
-                            CompletedConnectionCleanup => ("Completed", null),
-                            FailedConnectionCleanup failed => ("Failed", failed.Reason),
-                        })))
+                            PendingConnectionApply => ("Pending", null),
+                            AppliedConnectionApply => ("Applied", null),
+                            FailedConnectionApply failed => ("Failed", failed.Reason),
+                        }))
                 .ToArray(),
-            DeletingResourceConnection deleting => deleting.Targets
-                .Select(target => ToTargetDto(
-                    target.Snapshot,
-                    "Cleanup",
-                    target.Status switch
-                    {
-                        PendingConnectionCleanup => ("Pending", null),
-                        CompletedConnectionCleanup => ("Completed", null),
-                        FailedConnectionCleanup failed => ("Failed", failed.Reason),
-                    }))
-                .ToArray(),
+            DeletingResourceConnection deleting => deleting.Targets.Select(ToCleanupDto).ToArray(),
         };
         var status = connection.Lifecycle switch
         {
             DeletingResourceConnection => "Deleting",
-            ActiveResourceConnection active when
-                active.Targets.All(target => target.Status is AppliedConnectionApply) &&
+            ActiveResourceConnection { Target.Status: AppliedConnectionApply } active when
                 active.RetiringTargets.All(target => target.Status is CompletedConnectionCleanup) => "Applied",
-            ActiveResourceConnection active when active.Targets.Any(target => target.Status is FailedConnectionApply) ||
+            ActiveResourceConnection active when active.Target.Status is FailedConnectionApply ||
                 active.RetiringTargets.Any(target => target.Status is FailedConnectionCleanup) => "Failed",
             ActiveResourceConnection => "Pending",
         };
@@ -96,6 +77,16 @@ internal static class ResourceConnectionDtoMapping
             targets,
             null);
     }
+
+    private static ResourceConnectionTargetDto ToCleanupDto(CleanupConnectionTarget target) => ToTargetDto(
+        target.Snapshot,
+        "Cleanup",
+        target.Status switch
+        {
+            PendingConnectionCleanup => ("Pending", null),
+            CompletedConnectionCleanup => ("Completed", null),
+            FailedConnectionCleanup failed => ("Failed", failed.Reason),
+        });
 
     private static ResourceConnectionTargetDto ToTargetDto(
         ConnectionTargetSnapshot snapshot,

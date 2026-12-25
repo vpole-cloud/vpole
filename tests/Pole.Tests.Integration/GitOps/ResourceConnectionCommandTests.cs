@@ -377,9 +377,8 @@ public sealed class ResourceConnectionCommandTests(
         Assert.Equal(before, await CountsAsync());
 
         // An applied policy raises the revision, not the version that a user accepts.
-        var target = Assert.Single(Assert.IsType<ActiveResourceConnection>(current.Lifecycle).Targets);
         var applied = Assert.IsType<ConnectionApplyRecorded>(
-                current.RecordApplied(target.Snapshot.TargetId, current.Generation, DateTime.UtcNow).Value)
+                current.RecordApplied(current.Generation, DateTime.UtcNow).Value)
             .Connection;
         Assert.NotEqual(current.Revision, applied.Revision);
         await Connections.ReplaceOneAsync(item => item.Id == current.Id, applied);

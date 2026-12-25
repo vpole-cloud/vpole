@@ -355,8 +355,7 @@ public sealed class ResourceConnectionLifecycleTests(
         ObjectId.GenerateNewId().ToString(),
         "destination-group",
         "redis",
-        [
-            ConnectionTargetSnapshot.Create(
+        ConnectionTargetSnapshot.Create(
                 "target",
                 "destination-deployment",
                 "cell",
@@ -364,8 +363,7 @@ public sealed class ResourceConnectionLifecycleTests(
                 "service",
                 6379,
                 6379,
-                [new ConnectionSourcePlacement("source-deployment", "cell", "namespace")]),
-        ]);
+                new ConnectionSourcePlacement("source-deployment", "cell", "namespace")));
 
     // Isolate the owning feature's transaction boundary; the GitOps suite exercises real admission.
     private sealed class ReviewedAuthority(

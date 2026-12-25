@@ -55,6 +55,7 @@ public static class ResourceConnectionsFeature
             .GetCollection<ResourceConnectionCleanupTombstone>("ResourceConnectionCleanupTombstones"));
         services.TryAddScoped<ResourceConnectionAuditEntries>();
         services.TryAddScoped<MongoCreateResourceConnection>();
+        services.TryAddScoped<ResourceConnectionPlacements>();
         services.TryAddScoped<ResourceConnectionTopologyAdmission>();
         services.AddScoped<DeclarativeResourceConnectionProvider>();
         services.AddScoped<IDeclarativeResourceProvider>(provider =>

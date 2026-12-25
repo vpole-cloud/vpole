@@ -120,7 +120,6 @@ internal sealed class CreateResourceConnectionHandler(
                     ConnectionSourceHasNoPlacements error => Refused(error),
                     ConnectionPlacementDeleting error => Refused(error),
                     ConnectionDestinationTargetMissing error => Refused(error),
-                    ConnectionDestinationTargetAmbiguous error => Refused(error),
                     ConnectionNameAlreadyExists error => Refused(error),
                 },
             declined => new ResourceConnectionCommandError(declined),

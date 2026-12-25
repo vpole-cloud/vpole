@@ -26,10 +26,6 @@ public static class ResourceConnectionPolicyManifestBuilder
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(snapshot);
-        // Kubernetes reads an empty "from" as every source.
-        if (snapshot.Sources is not { Count: > 0 })
-            throw new ArgumentException("An ingress policy requires at least one source.", nameof(snapshot));
-
         return new V1NetworkPolicy
         {
             ApiVersion = "networking.k8s.io/v1",
@@ -73,15 +69,16 @@ public static class ResourceConnectionPolicyManifestBuilder
                                 Port = snapshot.DestinationPort,
                             },
                         ],
-                        FromProperty = snapshot.Sources
-                            .Select(source => new V1NetworkPolicyPeer
+                        FromProperty =
+                        [
+                            new V1NetworkPolicyPeer
                             {
                                 NamespaceSelector = new V1LabelSelector
                                 {
                                     MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                                     {
                                         [TenantLabel] = connection.TenantId,
-                                        [RuntimeCellLabel] = source.RuntimeCellId,
+                                        [RuntimeCellLabel] = snapshot.Source.RuntimeCellId,
                                     },
                                 },
                                 PodSelector = new V1LabelSelector
@@ -89,11 +86,11 @@ public static class ResourceConnectionPolicyManifestBuilder
                                     MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                                     {
                                         [TenantLabel] = connection.TenantId,
-                                        [DeploymentLabel] = source.ResourceDeploymentId,
+                                        [DeploymentLabel] = snapshot.Source.ResourceDeploymentId,
                                     },
                                 },
-                            })
-                            .ToList(),
+                            },
+                        ],
                     },
                 ],
             },
@@ -101,25 +98,24 @@ public static class ResourceConnectionPolicyManifestBuilder
     }
 
     /// <summary>
-    ///     The policy that lets one source deployment reach this destination. NetworkPolicy filters both ends, so the
+    ///     The policy that lets the source deployment reach this destination. NetworkPolicy filters both ends, so the
     ///     ingress policy alone does not open a connection.
     /// </summary>
     public static V1NetworkPolicy BuildEgress(
         ResourceConnection connection,
-        ConnectionTargetSnapshot snapshot,
-        ConnectionSourcePlacement source) => new()
+        ConnectionTargetSnapshot snapshot) => new()
     {
         ApiVersion = "networking.k8s.io/v1",
         Kind = "NetworkPolicy",
         Metadata = new V1ObjectMeta
         {
-            Name = EgressPolicyName(connection.Id, source.ResourceDeploymentId),
-            NamespaceProperty = source.Namespace,
+            Name = EgressPolicyName(connection.Id, snapshot.Source.ResourceDeploymentId),
+            NamespaceProperty = snapshot.Source.Namespace,
             Labels = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [TenantLabel] = connection.TenantId,
                 [ConnectionLabel] = connection.Id,
-                [RuntimeCellLabel] = source.RuntimeCellId,
+                [RuntimeCellLabel] = snapshot.Source.RuntimeCellId,
                 [DestinationRuntimeCellLabel] = snapshot.DestinationRuntimeCellId,
             },
             Annotations = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -135,8 +131,8 @@ public static class ResourceConnectionPolicyManifestBuilder
                 MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     [TenantLabel] = connection.TenantId,
-                    [RuntimeCellLabel] = source.RuntimeCellId,
-                    [DeploymentLabel] = source.ResourceDeploymentId,
+                    [RuntimeCellLabel] = snapshot.Source.RuntimeCellId,
+                    [DeploymentLabel] = snapshot.Source.ResourceDeploymentId,
                 },
             },
             Egress =
