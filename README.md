@@ -16,6 +16,7 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `administration.html` | Administration: first start, connecting the cluster, overview, tenants, new tenant, one tenant, cluster, its credentials, network isolation, compute profiles, storage, and a tenant's form while new applications are paused |
 | `private-access-and-profile.html` | Private Access: own access, everyone's access, none; the Access section of a database with giving, given, nobody and turned off; a member's page; the user's profile |
 | `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start; detecting the handlers of an image ([#367](https://github.com/vpole-cloud/vpole/issues/367)): start, reading, found, failed, a new image |
+| `activity-and-small-admin.html` | Activity of a tenant, of one resource as a member sees it, and without results; administration: Activity of the installation, public addresses, volumes, restoring the owner of a tenant |
 
 One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
 
@@ -44,6 +45,7 @@ where it differs. Some screens need data that the API does not return yet.
 - Use the words that developers know, such as trigger, cron, public or scale to zero, and explain them in a hint beside the label. Do not
   replace them with simpler words.
 - A chart uses stronger blue and red than the state colors, so that thin bars stay readable, and has a legend and a table view.
+- A record in Activity is one sentence: who, what, which resource, when. It opens to the old and new values and the request.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
