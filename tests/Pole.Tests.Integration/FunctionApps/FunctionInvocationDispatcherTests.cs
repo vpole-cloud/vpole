@@ -663,6 +663,10 @@ public sealed class FunctionInvocationDispatcherTests(
 
             await EndOf(otherRun);
             Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(otherRun)).State);
+
+            // A stop during the write of an end leaves a transaction open, and the drop of the database waits for it.
+            agent.ReleaseAll();
+            await EndOf(slowRun);
         }
         finally
         {
