@@ -34,10 +34,8 @@ transaction boundary and each asynchronous step.
 - Edit the comment by its ID: `gh api -X PATCH "repos/{owner}/{repo}/issues/comments/<id>" -F body=@<file>`.
   Agents share the maintainer's GitHub account, so "edit my last comment" can overwrite the maintainer's text.
 - The repository and its issues are public. Leave out secrets, personal data and details of private environments.
-- **Never publish a plan or diagnosis that reveals an unfixed vulnerability**, such as a tenant isolation bypass
-  or credential exposure, on an issue or in a pull request. Show it to the maintainer in the conversation, keep it
-  in the local task notes, and agree on private handling under [SECURITY.md](../SECURITY.md) before pushing a fix.
-  When unsure whether a defect is a vulnerability, treat it as one.
+- **Never publish a plan or diagnosis that reveals an unfixed [private vulnerability](#vulnerabilities).** Any
+  other vulnerability is planned in public like any other bug.
 - For a bug, the page is the reproduced cause, the fix and the regression test. Add the diagram only when
   the failure crosses features.
 - For work without an issue, show the page in the conversation and keep it in the task notes. Creating an
@@ -107,8 +105,8 @@ Use one session per task. When its context grows long, update the handoff and co
 ## Bugs found during other work
 
 First reproduce the bug and check the existing issues. Report a suspicion that you could not reproduce in the
-handoff, without an issue. A possible vulnerability, however small, never becomes a public issue or a fix in the
-current pull request: tell the maintainer and follow [SECURITY.md](../SECURITY.md).
+handoff, without an issue. A possible [private vulnerability](#vulnerabilities), however small, never becomes a
+public issue or a fix in the current pull request.
 
 - **Small:** the cause is clear, and the fix is local, changes no contract and is easy to review with the current
   pull request. Fix it there, in its own commit with a regression test, and name it in the PR description.
@@ -122,6 +120,28 @@ the test first and sees it fail.
 The epic session decides whether its epic needs the fix. If so, it adds the issue to the epic, starts a session
 for it like for any child issue, and reports that. Otherwise the maintainer decides when to fix it. Outside an
 epic, finish the current task and give the maintainer the link.
+
+## Vulnerabilities
+
+Private handling protects installations of other people. The maintainer is still the only user of vPole, so a
+vulnerability is handled in public, like any other bug, when an attacker needs a vPole account to use it and it is not
+one of the private kinds below. This includes a missing permission check and a way around tenant isolation; an epic
+session may approve the plan of such a fix. Say in the issue what access the attacker needs.
+
+**Private**, even when the attacker needs an account, is a vulnerability that reaches further:
+
+- it works without signing in to vPole;
+- it exposes secrets that are valid outside vPole, such as a Git provider token;
+- it leads from a workload to the host or to the network around the cluster;
+- it lets someone change the published images, the CI or this repository.
+
+When it is unclear which kind a defect is, treat it as private. Publish nothing about it, neither in an issue nor in
+a plan, pull request, commit or review. Show it to the maintainer in the conversation, keep it in the local task
+notes, and agree on the handling before pushing a fix. Only the maintainer approves that work.
+
+People outside the project always report privately under [SECURITY.md](../SECURITY.md); the maintainer then decides
+whether the report can become public. The public handling ends with the first other user or the first stable release:
+from then on, every vulnerability is private until its fix is released.
 
 ## Delegated decisions
 
@@ -156,7 +176,8 @@ and list the notable choices in the plan comment as "Decided without the maintai
 | A tenant check, a required test or a gate step is removed without a replacement     | Ask              |
 
 These stay with the maintainer: the epic's plan and scope, [mockups](#mockup-first), a review finding that
-stays disputed, and everything about an unfixed vulnerability. An epic's plan can delegate more or less.
+stays disputed, and everything about a [private vulnerability](#vulnerabilities). An epic's plan can delegate more
+or less.
 An issue session sends such a question to its epic session, which passes it on, because nobody may be watching
 a background session.
 

@@ -125,8 +125,8 @@ request for changes. Never drop or shorten away a finding that must be fixed to 
 6. **Review record:** the complete compact record, including what you ran, inside
    `<details><summary>Review record</summary>`, with a blank line after the opening tag.
 
-The review is public. Report an unfixed vulnerability that already exists in `master` only to the primary
-agent, which follows [SECURITY.md](../../../SECURITY.md); do not mention it in the review.
+The review is public. Report a [private vulnerability](../../../docs/feature-workflow.md#vulnerabilities) that already
+exists in `master` only to the primary agent, which takes it to the maintainer; do not mention it in the review.
 
 In a follow-up review, state which findings are closed in one line and add only what is new. First read
 the primary agent's replies: `gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate` for threads,
