@@ -31,6 +31,7 @@ public sealed class RepositorySourceJob(
     GitAcceptedSnapshotExecutor snapshotExecutor,
     GitLifecycleExecutor lifecycle,
     GitPrunePlanning prune,
+    GitStartedRemovals startedRemovals,
     IOptions<GitOpsWorkerOptions> options,
     TimeProvider clock,
     ILogger<RepositorySourceJob> logger
@@ -174,6 +175,8 @@ public sealed class RepositorySourceJob(
                         : Lost();
                 }
 
+                if (!await startedRemovals.ReleaseGoneAsync(claim.Handle, ct))
+                    return Lost();
                 var accepted = await acceptance.BuildAsync(claim with { Run = run }, compiled, ct);
                 if (!await runs.AcceptAsync(claim.Handle, accepted, ct))
                     return Lost();

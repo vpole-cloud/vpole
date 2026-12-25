@@ -151,6 +151,13 @@ internal static class GitLifecycleCleanupFilters
         item.SourceId == source && item.Kind == kind && item.ResourceId == resourceId && item.Blocker == null &&
         item.Lifecycle != null && item.Lifecycle.Step == GitLifecycleStep.BeginRemoval);
 
+    public static FilterDefinition<GitOperationReceipt> RemovalReceipts(GitSourceIdentity source) =>
+        Builders<GitOperationReceipt>.Filter.Where(item => item.TenantId == source.TenantId &&
+            item.SourceId == source.SourceId && item.Blocker == null) &
+        Builders<GitOperationReceipt>.Filter.In(
+            item => item.Lifecycle!.Step,
+            [GitLifecycleStep.BeginRemoval, GitLifecycleStep.RemovalCompleted]);
+
     public static FilterDefinition<GitReconciliationRun> Run(
         string tenant,
         string source,

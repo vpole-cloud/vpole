@@ -132,5 +132,14 @@ public sealed class GitOpsIndexesMigration : IMigration
                 new CreateIndexModel<BsonDocument>(
                     Builders<BsonDocument>.IndexKeys.Ascending("TenantId").Ascending("SourceId").Ascending("RunId")),
                 cancellationToken: cancellationToken);
+        await context.GetCollection<BsonDocument>("GitOperationReceipts")
+            .Indexes
+            .CreateOneAsync(
+                new CreateIndexModel<BsonDocument>(
+                    Builders<BsonDocument>.IndexKeys
+                        .Ascending("TenantId")
+                        .Ascending("SourceId")
+                        .Ascending("Lifecycle.Step")),
+                cancellationToken: cancellationToken);
     }
 }

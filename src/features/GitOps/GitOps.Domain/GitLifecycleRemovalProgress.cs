@@ -11,6 +11,18 @@ public static class GitLifecycleRemovalProgress
         receipts.Any(item => item.Blocker is null && item.Lifecycle is { } effect && effect.Subject == resource &&
             effect.Step is GitLifecycleStep.BeginRemoval or GitLifecycleStep.RemovalCompleted);
 
+    /// <summary>
+    ///     An approved plan of removals only, in which each one has started, has nothing left that needs its approval.
+    /// </summary>
+    public static bool HasStartedEveryRemoval(
+        IEnumerable<GitPreviewOperation> operations,
+        IReadOnlyCollection<GitOperationReceipt> receipts)
+    {
+        var actions = operations.Where(item => item.Action != GitLifecycleAction.Apply).ToArray();
+        return actions.Length > 0 && actions.All(item =>
+            item.Action == GitLifecycleAction.Remove && HasStarted(item.Resource, receipts));
+    }
+
     public static bool CanBegin(
         GitResourceIdentity resource,
         IEnumerable<GitPreviewDependencySet> dependencies,
