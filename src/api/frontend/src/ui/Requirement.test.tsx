@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useQuerySession, type QuerySession } from '../data/querySession'
+import { NewPostgresPage } from '../modules/postgres/NewPostgresPage'
 import { postgresModule } from '../modules/postgres/PostgresModule'
 import { resourceGroupsModule, storageModule } from '../modules/platform/PlatformModules'
 import { redisModule } from '../modules/redis/RedisModule'
@@ -15,15 +17,31 @@ import { accessFor } from '../test/permissionCatalog'
 import { TestAppShell } from '../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../test/tenantAccessFetch'
 
+let querySession: QuerySession
+/** The PostgreSQL creation page, also reporting the query session it renders in. */
+function ObservedPostgresPage() {
+  const session = useQuerySession()
+  useLayoutEffect(() => {
+    querySession = session
+  }, [session])
+  return <NewPostgresPage />
+}
+const observedPostgres = {
+  ...postgresModule,
+  views: postgresModule.views.map((view) => ({
+    ...view,
+    pages: view.pages && { ...view.pages, new: ObservedPostgresPage },
+  })),
+}
 const registry = createAppRegistry([
-  postgresModule,
+  observedPostgres,
   redisModule,
   seaweedFSModule,
   resourceGroupsModule,
   storageModule,
 ])
 const forms = [
-  { path: '/postgres/new', resource: 'PostgreSQL', create: 'Create PostgreSQL' },
+  { path: '/postgres/new', resource: 'PostgreSQL', create: 'Create database' },
   { path: '/redis/new', resource: 'Redis', create: 'Create Redis' },
   { path: '/seaweedfs/new', resource: 'SeaweedFS', create: 'Create SeaweedFS' },
 ]
@@ -42,7 +60,6 @@ const requests = strictFetch()
 // The pages load on demand. On a busy computer the first load alone can take longer than `open` waits.
 beforeAll(async () => {
   await Promise.all([
-    import('../modules/postgres/NewPostgresPage'),
     import('../modules/redis/RedisView'),
     import('../modules/seaweedfs/SeaweedFSView'),
   ])
@@ -54,7 +71,9 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  const profile = () => jsonResponse([{ id: 'one', displayName: 'One', isDefault: true }])
+  const resources = { requests: { cpuMillis: 100, memoryMi: 128 } }
+  const profile = () =>
+    jsonResponse([{ id: 'one', displayName: 'One', isDefault: true, resources }])
   answers = {
     '/resource-groups': () => paged([{ id: 'group', name: 'Applications', tags: [] }]),
     '/isolation-scopes': () =>
@@ -166,7 +185,19 @@ const invalid = () =>
   [...container.querySelectorAll<HTMLSelectElement>('form :invalid')]
     .filter((item) => item.matches('input, select'))
     .map((item) => item.closest('label')!.querySelector('.field__label')!.textContent)
-const refresh = () => act(async () => button('Refresh choices').click())
+/** Reads the choices again: with the button of the form, or as a realtime hint does. */
+const refresh = () =>
+  act(async () => {
+    const reread = button('Refresh choices')
+    if (reread) reread.click()
+    else await querySession.client.refetchQueries({ type: 'active' })
+  })
+const moreSettings = () =>
+  act(async () =>
+    [...container.querySelectorAll('summary')]
+      .find((item) => item.textContent === 'More settings')!
+      .click(),
+  )
 
 describe.each(forms)('$resource form', ({ path, resource, create }) => {
   it('says nothing and can be sent while every requirement is there', async () => {
@@ -221,7 +252,6 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
 describe.each(forms)('sending the $resource form', ({ path, resource, create }) => {
   const complete = async () => {
     await fill('Name', 'orders')
-    if (resource === 'PostgreSQL') await fill('Database password', 'long-enough-password')
   }
 
   it('sends the offered choices', async () => {
@@ -254,6 +284,7 @@ describe.each(forms)('sending the $resource form', ({ path, resource, create }) 
     answers['/isolation-scopes'] = () => jsonResponse([scope('main', true), scope('other', false)])
     await open(path)
     await complete()
+    if (resource === 'PostgreSQL') await moreSettings()
     await select('Isolation scope', 'other')
     answers['/isolation-scopes'] = () => jsonResponse([scope('main', true)])
     await refresh()
@@ -389,7 +420,7 @@ describe('other requirements', () => {
     answers['/supported-versions'] = () => jsonResponse({ from: 15, to: 17 })
     await open('/postgres/new')
     await fill('Name', 'orders')
-    await fill('Database password', 'long-enough-password')
+    await moreSettings()
     await select('Version', '15')
     answers['/supported-versions'] = () => jsonResponse({ from: 16, to: 17 })
     await refresh()
@@ -400,12 +431,12 @@ describe('other requirements', () => {
     )
     expect(field('Version').querySelector('select')!.value).toBe('')
     expect(invalid()).toEqual(['Version'])
-    await submit('Create PostgreSQL')
+    await submit('Create database')
     expect(sent).toEqual([])
 
     await select('Version', '16')
     expect(notes()).toEqual({})
-    await submit('Create PostgreSQL')
+    await submit('Create database')
     expect(sent).toMatchObject([{ version: 16 }])
   })
 
@@ -464,6 +495,6 @@ describe('other requirements', () => {
         /^PostgreSQL versions could not be loaded\. .*[.!?] Use “Refresh choices” to try again\.$/,
       ),
     })
-    expect(button('Create PostgreSQL').disabled).toBe(true)
+    expect(button('Create database').disabled).toBe(true)
   })
 })

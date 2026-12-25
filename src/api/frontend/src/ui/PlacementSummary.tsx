@@ -2,12 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ResourcePlacement } from '../types'
-import { deploymentStatus } from '../modules/operations/deploymentStatus'
+import { deploymentStatus, observedStatus } from '../modules/operations/deploymentStatus'
+import type { ObservedPods } from '../modules/operations/useObservedPods'
 import { Button, Notice, StatusBadge } from './components'
 
 /** The status of one deployment, the same for every resource kind. */
-export function PlacementStatus({ placement }: { placement: ResourcePlacement }) {
-  const { label, tone } = deploymentStatus(placement)
+export function PlacementStatus({
+  placement,
+  observed = null,
+}: {
+  placement: ResourcePlacement
+  /** The current observation of its pods, where the page has one. */
+  observed?: ObservedPods['current']
+}) {
+  const { label, tone } = observedStatus(placement, observed)
   return (
     <StatusBadge data-testid="deployment-status" tone={tone}>
       {label}
@@ -68,9 +76,11 @@ export function PlacementFailure({
 export function ResourceStatus({
   lifecycle,
   placement,
+  observed,
 }: {
   lifecycle: string
   placement: ResourcePlacement | null
+  observed?: ObservedPods['current']
 }) {
   return (
     <span className="resource-status">
@@ -79,7 +89,7 @@ export function ResourceStatus({
           <StatusBadge>{lifecycle}</StatusBadge>
         )}
       {placement ? (
-        <PlacementStatus placement={placement} />
+        <PlacementStatus placement={placement} observed={observed} />
       ) : (
         <StatusBadge>Deployment unavailable</StatusBadge>
       )}

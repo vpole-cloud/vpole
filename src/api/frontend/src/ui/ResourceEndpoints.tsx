@@ -13,10 +13,13 @@ export function ResourceEndpoints({
   resourceId,
   source,
   active = true,
+  live = false,
 }: {
   resourceType: string
   resourceId: string
   active?: boolean
+  /** For a page that updates itself: no refresh button, only "Try again" after a failed read. */
+  live?: boolean
   source?: { resourceType: string; resourceId: string }
 }) {
   const { api } = useAppServices()
@@ -51,7 +54,7 @@ export function ResourceEndpoints({
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Connection endpoints</h2>
-        <Button onClick={() => void discovery.refresh()}>Refresh endpoints</Button>
+        {!live && <Button onClick={() => void discovery.refresh()}>Refresh endpoints</Button>}
       </div>
       <p className="field__hint">
         Published endpoints contain no credentials. Network permission and application configuration
@@ -59,8 +62,9 @@ export function ResourceEndpoints({
       </p>
       {discovery.error && (
         <Notice tone="error">
-          Endpoint discovery is unavailable. Refresh to retry.
-          {value && ' Last fetched endpoints are shown.'}
+          Endpoint discovery is unavailable. {!live && 'Refresh to retry. '}
+          {value && 'Last fetched endpoints are shown. '}
+          {live && <Button onClick={() => void discovery.refresh()}>Try again</Button>}
         </Notice>
       )}
       {!value ? (

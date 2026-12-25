@@ -8,6 +8,7 @@ import './panel.css'
 import { useState, type ReactNode } from 'react'
 import type { Requirement } from '../src/data/requirements'
 import { appRegistry } from '../src/modules'
+import { useObservedPods } from '../src/modules/operations/useObservedPods'
 import { postgresPermissions } from '../src/modules/postgres/permissions'
 import { AppContext } from '../src/shell/AppContext'
 import type { AppServices, Theme } from '../src/shell/contracts'
@@ -23,6 +24,9 @@ import {
   RequiredFieldsNote,
   StatusBadge,
 } from '../src/ui/components'
+import { ChoiceCards } from '../src/ui/ChoiceCards'
+import { CopyFact } from '../src/ui/CopyButton'
+import { Disclosure } from '../src/ui/Disclosure'
 import { GitOwnershipNotice } from '../src/ui/GitOwnershipNotice'
 import { GroupOptions } from '../src/ui/GroupOptions'
 import { InventorySearch, Pagination } from '../src/ui/InventoryControls'
@@ -34,6 +38,7 @@ import { ResourceEndpoints } from '../src/ui/ResourceEndpoints'
 import { ResourceHealth } from '../src/ui/ResourceHealth'
 import { ResourceLink } from '../src/ui/ResourceLink'
 import { ResourceOperations } from '../src/ui/ResourceOperations'
+import { RunningInstances } from '../src/ui/RunningInstances'
 import { ResourceWorkspace } from '../src/ui/ResourceWorkspace'
 import { TabPanel, Tabs } from '../src/ui/Tabs'
 import { TenantAccessGate } from '../src/ui/TenantAccessGate'
@@ -83,6 +88,16 @@ const services = (theme: Theme, state: Partial<SandboxState>, can: boolean): App
   resourceTypes: appRegistry.resourceTypes,
 })
 
+/** The instances of the sandbox database in one state of its deployments. */
+function Instances({ deployments }: { deployments: SandboxState['deployments'] }) {
+  const [database] = sandboxResources({ content: 'typical', deployments }).postgres
+  const pods = useObservedPods({
+    placement: database.placement as ResourcePlacement,
+    resourceType: 'pole/postgresql',
+  })
+  return <RunningInstances pods={pods} />
+}
+
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title}>
     <h2>{title}</h2>
@@ -113,6 +128,8 @@ const longText = 'payments-gateway-for-the-europe-west-region-'.repeat(4)
 
 /** One frame of the component page. */
 export function Components({ theme }: { theme: Theme }) {
+  const [choice, setChoice] = useState('one')
+  const [open, setOpen] = useState(true)
   const [tab, setTab] = useState('overview')
   const [dialog, setDialog] = useState<'ready' | 'busy' | 'disabled' | null>(null)
   const [pageNumber, setPageNumber] = useState(2)
@@ -267,6 +284,33 @@ export function Components({ theme }: { theme: Theme }) {
           One line about the page.
         </PageHeader>
       </Group>
+      <Group title="Choices and details">
+        <ChoiceCards
+          label="Reliability"
+          value={choice}
+          onChange={setChoice}
+          choices={[
+            {
+              value: 'one',
+              title: 'One instance',
+              description: 'For development.',
+              detail: '1 instance',
+            },
+            {
+              value: 'high',
+              title: 'High availability',
+              description: longText,
+              detail: '3 instances',
+            },
+          ]}
+        />
+        <Disclosure title="More settings" open={open} onToggle={setOpen}>
+          <dl className="web-service-facts">
+            <CopyFact name="Host" value="orders.customer-data.svc.cluster.local" />
+            <CopyFact name="Port" value="5432" />
+          </dl>
+        </Disclosure>
+      </Group>
       <Group title="Menu">
         <Menu
           label="Example menu"
@@ -282,7 +326,12 @@ export function Components({ theme }: { theme: Theme }) {
                 onSelect: ignore,
               })),
             },
-            { items: [{ id: 'action', label: 'An action', onSelect: ignore }] },
+            {
+              items: [
+                { id: 'action', label: 'An action', onSelect: ignore },
+                { id: 'delete', label: 'Delete', danger: true, onSelect: ignore },
+              ],
+            },
           ]}
         />
       </Group>
@@ -343,6 +392,7 @@ export function Components({ theme }: { theme: Theme }) {
                 { deployments },
                 <>
                   <PlacementSummary placement={placements[0]} targetName="Primary cluster" />
+                  <Instances deployments={deployments} />
                   <ResourceHealth
                     placements={placements}
                     active

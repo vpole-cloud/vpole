@@ -113,6 +113,12 @@ export const SearchIcon = icon(
 )
 export const ChevronIcon = icon(<path d="m8 10 4 4 4-4" />)
 export const CheckIcon = icon(<path d="m5 12.5 4.5 4.5L19 7.5" />)
+export const CopyIcon = icon(
+  <>
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+    <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+  </>,
+)
 export const UpdatingIcon = icon(
   <path d="M19.5 12a7.5 7.5 0 0 1-13.4 4.6M4.5 12a7.5 7.5 0 0 1 13.4-4.6M18.2 3.5v4.2H14M5.8 20.5v-4.2H10" />,
 )

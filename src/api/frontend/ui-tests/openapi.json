@@ -15106,10 +15106,16 @@
         }
       },
       "GetPostgresClusterConnectionStringResponse": {
-        "required": ["connectionString"],
+        "required": ["connectionString", "username", "password"],
         "type": "object",
         "properties": {
           "connectionString": {
+            "type": ["null", "string"]
+          },
+          "username": {
+            "type": ["null", "string"]
+          },
+          "password": {
             "type": ["null", "string"]
           }
         }

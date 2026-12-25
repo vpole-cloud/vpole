@@ -12,6 +12,7 @@ using Pole.Features.Audit.Contracts;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.Postgres.Events;
@@ -21,6 +22,7 @@ using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.StorageProfiles.Application.Discovery;
+using Pole.Features.Tenants.Domain;
 using Pole.Platform.Hosting;
 using Xunit;
 
@@ -35,18 +37,30 @@ public sealed class PostgresCredentialReadHttpTests(
     private const string Route = "/api/v1/postgres/";
 
     [Fact]
-    public async Task A_disclosed_connection_string_is_not_cacheable_and_leaves_one_administrators_record()
+    public async Task Disclosed_credentials_need_the_permission_are_not_cacheable_and_leave_one_administrators_record()
     {
         var audit = new AuditWriteSwitch();
         await using var host = await StartAsync(audit);
         using var client = await SignedInClientAsync(host);
         var clusterId = await CreateAppliedClusterAsync(client);
 
+        using var viewer = await ViewerClientAsync(host);
+
+        using var refused = await viewer.GetAsync(Route + clusterId + "/connection-string");
         using var response = await client.GetAsync(Route + clusterId + "/connection-string");
 
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.DoesNotContain(Password, await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore, response.Headers.CacheControl?.ToString());
-        Assert.Contains(Password, await response.Content.ReadAsStringAsync());
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("postgres", body.RootElement.GetProperty("username").GetString());
+        Assert.Equal(Password, body.RootElement.GetProperty("password").GetString());
+        Assert.Contains(
+            $"Password={Password}",
+            body.RootElement.GetProperty("connectionString").GetString(),
+            StringComparison.OrdinalIgnoreCase);
+        // The refused read leaves no record: this one is the owner's.
         var record = Assert.Single(
             await ReadsAsync(clusterId),
             item => item.ActionId == "pole/postgresql.connection-string-read");
@@ -101,6 +115,27 @@ public sealed class PostgresCredentialReadHttpTests(
         await host.SeedTenantAsync();
         var client = host.GetClient();
         client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, TestPlatformDefaults.UserId);
+        client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", TestPlatformDefaults.TenantId);
+        return client;
+    }
+
+    /// <summary>A member who sees the database and may not read its credentials.</summary>
+    private async Task<HttpClient> ViewerClientAsync(FeatureTestHost host)
+    {
+        const string viewerId = "credential-read-viewer";
+        await fixture.Database.GetCollection<Tenant>("Tenants")
+            .UpdateOneAsync(
+                item => item.Id == TestPlatformDefaults.TenantId,
+                Builders<Tenant>.Update.Push(
+                    item => item.Members,
+                    TenantFactory.CreateMember(
+                        TestPlatformDefaults.TenantId,
+                        viewerId,
+                        "viewer@example.test",
+                        TenantRole.Viewer,
+                        isDefault: true)));
+        var client = host.GetClient();
+        client.DefaultRequestHeaders.Add(FeatureTestAuthentication.UserHeader, viewerId);
         client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", TestPlatformDefaults.TenantId);
         return client;
     }

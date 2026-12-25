@@ -15,6 +15,9 @@ import {
 } from './support/layout'
 import {
   auditRecord,
+  availableComputeProfile,
+  availableDeploymentTarget,
+  observation,
   placement,
   postgresCluster,
   redisService,
@@ -47,9 +50,28 @@ const endpoint = (protocol: string, port: number) => ({
 
 test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => {
   const group = resourceGroup('group-data', { name: 'customer-data-'.repeat(3) + 'group' })
+  const postgresHost = 'orders.' + 'customer-data-group.'.repeat(3) + 'svc'
   const postgres = postgresCluster('pg-orders', group, {
     name: 'orders-'.repeat(5) + 'primary',
+    placement: placement('pg-orders', group, {
+      endpoints: [
+        {
+          kind: 'PostgreSql',
+          host: postgresHost,
+          port: 5432,
+          scheme: 'postgresql',
+        },
+      ],
+    }),
   })
+  const instances = ['Running', 'Pending', 'Failed'].map((phase, index) => ({
+    name: `${'orders-'.repeat(5)}primary-${index + 1}`,
+    phase,
+    ready: phase === 'Running',
+    currentGeneration: true,
+    restartCount: 0,
+    reasons: phase === 'Failed' ? ['CreateContainerConfigError'] : [],
+  }))
   const redis = redisService('rd-sessions', group, { name: 'sessions-'.repeat(5) + 'cache' })
   const postgresActivity = auditRecord(
     { id: postgres.id, name: postgres.name, resourceGroupId: group.id },
@@ -88,11 +110,31 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     'postgres catalog': { url: '/postgres', heading: 'PostgreSQL databases' },
     'postgres create': {
       url: `/postgres/new`,
-      heading: 'New PostgreSQL database',
+      heading: 'New database',
+      open: async (page) => {
+        await page.getByText('More settings').click()
+        await page.getByRole('radio', { name: 'Set my own password' }).check()
+        await page.getByLabel('Replication mode').selectOption('SynchronousHa')
+        await expect(page.getByRole('radio', { name: 'Custom' })).toBeChecked()
+      },
     },
     'postgres overview': {
       url: workspace('postgres', postgres.id, 'overview'),
       heading: postgres.name,
+      open: async (page) => {
+        await expect(page.getByText('CreateContainerConfigError')).toBeVisible()
+        await page.getByRole('button', { name: 'Show credentials' }).click()
+        await page.getByText('Deployment details').click()
+        await expect(page.getByText('postgresql · TCP')).toBeVisible()
+      },
+    },
+    'postgres deletion': {
+      url: workspace('postgres', postgres.id, 'overview'),
+      heading: `Delete ${postgres.name}?`,
+      open: async (page) => {
+        await page.getByRole('button', { name: 'More actions' }).click()
+        await page.getByRole('menuitem', { name: 'Delete database' }).click()
+      },
     },
     'postgres operations': {
       url: workspace('postgres', postgres.id, 'operations'),
@@ -141,6 +183,8 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [postgres]) }))
     api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
     api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
+    api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
+    api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
     api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
     api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
     api.json('GET', `/api/v1/redis-services/${redis.name}/deletion`, {
@@ -162,6 +206,26 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       [endpoint('postgresql', 5432)],
     )
     running(api, 'pole/redis', redis, group.id, [redis.placement], [endpoint('redis', 6379)])
+    api.on(
+      'GET',
+      `/api/v1/resource-deployments/${postgres.placement.deploymentId}/observation`,
+      () => ({
+        body: {
+          ...observation(postgres.placement, {
+            ready: false,
+            desiredReplicas: 4,
+            readyReplicas: 1,
+            pods: instances,
+          }),
+          checkedAtUtc: new Date().toISOString(),
+        },
+      }),
+    )
+    api.json('GET', `/api/v1/postgres/${postgres.id}/connection-string`, {
+      username: 'postgres',
+      password: 'fakeFakeFakeFakeFakeFake',
+      connectionString: `Host=${postgresHost};Port=5432;Username=postgres`,
+    })
     api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
     api.on('GET', '/api/v1/audit-records/resource', (request) => ({
       body: {
@@ -237,7 +301,10 @@ test.describe('a PostgreSQL database that is still being created fits desktop an
       await expect(
         page.getByRole('main').getByRole('heading', { name: postgres.name, exact: true }).first(),
       ).toBeVisible()
-      await expect(page.getByRole('main').getByText('Pending').first()).toBeVisible()
+      await expect(page.getByRole('main').getByTestId('deployment-status')).toHaveText('Creating')
+      await expect(
+        page.getByText('The address appears when the database is deployed.'),
+      ).toBeVisible()
 
       for (const viewport of [desktop, mobile]) {
         await page.setViewportSize(viewport)

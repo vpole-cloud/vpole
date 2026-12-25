@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { fetchPostgresClusters } from '../../api'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useApiScope } from '../../data/useApiScope'
+import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { inAnyGroup } from '../../shell/permissions'
@@ -25,6 +26,7 @@ export function PostgresListPage() {
     key: ['postgres', 'inventory', route.pageNumber, route.pageSize],
     enabled: Boolean(tenant.active),
     keepPrevious: true,
+    interval: 60000,
     realtime: resourceInterests('postgres', api.tenantId),
     load: (signal) =>
       fetchPostgresClusters(
@@ -35,6 +37,12 @@ export function PostgresListPage() {
         route.pageNumber,
         route.pageSize,
       ),
+  })
+  const groups = useResourceGroupChoices({
+    apiBaseUrl: api.baseUrl,
+    tenantId: api.tenantId,
+    token: api.token,
+    enabled: Boolean(tenant.active),
   })
   const inventory = {
     ...query,
@@ -58,29 +66,19 @@ export function PostgresListPage() {
   }
   const create = tenant.can(postgresPermissions.write, inAnyGroup) && (
     <a className="button button--primary" href={navigation.href('postgres', 'create')}>
-      New PostgreSQL
+      New database
     </a>
   )
   return (
     <div className="page">
-      <PageHeader
-        title="PostgreSQL databases"
-        actions={
-          <>
-            <Button
-              disabled={inventory.status === 'loading'}
-              onClick={() => void inventory.refresh()}
-            >
-              Refresh databases
-            </Button>
-            {create}
-          </>
-        }
-      >
+      <PageHeader title="PostgreSQL databases" actions={create}>
         Each database is one CloudNativePG cluster on one deployment target.
       </PageHeader>
       {inventory.error && inventory.items.length > 0 && (
-        <Notice tone="error">{inventory.error} Previously fetched rows remain visible.</Notice>
+        <Notice tone="error">
+          {inventory.error} Previously fetched rows remain visible.{' '}
+          <Button onClick={() => void inventory.refresh()}>Try again</Button>
+        </Notice>
       )}
       {!inventory.items.length ? (
         inventory.error ? (
@@ -129,6 +127,21 @@ export function PostgresListPage() {
               ),
             },
             {
+              id: 'group',
+              label: 'Resource group',
+              render: ({ resourceGroupId }) => (
+                <a
+                  href={navigation.resourceHref({
+                    resourceTypeId: 'pole/resource-group',
+                    resourceId: resourceGroupId,
+                  })}
+                >
+                  {groups.items.find((group) => group.id === resourceGroupId)?.name ??
+                    (groups.isInitialLoading ? 'Loading…' : resourceGroupId)}
+                </a>
+              ),
+            },
+            {
               id: 'version',
               label: 'Version',
               render: (cluster) => `PostgreSQL ${cluster.spec.version}`,
@@ -137,7 +150,9 @@ export function PostgresListPage() {
               id: 'size',
               label: 'Capacity',
               render: (cluster) =>
-                `${cluster.spec.instances} ${cluster.spec.instances === 1 ? 'instance' : 'instances'} · ${cluster.spec.storage} GiB each`,
+                cluster.spec.instances === 1
+                  ? `1 instance · ${cluster.spec.storage} GiB`
+                  : `${cluster.spec.instances} instances · ${cluster.spec.storage} GiB each`,
             },
           ]}
         />

@@ -5,6 +5,7 @@ import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../ap
 import type { PaginatedResponse } from '../../types'
 import type {
   PostgresCluster,
+  PostgresCredentialValues,
   PostgresCapabilities,
   PostgresInput,
   PostgresUpdateInput,
@@ -106,7 +107,7 @@ export async function fetchPostgresConnectionString(
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  return fetchJson<{ connectionString: string }>(
+  return fetchJson<PostgresCredentialValues>(
     `${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(id)}/connection-string`,
     {
       headers: buildHeaders(token, tenantId),

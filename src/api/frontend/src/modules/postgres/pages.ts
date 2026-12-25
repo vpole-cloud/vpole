@@ -6,8 +6,8 @@ export const postgresType = 'pole/postgresql'
 export const postgresList = 'PostgreSQL databases'
 export const postgresSections = [
   { id: 'overview', label: 'Overview' },
-  { id: 'operations', label: 'Operations' },
   { id: 'configuration', label: 'Configuration' },
-  { id: 'activity', label: 'Activity' },
   { id: 'credentials', label: 'Credentials' },
+  { id: 'operations', label: 'Operations' },
+  { id: 'activity', label: 'Activity' },
 ] as const

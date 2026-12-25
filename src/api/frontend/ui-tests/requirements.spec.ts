@@ -14,7 +14,7 @@ import { seaweedFSStorageProfile } from './support/seaweedfs'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 const forms = [
-  { path: '/postgres/new', resource: 'PostgreSQL', create: 'Create PostgreSQL' },
+  { path: '/postgres/new', resource: 'PostgreSQL', create: 'Create database' },
   { path: '/redis/new', resource: 'Redis', create: 'Create Redis' },
   { path: '/seaweedfs/new', resource: 'SeaweedFS', create: 'Create SeaweedFS' },
 ]

@@ -23,7 +23,7 @@ import { s3Endpoint, seaweedFSStorageProfile } from '../ui-tests/support/seaweed
 import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
 import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
 import { alpha, beta, gitOpsPage, page } from '../ui-tests/support/world'
-import { deployedResources, deploymentState, type SandboxResources } from './resources'
+import { deployedResources, deploymentState, workloadOf, type SandboxResources } from './resources'
 import type { SandboxState } from './state'
 
 const v1 = '/api/v1'
@@ -226,7 +226,13 @@ export const tenantReads = (
     api,
     deployments,
     placed,
-    ({ placement }) => ({ ...observation(placement, deployment.workload), checkedAtUtc: now }),
+    ({ placement, resource }) => ({
+      ...observation(placement),
+      ...('kind' in deployment.workload
+        ? { observation: deployment.workload }
+        : observation(placement, workloadOf(deployment.workload, resource))),
+      checkedAtUtc: now,
+    }),
     '/observation',
   )
   byId(
@@ -390,7 +396,11 @@ export const tenantReads = (
     api,
     `${v1}/postgres`,
     known.postgres,
-    (cluster) => ({ connectionString: `postgresql://app:sandbox@${cluster.name}.svc:5432/app` }),
+    (cluster) => ({
+      username: 'postgres',
+      password: 'sandboxSandboxSandbox123',
+      connectionString: `Host=${cluster.name}.svc;Port=5432;Database=postgres;Username=postgres;Password=sandboxSandboxSandbox123`,
+    }),
     '/connection-string',
   )
   api.json('GET', `${v1}/postgres/supported-versions`, { from: 15, to: 17 })

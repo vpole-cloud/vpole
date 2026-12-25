@@ -13,12 +13,15 @@ export function ResourceActivity({
   resourceId,
   resourceGroupId,
   active = true,
+  live = false,
 }: {
   resourceType: string
   resourceId: string
   /** The resource's group, when it has one. */
   resourceGroupId?: string
   active?: boolean
+  /** For a page that updates itself: no refresh button, only "Try again" after a failed read. */
+  live?: boolean
 }) {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
@@ -35,6 +38,7 @@ export function ResourceActivity({
         label="Activity"
         queryKey={['resource', resourceType, resourceId, administratorRecords]}
         active={active}
+        live={live}
         load={(after, signal) => client.resource(resourceType, resourceId, after, signal)}
         deniedMessage="Your tenant membership does not allow reading this activity."
         emptyMessage="No accepted changes are recorded for this resource yet."

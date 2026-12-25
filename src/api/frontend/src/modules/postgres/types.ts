@@ -23,6 +23,13 @@ export interface PostgresCluster {
   gitOps?: GitOpsStatus | null
 }
 
+/** The administrator of a database. These values stay in the component that shows them. */
+export interface PostgresCredentialValues {
+  username: string
+  password: string
+  connectionString: string
+}
+
 export interface PostgresCapabilities {
   from: number
   to: number

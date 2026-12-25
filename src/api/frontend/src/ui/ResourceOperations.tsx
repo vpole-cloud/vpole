@@ -20,11 +20,14 @@ import { operationInterests } from '../realtime/resourceInterests'
 export function ResourceOperations({
   filter = {},
   active = true,
+  live = false,
   onRetry,
   onAccepted,
 }: {
   filter?: ResourceOperationsFilter
   active?: boolean
+  /** For a page that updates itself: no refresh button, only "Try again" after a failed read. */
+  live?: boolean
   /** Pass only when the reader holds the retry permission; retry actions appear only with it. */
   onRetry?: (operation: ResourceDeploymentOperation, signal: AbortSignal) => Promise<unknown>
   onAccepted?: () => Promise<unknown>
@@ -37,6 +40,7 @@ export function ResourceOperations({
       key={scope}
       filter={filter}
       active={active}
+      live={live}
       scope={scope}
       resourceHref={navigation.resourceHref}
       onRetry={onRetry}
@@ -48,6 +52,7 @@ export function ResourceOperations({
 function ResourceOperationsContent({
   filter,
   active,
+  live,
   scope,
   resourceHref,
   onRetry,
@@ -55,6 +60,7 @@ function ResourceOperationsContent({
 }: {
   filter: ResourceOperationsFilter
   active: boolean
+  live: boolean
   scope: string
   onAccepted?: () => Promise<unknown>
   onRetry?: (operation: ResourceDeploymentOperation, signal: AbortSignal) => Promise<unknown>
@@ -121,12 +127,14 @@ function ResourceOperationsContent({
     <section className="resource-operations" aria-label="Persistent operations">
       <div className="panel__header">
         <h2 className="panel__title">Operations and health</h2>
-        <Button
-          disabled={operations.status === 'loading'}
-          onClick={() => void operations.refresh()}
-        >
-          Refresh operations
-        </Button>
+        {!live && (
+          <Button
+            disabled={operations.status === 'loading'}
+            onClick={() => void operations.refresh()}
+          >
+            Refresh operations
+          </Button>
+        )}
       </div>
       <p className="field__hint">
         Operations come from saved server state. Closing this view stops observations; server work
@@ -135,7 +143,8 @@ function ResourceOperationsContent({
       </p>
       {operations.error && (
         <Notice tone="error">
-          {operations.error} {value && 'Previous operation state is stale.'}
+          {operations.error} {value && 'Previous operation state is stale.'}{' '}
+          {live && <Button onClick={() => void operations.refresh()}>Try again</Button>}
         </Notice>
       )}
       {counts && (
@@ -217,6 +226,7 @@ function ResourceOperationsContent({
             </header>
             <PlacementFailure placement={placement} />
             <ResourceHealthTarget
+              live={live}
               placement={placement}
               active={active}
               targetName={operation.targetDisplayName ?? undefined}
