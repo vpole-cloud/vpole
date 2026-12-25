@@ -168,6 +168,20 @@ append one `pole/function-app` audit record in the same transaction. Image tag, 
 and instance bounds are stored with values; environment variables, Secret references and
 handlers (including their triggers) are recorded by name only. See the [Audit README](../Audit/README.md).
 
+### How long timer invocations are kept
+
+A finished invocation (succeeded, failed, skipped or cancelled) is removed 7 days after it finished. MongoDB
+does this in the background, so it can stay about a minute longer. A failed invocation can be retried only until
+then: the retry clears the expiry until the invocation finishes again, and a retry of a removed invocation
+answers 404 `function-apps.invocation.not-found`. This limit never removes an invocation that waits, runs or has a
+planned retry, whatever its age.
+
+Removing an invocation does not start its occurrence again, because the timer keeps its own position in the schedule.
+Usage buckets do not depend on invocations and stay.
+
+Invocations that finished before vPole had this limit have no expiry. They stay until their app is deleted,
+unless a retry finishes them again.
+
 ## Module boundaries
 
 - [Functions.Domain](Functions.Domain/Functions.Domain.csproj) owns Function Apps, revision state,

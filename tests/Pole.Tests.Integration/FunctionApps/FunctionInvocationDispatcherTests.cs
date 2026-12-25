@@ -65,6 +65,7 @@ public sealed class FunctionInvocationDispatcherTests(
             .SingleAsync();
         Assert.Equal(FunctionInvocationState.Succeeded, persisted.State);
         Assert.Equal(Now.AddSeconds(2), persisted.CompletedAtUtc);
+        Assert.Equal(Now.AddSeconds(2).AddDays(7).UtcDateTime, persisted.ExpiresAtUtc);
         Assert.Null(persisted.Lease);
 
         var meterEvents = await DbContext.FunctionMeterEvents
@@ -212,6 +213,7 @@ public sealed class FunctionInvocationDispatcherTests(
         var failed = await DbContext.FunctionInvocations.Find(candidate => candidate.Id == invocation.Id).SingleAsync();
         Assert.Equal(FunctionInvocationState.Failed, failed.State);
         Assert.Equal("revision_unavailable", failed.Error?.Code);
+        Assert.Equal(Now.AddDays(7).UtcDateTime, failed.ExpiresAtUtc);
         Assert.False(failed.Error?.Retryable is true);
         Assert.Empty(agent.ReservedEndpoints);
         Assert.Empty(agent.ExecutedEndpoints);

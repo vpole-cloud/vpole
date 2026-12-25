@@ -168,6 +168,65 @@ public sealed class FunctionDurableExecutionDomainTests
             Now.AddMinutes(1)));
     }
 
+    public static TheoryData<FunctionInvocationState> EveryInvocationState() =>
+        new(Enum.GetValues<FunctionInvocationState>());
+
+    [Theory]
+    [MemberData(nameof(EveryInvocationState))]
+    public void Invocation_expires_exactly_when_it_is_finished(FunctionInvocationState state)
+    {
+        var finishedAtUtc = Now.AddSeconds(2);
+
+        var invocation = InvocationIn(state, finishedAtUtc);
+
+        Assert.Equal(state, invocation.State);
+        Assert.True(invocation.HasValidState());
+        Assert.Equal(state.IsTerminal(), invocation.CompletedAtUtc is not null);
+        Assert.Equal(state.IsTerminal() ? finishedAtUtc.AddDays(7).UtcDateTime : null, invocation.ExpiresAtUtc);
+        Assert.Equal(
+            state.IsTerminal() ? BsonType.DateTime : BsonType.Null,
+            invocation.ToBsonDocument()[nameof(FunctionInvocation.ExpiresAtUtc)].BsonType);
+    }
+
+    [Fact]
+    public void Lost_last_attempt_expires_and_a_lost_earlier_attempt_does_not()
+    {
+        var error = FunctionInvocationError.Create("attempt_lease_expired", "Lost.", retryable: true);
+        var recoveredAtUtc = Now.AddMinutes(2);
+        var earlier = InvocationIn(FunctionInvocationState.Running, Now);
+        var last = earlier with { AttemptNumber = earlier.Retry.MaxAttempts };
+
+        Assert.Null(earlier.RecoverExpiredAttempt(error, recoveredAtUtc, recoveredAtUtc).ExpiresAtUtc);
+        Assert.Equal(
+            recoveredAtUtc.AddDays(7).UtcDateTime,
+            last.RecoverExpiredAttempt(error, recoveredAtUtc, recoveredAtUtc).ExpiresAtUtc);
+    }
+
+    [Fact]
+    public void Manual_retry_clears_the_expiry_until_the_invocation_finishes_again()
+    {
+        var retryAtUtc = Now.AddDays(6);
+        var retried = InvocationIn(FunctionInvocationState.Failed, Now.AddSeconds(2)).RetryManually(retryAtUtc);
+        var running = retried.AcquireDispatchLease("dispatcher-1", "lease-2", retryAtUtc, retryAtUtc.AddMinutes(1))
+            .MarkRunning("lease-2", retryAtUtc.AddSeconds(1));
+        var finishedAgain = running.Succeed("lease-2", retryAtUtc.AddSeconds(2));
+
+        Assert.Null(retried.ExpiresAtUtc);
+        Assert.Null(running.ExpiresAtUtc);
+        Assert.Equal(retryAtUtc.AddSeconds(2).AddDays(7).UtcDateTime, finishedAgain.ExpiresAtUtc);
+    }
+
+    [Fact]
+    public void Expiry_counts_from_the_lease_when_the_clock_of_the_pod_is_behind()
+    {
+        var completedByPodAtUtc = Now.AddDays(-30);
+
+        var succeeded = InvocationIn(FunctionInvocationState.Running, Now).Succeed("lease-1", completedByPodAtUtc);
+
+        Assert.Equal(completedByPodAtUtc, succeeded.CompletedAtUtc);
+        Assert.Equal(Now.AddDays(7).UtcDateTime, succeeded.ExpiresAtUtc);
+    }
+
     [Fact]
     public void Invocation_identity_is_deterministic_for_one_scheduled_occurrence()
     {
@@ -275,6 +334,30 @@ public sealed class FunctionDurableExecutionDomainTests
 
         Assert.Equal(BsonType.DateTime, document[nameof(FunctionMeterEvent.OccurredAtUtcDateTime)].BsonType);
         Assert.Equal(Now.UtcDateTime, meter.OccurredAtUtcDateTime);
+    }
+
+    private static FunctionInvocation InvocationIn(FunctionInvocationState state, DateTimeOffset atUtc)
+    {
+        var pending = CreateInvocation();
+        var dispatching = pending.AcquireDispatchLease("dispatcher-1", "lease-1", Now, Now.AddMinutes(1));
+        var running = dispatching.MarkRunning("lease-1", Now.AddSeconds(1));
+        var error = FunctionInvocationError.Create("test", "Test.", retryable: true);
+        return state switch
+        {
+            FunctionInvocationState.Pending => pending,
+            FunctionInvocationState.Dispatching => dispatching,
+            FunctionInvocationState.Running => running,
+            FunctionInvocationState.RetryScheduled => running.ScheduleRetry(
+                "lease-1",
+                atUtc.AddSeconds(5),
+                error,
+                atUtc),
+            FunctionInvocationState.Succeeded => running.Succeed("lease-1", atUtc),
+            FunctionInvocationState.Failed => running.Fail("lease-1", error, atUtc),
+            FunctionInvocationState.Skipped => pending.Skip(error, atUtc),
+            FunctionInvocationState.Cancelled => running.Cancel(error, atUtc),
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Add the new state to this test."),
+        };
     }
 
     private static FunctionTimerState CreateTimer() => FunctionTimerState.Create(
