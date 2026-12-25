@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { createSecret, fetchIsolationScopes } from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { eligibilityKeys } from '../../data/queryKeys'
@@ -19,7 +19,12 @@ import { secretList, secretType } from './pages'
 import { secretPermissions } from './permissions'
 import { useSecretQuery, useSecretScope } from './queries'
 import { SecretValueFields } from './SecretValueFields'
-import { useClearOnLeave, useWriteOnlyValues, validateValues } from './useWriteOnlyValues'
+import {
+  useClearOnLeave,
+  useWriteOnlyValues,
+  validateValues,
+  type ClearReason,
+} from './useWriteOnlyValues'
 
 export function NewSecretPage() {
   const { navigation } = useAppServices()
@@ -65,7 +70,17 @@ function NewSecretForm() {
 
   const values = useWriteOnlyValues()
   const mutation = useScopedMutation(origin.writeIdentity)
-  useClearOnLeave(values.clear, mutation.cancel)
+  const { clear } = values
+  const { cancel } = mutation
+  const forget = useCallback(
+    (reason: ClearReason) => {
+      clear(reason)
+      // A request that is being sent finishes while the person is away; canceled, its result is unknown.
+      if (reason === 'left') cancel()
+    },
+    [clear, cancel],
+  )
+  const stillEntered = useClearOnLeave(forget, values.filled)
   const [validation, setValidation] = useState('')
   const [submitted, setSubmitted] = useState(false)
   useUnsavedChanges(
@@ -100,7 +115,7 @@ function NewSecretForm() {
       className="create-layout"
       onSubmit={(event) => {
         event.preventDefault()
-        if (mutation.busy) return
+        if (mutation.busy || !stillEntered()) return
         const error = validateValues(values.rows)
         if (!allowed || !name.trim() || error) {
           if (!allowed) setMoreOpen(true)
@@ -195,7 +210,8 @@ function NewSecretForm() {
         <section className="panel" aria-label="Keys and values">
           <h2 className="panel__title">Keys and values</h2>
           <p className="field__hint">
-            The values are cleared when you leave this form or switch to another window.
+            You can switch to another window to copy values. They are cleared when you leave this
+            form or stay away for 5 minutes.
           </p>
           <SecretValueFields
             rows={values.rows}

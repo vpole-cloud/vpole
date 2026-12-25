@@ -1,13 +1,17 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 export interface ValueRow {
   key: string
   value: string
   confirmed?: boolean
 }
+/** Why entered values were forgotten: the form was left, or the window was without the focus for too long. */
+export type ClearReason = 'left' | 'away'
+
 export function validateValues(rows: ValueRow[]): string {
   if (rows.some((row) => !row.confirmed))
     return 'Enter every value or explicitly choose an empty value.'
@@ -23,62 +27,108 @@ export function validateValues(rows: ValueRow[]): string {
   return ''
 }
 
+const isFilled = (row: ValueRow) => Boolean(row.value || row.confirmed)
 const emptyRows = (keys: readonly string[]): ValueRow[] =>
   keys.length ? keys.map((key) => ({ key, value: '' })) : [{ key: '', value: '' }]
 
 export function useWriteOnlyValues(keys: readonly string[] = []) {
-  const [{ rows, cleared }, setState] = useState(() => ({ rows: emptyRows(keys), cleared: false }))
+  const [{ rows, cleared }, setState] = useState<{ rows: ValueRow[]; cleared: ClearReason | null }>(
+    () => ({ rows: emptyRows(keys), cleared: null }),
+  )
   const setRows = useCallback((rows: ValueRow[]) => setState((state) => ({ ...state, rows })), [])
-  /** Forgets the values, keeps the key names and remembers that something was lost. */
+  /** Forgets the values, keeps the key names and remembers why they were lost. */
   const clear = useCallback(
-    () =>
+    (reason: ClearReason) =>
       setState((state) =>
-        state.rows.some((row) => row.value || row.confirmed)
-          ? { rows: state.rows.map(({ key }) => ({ key, value: '' })), cleared: true }
+        state.rows.some(isFilled)
+          ? { rows: state.rows.map(({ key }) => ({ key, value: '' })), cleared: reason }
           : state,
       ),
     [],
   )
   /** Starts again with other keys, for example after the values were accepted. */
   const restart = useCallback(
-    (keys: readonly string[]) => setState({ rows: emptyRows(keys), cleared: false }),
+    (keys: readonly string[]) => setState({ rows: emptyRows(keys), cleared: null }),
     [],
   )
-  /** Takes other keys and keeps the values that are still entered, so cleared values stay cleared. */
+  /** Takes other keys and keeps what is still entered, and why the rest was cleared. */
   const replaceKeys = useCallback(
     (keys: readonly string[]) =>
       setState((state) => ({
         ...state,
-        rows: keys.map((key) => state.rows.find((row) => row.key === key) ?? { key, value: '' }),
+        rows: emptyRows(keys).map((row) => state.rows.find(({ key }) => key === row.key) ?? row),
       })),
     [],
   )
-  return { rows, setRows, cleared, clear, restart, replaceKeys }
+  return { rows, setRows, filled: rows.some(isFilled), cleared, clear, restart, replaceKeys }
 }
 
+/** How long entered values stay while the window does not have the focus. */
+const awayLimit = 5 * 60_000
+
 /**
- * The one rule for when entered values are forgotten: the form is no longer shown, another tab or
- * window is used, or the window loses the focus.
+ * The one rule for when entered values are forgotten: at once when the form is no longer shown, and
+ * after five minutes when the window loses the focus, so that values can be copied from another one.
+ * The returned check belongs right before the values are used: it forgets values that are too old, and
+ * says whether they may still be used.
  */
-export function useClearOnLeave(clear: () => void, cancel: () => void, active = true) {
+export function useClearOnLeave(
+  forget: (reason: ClearReason) => void,
+  filled: boolean,
+  active = true,
+) {
+  // Outlives a new `forget`, for example after a change of permissions while the person is away.
+  const leftAt = useRef<number | null>(null)
+  // A browser slows down or stops timers, so only the clock says how much time has passed. The update is
+  // synchronous, so that old values are gone before the next paint and before a click arrives.
+  const check = useCallback(() => {
+    const elapsed = leftAt.current === null ? 0 : Date.now() - leftAt.current
+    // A negative time means that the clock was set back, and the real time is unknown.
+    const inTime = elapsed >= 0 && elapsed < awayLimit
+    if (!inTime) flushSync(() => forget('away'))
+    if (!document.hidden && document.hasFocus()) leftAt.current = null
+    return inTime
+  }, [forget])
   // Before the next paint, so that no other section is ever shown with the values still in the page.
   useLayoutEffect(() => {
-    const hide = () => {
-      clear()
-      cancel()
-    }
     if (!active) {
-      hide()
+      leftAt.current = null
+      forget('left')
       return
     }
-    const visibility = () => {
-      if (document.hidden) hide()
+    let timer: number | undefined
+    const watch = () => {
+      window.clearInterval(timer)
+      if (filled && leftAt.current !== null) timer = window.setInterval(update, 1000)
     }
-    window.addEventListener('blur', hide)
+    const update = () => {
+      check()
+      if (leftAt.current === null) window.clearInterval(timer)
+    }
+    const leave = () => {
+      leftAt.current ??= Date.now()
+      watch()
+    }
+    const comeBack = () => {
+      check()
+      leftAt.current = null
+      window.clearInterval(timer)
+    }
+    const visibility = () => (document.hidden ? leave() : update())
+    // The browser can keep a page that it left and show it again with "Back".
+    const leavePage = () => flushSync(() => forget('left'))
+    watch()
+    window.addEventListener('blur', leave)
+    window.addEventListener('focus', comeBack)
+    window.addEventListener('pagehide', leavePage)
     document.addEventListener('visibilitychange', visibility)
     return () => {
-      window.removeEventListener('blur', hide)
+      window.clearInterval(timer)
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('focus', comeBack)
+      window.removeEventListener('pagehide', leavePage)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [clear, cancel, active])
+  }, [forget, check, filled, active])
+  return check
 }

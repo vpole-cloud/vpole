@@ -298,7 +298,9 @@ Secrets contribute the same pages (`pole/secret`) with the sections Overview, Va
 `modules/secrets/delivery.ts` holds every word for a delivery: it joins the resources that may read a Secret with
 what reached their clusters, and keeps a known failure while the server tries the same version again. A resource
 that the reader may not see is counted but not named. `useClearOnLeave` is the one rule for forgetting entered
-values: another section, tab or window clears them, and only the names of the keys stay.
+values; only the names of the keys stay. Another section or page clears them at once, and 5 minutes without the
+focus of the window clear them too. It compares clock times on return and before sending, because a browser slows
+down the timers of a hidden tab. The loss of focus does not cancel a request that is being sent.
 
 WebService has an independent catalog, one creation tab and multiple open resource tabs. Each
 resource offers Overview, Configuration, Dependencies, Deployments, Domains, Builds, Releases

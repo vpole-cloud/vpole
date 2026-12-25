@@ -7,9 +7,9 @@ its projection into Kubernetes.
 
 The console has a cursor-paged list of metadata, a creation page and one page for each Secret with the
 sections Overview, Values, Used by and Activity. Values are write-only: creation and replacement send the
-complete map. Entered values stay in the memory of the open form and are cleared on window blur and
-visibility changes, section changes, tenant/role changes and successful writes. They are never stored in
-the browser. After a version conflict, load the current version and check every key before sending again.
+complete map. Entered values stay in the memory of the open form. Another section or page, a change of
+tenant or permissions and a successful write clear them at once. When the window loses the focus they stay
+for 5 minutes, so that values can be copied from another window. They are never stored in the browser. After a version conflict, load the current version and check every key before sending again.
 When Git declares the keys, the form offers only their values. The API client displays fixed problem-code
 messages without echoing arbitrary response bodies.
 

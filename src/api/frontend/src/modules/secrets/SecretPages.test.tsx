@@ -89,6 +89,8 @@ let placements: ResourcePlacement[]
 let affected: string[]
 let failureCode: string
 let refusal: { status: number; code: string } | undefined
+let focused: boolean
+let hidden: boolean
 const requests = strictFetch()
 const fetchMock = requests.fetch
 const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value)))
@@ -269,12 +271,20 @@ beforeEach(() => {
     return requests.unhandled(input, init)
   })
   vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  // The clock and the repeated checks only; requests and renders keep their real timers.
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  focused = true
+  hidden = false
 })
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   requests.verify()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', token = 'token') {
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
@@ -344,6 +354,36 @@ async function submit() {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   )
 }
+const minutes = 60_000
+/** Another window gets the focus; `hide` also covers or switches the tab. */
+async function leaveWindow(hide = false) {
+  await act(async () => {
+    focused = false
+    window.dispatchEvent(new Event('blur'))
+    if (!hide) return
+    hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+async function showTab() {
+  await act(async () => {
+    hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+async function returnToWindow() {
+  if (hidden) await showTab()
+  await act(async () => {
+    focused = true
+    window.dispatchEvent(new Event('focus'))
+  })
+}
+/** Time passes and the timers of the page run. */
+const wait = (time: number) => act(async () => vi.advanceTimersByTimeAsync(time))
+/** Time passes without any timer, as in a sleeping computer. */
+const sleep = (time: number) => vi.setSystemTime(Date.now() + time)
+const awayNotice = 'The values were cleared because you were away from this window for 5 minutes.'
+const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
 async function open(section = 'Overview') {
   await render()
   await click('application-keys')
@@ -367,8 +407,12 @@ it('creates write-only values, persists only navigation and clears a hidden form
   expect(field('Value 1').type).toBe('password')
   expect(JSON.stringify(localStorage)).not.toContain('private-canary')
   expect(window.location.search).not.toContain('private-canary')
-  await act(async () => window.dispatchEvent(new Event('blur')))
+  await leaveWindow()
+  await wait(5 * minutes)
   expect(field('Value 1').value).toBe('')
+  expect(field('Key 1').value).toBe('password')
+  expect(text()).toContain(awayNotice)
+  await returnToWindow()
   await submit()
   expect(text()).toContain('Enter every value')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
@@ -746,14 +790,18 @@ it('opens the section of its address, and the first one without a section', asyn
   expect(container.querySelector('[aria-label="Recent changes"]')).not.toBeNull()
 })
 
-it('does not reopen the confirmation after leaving the window cleared the values', async () => {
+it('keeps the confirmation while away and does not reopen it after the values were cleared', async () => {
   await open('Values')
   await fill('Value 1', 'private-canary')
   await submit()
   expect(container.querySelector('dialog[open]')).not.toBeNull()
-  await act(async () => window.dispatchEvent(new Event('blur')))
+  await leaveWindow()
+  await wait(4 * minutes)
+  expect(container.querySelector('dialog[open]')).not.toBeNull()
+  await wait(minutes)
   expect(container.querySelector('dialog[open]')).toBeNull()
-  expect(text()).toContain('The values were cleared because you left the form.')
+  expect(text()).toContain(awayNotice)
+  await returnToWindow()
   await fill('Value 1', 'p')
   expect(container.querySelector('dialog[open]')).toBeNull()
 })
@@ -798,7 +846,7 @@ it('does not call its own accepted replacement a change by somebody else', async
   expect(text()).not.toContain('The secret was changed after you opened this form.')
 })
 
-it.each(['another window', 'another section'])(
+it.each(['another window for 5 minutes', 'another section'])(
   'does not bring values back when the current version arrives after opening %s',
   async (left) => {
     secret = {
@@ -824,10 +872,236 @@ it.each(['another window', 'another section'])(
       String(input).endsWith('/secrets/secret') ? reread : baseline(input, init),
     )
     await click('Load the current version')
-    if (left === 'another window') await act(async () => window.dispatchEvent(new Event('blur')))
-    else await click('Overview')
+    if (left === 'another section') await click('Overview')
+    else {
+      await leaveWindow()
+      await wait(5 * minutes)
+    }
     await act(async () => answer(new Response(JSON.stringify(secret))))
     const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type=password]')]
     expect(inputs.map((input) => input.value)).toEqual([''])
   },
 )
+
+it('keeps values that are copied one after the other from another window', async () => {
+  secret = { ...secret, keyNames: ['password', 'user'] }
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow(true)
+  await wait(4 * minutes)
+  await returnToWindow()
+  // The next absence starts its own five minutes.
+  await wait(10 * minutes)
+  await fill('Value 2', 'second-canary')
+  await leaveWindow()
+  await wait(4 * minutes)
+  await returnToWindow()
+  expect(field('Value 1').value).toBe('private-canary')
+  expect(text()).not.toContain('were cleared')
+  const outside =
+    JSON.stringify({ ...localStorage, ...sessionStorage }) +
+    window.location.href +
+    JSON.stringify(
+      querySession.client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state),
+    )
+  expect(outside).not.toContain('canary')
+  await submit()
+  await click('Replace values')
+  expect(JSON.parse(writes()[0][1]!.body as string).values).toEqual({
+    password: 'private-canary',
+    user: 'second-canary',
+  })
+})
+
+it('clears old values on return when the timer of a hidden tab did not run', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow(true)
+  sleep(5 * minutes)
+  expect(field('Value 1').value).toBe('private-canary')
+  await showTab()
+  expect(field('Value 1').value).toBe('')
+  expect(text()).toContain(awayNotice)
+})
+
+it('counts from the first loss of focus and does not trust a clock that was set back', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow()
+  sleep(3 * minutes)
+  await leaveWindow(true)
+  sleep(2 * minutes)
+  await returnToWindow()
+  expect(field('Value 1').value).toBe('')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow()
+  sleep(-minutes)
+  await returnToWindow()
+  expect(field('Value 1').value).toBe('')
+})
+
+it.each([true, false])(
+  'stops the countdown in a visible tab only with the focus (%s)',
+  async (withFocus) => {
+    await open('Values')
+    await fill('Value 1', 'private-canary')
+    await leaveWindow(true)
+    await wait(4 * minutes)
+    focused = withFocus
+    await showTab()
+    await wait(minutes)
+    expect(field('Value 1').value).toBe(withFocus ? 'private-canary' : '')
+  },
+)
+
+it('sends no value that became too old without any event', async () => {
+  await render()
+  await click('New secret')
+  await fill('Name', 'new-key')
+  await fill('Key 1', 'password')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow()
+  sleep(5 * minutes)
+  await submit()
+  expect(field('Value 1').value).toBe('')
+  expect(text()).toContain(awayNotice)
+
+  await returnToWindow()
+  await click('Secrets')
+  await click('Discard and continue')
+  await click('application-keys')
+  await click('Values')
+  await fill('Value 1', 'private-canary')
+  await submit()
+  await leaveWindow()
+  sleep(5 * minutes)
+  await click('Replace values')
+  expect(container.querySelector('dialog[open]')).toBeNull()
+  expect(field('Value 1').value).toBe('')
+  expect(writes()).toHaveLength(0)
+})
+
+it('checks the time only while there is something to clear', async () => {
+  await open('Values')
+  const idle = vi.getTimerCount()
+  await leaveWindow()
+  expect(vi.getTimerCount()).toBe(idle)
+  await returnToWindow()
+  await fill('Value 1', 'private-canary')
+  expect(vi.getTimerCount()).toBe(idle)
+  await leaveWindow()
+  expect(vi.getTimerCount()).toBe(idle + 1)
+  await returnToWindow()
+  expect(vi.getTimerCount()).toBe(idle)
+  await leaveWindow()
+  await wait(5 * minutes)
+  expect(field('Value 1').value).toBe('')
+  expect(vi.getTimerCount()).toBe(idle)
+})
+
+it('clears at once in another section while away, and does not count that absence later', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow()
+  await click('Overview')
+  expect(container.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('')
+  await returnToWindow()
+  sleep(5 * minutes)
+  await click('Values')
+  expect(text()).toContain('The values were cleared because you left the form.')
+  await fill('Value 1', 'private-canary')
+  await wait(minutes)
+  expect(field('Value 1').value).toBe('private-canary')
+})
+
+it.each(['tenant', 'permission'])('clears at once when the %s changes while away', async (what) => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await leaveWindow()
+  if (what === 'tenant') await render('Owner', 'beta')
+  else await render('Viewer')
+  expect(container.querySelector<HTMLInputElement>('input[type=password]')?.value ?? '').toBe('')
+})
+
+it('clears at once when the browser leaves the page', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await act(async () => window.dispatchEvent(new Event('pagehide')))
+  await act(async () => window.dispatchEvent(new Event('pageshow')))
+  expect(field('Value 1').value).toBe('')
+  expect(text()).toContain('The values were cleared because you left the form.')
+})
+
+it.each(['accepted', 'refused', 'failed'])(
+  'finishes a replacement that is %s while the person is away for more than 5 minutes',
+  async (result) => {
+    await open('Values')
+    await fill('Value 1', 'private-canary')
+    await submit()
+    const baseline = fetchMock.getMockImplementation()!
+    let answer!: (response: Response) => void
+    const held = new Promise<Response>((resolve) => {
+      answer = resolve
+    })
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith('/versions') ? held : baseline(input, init),
+    )
+    await click('Replace values')
+    await leaveWindow(true)
+    await wait(6 * minutes)
+    expect(writes()[0][1]!.signal!.aborted).toBe(false)
+    const input = container.querySelector<HTMLInputElement>('input[type=password]')!
+    expect(input.value).toBe('')
+    if (result !== 'failed') secret = { ...secret, currentVersion: 2, revision: 2 }
+    await act(async () =>
+      answer(
+        result === 'accepted'
+          ? new Response(JSON.stringify(secret))
+          : result === 'refused'
+            ? new Response(JSON.stringify({ code: 'secrets.version-conflict' }), { status: 409 })
+            : new Response(JSON.stringify({ code: 'secrets.encryption-unavailable' }), {
+                status: 503,
+              }),
+      ),
+    )
+    await returnToWindow()
+    await act(async () => querySession.client.refetchQueries())
+    expect(writes()).toHaveLength(1)
+    if (result === 'accepted') {
+      expect(text()).toContain('Version 2 was saved.')
+      expect(text()).not.toContain('were cleared')
+      return
+    }
+    expect(text()).toContain(awayNotice)
+    expect(text()).toContain(
+      result === 'refused'
+        ? 'The secret was changed after you opened this form.'
+        : 'vPole cannot encrypt values at the moment.',
+    )
+  },
+)
+
+it('opens the secret whose creation finished while the person was away', async () => {
+  await render()
+  await click('New secret')
+  await fill('Name', 'new-key')
+  await fill('Key 1', 'password')
+  await fill('Value 1', 'private-canary')
+  const baseline = fetchMock.getMockImplementation()!
+  let answer!: (response: Response) => void
+  const held = new Promise<Response>((resolve) => {
+    answer = resolve
+  })
+  fetchMock.mockImplementation((input, init) =>
+    init?.method === 'POST' ? held : baseline(input, init),
+  )
+  await submit()
+  await leaveWindow()
+  await wait(6 * minutes)
+  expect(field('Value 1').value).toBe('')
+  await act(async () => answer(new Response(JSON.stringify(secret))))
+  expect(window.location.pathname).toBe('/secrets/secret')
+})

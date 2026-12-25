@@ -282,11 +282,15 @@ it('refreshes scoped metadata while retaining an uncached rotation draft, requir
     hidden = true
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  expect(field().value).toBe('')
+  expect(field().value).toBe('local-value-canary')
   http.fetch.mockClear()
   await changed()
   await tick(120000)
   expect(http.fetch).not.toHaveBeenCalled()
+  expect(field().value).toBe('local-value-canary')
+  await tick(180000)
+  expect(http.fetch).not.toHaveBeenCalled()
+  expect(field().value).toBe('')
   expect(connection.stop).toHaveBeenCalled()
 })
 
