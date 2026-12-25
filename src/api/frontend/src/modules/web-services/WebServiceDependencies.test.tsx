@@ -442,7 +442,11 @@ it('deletes a connection by name, at the version the list shows', async () => {
   await render()
   await click('Disconnect network access')
   connectionItems = []
+  const invalidate = vi.spyOn(cacheClient, 'invalidateQueries')
   await click('Disconnect network')
+  const refreshed = JSON.stringify(invalidate.mock.calls.map(([filters]) => filters?.queryKey))
+  for (const related of ['web-services', 'operations', 'health', 'connections', 'audit-records'])
+    expect(refreshed).toContain(related)
   const [[url, init]] = deletions()
   expect(new URL(String(url)).pathname).toBe('/api/v1/resource-connections/Orders%20network')
   expect(new Headers(init?.headers).get('If-Match')).toBe('"connection.2"')
@@ -467,6 +471,39 @@ it('loads a changed connection again and deletes it only after another confirmat
     '"connection.3"',
   ])
   expect(container.querySelector('dialog')).toBeNull()
+})
+it('offers a changed connection for confirmation only after its current state is loaded', async () => {
+  const answer = fetchMock.getMockImplementation()!
+  const [failing, loading] = [deferred<Response>(), deferred<Response>()]
+  const lists = [() => failing.promise, null, () => loading.promise]
+  let refused = false
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      refused = true
+      return json({ title: 'Changed', status: 412 }, 412)
+    }
+    const isList = new URL(String(input)).pathname.endsWith('/resource-connections/')
+    return (refused && isList && lists.shift()?.()) || answer(input, init)
+  })
+  await render()
+  await click('Disconnect network access')
+  const dialog = () => container.querySelector('dialog')!
+  await click('Disconnect network')
+  expect(dialog().textContent).toContain('Loading its current state')
+  expect(button('Disconnect network')?.disabled).toBe(true)
+  await act(async () => failing.resolve(json({ title: 'List unavailable', status: 400 }, 400)))
+  expect(dialog().textContent).toContain('Unable to load its current state. List unavailable')
+  expect(button('Disconnect network')?.disabled).toBe(true)
+  // The list can also still return the version that was refused.
+  await click('Retry connections')
+  expect(dialog().textContent).toContain('Unable to load its current state')
+  await click('Retry connections')
+  connectionItems = [{ ...connection, generation: 3 }]
+  await act(async () =>
+    loading.resolve(await answer('http://localhost/api/v1/resource-connections/')),
+  )
+  expect(dialog().textContent).toContain('Its current state is loaded')
+  expect(button('Disconnect network')?.disabled).toBe(false)
 })
 it('closes the confirmation when another connection has the name by now', async () => {
   const answer = fetchMock.getMockImplementation()!

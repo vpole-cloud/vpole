@@ -257,9 +257,8 @@ export function WebServiceDependencies({
   const disconnecting = connections.resource?.find(
     (connection) => connection.id === disconnectingId && connection.status !== 'Deleting',
   )
-  const connectionsChanged = async (guard: () => void) => {
+  const connectionsChanged = async () => {
     await connections.refreshAfterWrite()
-    guard()
     await invalidateWebServiceState(apiScope, [['connections']])
   }
   const refreshConnections = connections.refresh
@@ -470,11 +469,11 @@ export function WebServiceDependencies({
                       api.tenantId,
                       signal,
                     ),
-                  async (_value, guard) => {
+                  async () => {
                     setName('')
                     setDestinationId('')
                     setEndpointId('')
-                    await connectionsChanged(guard)
+                    await connectionsChanged()
                   },
                 )
                 .catch(() => {})
@@ -616,7 +615,8 @@ export function WebServiceDependencies({
           allowed={can.disconnect}
           onClose={() => setDisconnectingId(null)}
           onDeleted={connectionsChanged}
-          onOutdated={connections.refresh}
+          listError={connections.status === 'error' ? connections.error : null}
+          onReload={connections.refreshAfterWrite}
         />
       )}
     </div>
