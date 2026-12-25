@@ -119,8 +119,10 @@ public sealed class PrivateAccessGatewayReconciler(
         catch (Exception exception)
         {
             logger.LogWarning(
-                "Private Access gateway {Operation} will retry after {FailureType}.",
+                "Private Access gateway {Operation} of tenant {TenantId} on deployment target {DeploymentTargetId} will retry after {FailureType}.",
                 work.RemovesAccess ? "cleanup" : "ensure",
+                work.TenantId,
+                work.DeploymentTargetId,
                 exception.GetType().Name);
         }
     }

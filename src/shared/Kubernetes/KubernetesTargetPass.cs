@@ -39,11 +39,15 @@ public sealed class KubernetesTargetPass<TLoop>(
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         While fewer than <see cref="TenantsAtATime" /> tenants of a target are slow, an item of another tenant
+    ///         While every target has fewer than <see cref="TenantsAtATime" /> slow tenants, an item of another tenant
     ///         waits for its next turn at most <see cref="TenantStartLimit" /> plus <see cref="ItemLimit" />, and for
-    ///         the turns of tenants that are not slow. The number of items of a slow tenant does not matter. With more
-    ///         slow tenants, others can miss a pass. The tenant that missed one and has waited longest is then the
-    ///         first, so the wait depends on the number of tenants that wait, and never on their items.
+    ///         the turns of tenants that are not slow. The number of items of a slow tenant does not matter.
+    ///     </para>
+    ///     <para>
+    ///         A target with more slow tenants can extend a pass to <see cref="TargetStartLimit" /> plus
+    ///         <see cref="ItemLimit" />, and the next pass of all targets waits for that. On this target others can also
+    ///         miss a pass. The tenant that missed one and has waited longest is then the first, so the wait depends on
+    ///         the number of tenants that wait, and never on their items.
     ///     </para>
     ///     <para>
     ///         After that tenant come the ones with a new item that removes access, and then the one that started

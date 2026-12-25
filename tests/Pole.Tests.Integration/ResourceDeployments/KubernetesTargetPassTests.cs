@@ -130,8 +130,9 @@ public sealed class KubernetesTargetPassTests
     [Fact]
     public async Task New_removal_starts_in_the_next_pass_when_slow_tenants_fill_one()
     {
-        // Many rounds, because the order of new removals of several tenants is random.
-        for (var round = 0; round < 20; round++)
+        // The order of new removals of several tenants is random, so repeat until the removal was left out a few times.
+        var leftOut = 0;
+        for (var round = 0; leftOut < 3; round++)
         {
             var gates = new Gates();
             Item removal = new("any", $"removal-{round}", true, $"other-{round}");
@@ -150,6 +151,7 @@ public sealed class KubernetesTargetPassTests
             await first.WaitAsync(TimeSpan.FromSeconds(10));
             if (running.Contains(removal))
                 continue;
+            leftOut++;
 
             var second = RunAsync(items, gates.HandleAsync);
             running = await gates.WaitForAsync(Pass.TenantsAtATime);

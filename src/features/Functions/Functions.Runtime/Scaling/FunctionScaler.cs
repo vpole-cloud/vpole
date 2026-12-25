@@ -26,7 +26,9 @@ public sealed class FunctionScalerOptions
 
     /// <remarks>
     ///     One turn of a revision can wait for this twice, and all of it must fit into the limit of
-    ///     <see cref="KubernetesTargetPass{TLoop}.ItemLimit" />.
+    ///     <see cref="KubernetesTargetPass{TLoop}.ItemLimit" />. Keep it well below
+    ///     <see cref="FunctionCoordinationOptions.ScalerOwnershipLeaseSeconds" />: a turn does not renew its lease, and
+    ///     cannot scale up after the lease has expired.
     /// </remarks>
     [Range(1, 10)] public int AgentStatusTimeoutSeconds { get; set; } = 2;
 }

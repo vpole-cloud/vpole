@@ -161,9 +161,14 @@ the revisions of one tenant one after another:
   status at the same time, for at most `Functions:Scaler:AgentStatusTimeoutSeconds` (2 seconds) and at most twice.
 - A tenant starts no further revision after 10 seconds, and a target after 30 seconds. The next pass starts at once
   and begins with what has waited longest.
-- So while fewer than 4 tenants of a target are slow, a revision of another tenant waits at most about 40 seconds
-  for its next turn, however many slow revisions they have. With more slow tenants others can miss a pass, and the
-  wait grows with the number of waiting tenants, not with their revisions.
+- So while every target has fewer than 4 slow tenants, a revision of another tenant waits at most about 40 seconds
+  for its next turn, however many slow revisions they have.
+- A target with 4 or more slow tenants can extend a pass to about 60 seconds, and the next pass of all targets waits
+  for that. On this target others can also miss a pass. Their wait grows with the number of waiting tenants, not with
+  their revisions.
+
+Keep `AgentStatusTimeoutSeconds` well below `Functions:Coordination:ScalerOwnershipLeaseSeconds` (10 seconds). The
+lease is not renewed during a turn, so a revision whose pod stays silent for that long cannot scale up.
 
 A turn that is ended early loses nothing. The coordinator stores the intent before each scale write, so the next
 pass repeats the write with the same generation or finds it done. A quiescing period and the ownership lease expire

@@ -90,9 +90,10 @@ Deployment targets are handled side by side, and so are up to 4 tenants of a tar
 runs one step after another, and a step ends after 30 seconds. A tenant starts nothing more in the same pass after
 10 seconds, and a target after 30 seconds. What is left out is counted in the log and waits for the next pass.
 
-- **Fewer than 4 slow tenants on a target:** the work of any other tenant waits at most about 40 seconds for its next
-  turn, however many endpoints or gateways the slow tenants have.
-- **4 or more slow tenants:** others can miss a pass. The tenant that missed one and has waited longest is then the
+- **Every target has fewer than 4 slow tenants:** the work of any other tenant waits at most about 40 seconds for its
+  next turn, however many endpoints or gateways the slow tenants have.
+- **A target has 4 or more slow tenants:** a pass can take about 60 seconds, and the next pass of all targets waits for
+  that. On this target others can also miss a pass. The tenant that missed one and has waited longest is then the
   first. The wait grows with the number of tenants that wait, not with their work.
 
 In a pass, tenants with a new removal of a gateway or endpoints come next, and then the tenant that started longest ago.
