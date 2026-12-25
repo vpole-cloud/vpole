@@ -4,7 +4,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -65,16 +64,12 @@ public sealed class RealtimeRedisFixture : IAsyncLifetime
             File.SetUnixFileMode(CertificatePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         // Docker may assign a different ephemeral host port when a stopped container restarts.
         // Existing application multiplexers must reconnect to the same endpoint.
-        using var portReservation = new TcpListener(IPAddress.Loopback, 0);
-        portReservation.Start();
-        var hostPort = ((IPEndPoint)portReservation.LocalEndpoint).Port;
-        Container = new ContainerBuilder("redis:7.4-alpine").WithTestOwnership(TestRunIdentity.Create())
-            .WithPortBinding(hostPort, 6379)
-            .WithCommand("--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction")
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379))
-            .Build();
-        portReservation.Stop();
-        await Container.StartAsync();
+        (Container, _) = await FixedPortContainer.StartAsync(hostPort =>
+            new ContainerBuilder("redis:7.4-alpine").WithTestOwnership(TestRunIdentity.Create())
+                .WithPortBinding(hostPort, 6379)
+                .WithCommand("--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction")
+                .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379))
+                .Build());
     }
 
     public async Task DisposeAsync()

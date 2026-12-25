@@ -63,6 +63,37 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
             "k8s.Autorest.HttpOperationException : Operation returned an invalid status code 'status-canary'", "")
         self.assertEqual({"category": "kubernetes.http", "locations": []}, unknown)
 
+    def test_container_start_failures_export_only_fixed_categories(self):
+        api = "Docker.DotNet.DockerApiException : Docker API responded with status code='InternalServerError', response='{}'."
+        for response, expected in (
+                ("rootlessport listen tcp :40001: bind: address already in use", {"category": "container.port-in-use"}),
+                ("endpoint name-canary: failed to bind host port 0.0.0.0:40001/tcp: address already in use",
+                 {"category": "container.port-in-use"}),
+                ("endpoint name-canary: failed to bind host port for 0.0.0.0:40001:172.17.0.3:6379/tcp: address already in use",
+                 {"category": "container.port-in-use"}),
+                ("endpoint name-canary: failed to bind host port for [::]:40001:172.17.0.3:6379/tcp: address already in use",
+                 {"category": "container.port-in-use"}),
+                ("endpoint name-canary: failed to bind host port [::]:40001/tcp: address already in use",
+                 {"category": "container.port-in-use"}),
+                ("endpoint name-canary: Bind for 0.0.0.0:40001 failed: port is already allocated",
+                 {"category": "container.port-in-use"}),
+                ("connection refused canary", {"category": "container.api", "status": 500}),
+                ("address already in use", {"category": "container.api", "status": 500})):
+            with self.subTest(response=response):
+                failure = evidence.safe_failure(api.replace("{}", response), "stack-canary")
+                self.assertEqual({**expected, "locations": []}, failure)
+        self.assertEqual({"category": "container.api", "locations": []}, evidence.safe_failure(
+            "Docker.DotNet.DockerApiException : Docker API responded with status code='status-canary'", ""))
+        self.assertEqual({"category": "container.exited", "locations": []}, evidence.safe_failure(
+            "DotNet.Testcontainers.Containers.ContainerNotRunningException : Container id-canary exited", ""))
+        # The text alone, in another exception, is not a container failure.
+        self.assertEqual({"category": "invalid.operation", "locations": []}, evidence.safe_failure(
+            "System.InvalidOperationException : Bind for 0.0.0.0:40001 failed: port is already allocated", ""))
+
+    def test_exports_the_attempts_of_a_container_start(self):
+        taken = {"phase": "ContainerPortTaken", "attempt": 1}
+        self.assertEqual(taken, evidence.safe_phase({**taken, "port": 40001, "container": "name-canary"}))
+
     def test_controlled_failed_run_preserves_failure_and_exports_no_sensitive_output(self):
         failed = subprocess.run(["python3", "-c", "raise SystemExit(3)"])
         (self.raw / "run.trx").write_text('''<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">

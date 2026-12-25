@@ -23,11 +23,20 @@ PHASES = {
     "Started", "Discovery", "Selection", "Action", "RequestStarted", "ResponseReceived",
     "RequestCancelled", "RequestFailed", "SnapshotAccepted", "StreamOpening", "StreamReading",
     "StreamEnded", "StreamFailed", "Cleanup", "Completed", "Failed", "Truncated",
-    "BodyCompleted", "ProblemReceived",
+    "BodyCompleted", "ProblemReceived", "ContainerPortTaken", "ContainerStarted",
 }
 HASH_FIELDS = ("scenario", "resource", "instance", "container")
-INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion", "omitted")
+INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion", "omitted", "attempt")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+HTTP_STATUSES = {"BadRequest": 400, "Unauthorized": 401, "Forbidden": 403, "NotFound": 404,
+                 "Conflict": 409, "Gone": 410, "UnprocessableEntity": 422, "TooManyRequests": 429,
+                 "InternalServerError": 500, "BadGateway": 502, "ServiceUnavailable": 503,
+                 "GatewayTimeout": 504}
+# The same texts as FixedPortContainer.IsPortTaken: podman, docker 28, docker 29, and docker when a container holds it.
+PORT_TAKEN = re.compile(r"rootlessport listen tcp :[0-9]{1,5}: bind: address already in use"
+                        r"|failed to bind host port for (?:0\.0\.0\.0|\[::\]):[0-9]{1,5}:[0-9.]+:[0-9]+/tcp: address already in use"
+                        r"|failed to bind host port (?:0\.0\.0\.0|\[::\]):[0-9]{1,5}/tcp: address already in use"
+                        r"|Bind for 0\.0\.0\.0:[0-9]{1,5} failed: port is already allocated")
 
 
 def digest(value):
@@ -86,6 +95,8 @@ def safe_failure(message, stack):
                           ("System.Threading.Tasks.TaskCanceledException", "cancelled"),
                           ("System.Net.Http.HttpRequestException", "http"),
                           ("k8s.Autorest.HttpOperationException", "kubernetes.http"),
+                          ("Docker.DotNet.DockerApiException", "container.api"),
+                          ("DotNet.Testcontainers.Containers.ContainerNotRunningException", "container.exited"),
                           ("StackExchange.Redis.RedisConnectionException", "redis.connection"),
                           ("StackExchange.Redis.RedisTimeoutException", "redis.timeout"),
                           ("System.InvalidOperationException", "invalid.operation"),
@@ -103,17 +114,18 @@ def safe_failure(message, stack):
                 break
         if len(locations) >= 8:
             break
+    if category == "container.api" and PORT_TAKEN.search(message):
+        category = "container.port-in-use"
     failure = {"category": category, "locations": locations}
-    if category == "kubernetes.http":
-        statuses = {"BadRequest": 400, "Unauthorized": 401, "Forbidden": 403, "NotFound": 404,
-                    "Conflict": 409, "Gone": 410, "UnprocessableEntity": 422, "TooManyRequests": 429,
-                    "InternalServerError": 500, "BadGateway": 502, "ServiceUnavailable": 503,
-                    "GatewayTimeout": 504}
-        match = re.match(
+    status = {
+        "kubernetes.http":
             r"k8s\.Autorest\.HttpOperationException\s*:\s*Operation returned an invalid status code '([A-Za-z]+)'",
-            message or "")
-        if match and match[1] in statuses:
-            failure["status"] = statuses[match[1]]
+        "container.api":
+            r"Docker\.DotNet\.DockerApiException\s*:\s*Docker API responded with status code='([A-Za-z]+)'",
+    }.get(category)
+    match = re.match(status, message) if status else None
+    if match and match[1] in HTTP_STATUSES:
+        failure["status"] = HTTP_STATUSES[match[1]]
     return failure
 
 

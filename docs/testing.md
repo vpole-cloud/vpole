@@ -85,6 +85,13 @@ POLE_TEST_MONGO_IMAGE=mongo:8.0 dotnet test tests/Pole.Tests.Integration/Pole.Te
 
 Run that override before claiming MongoDB 8 support, or add it as a separate CI matrix job.
 
+A container that must know its host port before it exists, such as the Mongo replica set member, starts through
+`FixedPortContainer`. Nothing can hold that port until the runtime binds it. When the runtime reports it as taken,
+the helper removes the failed container and tries a new port, three attempts in total; any other failure is thrown
+at once. The output in the raw test report and the exported phase evidence (`ContainerPortTaken`, then
+`ContainerStarted` or `Failed`, with the attempt number) show every such start. Use a port assigned by the runtime wherever the container does not need to
+know it.
+
 ## Generated feature starter
 
 The [metadata-feature starter](../templates/feature/README.md) is validated through its generated
@@ -573,7 +580,7 @@ record selection, accepted revision/generation and stream transitions using type
 an exact deployment/UID/container request observation before a single Follow action; allow native
 actionability waiting to finish before starting the request-completion deadline.
 
-Evidence accepts only phases, monotonic elapsed times, request numbers, HTTP status, the stable `code`
+Evidence accepts only phases, monotonic elapsed times, request and attempt numbers, HTTP status, the stable `code`
 of a problem response, typed revision/generation values supplied by the authoritative parser, and hashed resource/instance/
 container/scenario identifiers. It never records credentials, cookies, headers, complete URLs,
 arbitrary request/response payloads, exception messages or workload logs. CI exports a code only when it is a literal in the API source. Files have at most 1024
@@ -587,6 +594,8 @@ failed runs. Failed outcomes include a fixed error category and up to eight sour
 remain `unknown`; absolute paths, method arguments and arbitrary exception text are discarded.
 Known Kubernetes failure status names are mapped to fixed integer HTTP codes; resource-scope
 failures also record the typed HTTP status directly, without reading exception messages or bodies.
+A container that does not start is `container.port-in-use`, `container.exited`, or `container.api` with
+the HTTP status of the container runtime.
 Raw TRX stdout, stack traces, messages, theory arguments and arbitrary payloads are excluded from
 the published failure artifact. Headroom snapshots record free disk/memory and
 sanitized node conditions before infrastructure stages and on failure; image-GC warnings remain a

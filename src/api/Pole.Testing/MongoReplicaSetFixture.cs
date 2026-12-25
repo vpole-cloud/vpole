@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Net;
-using System.Net.Sockets;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,26 +16,14 @@ namespace Pole.Testing;
 public class MongoReplicaSetFixture : IAsyncLifetime
 {
     private const string DefaultMongoImage = "mongo:7.0";
-    private readonly IContainer _container;
-
-    private readonly int _mongoPort;
     private readonly TestTimings _timings;
+    private IContainer? _container;
+    private int _mongoPort;
     private ServiceProvider? _outboxServices;
 
     public MongoReplicaSetFixture()
     {
         _timings = new TestTimings(GetType(), fixture: true);
-        _mongoPort = GetFreePort();
-        var identity = TestRunIdentity.Create();
-        var mongoImage = Environment.GetEnvironmentVariable("POLE_TEST_MONGO_IMAGE");
-        if (string.IsNullOrWhiteSpace(mongoImage))
-            mongoImage = DefaultMongoImage;
-
-        _container = new ContainerBuilder(mongoImage).WithTestOwnership(identity)
-            .WithPortBinding(_mongoPort, _mongoPort)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(_mongoPort))
-            .WithCommand("mongod", "--replSet", "rs0", "--bind_ip_all", "--port", _mongoPort.ToString())
-            .Build();
     }
 
     public string ConnectionString { get; private set; } = "";
@@ -51,7 +37,7 @@ public class MongoReplicaSetFixture : IAsyncLifetime
     {
         using (_timings.Measure("fixture.mongo.container.start"))
         {
-            await _container.StartAsync();
+            (_container, _mongoPort) = await StartContainerAsync(BuildContainer);
         }
 
         DirectConnectionString = $"mongodb://127.0.0.1:{_mongoPort}/?directConnection=true";
@@ -97,7 +83,8 @@ public class MongoReplicaSetFixture : IAsyncLifetime
         }
         finally
         {
-            await _container.DisposeAsync();
+            if (_container is not null)
+                await _container.DisposeAsync();
         }
     }
 
@@ -109,11 +96,28 @@ public class MongoReplicaSetFixture : IAsyncLifetime
         _outboxServices = new ServiceCollection().AddSingleton(Database).AddOutboxPersistence().BuildServiceProvider();
     }
 
+    protected virtual Task<(IContainer Container, int Port)> StartContainerAsync(Func<int, IContainer> build) =>
+        FixedPortContainer.StartAsync(build);
+
+    /// <summary>Clients connect to the member address of the replica set, so the port is the same inside and outside.</summary>
+    private static IContainer BuildContainer(int port)
+    {
+        var mongoImage = Environment.GetEnvironmentVariable("POLE_TEST_MONGO_IMAGE");
+        if (string.IsNullOrWhiteSpace(mongoImage))
+            mongoImage = DefaultMongoImage;
+
+        return new ContainerBuilder(mongoImage).WithTestOwnership(TestRunIdentity.Create())
+            .WithPortBinding(port, port)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(port))
+            .WithCommand("mongod", "--replSet", "rs0", "--bind_ip_all", "--port", port.ToString())
+            .Build();
+    }
+
     private async Task InitializeReplicaSetAsync()
     {
         var initCommand
             = $"mongosh --quiet --port {_mongoPort} --eval \"rs.initiate({{ _id: 'rs0', members: [{{ _id: 0, host: '127.0.0.1:{_mongoPort}' }}] }})\"";
-        var result = await _container.ExecAsync(["/bin/sh", "-c", initCommand]);
+        var result = await _container!.ExecAsync(["/bin/sh", "-c", initCommand]);
 
         if (result.ExitCode != 0 && !result.Stderr.Contains("already initialized", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Failed to initialize Mongo replica set: {result.Stderr}");
@@ -138,14 +142,5 @@ public class MongoReplicaSetFixture : IAsyncLifetime
         }
 
         throw new TimeoutException("Mongo replica set did not become ready in time.");
-    }
-
-    private static int GetFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }
