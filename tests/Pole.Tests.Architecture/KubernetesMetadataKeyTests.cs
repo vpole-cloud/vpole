@@ -18,7 +18,7 @@ public sealed partial class KubernetesMetadataKeyTests
     private static readonly HashSet<string> TextExtensions = new(StringComparer.Ordinal)
     {
         ".cs", ".fs", ".ts", ".tsx", ".js", ".mjs", ".css", ".html", ".json", ".yaml", ".yml", ".tpl", ".md", ".sh",
-        ".py", ".props", ".targets", ".csproj", ".fsproj", ".slnx", ".toml", ".conf", ".template",
+        ".py", ".props", ".targets", ".csproj", ".fsproj", ".slnx", ".toml", ".conf", ".template", ".txt", ".mts",
     };
 
     /// <summary>The compiler test proves that a manifest with the former API group is refused.</summary>
@@ -31,7 +31,8 @@ public sealed partial class KubernetesMetadataKeyTests
     {
         var violations = ArchitectureSources.SourceFiles(ArchitectureSources.RepositoryRoot, "*")
             .Where(path => TextExtensions.Contains(Path.GetExtension(path)) ||
-                Path.GetFileName(path).StartsWith("Dockerfile", StringComparison.Ordinal))
+                Path.GetFileName(path).StartsWith("Dockerfile", StringComparison.Ordinal) ||
+                Path.GetFileName(path).StartsWith(".env", StringComparison.Ordinal))
             .Select(path => new ArchitectureTextSource(
                 Path.GetRelativePath(ArchitectureSources.RepositoryRoot, path).Replace('\\', '/'),
                 File.ReadAllText(path)))
@@ -73,6 +74,7 @@ public sealed partial class KubernetesMetadataKeyTests
         Assert.True(violations.Length == 0, string.Join(Environment.NewLine, violations));
     }
 
-    [GeneratedRegex(@"\bpole\.(io|dev|server)\b")]
+    // A jsonpath expression escapes the dots of a key.
+    [GeneratedRegex(@"\bpole\\*\.(io|dev|server)\b")]
     private static partial Regex ForeignDomain();
 }

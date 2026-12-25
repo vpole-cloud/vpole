@@ -227,9 +227,12 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         var projection = new SecretProjectionReference(Id(), "managed-login", 4);
 
         Assert.False(await Verify(probe, cluster, projection, "41"));
-        Assert.NotNull(_api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim)));
+        var policy = _api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim))!;
         var job = _api.Get<V1Job>(Namespace, PostgresManagedDatabaseProbeManifests.name(_claim))!;
         Assert.EndsWith(":4:41", job.Metadata.Annotations[PostgresManagedDatabaseProbeManifests.TokenAnnotation]);
+        Assert.All(
+            Assert.Single(Assert.Single(policy.Spec.Ingress).FromProperty).PodSelector.MatchLabels,
+            pair => Assert.Equal(pair.Value, job.Spec.Template.Metadata.Labels[pair.Key]));
         Assert.Equal("OnFailure", job.Spec.Template.Spec.RestartPolicy);
         Assert.Equal(3, job.Spec.BackoffLimit);
         Assert.Equal(180, job.Spec.ActiveDeadlineSeconds);
