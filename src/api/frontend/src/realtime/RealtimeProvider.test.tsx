@@ -190,47 +190,56 @@ it('keeps the connection until the token that limits it expires, and then waits 
   expect(dirty).toBe('configuration:unsaved')
 })
 
-it('reconnects once per token when a short-lived token limits the connection, and reports no lost connection', async () => {
-  const lifetime = 300000
-  let expiresAt = 0
-  let token = ''
-  const issue = () => {
-    // Token times are whole seconds, rounded down.
-    expiresAt = Math.floor(Date.now() / 1000) * 1000 + lifetime
-    token = `header.${btoa(JSON.stringify({ exp: expiresAt / 1000 }))}.signature`
-  }
-  vi.mocked(createRealtimeSession).mockImplementation(async () => {
-    if (Date.now() >= expiresAt) throw new ApiError('Expired', 401)
-    return { expiresAtUtc: new Date(Math.min(expiresAt, Date.now() + 300000)).toISOString() }
-  })
-  function Probe() {
-    useScopedQuery({
-      scope: ['api', 'tenant'],
-      key: ['source-builds', 'jobs', 'service'],
-      realtime: interest,
-      load: async () => 'server',
+it.each([
+  { ahead: 0, perToken: 1 },
+  // The tab ends the connection too early by its own clock, renews once and leaves the end to the server.
+  { ahead: 2000, perToken: 2 },
+])(
+  'reconnects $perToken time(s) per short-lived token with a clock $ahead ms ahead, and reports no lost connection',
+  async ({ ahead, perToken }) => {
+    const lifetime = 300000
+    const serverNow = () => Date.now() - ahead
+    let expiresAt = 0
+    let token = ''
+    const issue = () => {
+      // Token times are whole seconds, rounded down.
+      expiresAt = Math.floor(serverNow() / 1000) * 1000 + lifetime
+      token = `header.${btoa(JSON.stringify({ exp: expiresAt / 1000 }))}.signature`
+    }
+    vi.mocked(createRealtimeSession).mockImplementation(async () => {
+      if (serverNow() >= expiresAt) throw new ApiError('Expired', 401)
+      return { expiresAtUtc: new Date(Math.min(expiresAt, serverNow() + 300000)).toISOString() }
     })
-    return null
-  }
-  const render = () =>
-    root.render(
-      <RealtimeProvider baseUrl="api" token={token} enabled>
-        <Probe />
-      </RealtimeProvider>,
-    )
-  issue()
-  await act(async () => render())
-  // Keycloak's client asks for the next token when the current one has expired.
-  for (let renewal = 0; renewal < 5; renewal++) {
-    await act(async () => vi.advanceTimersByTimeAsync(expiresAt - Date.now() + 100))
+    function Probe() {
+      useScopedQuery({
+        scope: ['api', 'tenant'],
+        key: ['source-builds', 'jobs', 'service'],
+        realtime: interest,
+        load: async () => 'server',
+      })
+      return null
+    }
+    const render = () =>
+      root.render(
+        <RealtimeProvider baseUrl="api" token={token} enabled>
+          <Probe />
+        </RealtimeProvider>,
+      )
     issue()
     await act(async () => render())
-  }
-  await act(async () => vi.advanceTimersByTimeAsync(20000))
-  expect(connections).toHaveLength(6)
-  for (const connection of connections)
-    for (const [report] of connection.reportLifecycle.mock.calls) expect(report.reconnects).toBe(0)
-})
+    // Keycloak's client asks for the next token when the current one has expired.
+    for (let renewal = 0; renewal < 5; renewal++) {
+      await act(async () => vi.advanceTimersByTimeAsync(expiresAt - serverNow() + 100))
+      issue()
+      await act(async () => render())
+    }
+    await act(async () => vi.advanceTimersByTimeAsync(20000))
+    expect(connections).toHaveLength(1 + 5 * perToken)
+    for (const connection of connections)
+      for (const [report] of connection.reportLifecycle.mock.calls)
+        expect(report.reconnects).toBe(0)
+  },
+)
 
 it('uses acknowledged 60-second safety reads, falls back to the original interval when disconnected, and releases hidden interests without GETs', async () => {
   const load = vi.fn(async () => 'server')

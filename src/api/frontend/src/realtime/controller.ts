@@ -446,17 +446,20 @@ export class RealtimeController {
   ) {
     const sessionExpiresAt = Date.parse(expiresAtUtc)
     const remaining = sessionExpiresAt - Date.now()
+    clearTimeout(this.expiry)
+    // The server has just confirmed this session, so an end in the past means that the clock of
+    // this computer is ahead. Another renewal would get the same end; the server closes the
+    // connection at the real one.
+    if (remaining < 1000) return
     // A session limited by the access token gains nothing from an early renewal with the same
-    // token. Keep it until it expires; a new token replaces it before or after that. Both
-    // expiry times come from the server side, so the clock of this computer does not matter.
+    // token. Keep it until it expires; a new token replaces it before or after that.
     const limitedByCredential =
       credentialExpiry !== undefined && sessionExpiresAt >= credentialExpiry
-    clearTimeout(this.expiry)
     this.expiry = setTimeout(
       () => {
         void this.renew()
       },
-      Math.max(1000, !limitedByCredential && remaining > margin ? remaining - margin : remaining),
+      !limitedByCredential && remaining > margin ? remaining - margin : remaining,
     )
   }
   // Another tab renewed the shared session and normally renews it again 10 seconds before its end;

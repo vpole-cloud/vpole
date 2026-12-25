@@ -125,6 +125,8 @@ defaults, because retries wait for seconds to minutes.
 `pole.realtime.reconnects` counts only lost connections: the transport broke, the server closed it, or a heartbeat
 failed. Renewing a session, a new access token and a page that becomes visible again also open a new connection, but
 are not counted. A value above zero therefore points to the network, the proxy, Redis or the server.
+One more cause is a browser clock that is more than 10 seconds behind: the server then ends the session before the browser
+renews it, about every five minutes.
 `pole.realtime.fallbacks` still includes the short loss of coverage during a planned renewal.
 
 ### Delay of a change
