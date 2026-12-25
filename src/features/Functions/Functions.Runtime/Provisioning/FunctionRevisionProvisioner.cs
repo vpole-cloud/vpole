@@ -21,9 +21,17 @@ public sealed record FunctionRevisionProvisioningDeferred(
     string Reason
 );
 
+/// <summary>
+///     A final error. The caller stores the failure and then stops the revision: only the stored failure proves that no
+///     other handler started the revision meanwhile.
+/// </summary>
+/// <param name="Code">The failure code.</param>
+/// <param name="Message">Why the revision failed.</param>
+/// <param name="AfterReady">Whether the revision was already ready, so that only its promotion failed.</param>
 public sealed record FunctionRevisionProvisioningFailed(
     string Code,
-    string Message
+    string Message,
+    bool AfterReady = false
 );
 
 public union FunctionRevisionProvisioningOutcome(
@@ -56,7 +64,7 @@ public sealed class FunctionRevisionProvisioner(
         var app = subject.App;
         var revision = subject.Revision;
         if (revision.Status is ReadyFunctionRevisionStatus)
-            return await PromoteAsync(subject, app, revision, cancellationToken);
+            return await PromoteAsync(app, revision, cancellationToken);
         if (revision.Status is not ProvisioningFunctionRevisionStatus)
             return new FunctionRevisionProvisioningFailed(
                 "revision-status",
@@ -67,7 +75,7 @@ public sealed class FunctionRevisionProvisioner(
         {
             if (activationFailure.Value is FunctionActivationScaleRejected { Error: var error } && error.IsTemporary())
                 return new FunctionRevisionProvisioningDeferred("activation", error.Message());
-            return await FailAndStopAsync(subject, "activation", activationFailure.Message(), cancellationToken);
+            return new FunctionRevisionProvisioningFailed("activation", activationFailure.Message());
         }
 
         var snapshot = (FunctionEndpointSnapshot)activation.Value;
@@ -97,18 +105,14 @@ public sealed class FunctionRevisionProvisioner(
                     {
                         if (scaleFailure.IsTemporary())
                             return new FunctionRevisionProvisioningDeferred("minimum-scale", scaleFailure.Message());
-                        return await FailAndStopAsync(
-                            subject,
-                            "minimum-scale",
-                            scaleFailure.Message(),
-                            cancellationToken);
+                        return new FunctionRevisionProvisioningFailed("minimum-scale", scaleFailure.Message());
                     }
 
                     var ready = await markFunctionRevisionReady(app.TenantId, app.Id, revision.Id, cancellationToken);
                     if (ready is not FunctionRevisionLifecycleCompleted)
-                        return await FailAndStopAsync(subject, "readiness", ready.FailureMessage(), cancellationToken);
+                        return new FunctionRevisionProvisioningFailed("readiness", ready.FailureMessage());
 
-                    return await PromoteAsync(subject, app, revision, cancellationToken);
+                    return await PromoteAsync(app, revision, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -130,11 +134,10 @@ public sealed class FunctionRevisionProvisioner(
                     revision.Id);
             }
 
-        return await FailAndStopAsync(subject, "agent-metadata", metadataFailure, cancellationToken);
+        return new FunctionRevisionProvisioningFailed("agent-metadata", metadataFailure);
     }
 
     private async Task<FunctionRevisionProvisioningOutcome> PromoteAsync(
-        FunctionRevisionInKubernetes subject,
         FunctionApp app,
         FunctionRevision revision,
         CancellationToken cancellationToken)
@@ -142,23 +145,7 @@ public sealed class FunctionRevisionProvisioner(
         var promoted = await promoteFunctionRevision(app.TenantId, app.Id, revision.Id, cancellationToken);
         return promoted is FunctionRevisionLifecycleCompleted
             ? new FunctionRevisionProvisioningCompleted()
-            : await FailAndStopAsync(subject, "promotion", promoted.FailureMessage(), cancellationToken);
-    }
-
-    private async Task<FunctionRevisionProvisioningOutcome> FailAndStopAsync(
-        FunctionRevisionInKubernetes subject,
-        string code,
-        string message,
-        CancellationToken cancellationToken)
-    {
-        var stopped = await kubernetesManager.ScaleProvisioningAsync(subject, 0, cancellationToken);
-        if (stopped is FunctionRevisionKubernetesOperationError stopFailure)
-            logger.LogWarning(
-                "[function-revision-stop-failed] Could not return failed revision {RevisionId} to zero replicas: {Reason}",
-                subject.Revision.Id,
-                stopFailure.Message());
-
-        return new FunctionRevisionProvisioningFailed(code, message);
+            : new FunctionRevisionProvisioningFailed("promotion", promoted.FailureMessage(), AfterReady: true);
     }
 
     private static string? ValidateMetadata(

@@ -117,8 +117,10 @@ public sealed class FunctionRevisionCreatedConsumer(
             pending.App.TenantId,
             pending.App.Id,
             pending.RevisionId,
-            "resource-deployment",
-            $"The resource deployment failed and cannot be retried ({message.FailureCode}).",
+            new FunctionRevisionFailure(
+                "resource-deployment",
+                $"The resource deployment failed and cannot be retried ({message.FailureCode})."),
+            onlyProvisioning: false,
             cancellationToken);
     }
 
@@ -199,8 +201,10 @@ public sealed class FunctionRevisionCreatedConsumer(
                 tenantId,
                 app.Id,
                 revision.Id,
-                "placement-mismatch",
-                "The resource deployment does not match the placement of the Function App.",
+                new FunctionRevisionFailure(
+                    "placement-mismatch",
+                    "The resource deployment does not match the placement of the Function App."),
+                onlyProvisioning: false,
                 cancellationToken);
             return;
         }
@@ -227,12 +231,10 @@ public sealed class FunctionRevisionCreatedConsumer(
                     revision.Id,
                     app.Id,
                     applyFailure.Message());
-                await FailAsync(
-                    tenantId,
-                    app.Id,
-                    revision.Id,
-                    "kubernetes-apply",
-                    applyFailure.Message(),
+                await FailAndStopAsync(
+                    kubernetesRevision,
+                    new FunctionRevisionFailure("kubernetes-apply", applyFailure.Message()),
+                    afterReady: false,
                     cancellationToken);
                 return;
             }
@@ -241,15 +243,12 @@ public sealed class FunctionRevisionCreatedConsumer(
         var provisioner = provisioners.SingleOrDefault();
         if (provisioner is null)
         {
-            if (revision.Status is ReadyFunctionRevisionStatus)
-                await StopAsync(kubernetesRevision, cancellationToken);
-
-            await FailAsync(
-                tenantId,
-                app.Id,
-                revision.Id,
-                "runtime-auth-unconfigured",
-                "Function runtime authentication is not configured.",
+            await FailAndStopAsync(
+                kubernetesRevision,
+                new FunctionRevisionFailure(
+                    "runtime-auth-unconfigured",
+                    "Function runtime authentication is not configured."),
+                afterReady: revision.Status is ReadyFunctionRevisionStatus,
                 cancellationToken);
             return;
         }
@@ -263,12 +262,10 @@ public sealed class FunctionRevisionCreatedConsumer(
                 new FunctionRevisionFailure(deferred.Code, deferred.Reason),
                 retriesAgain,
                 cancellationToken),
-            FunctionRevisionProvisioningFailed failed => FailAsync(
-                tenantId,
-                app.Id,
-                revision.Id,
-                failed.Code,
-                failed.Message,
+            FunctionRevisionProvisioningFailed failed => FailAndStopAsync(
+                kubernetesRevision,
+                new FunctionRevisionFailure(failed.Code, failed.Message),
+                failed.AfterReady,
                 cancellationToken),
         });
     }
@@ -314,6 +311,7 @@ public sealed class FunctionRevisionCreatedConsumer(
                     revision.Id,
                     subject.App.Id,
                     failure.Code);
+                await StopIfFailedAsync(subject, cancellationToken);
                 return;
             case QuotaExecutionError:
                 throw new InvalidOperationException("Function revision quota update failed.");
@@ -322,14 +320,66 @@ public sealed class FunctionRevisionCreatedConsumer(
         }
     }
 
+    /// <summary>
+    ///     Stores a final error and then stops the revision. The order matters: until the failure is stored, another
+    ///     handler can make the same revision ready or active, and then this error is outdated.
+    /// </summary>
+    private async Task FailAndStopAsync(
+        FunctionRevisionInKubernetes subject,
+        FunctionRevisionFailure failure,
+        bool afterReady,
+        CancellationToken cancellationToken)
+    {
+        var stored = await FailAsync(
+            subject.App.TenantId,
+            subject.App.Id,
+            subject.Revision.Id,
+            failure,
+            onlyProvisioning: !afterReady,
+            cancellationToken);
+        if (stored)
+            await StopAsync(subject, cancellationToken);
+        else
+            await StopIfFailedAsync(subject, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Another handler settled the revision. If it failed the revision, this one may have scaled it up again after
+    ///     that. The failed status is final, so the revision cannot be started between the read and the scale.
+    /// </summary>
+    private async Task StopIfFailedAsync(FunctionRevisionInKubernetes subject, CancellationToken cancellationToken)
+    {
+        var current = await loadProvisioningSubject(
+            subject.App.TenantId,
+            subject.App.Id,
+            subject.Revision.Id,
+            cancellationToken);
+        if (current?.Revision.Status is FailedFunctionRevisionStatus)
+            await StopAsync(subject, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Scales a failed revision to zero. An error is only logged, because the failure is already stored:
+    ///     <see cref="FunctionFinishedRevisionCleanup" /> deletes the objects of failed revisions later.
+    /// </summary>
     private async Task StopAsync(FunctionRevisionInKubernetes subject, CancellationToken cancellationToken)
     {
-        var stopped = await kubernetesManager.ScaleProvisioningAsync(subject, 0, cancellationToken);
-        if (stopped is FunctionRevisionKubernetesOperationError stopFailure)
+        try
+        {
+            var stopped = await kubernetesManager.ScaleProvisioningAsync(subject, 0, cancellationToken);
+            if (stopped is FunctionRevisionKubernetesOperationError stopFailure)
+                logger.LogWarning(
+                    "[function-revision-stop-failed] Could not return failed revision {RevisionId} to zero replicas: {Reason}",
+                    subject.Revision.Id,
+                    stopFailure.Message());
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
             logger.LogWarning(
-                "[function-revision-stop-failed] Could not return failed revision {RevisionId} to zero replicas: {Reason}",
-                subject.Revision.Id,
-                stopFailure.Message());
+                exception,
+                "[function-revision-stop-failed] Could not return failed revision {RevisionId} to zero replicas",
+                subject.Revision.Id);
+        }
     }
 
     private static bool Matches(FunctionPlacementSnapshot snapshot, FunctionPlacementIdentity placement) =>
@@ -339,32 +389,35 @@ public sealed class FunctionRevisionCreatedConsumer(
             placement.DeploymentTargetId,
             StringComparison.Ordinal);
 
-    private async Task FailAsync(
+    /// <returns>Whether the stored revision has this failure. Otherwise the failure is outdated and was ignored.</returns>
+    private async Task<bool> FailAsync(
         string tenantId,
         string functionAppId,
         string revisionId,
-        string code,
-        string message,
+        FunctionRevisionFailure failure,
+        bool onlyProvisioning,
         CancellationToken cancellationToken)
     {
         var failed = await failFunctionRevision(
             tenantId,
             functionAppId,
             revisionId,
-            new FunctionRevisionFailure(code, message),
+            failure,
+            onlyProvisioning,
             cancellationToken);
         if (failed is FunctionRevisionLifecycleCompleted)
-            return;
-        if (failed.Value is not (FunctionRevisionNotPending or FunctionAppIsNotEnabled or FunctionAppNotFound
-            or FunctionRevisionNotFound))
+            return true;
+        if (failed.Value is not (FunctionRevisionNotPending or FunctionRevisionNotProvisioning
+            or FunctionAppIsNotEnabled or FunctionAppNotFound or FunctionRevisionNotFound))
             throw new InvalidOperationException(failed.FailureMessage());
 
-        // Another handler finished this revision, or the app is being deleted.
+        // Another handler finished this revision or made it ready, or the app is being deleted.
         logger.LogInformation(
             "[function-revision-already-settled] Revision {RevisionId}, app {FunctionAppId}: ignored failure {FailureCode}",
             revisionId,
             functionAppId,
-            code);
+            failure.Code);
+        return false;
     }
 
     private sealed record DeploymentIdentity(
