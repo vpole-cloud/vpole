@@ -1,0 +1,96 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
+import { Notice } from '../../ui/components'
+import { useAppServices } from '../../shell/AppContext'
+import type { ProtectedDatabase } from './protection'
+import { failureText, formatMoment } from './texts'
+
+/** What is wrong with the backups of a database, what still works and what happens next. */
+export function ProtectionNotices({ database }: { database: ProtectedDatabase }) {
+  const { policy } = database
+  return (
+    <>
+      <GitOwnershipNotice status={policy?.gitOps} />
+      <Problem database={database} />
+    </>
+  )
+}
+
+function Problem({ database: { state, policy, lastCopy, name } }: { database: ProtectedDatabase }) {
+  const { navigation } = useAppServices()
+  const next = policy?.nextScheduledAt && formatMoment(policy.nextScheduledAt)
+  const nextAttempt = next
+    ? `vPole tries again on ${next}, or when you choose “Back up now”.`
+    : 'No other copy is scheduled. Choose “Back up now” after you remove the cause.'
+  switch (state) {
+    case 'setup-failed':
+      return (
+        <Notice tone="error">
+          <p>
+            <strong>vPole cannot set up these backups.</strong> {failureText(policy!.failureCode!)}{' '}
+            <code>{policy!.failureCode}</code>
+          </p>
+          <p>vPole tries again every 30 seconds.</p>
+        </Notice>
+      )
+    case 'copy-failed':
+      return (
+        <Notice tone="error">
+          <p>
+            <strong>
+              The copy of {formatMoment(lastCopy!.createdAt)}{' '}
+              {lastCopy!.state === 'Interrupted' ? 'did not finish' : 'failed'}.
+            </strong>{' '}
+            {lastCopy!.failureCode && (
+              <>
+                {failureText(lastCopy!.failureCode)} <code>{lastCopy!.failureCode}</code>
+              </>
+            )}
+          </p>
+          <p>
+            {policy!.lastSuccessfulBackupAt
+              ? `You can still restore the copy of ${formatMoment(policy!.lastSuccessfulBackupAt)}. `
+              : `There is no copy to restore ${name} from. `}
+            {nextAttempt}{' '}
+            <a href={navigation.href('backup-storage', policy!.destinationId)}>Open the storage</a>
+          </p>
+        </Notice>
+      )
+    case 'changes-missing':
+      return (
+        <Notice tone="warning">
+          <p>
+            <strong>Changes after the last copy do not reach the storage.</strong> The copy of{' '}
+            {formatMoment(policy!.lastSuccessfulBackupAt!)} can be restored, but a later moment may
+            not. vPole keeps trying.
+          </p>
+        </Notice>
+      )
+    case 'no-copy':
+      return (
+        <Notice tone="error">
+          <p>
+            <strong>{name} cannot be restored yet.</strong>{' '}
+            {next
+              ? `The first copy starts on ${next}. Choose “Back up now” to have it earlier.`
+              : 'No copy is scheduled. Choose “Back up now” to make the first one.'}
+          </p>
+        </Notice>
+      )
+    case 'paused':
+      return (
+        <Notice>
+          The schedule is paused, so no new copies are made. Changes of the database are still
+          saved, and the copies are kept as configured.
+        </Notice>
+      )
+    case 'first-copy':
+    case 'protected':
+    case 'stopping':
+    case 'stopped':
+    case 'unprotected':
+      return null
+  }
+}

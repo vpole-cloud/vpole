@@ -462,7 +462,8 @@ form:not([class]) > * + * {
 .panel
   :where(
     :is(.row-actions, .button, .ui-page-header) + :is(.ui-table-scroll, .resource-list),
-    .panel__title + :is(.choice-cards, .field__hint),
+    .panel__title + :is(.choice-cards, .field__hint, .field, .field-pair, .ui-table-scroll),
+    .field + :is(.choice-cards, .field-pair),
     :is(.choice-cards, .field-pair, .create-summary, .field-error) + *,
     .web-service-facts + :is(details, .field__hint),
     :is(.ui-table-scroll, .resource-list) + *,
