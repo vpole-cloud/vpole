@@ -46,10 +46,14 @@ public interface IFunctionRevisionProvisioner
         CancellationToken cancellationToken);
 }
 
+/// <summary>
+///     Starts a revision and promotes it. Only the activation scales it, to its minimum but at least to one instance.
+///     Another handler may already have activated the revision, so a scale after the Agent check could stop running
+///     requests. From the promotion on, only the scaler lowers the scale, and it restores the minimum.
+/// </summary>
 public sealed class FunctionRevisionProvisioner(
     IFunctionRevisionActivator activator,
     IFunctionAgentClient agentClient,
-    IFunctionRevisionKubernetesManager kubernetesManager,
     MarkFunctionRevisionReady markFunctionRevisionReady,
     PromoteFunctionRevision promoteFunctionRevision,
     ILogger<FunctionRevisionProvisioner> logger
@@ -97,17 +101,6 @@ public sealed class FunctionRevisionProvisioner(
                 metadataFailure = ValidateMetadata(response.Value, endpoint, app, revision) ?? "";
                 if (metadataFailure.Length == 0)
                 {
-                    var scaled = await kubernetesManager.ScaleProvisioningAsync(
-                        subject,
-                        revision.Spec.Scaling.MinInstances,
-                        cancellationToken);
-                    if (scaled is FunctionRevisionKubernetesOperationError scaleFailure)
-                    {
-                        if (scaleFailure.IsTemporary())
-                            return new FunctionRevisionProvisioningDeferred("minimum-scale", scaleFailure.Message());
-                        return new FunctionRevisionProvisioningFailed("minimum-scale", scaleFailure.Message());
-                    }
-
                     var ready = await markFunctionRevisionReady(app.TenantId, app.Id, revision.Id, cancellationToken);
                     if (ready is not FunctionRevisionLifecycleCompleted)
                         return new FunctionRevisionProvisioningFailed("readiness", ready.FailureMessage());

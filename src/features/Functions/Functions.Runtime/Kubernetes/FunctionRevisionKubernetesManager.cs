@@ -27,8 +27,9 @@ public interface IFunctionRevisionKubernetesManager
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
 
-    // Only non-serving bootstrap statuses may bypass the runtime coordination generation.
-    // Provisioning and ready revisions are not routable or owned by the scaler.
+    // Only for stopping a revision that is stored as failed, a final status. Never use it to start one: this write has
+    // no coordination generation, and the status check sees only the caller's copy, so the stored revision may already
+    // be active. Starts scale through the activation, and serving revisions through the scaler.
     Task<FunctionRevisionKubernetesMutationOutcome> ScaleProvisioningAsync(
         FunctionRevisionInKubernetes revision,
         int replicas,

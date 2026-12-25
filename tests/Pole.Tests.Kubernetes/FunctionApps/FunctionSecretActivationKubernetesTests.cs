@@ -183,7 +183,6 @@ public sealed class FunctionSecretActivationKubernetesTests(
             var provisioner = new FunctionRevisionProvisioner(
                 new FunctionRevisionActivator(registry, new AlreadyReadyCoordinator(), manager, TimeProvider.System),
                 client,
-                manager,
                 (
                     tenant, app,
                     revision, _) =>
