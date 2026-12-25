@@ -23,6 +23,7 @@ using Pole.Features.Functions.Events;
 using Pole.Features.Functions.Runtime.Activation;
 using Pole.Features.Functions.Runtime.Agent;
 using Pole.Features.Functions.Runtime.Consumers;
+using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Provisioning;
@@ -515,7 +516,6 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     (await promote(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
                 },
                 ownAttemptFails),
-            manager,
             markReady,
             promote,
             NullLogger<FunctionRevisionProvisioner>.Instance);
@@ -932,19 +932,94 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     }
 
     [Fact]
+    public async Task Late_success_does_not_change_the_scale_of_an_active_revision()
+    {
+        var created = await CreateAsync("late-success");
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var other = Consumer(manager, AgentProvisioner(manager, () => Task.CompletedTask, fails: false));
+        var late = Consumer(
+            manager,
+            AgentProvisioner(manager, () => other.HandleAppliedAsync(AppliedEvent(created)), fails: false));
+
+        await late.HandleAsync(CreatedEvent(created));
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Empty(manager.BootstrapScaleRequests);
+    }
+
+    [Fact]
+    public async Task Late_activation_of_an_idle_active_revision_only_starts_one_needless_pod()
+    {
+        var created = await CreateAsync("late-activation");
+        await ChangeDeploymentAsync(created, Applied);
+        var cluster = new FakeCluster();
+        var otherManager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted())
+        {
+            Cluster = cluster,
+        };
+        var other = Consumer(
+            otherManager,
+            AgentProvisioner(otherManager, () => Task.CompletedTask, fails: false, cluster));
+        StoredStart? stored = null;
+        var lateManager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted())
+        {
+            Cluster = cluster,
+            OnApply = async () =>
+            {
+                await other.HandleAppliedAsync(AppliedEvent(created));
+                // The scaler does this after the idle delay.
+                cluster.Scale(0);
+                stored = await StoredAsync();
+            },
+        };
+        var late = Consumer(lateManager, AgentProvisioner(lateManager, () => Task.CompletedTask, fails: false, cluster));
+
+        await late.HandleAsync(CreatedEvent(created));
+
+        // The last start is the needless one. The scaler stops it again after the idle delay.
+        Assert.Equal([1, 0, 1], cluster.Scales);
+        Assert.Empty(lateManager.BootstrapScaleRequests);
+        Assert.IsType<ActiveFunctionRevisionStatus>(stored?.Revision.Status);
+        Assert.Equivalent(stored, await StoredAsync(), strict: true);
+        Assert.Equal(
+            1L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-promoted"));
+        Assert.Equal(
+            0L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
+
+        async Task<StoredStart> StoredAsync() => new(
+            await RevisionAsync(created),
+            await AppAsync(created),
+            await RouteAsync(created));
+    }
+
+    [Fact]
     public async Task Revision_that_a_handler_scales_up_after_its_failure_returns_to_zero()
     {
         var created = await CreateStartingAtOneAsync("failed-first");
-        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
-        var failing = Consumer(manager, AgentProvisioner(manager, () => Task.CompletedTask, fails: true));
+        var cluster = new FakeCluster();
+        var failingManager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted())
+        {
+            Cluster = cluster,
+        };
+        var failing = Consumer(
+            failingManager,
+            AgentProvisioner(failingManager, () => Task.CompletedTask, fails: true, cluster));
+        var startingManager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted())
+        {
+            Cluster = cluster,
+            OnApply = () => failing.HandleAppliedAsync(AppliedEvent(created)),
+        };
         var starting = Consumer(
-            manager,
-            AgentProvisioner(manager, () => failing.HandleAppliedAsync(AppliedEvent(created)), fails: false));
+            startingManager,
+            AgentProvisioner(startingManager, () => Task.CompletedTask, fails: false, cluster));
 
         await starting.HandleAsync(CreatedEvent(created));
 
         await AssertFailedAsync(created, "agent-metadata");
-        Assert.Equal([0, 1, 0], manager.BootstrapScaleRequests);
+        Assert.Equal([1, 0, 1, 0], cluster.Scales);
     }
 
     [Theory]
@@ -1141,15 +1216,17 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
     /// <summary>
     ///     The real provisioner. <paramref name="beforeAnswer" /> runs while it waits for the Agent, so a test can put the
-    ///     whole work of another handler there.
+    ///     whole work of another handler there. With a <paramref name="cluster" /> the activation is real as well.
     /// </summary>
     private FunctionRevisionProvisioner AgentProvisioner(
         IFunctionRevisionKubernetesManager manager,
         Func<Task> beforeAnswer,
-        bool fails) => new(
-        new SingleEndpointActivator(),
+        bool fails,
+        FakeCluster? cluster = null) => new(
+        cluster is null
+            ? new SingleEndpointActivator()
+            : new FunctionRevisionActivator(cluster, cluster, manager, TimeProvider.System),
         new OvertakenAgentClient(beforeAnswer, fails),
-        manager,
         Services.GetRequiredService<MarkFunctionRevisionReady>(),
         Services.GetRequiredService<PromoteFunctionRevision>(),
         NullLogger<FunctionRevisionProvisioner>.Instance);
@@ -1319,6 +1396,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         public FunctionRevisionKubernetesMutationOutcome ApplyResult { get; set; } = applyResult;
         public Func<Task>? OnApply { get; init; }
         public Func<Task>? OnScale { get; init; }
+        public FakeCluster? Cluster { get; init; }
         public List<int> BootstrapScaleRequests { get; } = [];
 
         public async Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
@@ -1343,6 +1421,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             CancellationToken cancellationToken = default)
         {
             BootstrapScaleRequests.Add(replicas);
+            Cluster?.Scale(replicas);
             if (OnScale is not null)
                 await OnScale();
             return new FunctionRevisionKubernetesMutationCompleted();
@@ -1352,7 +1431,12 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             FunctionRevisionInKubernetes revision,
             int replicas,
             long coordinationGeneration,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            (Cluster ?? throw new NotSupportedException()).Scale(replicas);
+            return Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
+                new FunctionRevisionKubernetesMutationCompleted());
+        }
 
         public Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
             FunctionRevisionInKubernetes revision,
@@ -1437,6 +1521,58 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             return new FunctionRevisionProvisioningFailed("activation", "The revision did not start.");
         }
     }
+
+    /// <summary>The replicas of one revision, with a ready endpoint while there are any, and its activation leases.</summary>
+    private sealed class FakeCluster : IFunctionEndpointRegistry, IFunctionActivationCoordinator
+    {
+        private long generation;
+
+        public List<int> Scales { get; } = [];
+
+        public void Scale(int replicas) => Scales.Add(replicas);
+
+        public FunctionEndpointSnapshot GetSnapshot(FunctionServiceKey service) => new(
+            service,
+            Scales.LastOrDefault() > 0 ? [new FunctionEndpoint("10.0.0.1", 8080, "pod-1")] : [],
+            DateTimeOffset.UtcNow);
+
+        public Task<FunctionActivationBeginDecision> BeginActivationAsync(
+            FunctionRevisionCoordinationKey key,
+            FunctionActivationBeginRequest request,
+            CancellationToken cancellationToken = default) => Task.FromResult(
+            new FunctionActivationBeginDecision(
+                FunctionActivationBeginDecisionKind.Granted,
+                new FunctionActivationLease(
+                    request.OperationId,
+                    "activation-lease",
+                    ++generation,
+                    request.DesiredReplicas,
+                    DateTimeOffset.MaxValue),
+                FunctionActivationRejection.None,
+                0));
+
+        public Task<FunctionActivationCompleteDecision> CompleteActivationAsync(
+            FunctionRevisionCoordinationKey key,
+            FunctionActivationCompleteRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(FunctionActivationCompleteDecision.Completed);
+
+        public void ReplaceTarget(string deploymentTargetId, IEnumerable<V1EndpointSlice> slices) =>
+            throw new NotSupportedException();
+
+        public void ApplySlice(string deploymentTargetId, V1EndpointSlice slice) => throw new NotSupportedException();
+
+        public void DeleteSlice(string deploymentTargetId, string @namespace, string sliceName) =>
+            throw new NotSupportedException();
+
+        public void RemoveTarget(string deploymentTargetId) => throw new NotSupportedException();
+    }
+
+    private sealed record StoredStart(
+        FunctionRevision Revision,
+        FunctionApp App,
+        FunctionRouteBinding Route
+    );
 
     private sealed class SingleEndpointActivator : IFunctionRevisionActivator
     {

@@ -321,6 +321,22 @@ public sealed class FunctionScalerTests
         Assert.Equal([2], harness.Kubernetes.ScaleRequests);
     }
 
+    [Theory]
+    [InlineData(1, new[] { 3 })]
+    // The start has already asked for the minimum, and Kubernetes is still starting the other pods.
+    [InlineData(3, new int[0])]
+    public async Task Revision_that_became_active_with_one_ready_pod_reaches_its_minimum(int requested, int[] expected)
+    {
+        var harness = CreateHarness(
+            scaling: new FunctionScalingPolicy(3, 5, 4, 8, 30, 30),
+            replicaState: new FunctionReplicaState(requested, 1, 1, 1),
+            endpoints: [Endpoint("pod-1")]);
+
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(expected, harness.Kubernetes.ScaleRequests);
+    }
+
     [Fact]
     public async Task Scale_change_uses_coordinator_intent_observed_replicas_and_fenced_generation()
     {

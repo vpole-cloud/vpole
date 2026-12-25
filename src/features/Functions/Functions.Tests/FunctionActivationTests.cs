@@ -200,6 +200,31 @@ public sealed class FunctionActivationTests
         Assert.Equal(1, coordinator.CompleteCalls);
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(3, 3)]
+    public async Task Cold_activation_scales_to_the_minimum_but_at_least_to_one(int minInstances, int expected)
+    {
+        var subject = CreateSubject(minInstances);
+        var registry = new FunctionEndpointRegistry(TimeProvider.System);
+        var manager = new ControlledKubernetesManager();
+        var activator = new FunctionRevisionActivator(
+            registry,
+            new FakeActivationCoordinator(generation: 42),
+            manager,
+            TimeProvider.System);
+
+        var activation = activator.EnsureActiveAsync(subject);
+        await manager.ScaleStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        registry.ApplySlice(TargetId, Slice("ready", Service(subject), Endpoint("10.0.0.8", ready: true)));
+        manager.CompleteScale();
+
+        Assert.IsType<FunctionEndpointSnapshot>((await activation).Value);
+        Assert.Equal(1, manager.ScaleCalls);
+        Assert.Equal(expected, manager.LastReplicas);
+        Assert.Equal(42, manager.LastGeneration);
+    }
+
     [Fact]
     public async Task Coordination_failure_does_not_scale_the_revision()
     {
@@ -294,7 +319,7 @@ public sealed class FunctionActivationTests
         subject.Namespace,
         subject.ServiceName);
 
-    private static FunctionRevisionInKubernetes CreateSubject()
+    private static FunctionRevisionInKubernetes CreateSubject(int minInstances = 0)
     {
         var spec = new FunctionRevisionSpecInput(
             new FunctionImage("registry.example", "team/functions", "v1", null, null),
@@ -303,7 +328,7 @@ public sealed class FunctionActivationTests
                 ImmutableDictionary<string, string>.Empty,
                 ImmutableDictionary<string, FunctionSecretReference>.Empty),
             new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
-            new FunctionScalingPolicy(0, 5, 4, 8, 5, 30),
+            new FunctionScalingPolicy(minInstances, 5, 4, 8, 5, 30),
             [
                 new FunctionHandlerSpec(
                     "webhook",
@@ -378,6 +403,8 @@ public sealed class FunctionActivationTests
 
         public int ScaleCalls { get; private set; }
 
+        public int? LastReplicas { get; private set; }
+
         public long? LastGeneration { get; private set; }
 
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
@@ -404,6 +431,7 @@ public sealed class FunctionActivationTests
             CancellationToken cancellationToken = default)
         {
             ScaleCalls++;
+            LastReplicas = replicas;
             LastGeneration = coordinationGeneration;
             ScaleStarted.TrySetResult();
             return scaleCompletion.Task.WaitAsync(cancellationToken);

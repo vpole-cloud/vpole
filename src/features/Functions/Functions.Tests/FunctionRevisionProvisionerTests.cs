@@ -19,16 +19,14 @@ namespace Pole.Features.Functions.Tests;
 public sealed class FunctionRevisionProvisionerTests
 {
     [Fact]
-    public async Task Valid_agent_metadata_scales_to_minimum_before_promoting_revision()
+    public async Task Valid_agent_metadata_makes_the_revision_ready_and_promotes_it()
     {
         var subject = CreateSubject();
         var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
-        var manager = new RecordingManager();
         var lifecycle = new RecordingLifecycle();
         var provisioner = new FunctionRevisionProvisioner(
             new ReadyActivator(endpoint, subject),
             new MetadataClient(Metadata(subject, "pod-1")),
-            manager,
             lifecycle.MarkReadyAsync,
             lifecycle.PromoteAsync,
             NullLogger<FunctionRevisionProvisioner>.Instance);
@@ -36,7 +34,6 @@ public sealed class FunctionRevisionProvisionerTests
         var outcome = await provisioner.ProvisionAsync(subject, CancellationToken.None);
 
         Assert.IsType<FunctionRevisionProvisioningCompleted>(outcome.Value);
-        Assert.Equal([0], manager.ScaleRequests);
         Assert.Equal(subject.Revision.Id, lifecycle.MarkedReadyRevisionId);
         Assert.Equal(subject.Revision.Id, lifecycle.PromotedRevisionId);
     }
@@ -50,12 +47,10 @@ public sealed class FunctionRevisionProvisionerTests
             Revision = provisioning.Revision.MarkReady(DateTimeOffset.UtcNow),
         };
         var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
-        var manager = new RecordingManager();
         var lifecycle = new RecordingLifecycle();
         var provisioner = new FunctionRevisionProvisioner(
             new ReadyActivator(endpoint, subject),
             new MetadataClient(Metadata(subject, "pod-1")),
-            manager,
             lifecycle.MarkReadyAsync,
             lifecycle.PromoteAsync,
             NullLogger<FunctionRevisionProvisioner>.Instance);
@@ -63,7 +58,6 @@ public sealed class FunctionRevisionProvisionerTests
         var outcome = await provisioner.ProvisionAsync(subject, CancellationToken.None);
 
         Assert.IsType<FunctionRevisionProvisioningCompleted>(outcome.Value);
-        Assert.Empty(manager.ScaleRequests);
         Assert.Null(lifecycle.MarkedReadyRevisionId);
         Assert.Equal(subject.Revision.Id, lifecycle.PromotedRevisionId);
     }
@@ -77,7 +71,6 @@ public sealed class FunctionRevisionProvisionerTests
             Revision = provisioning.Revision.MarkReady(DateTimeOffset.UtcNow),
         };
         var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
-        var manager = new RecordingManager();
         var lifecycle = new RecordingLifecycle
         {
             PromoteOutcome = new FunctionRevisionNotReady(subject.Revision.Id),
@@ -85,7 +78,6 @@ public sealed class FunctionRevisionProvisionerTests
         var provisioner = new FunctionRevisionProvisioner(
             new ReadyActivator(endpoint, subject),
             new MetadataClient(Metadata(subject, "pod-1")),
-            manager,
             lifecycle.MarkReadyAsync,
             lifecycle.PromoteAsync,
             NullLogger<FunctionRevisionProvisioner>.Instance);
@@ -96,21 +88,17 @@ public sealed class FunctionRevisionProvisionerTests
         Assert.Equal("promotion", failed.Code);
         Assert.Equal("Function revision is not ready for promotion.", failed.Message);
         Assert.True(failed.AfterReady);
-        // The caller stops the revision after it has stored the failure.
-        Assert.Empty(manager.ScaleRequests);
     }
 
     [Fact]
-    public async Task Metadata_identity_mismatch_fails_without_scaling_or_promotion()
+    public async Task Metadata_identity_mismatch_fails_without_promotion()
     {
         var subject = CreateSubject();
         var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
-        var manager = new RecordingManager();
         var lifecycle = new RecordingLifecycle();
         var provisioner = new FunctionRevisionProvisioner(
             new ReadyActivator(endpoint, subject),
             new MetadataClient(Metadata(subject, "another-pod")),
-            manager,
             lifecycle.MarkReadyAsync,
             lifecycle.PromoteAsync,
             NullLogger<FunctionRevisionProvisioner>.Instance);
@@ -120,7 +108,6 @@ public sealed class FunctionRevisionProvisionerTests
         var failed = Assert.IsType<FunctionRevisionProvisioningFailed>(outcome.Value);
         Assert.Equal("agent-metadata", failed.Code);
         Assert.False(failed.AfterReady);
-        Assert.Empty(manager.ScaleRequests);
         Assert.Null(lifecycle.PromotedRevisionId);
     }
 
@@ -130,19 +117,16 @@ public sealed class FunctionRevisionProvisionerTests
         var subject = CreateSubject();
         var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
         var activator = new RecoveringGatewayActivator(endpoint, subject);
-        var manager = new RecordingManager();
         var lifecycle = new RecordingLifecycle();
         var provisioner = new FunctionRevisionProvisioner(
             activator,
             new MetadataClient(Metadata(subject, "pod-1")),
-            manager,
             lifecycle.MarkReadyAsync,
             lifecycle.PromoteAsync,
             NullLogger<FunctionRevisionProvisioner>.Instance);
 
         var deferred = await provisioner.ProvisionAsync(subject, CancellationToken.None);
         Assert.IsType<FunctionRevisionProvisioningDeferred>(deferred.Value);
-        Assert.Empty(manager.ScaleRequests);
         Assert.Null(lifecycle.MarkedReadyRevisionId);
 
         activator.GatewaySourceAvailable = true;
@@ -151,32 +135,6 @@ public sealed class FunctionRevisionProvisionerTests
         Assert.IsType<FunctionRevisionProvisioningCompleted>(recovered.Value);
         Assert.Equal(subject.Revision.Id, lifecycle.MarkedReadyRevisionId);
         Assert.Equal(subject.Revision.Id, lifecycle.PromotedRevisionId);
-    }
-
-    [Fact]
-    public async Task Gateway_source_missing_at_minimum_scale_defers_without_stopping_revision()
-    {
-        var subject = CreateSubject();
-        var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
-        var manager = new RecordingManager
-        {
-            ScaleResult = new FunctionRevisionKubernetesOperationError(
-                new FunctionRevisionGatewaySourceUnavailable("The Function gateway source is not configured.")),
-        };
-        var lifecycle = new RecordingLifecycle();
-        var provisioner = new FunctionRevisionProvisioner(
-            new ReadyActivator(endpoint, subject),
-            new MetadataClient(Metadata(subject, "pod-1")),
-            manager,
-            lifecycle.MarkReadyAsync,
-            lifecycle.PromoteAsync,
-            NullLogger<FunctionRevisionProvisioner>.Instance);
-
-        var deferred = await provisioner.ProvisionAsync(subject, CancellationToken.None);
-
-        Assert.IsType<FunctionRevisionProvisioningDeferred>(deferred.Value);
-        Assert.Single(manager.ScaleRequests);
-        Assert.Null(lifecycle.MarkedReadyRevisionId);
     }
 
     [Theory]
@@ -188,35 +146,20 @@ public sealed class FunctionRevisionProvisionerTests
         FunctionRevisionKubernetesOperationError error = temporary
             ? new FunctionRevisionKubernetesUnavailable("Kubernetes answered HTTP 503.")
             : new FunctionRevisionKubernetesOperationRejected("Kubernetes rejected the request with HTTP 403.");
-        var manager = new RecordingManager { ScaleResult = error };
         var lifecycle = new RecordingLifecycle();
-        IFunctionRevisionActivator[] activators =
-        [
+        var provisioner = new FunctionRevisionProvisioner(
             new FailingActivator(new FunctionActivationScaleRejected(error)),
-            new ReadyActivator(new FunctionEndpoint("10.0.0.1", 8080, "pod-1"), subject),
-        ];
+            new MetadataClient(Metadata(subject, "pod-1")),
+            lifecycle.MarkReadyAsync,
+            lifecycle.PromoteAsync,
+            NullLogger<FunctionRevisionProvisioner>.Instance);
 
-        foreach (var (activator, code) in activators.Zip(["activation", "minimum-scale"]))
-        {
-            manager.ScaleRequests.Clear();
-            var outcome = await new FunctionRevisionProvisioner(
-                activator,
-                new MetadataClient(Metadata(subject, "pod-1")),
-                manager,
-                lifecycle.MarkReadyAsync,
-                lifecycle.PromoteAsync,
-                NullLogger<FunctionRevisionProvisioner>.Instance).ProvisionAsync(subject, CancellationToken.None);
+        var outcome = await provisioner.ProvisionAsync(subject, CancellationToken.None);
 
-            if (temporary)
-            {
-                Assert.Equal(new FunctionRevisionProvisioningDeferred(code, error.Message()), outcome.Value);
-                // Only the scale of the attempt itself: a waiting revision is not stopped.
-                Assert.Equal(code == "activation" ? 0 : 1, manager.ScaleRequests.Count);
-            }
-            else
-                Assert.Equal(new FunctionRevisionProvisioningFailed(code, error.Message()), outcome.Value);
-        }
-
+        if (temporary)
+            Assert.Equal(new FunctionRevisionProvisioningDeferred("activation", error.Message()), outcome.Value);
+        else
+            Assert.Equal(new FunctionRevisionProvisioningFailed("activation", error.Message()), outcome.Value);
         Assert.Null(lifecycle.MarkedReadyRevisionId);
     }
 
@@ -364,46 +307,6 @@ public sealed class FunctionRevisionProvisionerTests
             string attemptId,
             int waitUpToMilliseconds,
             CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    private sealed class RecordingManager : IFunctionRevisionKubernetesManager
-    {
-        public List<int> ScaleRequests { get; } = [];
-
-        public FunctionRevisionKubernetesMutationOutcome ScaleResult { get; set; }
-            = new FunctionRevisionKubernetesMutationCompleted();
-
-        public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
-            FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
-                new FunctionRevisionKubernetesMutationCompleted());
-
-        public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(
-            FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
-                new FunctionRevisionKubernetesMutationCompleted());
-
-        public Task<FunctionRevisionKubernetesMutationOutcome> ScaleProvisioningAsync(
-            FunctionRevisionInKubernetes revision,
-            int replicas,
-            CancellationToken cancellationToken = default)
-        {
-            ScaleRequests.Add(replicas);
-            return Task.FromResult(ScaleResult);
-        }
-
-        public Task<FunctionRevisionKubernetesMutationOutcome> ScaleAsync(
-            FunctionRevisionInKubernetes revision,
-            int replicas,
-            long coordinationGeneration,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
-            FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<FunctionReplicaStateOutcome>(new FunctionReplicaState(0, 0, 0));
     }
 
     private sealed class RecordingLifecycle
