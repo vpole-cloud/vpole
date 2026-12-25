@@ -183,3 +183,30 @@ it('uses sixty-second discovery fallback when realtime is disabled and makes no 
   })
   expect(fetchTenants).toHaveBeenCalledTimes(initial + 2)
 })
+
+it('says that there is no tenant only after an answer, and keeps it during later reads', async () => {
+  vi.mocked(fetchTenants).mockRejectedValueOnce(new Error('Directory unavailable'))
+  await act(async () => render())
+  expect(state).toMatchObject({ status: 'error', error: 'Directory unavailable' })
+  expect(state.none).toBeUndefined()
+
+  vi.mocked(fetchTenants).mockResolvedValueOnce([])
+  await act(async () => vi.advanceTimersByTimeAsync(60000))
+  expect(state.none).toBeDefined()
+
+  const running = deferred<Tenant[]>()
+  vi.mocked(fetchTenants).mockReturnValueOnce(running.promise)
+  let answer: Tenant[] | null | undefined
+  await act(async () => {
+    void state.none!.check().then((value) => (answer = value))
+  })
+  expect(state.status).toBe('loading')
+  expect(state.none).toBeDefined()
+  await act(async () => running.reject(new Error('Directory unavailable')))
+  expect(answer).toBeNull()
+  expect(state.none).toMatchObject({ failure: 'Directory unavailable' })
+
+  await act(async () => void state.none!.check())
+  expect(state.none).toBeUndefined()
+  expect(state.activeTenant).toEqual(alpha)
+})

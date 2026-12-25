@@ -178,7 +178,8 @@ public sealed class TenantInvitationBrowserTests(
             Assert.True(member.GetProperty("isDefault").GetBoolean());
             await DeleteMemberAsync(member.GetProperty("id").GetString()!, ct);
             await join.ReloadAsync();
-            await Assertions.Expect(join.GetByText("No tenant access", new() { Exact = true })).ToBeVisibleAsync();
+            await Assertions.Expect(join.GetByRole(AriaRole.Heading, new() { Name = "You have no tenant yet" }))
+                .ToBeVisibleAsync();
         });
     }
 

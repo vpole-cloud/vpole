@@ -128,6 +128,6 @@ test('revoked tenant access removes the tenant from the console at once', async 
   memberOf(api)
   await realtime.revokeAccess(alpha.id)
 
-  await expect(page.getByText('No tenant access')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'You have no tenant yet' })).toBeVisible()
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toHaveCount(0)
 })

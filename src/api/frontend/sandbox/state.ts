@@ -4,7 +4,7 @@
 /** What the sandbox shows. The first value of each option is its default. */
 export const sandboxOptions = {
   content: ['typical', 'empty', 'many'],
-  user: ['owner', 'viewer', 'administrator'],
+  user: ['owner', 'viewer', 'newcomer', 'administrator'],
   deployments: [
     'healthy',
     'creating',

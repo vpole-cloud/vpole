@@ -19,6 +19,7 @@ export interface AppServices {
   auth: {
     userId: string
     userName?: string
+    email?: string
     isPlatformAdmin: boolean
     logout: () => void
   }

@@ -43,6 +43,14 @@ export function clearInvitationHandoff() {
     /* Optional storage. */
   }
 }
+/** Whether the next load of this tab finds the secret; the browser may block the storage. */
+export function invitationHandoffHolds(token: string) {
+  try {
+    return sessionStorage.getItem(handoffKey) === token
+  } catch {
+    return false
+  }
+}
 
 export interface InvitationCapability {
   readonly epoch: number

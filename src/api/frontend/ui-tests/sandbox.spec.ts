@@ -138,7 +138,17 @@ test('every registered platform view opens for the administrator', async ({ page
   await page.goto('/')
   await select(page, 'User', 'administrator')
   // The administrator has no tenant, so only views without one are theirs.
+  await page.getByRole('link', { name: 'Open the platform pages' }).click()
   await openViews(page, 'platform')
+})
+
+test('the user without a tenant can open the example invitation', async ({ page }) => {
+  await page.goto('/')
+  await select(page, 'User', 'newcomer')
+  await expect(page.getByRole('heading', { name: 'You have no tenant yet' })).toBeVisible()
+  await page.goto('/invitations#token=example')
+  await expect(page.getByRole('heading', { name: 'Join Alpha' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept invitation' })).toBeEnabled()
 })
 
 test('one resource of every registered type opens with all its sections', async ({ page }) => {

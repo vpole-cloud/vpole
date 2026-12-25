@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchTenants } from '../api'
+import type { Tenant } from '../types'
 import { useScopedQuery } from '../data/useScopedQuery'
 import { useQuerySession } from '../data/querySession'
 import { useRealtime } from '../realtime/context'
@@ -13,6 +14,14 @@ import {
   storeTabTenant,
   takeReturnedTenant,
 } from '../shell/tabTenant'
+
+/** The API answered that the user belongs to no tenant. */
+export interface NoTenants {
+  /** Reads the tenants again; null when that failed. */
+  check: () => Promise<Tenant[] | null>
+  /** Why the last read failed, if it did. */
+  failure: string
+}
 
 export function useTenants(apiBaseUrl: string, token?: string, enabled = false, userId = '') {
   const session = useQuerySession()
@@ -101,7 +110,11 @@ export function useTenants(apiBaseUrl: string, token?: string, enabled = false, 
       document.removeEventListener('visibilitychange', use)
     }
   }, [usableTenantId])
+  // From the last answer, so neither a running read nor a failed one changes it.
+  const known: { none?: NoTenants } =
+    query.resource?.length === 0 ? { none: { check: refresh, failure: query.failure } } : {}
   return {
+    ...known,
     items,
     activeTenant,
     activeTenantId,

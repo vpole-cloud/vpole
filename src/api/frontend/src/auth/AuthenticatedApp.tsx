@@ -32,8 +32,7 @@ function IdentitySession() {
   const [startFailed, setStartFailed] = useState(false)
   const onTokens = useCallback(() => setVersion((current) => current + 1), [])
   const onEvent = useCallback((event: string) => {
-    // The invitation page keeps its content and disables sign-in instead.
-    if (event === 'onInitError' && !invitation) setStartFailed(true)
+    if (event === 'onInitError') setStartFailed(true)
   }, [])
   return (
     <ReactKeycloakProvider
@@ -43,7 +42,12 @@ function IdentitySession() {
       initOptions={identityInitOptions}
     >
       <CredentialVersionContext.Provider value={version}>
-        {startFailed ? <SignInFailedPage /> : <App />}
+        {/* An invitation stays readable and says itself that sign-in is unavailable. */}
+        {startFailed && !invitation ? (
+          <SignInFailedPage />
+        ) : (
+          <App signInUnavailable={startFailed} />
+        )}
       </CredentialVersionContext.Provider>
     </ReactKeycloakProvider>
   )

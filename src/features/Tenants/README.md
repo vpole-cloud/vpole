@@ -72,7 +72,7 @@ first Pole user, default selection, immutable acceptance receipt and membership 
 commit in one Mongo transaction. Concurrent first joins fence one subject's Users document, so
 exactly one membership becomes default. Later acceptance opens that tenant without changing an
 existing default. Removal preserves the identity and user; it repairs the default among remaining
-memberships, or clears it after the last membership. The console then shows “No tenant access”.
+memberships, or clears it after the last membership. The console then shows “You have no tenant yet”.
 A fresh acceptance restores a valid default. Used-link retries cannot restore removed access.
 
 Invitation secrets contain 256 random bits. Mongo stores only a hash for lookup and an envelope-

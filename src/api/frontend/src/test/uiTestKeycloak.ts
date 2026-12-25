@@ -15,6 +15,9 @@ export const uiTestIdentityProviderUrl = 'http://keycloak.ui-test.invalid'
 export interface UiTestIdentity {
   subject: string
   username: string
+  email?: string
+  /** True unless a test says otherwise, as for every account that finished its setup. */
+  emailVerified?: boolean
   roles?: string[]
 }
 
@@ -29,6 +32,8 @@ export interface UiTestState {
 declare global {
   interface Window {
     __POLE_UI_TEST__?: UiTestState
+    /** Ends the session while the console is open, as an expired refresh token does. */
+    __POLE_UI_TEST_END_SESSION__?: () => void
   }
 }
 
@@ -65,6 +70,8 @@ class UiTestKeycloak {
       const claims = {
         sub: identity.subject,
         preferred_username: identity.username,
+        email: identity.email,
+        email_verified: identity.email !== undefined && (identity.emailVerified ?? true),
         realm_access: { roles: identity.roles ?? [] },
         exp: Math.floor(Date.now() / 1000) + 3600,
       }
@@ -74,6 +81,11 @@ class UiTestKeycloak {
       this.token = unsignedToken(claims)
       this.idToken = unsignedToken({ sub: identity.subject })
       this.refreshToken = unsignedToken({ sub: identity.subject, typ: 'Refresh' })
+      window.__POLE_UI_TEST_END_SESSION__ = () => {
+        this.authenticated = false
+        this.token = this.idToken = this.refreshToken = this.subject = this.tokenParsed = undefined
+        this.onAuthLogout?.()
+      }
     } else if (options?.onLoad === 'login-required') return this.login()
     this.onReady?.(this.authenticated)
     if (this.authenticated) this.onAuthSuccess?.()

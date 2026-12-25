@@ -6,7 +6,9 @@ import { useKeycloak } from '@react-keycloak/web'
 import { ApiError } from '../../api/transport'
 import { consoleConfig } from '../../config/consoleConfig'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
-import { Button, EmptyState, Notice } from '../../ui/components'
+import { restartSignIn } from '../../auth/signInNavigation'
+import { Button, Notice } from '../../ui/components'
+import { EntryPage } from '../../ui/EntryPage'
 import { acceptTenantInvitation, invitationAction, previewTenantInvitation } from './api'
 import type { InvitationPreview } from './types'
 import { storeTabTenant } from '../../shell/tabTenant'
@@ -14,24 +16,38 @@ import {
   clearInvitationHandoff,
   captureInvitationFragment,
   getInvitationCapability,
+  invitationHandoffHolds,
   subscribeInvitationCapability,
   type InvitationCapability,
   saveInvitationHandoff,
 } from './invitationHandoff'
 
-export function InvitationPage() {
+export function InvitationPage({ signInUnavailable = false }: { signInUnavailable?: boolean }) {
   const capability = useSyncExternalStore(subscribeInvitationCapability, getInvitationCapability)
   useLayoutEffect(captureInvitationFragment, [])
-  return <InvitationContent key={capability.epoch} capability={capability} />
+  return (
+    <InvitationContent
+      key={capability.epoch}
+      capability={capability}
+      signInUnavailable={signInUnavailable}
+    />
+  )
 }
 
-function InvitationContent({ capability }: { capability: InvitationCapability }) {
+function InvitationContent({
+  capability,
+  signInUnavailable,
+}: {
+  capability: InvitationCapability
+  signInUnavailable: boolean
+}) {
   const { keycloak, initialized } = useKeycloak()
   const secret = capability.secret
   const [preview, setPreview] = useState<InvitationPreview | null>(null)
   const [unavailable, setUnavailable] = useState(false)
   const [message, setMessage] = useState('')
-  const [previewError, setPreviewError] = useState('')
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const [notKept, setNotKept] = useState(false)
   const [previewAttempt, setPreviewAttempt] = useState(0)
   const baseUrl = consoleConfig().apiBaseUrl
   const mutation = useScopedMutation(
@@ -48,7 +64,7 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
       .catch((error: unknown) => {
         if (signal.aborted) return
         if (error instanceof ApiError && error.status === 410) setUnavailable(true)
-        else setPreviewError('Unable to load the invitation. Please try again.')
+        else setPreviewFailed(true)
       })
     return () => controller.abort()
   }, [baseUrl, secret, previewAttempt, capability.signal])
@@ -102,104 +118,168 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
       )
       .catch(() => {})
   }
-  const email = keycloak.tokenParsed?.email as string | undefined
-  const verified = keycloak.tokenParsed?.email_verified === true
-  const identityMatches = verified && email?.trim().toLowerCase() === preview?.email.toLowerCase()
-  return (
-    <main className="app-shell__content" aria-label="Tenant invitation">
-      <h1>{unavailable ? 'Invitation unavailable' : 'Join a tenant'}</h1>
-      {!secret ? (
-        <Notice>Open your vPole invitation email to continue.</Notice>
-      ) : unavailable ? (
-        <Notice tone="error">
+  const switchAccount = () => {
+    if (capability.signal.aborted) return
+    saveInvitationHandoff(secret)
+    void keycloak.logout({ redirectUri: `${window.location.origin}/invitations` })
+  }
+  const retrySignIn = () => {
+    if (capability.signal.aborted) return
+    // A reload starts the identity client again, but only the handoff brings the secret to it.
+    saveInvitationHandoff(secret)
+    if (invitationHandoffHolds(secret)) restartSignIn()
+    else setNotKept(true)
+  }
+  if (!secret)
+    return (
+      <EntryPage title="Join a tenant" sun="low">
+        <p>Open the link in your vPole invitation email to continue.</p>
+        <OpenConsole />
+      </EntryPage>
+    )
+  if (unavailable)
+    return (
+      <EntryPage title="Invitation unavailable" sun="low" error>
+        <p>
           This invitation has expired, was revoked, or has already been used. Ask the tenant
           administrator for a new invitation.
-        </Notice>
-      ) : previewError ? (
+        </p>
+        <OpenConsole />
+      </EntryPage>
+    )
+  if (previewFailed)
+    return (
+      <EntryPage title="Unable to load the invitation" sun="low" error>
+        <p>This can be temporary. If it continues, tell the person who invited you.</p>
+        <Button
+          variant="primary"
+          onClick={() => {
+            setPreviewFailed(false)
+            setPreviewAttempt((attempt) => attempt + 1)
+          }}
+        >
+          Try again
+        </Button>
+      </EntryPage>
+    )
+  if (!preview)
+    return (
+      <EntryPage title="Loading invitation…" sun="up" delayed>
+        <p role="status">Reading what you are invited to.</p>
+      </EntryPage>
+    )
+
+  const email = keycloak.tokenParsed?.email as string | undefined
+  const verified = keycloak.tokenParsed?.email_verified === true
+  const sameEmail = email?.trim().toLowerCase() === preview.email.toLowerCase()
+  const signInDown = signInUnavailable && !keycloak.authenticated
+  const roles = [
+    ...(preview.role ? [{ role: preview.role, place: 'in the whole tenant' }] : []),
+    ...preview.resourceGroupRoles.map(({ resourceGroupName, role }) => ({
+      role,
+      place: `in the group ${resourceGroupName}`,
+    })),
+  ]
+  return (
+    <EntryPage title={`Join ${preview.tenantName}`} sun={signInDown ? 'none' : 'up'}>
+      <p>{roles.length === 1 ? 'You will get this role:' : 'You will get these roles:'}</p>
+      <ul className="entry__roles" aria-label="Roles">
+        {roles.map(({ role, place }) => (
+          <li key={place}>
+            <strong>{role}</strong> <span>{place}</span>
+          </li>
+        ))}
+      </ul>
+      {message && <Notice>{message}</Notice>}
+      {Boolean(mutation.error) && (
         <Notice tone="error">
-          <p>{previewError}</p>
-          <Button
-            onClick={() => {
-              setPreviewError('')
-              setPreviewAttempt((attempt) => attempt + 1)
-            }}
-          >
-            Retry preview
-          </Button>
+          {mutation.error instanceof Error
+            ? mutation.error.message
+            : 'Unable to complete this action.'}
         </Notice>
-      ) : !preview ? (
-        <EmptyState title="Loading invitation…" />
+      )}
+      {signInDown ? (
+        <>
+          <Notice tone="error">
+            Sign-in is unavailable. The identity provider did not answer, so you cannot accept the
+            invitation now.
+          </Notice>
+          {notKept ? (
+            <Notice>
+              Your browser does not keep the invitation for another try. Open the link in your
+              invitation email again.
+            </Notice>
+          ) : (
+            <Button variant="primary" onClick={retrySignIn}>
+              Try again
+            </Button>
+          )}
+          <p>This invitation is for {preview.email}.</p>
+        </>
+      ) : !keycloak.authenticated ? (
+        <>
+          <p>This invitation is for {preview.email}. Sign in with this email to accept it.</p>
+          <Button variant="primary" disabled={mutation.busy || !initialized} onClick={signIn}>
+            Sign in
+          </Button>
+          <p>No account yet, or the email is not verified? vPole sends you an email for that.</p>
+          <Button disabled={mutation.busy || !initialized} onClick={setup}>
+            Set up account or verify email
+          </Button>
+        </>
+      ) : sameEmail && verified ? (
+        <>
+          <Button variant="primary" disabled={mutation.busy} onClick={accept}>
+            Accept invitation
+          </Button>
+          <p>
+            Signed in as {email}.{' '}
+            <Button variant="link" disabled={mutation.busy} onClick={switchAccount}>
+              Use another account
+            </Button>
+          </p>
+        </>
+      ) : sameEmail ? (
+        <>
+          <Notice tone="error">
+            This invitation is for {preview.email}. You are signed in as {email}, but this email is
+            not verified yet.
+          </Notice>
+          <Button variant="primary" disabled={mutation.busy || !initialized} onClick={setup}>
+            Set up account or verify email
+          </Button>
+          <p>
+            <Button variant="link" disabled={mutation.busy} onClick={switchAccount}>
+              Use another account
+            </Button>
+          </p>
+        </>
       ) : (
         <>
-          <p>
-            You are invited to <strong>{preview.tenantName}</strong>
-            {preview.role ? ` as ${preview.role}` : ' with access to selected resource groups'}.
-          </p>
-          {preview.resourceGroupRoles.length > 0 && (
-            <ul aria-label="Resource group roles">
-              {preview.resourceGroupRoles.map(({ resourceGroupName, role }) => (
-                <li key={resourceGroupName}>
-                  {resourceGroupName}: {role}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p>Invited email: {preview.email}</p>
-          <p>Expires: {new Date(preview.expiresAtUtc).toLocaleString()}</p>
-          {message && <Notice>{message}</Notice>}
-          {Boolean(mutation.error) && (
-            <Notice tone="error">
-              {mutation.error instanceof Error
-                ? mutation.error.message
-                : 'Unable to complete this action.'}
-            </Notice>
-          )}
-          <div className="row-actions">
-            {!keycloak.authenticated && (
-              <>
-                <Button disabled={mutation.busy || !initialized} onClick={setup}>
-                  Set up account or verify email
-                </Button>
-                <Button disabled={mutation.busy || !initialized} onClick={signIn}>
-                  Sign in
-                </Button>
-              </>
-            )}
-            {keycloak.authenticated && (
-              <>
-                {!identityMatches && (
-                  <Notice tone="error">
-                    Sign in with the verified invited email address. You are signed in as{' '}
-                    {email ?? 'another account'}.
-                  </Notice>
-                )}
-                {!verified && email?.toLowerCase() === preview.email.toLowerCase() && (
-                  <Button disabled={mutation.busy} onClick={setup}>
-                    Set up account or verify email
-                  </Button>
-                )}
-                <Button
-                  variant="primary"
-                  disabled={mutation.busy || !identityMatches}
-                  onClick={accept}
-                >
-                  Accept invitation
-                </Button>
-                <Button
-                  disabled={mutation.busy}
-                  onClick={() => {
-                    if (capability.signal.aborted) return
-                    saveInvitationHandoff(secret)
-                    void keycloak.logout({ redirectUri: `${window.location.origin}/invitations` })
-                  }}
-                >
-                  Use another account
-                </Button>
-              </>
-            )}
-          </div>
+          <Notice tone="error">
+            This invitation is for {preview.email}. You are signed in as{' '}
+            {email ?? 'an account without an email'}.
+          </Notice>
+          <Button variant="primary" disabled={mutation.busy} onClick={switchAccount}>
+            Use another account
+          </Button>
         </>
       )}
-    </main>
+      <p>
+        The invitation expires on{' '}
+        {new Date(preview.expiresAtUtc).toLocaleString(undefined, {
+          dateStyle: 'long',
+          timeStyle: 'short',
+        })}
+        .
+      </p>
+    </EntryPage>
   )
 }
+
+/** A member may open a used invitation again, and the console is where they want to be. */
+const OpenConsole = () => (
+  <p>
+    Already a member? <a href="/">Open the console</a>
+  </p>
+)
