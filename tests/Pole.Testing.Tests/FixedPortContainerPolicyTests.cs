@@ -19,6 +19,9 @@ public sealed class FixedPortContainerPolicyTests : IDisposable
     {
         """{"cause":"rootlessport listen tcp :40001: bind: address already in use","response":500}""",
         """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port 0.0.0.0:40001/tcp: address already in use"}""",
+        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port [::]:40001/tcp: address already in use"}""",
+        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port for 0.0.0.0:40001:172.17.0.3:6379/tcp: address already in use"}""",
+        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port for [::]:40001:172.17.0.3:6379/tcp: address already in use"}""",
         """{"message":"driver failed programming external connectivity on endpoint name-canary (id): Bind for 0.0.0.0:40001 failed: port is already allocated"}""",
     };
 
@@ -27,6 +30,7 @@ public sealed class FixedPortContainerPolicyTests : IDisposable
         """{"message":"connection refused"}""",
         """{"message":"address already in use"}""",
         """{"message":"failed to bind host port 0.0.0.0:40002/tcp: address already in use"}""",
+        """{"message":"failed to bind host port for 0.0.0.0:40002:172.17.0.3:40001/tcp: address already in use"}""",
         """{"message":"failed to bind host port 0.0.0.0:40001/tcp: permission denied"}""",
     };
 

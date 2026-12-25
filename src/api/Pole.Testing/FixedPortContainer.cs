@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using Docker.DotNet;
 using DotNet.Testcontainers.Containers;
 
@@ -64,17 +65,22 @@ public static class FixedPortContainer
         }
     }
 
-    /// <summary>Only these texts mean a taken port. An unknown text is a different failure and is not retried.</summary>
+    /// <summary>
+    ///     Only these texts mean a taken port. An unknown text is a different failure and is not retried.
+    ///     PORT_TAKEN in scripts/export_test_evidence.py recognizes the same texts.
+    /// </summary>
     private static bool IsPortTaken(Exception exception, int port) =>
         exception is DockerApiException { ResponseBody: { } response } && new[]
         {
             // Rootless podman, whoever holds the port.
             $"rootlessport listen tcp :{port}: bind: address already in use",
-            // Docker, when a process or an outgoing connection holds the port.
-            $"failed to bind host port 0.0.0.0:{port}/tcp: address already in use",
-            // Docker, when another container holds the port.
-            $"Bind for 0.0.0.0:{port} failed: port is already allocated",
-        }.Any(text => response.Contains(text, StringComparison.Ordinal));
+            // Docker 28, when a process or an outgoing connection holds the port. It also names the container address.
+            $@"failed to bind host port for (0\.0\.0\.0|\[::\]):{port}:[0-9.]+:[0-9]+/tcp: address already in use",
+            // Docker 29, in the same case.
+            $@"failed to bind host port (0\.0\.0\.0|\[::\]):{port}/tcp: address already in use",
+            // Docker 28 and 29, when another container holds the port.
+            $@"Bind for 0\.0\.0\.0:{port} failed: port is already allocated",
+        }.Any(text => Regex.IsMatch(response, text, RegexOptions.CultureInvariant));
 
     /// <summary>The runtime keeps a container that failed to start. Disposal removes exactly that container.</summary>
     private static async Task<bool> TryRemoveAsync(IContainer container)

@@ -32,9 +32,10 @@ HTTP_STATUSES = {"BadRequest": 400, "Unauthorized": 401, "Forbidden": 403, "NotF
                  "Conflict": 409, "Gone": 410, "UnprocessableEntity": 422, "TooManyRequests": 429,
                  "InternalServerError": 500, "BadGateway": 502, "ServiceUnavailable": 503,
                  "GatewayTimeout": 504}
-# The same texts as FixedPortContainer.IsPortTaken: podman, then docker for a process and for another container.
+# The same texts as FixedPortContainer.IsPortTaken: podman, docker 28, docker 29, and docker when a container holds it.
 PORT_TAKEN = re.compile(r"rootlessport listen tcp :[0-9]{1,5}: bind: address already in use"
-                        r"|failed to bind host port 0\.0\.0\.0:[0-9]{1,5}/tcp: address already in use"
+                        r"|failed to bind host port for (?:0\.0\.0\.0|\[::\]):[0-9]{1,5}:[0-9.]+:[0-9]+/tcp: address already in use"
+                        r"|failed to bind host port (?:0\.0\.0\.0|\[::\]):[0-9]{1,5}/tcp: address already in use"
                         r"|Bind for 0\.0\.0\.0:[0-9]{1,5} failed: port is already allocated")
 
 
