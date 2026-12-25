@@ -32,7 +32,9 @@ requires a same-site reverse proxy and never puts JWT/refresh tokens in URLs. Th
 only issuer, subject, IdP session, roles and an opaque realtime session ID. The distributed ticket
 key is that ID; its value is a Data Protection protected framework ticket with no saved tokens.
 Expiry is the earlier of bearer expiry and five minutes, and renewal is explicit rather than
-sliding. A renewal cannot recreate a ticket removed by logout.
+sliding. A renewal cannot recreate a ticket removed by logout. The browser renews 10 seconds before
+the ticket expires. When the access token limits the ticket, an early renewal would gain nothing, so
+the browser keeps the connection until the token expires and reconnects with the next token.
 
 The connection authenticates an account rather than a selected tenant. Each subscription is
 validated against its provider's registered scope and current read permission. Publisher delivery
@@ -77,6 +79,13 @@ WebSocket upgrades. A safe transport GET without Origin is accepted only with
 allowed Origin. Proxies must forward Origin and upgrade headers correctly. Redis scale-out still
 requires affinity for negotiated connection transports unless clients use WebSockets with skipped
 negotiation; the browser may use fallback transports, so configure replica affinity at the proxy.
+
+The proxy must keep a quiet WebSocket open for longer than 30 seconds. Both sides send a ping every
+15 seconds and give up after 30 seconds without one. Set the idle timeout of upgraded connections
+above that: `proxy_read_timeout` for nginx, `timeout tunnel` for HAProxy, and the idle timeout of a
+cloud load balancer. Traefik keeps upgraded connections open with its default settings. A shorter
+timeout shows up as `pole.realtime.reconnects`; see [the metrics](observability.md#realtime-and-native-observation-metrics).
+
 See Microsoft's [Redis backplane guidance](https://learn.microsoft.com/en-us/aspnet/core/signalr/redis-backplane).
 
 ## Production configuration

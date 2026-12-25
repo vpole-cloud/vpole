@@ -45,7 +45,7 @@ export class RealtimeController {
   private interests = new Map<string, { request: RealtimeSubscription; owners: number }>()
   private coverage = new Set<string>()
   private lifecycleCounts = { reconnects: 0, fallbacks: 0 }
-  private everConnected = false
+  private connectionLost = false
   private lifecycleEpoch = 0
   private lifecycleAttemptAt?: number
   private lifecycleReport?: {
@@ -353,9 +353,10 @@ export class RealtimeController {
     })
   }
   private recordConnected() {
-    if (this.everConnected)
+    // A renewal or a new credential replaces a healthy connection, which is not a reconnect.
+    if (this.connectionLost)
       this.lifecycleCounts.reconnects = boundedLifecycleCount(this.lifecycleCounts.reconnects + 1)
-    this.everConnected = true
+    this.connectionLost = false
   }
   private loseCoverage() {
     if (this.coverage.size)
@@ -367,6 +368,7 @@ export class RealtimeController {
     this.lifecycleReport = undefined
   }
   private clearClientLifecycle() {
+    this.connectionLost = false
     this.lifecycleCounts = { reconnects: 0, fallbacks: 0 }
     this.advanceLifecycleEpoch()
   }
@@ -476,14 +478,17 @@ export class RealtimeController {
             this.changedInterests()
           }
         }
-        const remaining = Date.parse(session.expiresAtUtc) - Date.now()
-        // A cookie capped by the unchanged JWT cannot gain lifetime through another early
-        // bootstrap. Wait for its actual expiry or a credential update in that final margin.
+        const sessionExpiresAt = Date.parse(session.expiresAtUtc)
+        const remaining = sessionExpiresAt - Date.now()
+        // A session limited by the access token gains nothing from an early renewal with the same
+        // token. Keep it until it expires; a new token replaces it before or after that. Both
+        // expiry times come from the server side, so the clock of this computer does not matter.
+        const limitedByCredential = expiresAt !== undefined && sessionExpiresAt >= expiresAt
         this.expiry = setTimeout(
           () => {
             void this.renew()
           },
-          Math.max(1000, remaining > 10000 ? remaining - 10000 : remaining),
+          Math.max(1000, !limitedByCredential && remaining > 10000 ? remaining - 10000 : remaining),
         )
         this.dependencies.broadcast?.({ type: 'renewed' })
       }
@@ -543,6 +548,7 @@ export class RealtimeController {
       })
       connection.onReconnecting(() => {
         if (valid()) {
+          this.connectionLost = true
           this.advanceLifecycleEpoch()
           this.loseCoverage()
           this.subscriptionEpoch++
@@ -566,6 +572,7 @@ export class RealtimeController {
       })
       connection.onClose(() => {
         if (!valid()) return
+        this.connectionLost = true
         this.advanceLifecycleEpoch()
         this.loseCoverage()
         clearTimeout(this.heartbeatTimer)
@@ -747,6 +754,7 @@ export class RealtimeController {
             // A live WebSocket can outlast Redis. Clear coverage and reconnect through
             // ordinary bootstrap without treating transient failure as revocation.
             if (current()) {
+              this.connectionLost = true
               await this.renew()
               return
             }
