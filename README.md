@@ -15,10 +15,11 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
 | `administration.html` | Administration: first start, connecting the cluster, overview, tenants, new tenant, one tenant, cluster, its credentials, network isolation, compute profiles, storage, and a tenant's form while new applications are paused |
 | `private-access-and-profile.html` | Private Access: own access, everyone's access, none; the Access section of a database with giving, given, nobody and turned off; a member's page; the user's profile |
+| `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start |
 
 One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
 
-The menu entry Private Access was added last, so the older files do not show it. It is hidden while Private Access is turned off. The
+The menu entries Private Access and Functions were added last, so the older files do not show them. Private Access is hidden while Private Access is turned off. The
 mockups write the command as `vpole`; until [#127](https://github.com/vpole-cloud/vpole/issues/127) renames it, it is `pole`.
 
 All names and data are invented. The mockups show layout, wording and style; an issue decides what is built and when, and wins
@@ -40,6 +41,9 @@ where it differs. Some screens need data that the API does not return yet.
   installation. It never shows what a tenant runs.
 - What belongs to one tenant is in the menu of that tenant. The profile holds only what belongs to the person: name, email, tenants,
   theme and the link to password settings.
+- Use the words that developers know, such as trigger, cron, public or scale to zero, and explain them in a hint beside the label. Do not
+  replace them with simpler words.
+- A chart uses stronger blue and red than the state colors, so that thin bars stay readable, and has a legend and a table view.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
