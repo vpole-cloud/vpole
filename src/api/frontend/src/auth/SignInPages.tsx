@@ -1,69 +1,50 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactNode } from 'react'
 import { Button } from '../ui/components'
+import { EntryPage } from '../ui/EntryPage'
 import { restartSignIn } from './signInNavigation'
-
-/** A page shown instead of the console while there is no session. */
-function SignInPage({
-  title,
-  error = false,
-  children,
-}: {
-  title: string
-  error?: boolean
-  children?: ReactNode
-}) {
-  return (
-    <main className="sign-in-page" aria-label="Sign-in">
-      <section className="panel sign-in-page__panel" role={error ? 'alert' : undefined}>
-        <h1 className="panel__title">{title}</h1>
-        {children}
-      </section>
-    </main>
-  )
-}
 
 /**
  * Shown until there is a session. The client never reports that it opened sign-in, so this page always
  * offers the button: the browser can come back here with its Back button or block the redirect.
  */
 export const StartingPage = () => (
-  <SignInPage title="Opening the console…">
+  <EntryPage title="Opening the console…" sun="up" delayed>
     <p role="status">Checking your session. If nothing happens, select Sign in.</p>
     <Button variant="primary" onClick={restartSignIn}>
       Sign in
     </Button>
-  </SignInPage>
+  </EntryPage>
 )
 
 export const SignInFailedPage = () => (
-  <SignInPage title="Sign-in is unavailable" error>
+  <EntryPage title="Sign-in is unavailable" sun="none" error>
     <p>
-      The identity provider did not answer or did not complete the sign-in. Try again. If the
-      problem continues, contact your platform administrator.
+      The identity provider did not answer. Try again. If this continues, contact your platform
+      administrator.
     </p>
     <Button variant="primary" onClick={restartSignIn}>
       Try again
     </Button>
-  </SignInPage>
+  </EntryPage>
 )
 
 export const SessionEndedPage = () => (
-  <SignInPage title="Your session ended">
-    <p>Sign in to return to this page. Changes that you did not save are lost.</p>
+  <EntryPage title="Your session ended" sun="low">
+    <p>Sign in to return to the same page. Changes that you did not save are lost.</p>
     <Button variant="primary" onClick={restartSignIn}>
       Sign in
     </Button>
-  </SignInPage>
+  </EntryPage>
 )
 
 /** Does not start the identity client: a session that still exists would sign the user in again. */
 export const SignedOutPage = () => (
-  <SignInPage title="You are signed out">
+  <EntryPage title="You are signed out" sun="low">
+    <p>Your services keep running.</p>
     <a className="button button--primary" href="/">
       Sign in
     </a>
-  </SignInPage>
+  </EntryPage>
 )

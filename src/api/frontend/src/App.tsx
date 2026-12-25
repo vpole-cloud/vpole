@@ -30,7 +30,8 @@ const hasPlatformAdminClaim = (claims?: RoleClaims) =>
     ...Object.values(claims?.resource_access ?? {}).flatMap((resource) => resource.roles ?? []),
   ].includes('pole-platform-admin')
 
-function App() {
+/** `signInUnavailable`: the identity client could not start, which only the invitation page survives. */
+function App({ signInUnavailable = false }: { signInUnavailable?: boolean }) {
   useContext(CredentialVersionContext)
   const { keycloak } = useKeycloak()
   const authenticated = Boolean(keycloak.authenticated)
@@ -51,7 +52,7 @@ function App() {
         enabled={authenticated && realtimeEnabled()}
       >
         {window.location.pathname === '/invitations' ? (
-          <InvitationPage />
+          <InvitationPage signInUnavailable={signInUnavailable} />
         ) : authenticated ? (
           <AuthenticatedWorkspace />
         ) : hadSession ? (
@@ -79,6 +80,7 @@ function AuthenticatedWorkspace() {
       auth={{
         userId: keycloak.subject ?? '',
         userName: keycloak.tokenParsed?.preferred_username,
+        email: keycloak.tokenParsed?.email as string | undefined,
         isPlatformAdmin:
           hasPlatformAdminClaim(claims) && (realtime?.platformAllowed(apiBaseUrl) ?? true),
         logout: () => {

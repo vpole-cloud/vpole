@@ -20,7 +20,13 @@ const { client } = vi.hoisted(() => ({
 }))
 vi.mock('./keycloak', () => ({ default: client }))
 vi.mock('../App', () => ({
-  default: () => <input aria-label="Workspace draft" defaultValue="saved" />,
+  default: ({ signInUnavailable }: { signInUnavailable: boolean }) => (
+    <input
+      aria-label="Workspace draft"
+      defaultValue="saved"
+      data-sign-in-unavailable={signInUnavailable}
+    />
+  ),
 }))
 import { AuthenticatedApp } from './AuthenticatedApp'
 
@@ -86,9 +92,9 @@ it('replaces the console with an error when the identity client cannot start', a
   expect(container.querySelector('input')).toBeNull()
 })
 
-it('keeps the invitation page when the identity client cannot start', async () => {
+it('keeps the invitation page, which learns that the identity client cannot start', async () => {
   client.init.mockRejectedValue(new Error('unreachable'))
   await renderAt('/invitations')
   expect(container.querySelector('[role="alert"]')).toBeNull()
-  expect(container.querySelector('input')).not.toBeNull()
+  expect(container.querySelector('input')?.dataset.signInUnavailable).toBe('true')
 })

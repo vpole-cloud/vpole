@@ -16,13 +16,15 @@ import type { useTenants } from '../hooks/useTenants'
 import { useTenantAccess } from '../hooks/useTenantAccess'
 import { AppContext } from './AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
-import type { AppRegistry, AppServices, AppView, Theme } from './contracts'
+import type { AppRegistry, AppServices, AppView } from './contracts'
+import { NoTenantPage } from './NoTenantPage'
 import type { PageRoute } from './routes'
 import { SearchPalette } from './SearchPalette'
 import { NavigationDrawer } from './NavigationDrawer'
 import { SideNav } from './SideNav'
 import './shell.css'
 import { TenantMenu } from './TenantMenu'
+import { initialTheme, showTheme, storeTheme } from './theme'
 import { UserMenu } from './UserMenu'
 import { MenuIcon, SearchIcon } from '../ui/icons'
 import { ModuleViewBoundary } from './ModuleViewBoundary'
@@ -33,17 +35,6 @@ interface AppShellProps {
   auth: AppServices['auth']
   api: AppServices['api']
   tenants: ReturnType<typeof useTenants>
-}
-
-function initialTheme(): Theme {
-  let stored: string | null = null
-  try {
-    stored = localStorage.getItem('pole.console.theme')
-  } catch {
-    /* Use the system preference when storage is disabled. */
-  }
-  if (stored === 'light' || stored === 'dark') return stored
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
 export function AppShell(props: AppShellProps) {
@@ -140,17 +131,19 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     if (document.activeElement === document.body)
       document.getElementById('app-content')?.focus({ preventScroll: true })
   }, [page, tenantId])
-  const title = [view?.label, activeTenant?.name, 'vPole'].filter(Boolean).join(' · ')
+  // Known from the last answer, so a background read or its failure does not replace the page.
+  const zeroTenantAccess = Boolean(tenants.none)
+  const noTenantPage = view?.access === 'tenant' ? tenants.none : undefined
+  // The page without a tenant names itself.
+  const title = noTenantPage
+    ? undefined
+    : [view?.label, activeTenant?.name, 'vPole'].filter(Boolean).join(' · ')
   useEffect(() => {
-    document.title = title
+    if (title) document.title = title
   }, [title])
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem('pole.console.theme', theme)
-    } catch {
-      /* The theme remains usable in memory. */
-    }
+    showTheme(theme)
+    storeTheme(theme)
   }, [theme])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -172,7 +165,6 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     notifications: { publish },
     resourceTypes: registry.resourceTypes,
   }
-  const zeroTenantAccess = tenants.status === 'success' && tenants.items.length === 0
   // Hides unusable views from navigation; a deep link still opens the view, which explains access.
   const viewAvailable = (item: AppView) => item.available?.({ auth, tenant: tenantContext }) ?? true
   const permitted = view && (view.access === 'authenticated' || (!zeroTenantAccess && activeTenant))
@@ -190,6 +182,29 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
             true),
       )
     : []
+
+  const openLink = (event: MouseEvent) => {
+    const href = clickedConsoleHref(event)
+    if (!href) return
+    event.preventDefault()
+    closeMenu()
+    open(href)
+  }
+  if (noTenantPage) {
+    const platformView = auth.isPlatformAdmin
+      ? registry.views.find((item) => item.access === 'authenticated' && viewAvailable(item))
+      : undefined
+    return (
+      <div onClick={openLink}>
+        <NoTenantPage
+          email={auth.email}
+          none={noTenantPage}
+          platformHref={platformView && navigation.href(platformView.id)}
+          onSignOut={() => runGuarded(auth.logout)}
+        />
+      </div>
+    )
+  }
 
   const sideNav = (
     <SideNav
@@ -212,16 +227,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
 
   return (
     <AppContext.Provider value={services}>
-      <div
-        className="app-shell"
-        onClick={(event: MouseEvent) => {
-          const href = clickedConsoleHref(event)
-          if (!href) return
-          event.preventDefault()
-          closeMenu()
-          open(href)
-        }}
-      >
+      <div className="app-shell" onClick={openLink}>
         <a className="skip-link" href="#app-content">
           Skip to content
         </a>
@@ -299,16 +305,13 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
             ) : !permitted ? (
               <EmptyState
                 title={
-                  zeroTenantAccess
-                    ? 'No tenant access'
-                    : tenants.status === 'loading'
-                      ? 'Loading tenants…'
-                      : tenants.activeTenantId && tenants.status === 'success'
-                        ? 'This tenant is unavailable to your account. Select an available tenant.'
-                        : 'Select an available tenant.'
+                  tenants.status === 'loading'
+                    ? 'Loading tenants…'
+                    : tenants.activeTenantId && tenants.status === 'success'
+                      ? 'This tenant is unavailable to your account. Select an available tenant.'
+                      : 'Select an available tenant.'
                 }
               >
-                {zeroTenantAccess && <p>Ask a tenant owner or administrator for an invitation.</p>}
                 {tenants.status === 'error' && tenants.error}
               </EmptyState>
             ) : (

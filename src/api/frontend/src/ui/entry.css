@@ -1,0 +1,119 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The pages outside the console, and the scene behind them. */
+.field-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.field-scene__sun,
+.field-scene__horizon {
+  fill: var(--color-sun);
+}
+.field-scene__ground {
+  fill: var(--color-scene);
+}
+.field-scene__field {
+  fill: var(--color-scene-field);
+}
+.field-scene--up .field-scene__field {
+  fill: var(--color-field);
+}
+.field-scene--none .field-scene__horizon {
+  fill: var(--color-sidebar-line);
+}
+
+.entry {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 84px var(--space-4) var(--space-6);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--color-scene);
+}
+.entry--delayed {
+  animation: entry-appear 0.1s 0.4s backwards;
+}
+@keyframes entry-appear {
+  from {
+    opacity: 0;
+  }
+}
+.entry__brand {
+  position: absolute;
+  top: 24px;
+  left: 28px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-sidebar-text-strong);
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+  font-weight: 600;
+}
+.entry__panel {
+  width: 100%;
+  max-width: 400px;
+  padding: 28px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+  overflow-wrap: anywhere;
+}
+/* It takes focus only to be read; its controls show their own outline. */
+.entry__panel:focus-visible {
+  outline: none;
+}
+.entry__content {
+  display: grid;
+  gap: var(--space-3);
+}
+.entry__content > :is(h1, p) {
+  margin: 0;
+}
+.entry__content > p {
+  color: var(--color-text-soft);
+}
+.entry__content > .button:not(.button--link) {
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--space-2);
+}
+/* Stays in the page while it is empty, so a screen reader announces what appears in it. */
+.entry__result:empty {
+  position: absolute;
+}
+.entry__roles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.entry__roles li {
+  padding: var(--space-2) 0;
+  display: flex;
+  gap: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.entry__roles strong {
+  min-width: 64px;
+  flex: 0 0 auto;
+}
+.entry__roles span {
+  min-width: 0;
+  color: var(--color-text-soft);
+}
+@media (max-width: 640px) {
+  .entry__brand {
+    left: var(--space-4);
+  }
+  .entry__panel {
+    padding: var(--space-5);
+  }
+}

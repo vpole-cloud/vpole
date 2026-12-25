@@ -43,10 +43,8 @@ test('a user without tenants is told how to get access', async ({ page, api, sig
 
   await page.goto('/')
 
-  await expect(page.getByText('No tenant access')).toBeVisible()
-  await expect(
-    page.getByText('Ask a tenant owner or administrator for an invitation.'),
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'You have no tenant yet' })).toBeVisible()
+  await expect(page.getByText('Ask an owner to invite you.')).toBeVisible()
 })
 
 test('a failed tenant list shows the reason the API gave', async ({ page, api, signIn }) => {
@@ -56,6 +54,7 @@ test('a failed tenant list shows the reason the API gave', async ({ page, api, s
   await page.goto('/')
 
   await expect(page.getByRole('alert')).toHaveText('Tenant directory is unavailable.')
+  await expect(page.getByText('You have no tenant yet')).toHaveCount(0)
 })
 
 test('a browser tab whose tenant the user lost asks for another tenant', async ({

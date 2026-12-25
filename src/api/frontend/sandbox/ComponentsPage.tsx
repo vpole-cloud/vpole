@@ -175,7 +175,7 @@ export function Components({ theme }: { theme: Theme }) {
     <main className="sandbox-components">
       <h1>Shared components, {theme}</h1>
       <Group title="Button">
-        {(['default', 'primary', 'danger'] as const).map((variant) => (
+        {(['default', 'primary', 'danger', 'link'] as const).map((variant) => (
           <State key={variant} name={variant}>
             <div className="row-actions">
               <Button variant={variant}>Save changes</Button>

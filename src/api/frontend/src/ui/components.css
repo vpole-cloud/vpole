@@ -70,6 +70,20 @@ a.button {
   border-color: var(--color-attention);
   background: var(--color-attention-surface);
 }
+/* An action inside a sentence. */
+.button--link,
+.button--link:hover:not(:disabled) {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-link);
+  background: none;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+}
 
 /* A choice of one view among few */
 .segmented-control {

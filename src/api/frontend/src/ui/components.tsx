@@ -10,7 +10,7 @@ export function Button({
   className = '',
   type = 'button',
   ...props
-}: ComponentProps<'button'> & { variant?: 'default' | 'primary' | 'danger' }) {
+}: ComponentProps<'button'> & { variant?: 'default' | 'primary' | 'danger' | 'link' }) {
   return (
     <button
       {...props}

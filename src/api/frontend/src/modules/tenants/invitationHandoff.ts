@@ -29,11 +29,14 @@ function captureInvitation() {
   }
 }
 
+/** Keeps the secret for the next load of this tab. False when the browser blocks the storage. */
 export function saveInvitationHandoff(token: string) {
   try {
     sessionStorage.setItem(handoffKey, token)
+    return true
   } catch {
-    /* Reopen original email after login. */
+    // The person has to open the original email again.
+    return false
   }
 }
 export function clearInvitationHandoff() {

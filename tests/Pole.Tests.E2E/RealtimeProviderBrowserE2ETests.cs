@@ -66,8 +66,8 @@ public sealed class RealtimeProviderBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             var journal = new StorageJournal(page, targetId, connectionVersion, canary);
-            await fixture.SignInAsync(page, fixture.PlatformAdminUser);
-            await page.MenuEntry("Storage").ClickAsync();
+            // An administrator without a tenant starts on a page without the menu, so the test names its page.
+            await fixture.SignInAsync(page, fixture.PlatformAdminUser, "admin/storage");
             var displayName = page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true });
             var selectedTarget = page.GetByLabel("Deployment target", new PageGetByLabelOptions { Exact = true });
             var create = page.GetByRole(

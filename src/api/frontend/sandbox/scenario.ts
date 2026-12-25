@@ -21,6 +21,7 @@ const gamma: typeof alpha = {
 const memberships = {
   owner: [alpha, beta, gamma],
   viewer: [{ ...alpha, role: 'Viewer' as const }],
+  newcomer: [],
   administrator: [],
 } satisfies Record<SandboxState['user'], (typeof alpha)[]>
 

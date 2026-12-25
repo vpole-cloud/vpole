@@ -1,0 +1,58 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useState } from 'react'
+import type { NoTenants } from '../hooks/useTenants'
+import { Button, Notice } from '../ui/components'
+import { EntryPage } from '../ui/EntryPage'
+
+/** Replaces the console for a person without a tenant. Finding one brings the console back. */
+export function NoTenantPage({
+  email,
+  none,
+  platformHref,
+  onSignOut,
+}: {
+  email?: string
+  none: NoTenants
+  /** The first platform page, for a platform administrator. */
+  platformHref?: string
+  onSignOut: () => void
+}) {
+  const [state, setState] = useState<'idle' | 'checking' | 'none' | 'failed'>('idle')
+  const checkAgain = async () => {
+    // The button stays enabled, because a disabled one loses the focus.
+    if (state === 'checking') return
+    setState('checking')
+    setState((await none.check()) ? 'none' : 'failed')
+  }
+  return (
+    <EntryPage title="You have no tenant yet" sun="low">
+      <p>
+        A tenant is a workspace with its own services and members. Ask an owner to invite{' '}
+        {email ?? 'you'}.
+      </p>
+      <Button variant="primary" onClick={() => void checkAgain()}>
+        Check again
+      </Button>
+      <p role="status" className="entry__result">
+        {state === 'checking' && 'Checking…'}
+        {state === 'none' &&
+          'Still no tenant. If you have an invitation, open the link in its email to join.'}
+      </p>
+      {state === 'failed' && (
+        <Notice tone="error">{none.failure || 'Unable to check your tenants. Try again.'}</Notice>
+      )}
+      {platformHref && (
+        <p>
+          You are a platform administrator. <a href={platformHref}>Open the platform pages</a>
+        </p>
+      )}
+      <p>
+        <Button variant="link" onClick={onSignOut}>
+          Sign out
+        </Button>
+      </p>
+    </EntryPage>
+  )
+}

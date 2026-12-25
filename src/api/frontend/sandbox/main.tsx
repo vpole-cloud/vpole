@@ -13,6 +13,8 @@ import { sandboxMarker, type SandboxState } from './state'
 const identities: Record<SandboxState['user'], UiTestIdentity> = {
   owner: { subject: 'user-ada', username: 'ada' },
   viewer: { subject: 'user-vera', username: 'vera' },
+  // The address that the sandbox invitation is for.
+  newcomer: { subject: 'user-new', username: 'new.colleague', email: 'new.colleague@example.com' },
   administrator: { subject: 'user-root', username: 'root', roles: ['pole-platform-admin'] },
 }
 

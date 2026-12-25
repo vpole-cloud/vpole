@@ -97,8 +97,17 @@ describe('app module composition', () => {
         ],
       },
     ])
-    const empty = { ...tenants('alpha'), items: [], activeTenant: null, activeTenantId: '' }
-    const platformAuth = { ...auth, isPlatformAdmin: true }
+    const check = vi.fn(async (): Promise<Tenant[] | null> => [])
+    const empty = {
+      ...tenants('alpha'),
+      items: [],
+      activeTenant: null,
+      activeTenantId: '',
+      // A background read runs, and the page must not depend on it.
+      status: 'loading' as const,
+      none: { check, failure: 'The server did not answer.' },
+    }
+    const platformAuth = { ...auth, isPlatformAdmin: true, email: 'root@example.test' }
     await act(async () =>
       root.render(
         <AppShell
@@ -109,16 +118,31 @@ describe('app module composition', () => {
         />,
       ),
     )
-    expect(container.textContent).toContain('No tenant access')
-    expect(container.textContent).toContain(
-      'Ask a tenant owner or administrator for an invitation.',
-    )
+    expect(container.querySelector('h1')?.textContent).toBe('You have no tenant yet')
+    expect(container.textContent).toContain('Ask an owner to invite root@example.test.')
+    expect(document.title).toBe('You have no tenant yet · vPole')
     expect(container.textContent).not.toContain('Tenant summary resources')
+    expect(link('Members')).toBeUndefined()
+    const result = container.querySelector('p.entry__result[role="status"]')!
+    button('Check again').focus()
+    await act(async () => button('Check again').click())
+    expect(result.textContent).toContain('Still no tenant.')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(document.activeElement).toBe(button('Check again'))
+    check.mockResolvedValueOnce(null)
+    await act(async () => button('Check again').click())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'The server did not answer.',
+    )
+    expect(result.isConnected && result.textContent).toBe('')
+    await act(async () => button('Sign out').click())
+    expect(auth.logout).toHaveBeenCalledTimes(1)
+
+    await act(async () => link('Open the platform pages').click())
+    expect(container.textContent).toContain('Platform administration')
     expect(link('Members')).toBeUndefined()
     await act(async () => container.querySelector<HTMLElement>('.user-menu button')!.click())
     expect(button('Sign out')).toBeDefined()
-    await act(async () => link('Platform').click())
-    expect(container.textContent).toContain('Platform administration')
     await act(async () =>
       root.render(
         <AppShell

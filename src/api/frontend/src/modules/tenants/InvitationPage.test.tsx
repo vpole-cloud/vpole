@@ -4,22 +4,24 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp } from '../../test/TestApp'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
+import { restartSignIn } from '../../auth/signInNavigation'
 import { InvitationPage } from './InvitationPage'
 
 const identity = vi.hoisted(() => ({
   authenticated: false,
   subject: 'recipient',
   token: 'bearer',
-  tokenParsed: { email: 'invited@example.test', email_verified: true },
+  tokenParsed: { email: 'invited@example.test', email_verified: true } as Record<string, unknown>,
   login: vi.fn(),
   logout: vi.fn(),
 }))
 vi.mock('@react-keycloak/web', () => ({
   useKeycloak: () => ({ initialized: true, keycloak: identity }),
 }))
+vi.mock('../../auth/signInNavigation', () => ({ restartSignIn: vi.fn() }))
 const requests = strictFetch()
 let root: Root
 let container: HTMLDivElement
@@ -29,6 +31,8 @@ beforeEach(() => {
   sessionStorage.clear()
   localStorage.clear()
   identity.authenticated = false
+  identity.tokenParsed = { email: 'invited@example.test', email_verified: true }
+  vi.clearAllMocks()
   requests.reset()
   vi.stubGlobal('fetch', requests.fetch)
   vi.stubEnv('VITE_API_BASE_URL', 'api')
@@ -41,6 +45,11 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
+const buttons = () => [...container.querySelectorAll('button')].map((item) => item.textContent)
+const click = (label: string) =>
+  act(async () =>
+    [...container.querySelectorAll('button')].find((item) => item.textContent === label)!.click(),
+  )
 it.each(['server', 'network'])(
   'recovers from a temporary %s preview failure using the original in-memory capability',
   async (failure) => {
@@ -65,7 +74,7 @@ it.each(['server', 'network'])(
     expect(container.textContent).toContain('Unable to load the invitation')
     expect(container.textContent).not.toContain('has expired')
     const retry = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Retry preview',
+      (button) => button.textContent === 'Try again',
     )!
     await act(async () => retry.click())
     expect(container.textContent).toContain('Recovered tenant')
@@ -79,7 +88,8 @@ it('shows permanent unavailability only for the authoritative 410 outcome', asyn
   )
   await act(async () => root.render(<InvitationPage />))
   expect(container.textContent).toContain('has expired, was revoked')
-  expect(container.textContent).not.toContain('Retry preview')
+  expect(buttons()).toEqual([])
+  expect(container.querySelector('a')?.getAttribute('href')).toBe('/')
 })
 
 const preview = (name: string) => ({
@@ -222,10 +232,104 @@ it('names every group that the invitation opens', async () => {
     }),
   )
   await act(async () => root.render(<InvitationPage />))
-  expect(container.textContent).toContain('Group tenant with access to selected resource groups.')
+  expect(container.querySelector('h1')?.textContent).toBe('Join Group tenant')
   expect(
-    [...container.querySelectorAll('[aria-label="Resource group roles"] li')].map(
-      (item) => item.textContent,
-    ),
-  ).toEqual(['alpha: Member', 'beta: Viewer'])
+    [...container.querySelectorAll('[aria-label="Roles"] li')].map((item) => item.textContent),
+  ).toEqual(['Member in the group alpha', 'Viewer in the group beta'])
+})
+
+describe('the next step', () => {
+  beforeEach(() => {
+    requests.fetch.mockImplementation((url, init) =>
+      String(url).endsWith('/preview')
+        ? jsonResponse(preview('Alpha'))
+        : requests.unhandled(url, init),
+    )
+  })
+
+  it.each([
+    [
+      'without a session',
+      { authenticated: false },
+      ['Sign in', 'Set up account or verify email'],
+      'This invitation is for invited@example.test.',
+    ],
+    [
+      'with the invited email',
+      { tokenParsed: { email: 'Invited@Example.test', email_verified: true } },
+      ['Accept invitation', 'Use another account'],
+      'Signed in as Invited@Example.test.',
+    ],
+    [
+      'with an email that is not verified',
+      { tokenParsed: { email: 'invited@example.test', email_verified: false } },
+      ['Set up account or verify email', 'Use another account'],
+      'This invitation is for invited@example.test. You are signed in as invited@example.test, but this email is not verified yet.',
+    ],
+    [
+      'with another email',
+      { tokenParsed: { email: 'ada@example.test', email_verified: true } },
+      ['Use another account'],
+      'This invitation is for invited@example.test. You are signed in as ada@example.test.',
+    ],
+    [
+      'with an account without an email',
+      { tokenParsed: {} },
+      ['Use another account'],
+      'This invitation is for invited@example.test. You are signed in as an account without an email.',
+    ],
+  ])('%s', async (_, account, expected, text) => {
+    Object.assign(identity, { authenticated: true, ...account })
+    await act(async () => root.render(<InvitationPage />))
+    expect(buttons()).toEqual(expected)
+    expect(container.textContent).toContain(text)
+    expect(container.textContent).toContain('Viewer in the whole tenant')
+    expect(container.textContent).toContain('The invitation expires on ')
+  })
+
+  it('switches the account with the invitation kept for the return', async () => {
+    identity.authenticated = true
+    identity.tokenParsed = { email: 'ada@example.test', email_verified: true }
+    await act(async () => root.render(<InvitationPage />))
+    await click('Use another account')
+    expect(identity.logout).toHaveBeenCalledWith({
+      redirectUri: `${window.location.origin}/invitations`,
+    })
+    expect(sessionStorage.getItem('pole.invitation.login-handoff')).toBe(
+      'private-invitation-capability',
+    )
+  })
+
+  it('tries sign-in again with the invitation kept for the reload', async () => {
+    await act(async () => root.render(<InvitationPage signInUnavailable />))
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Sign-in is unavailable',
+    )
+    expect(buttons()).toEqual(['Try again'])
+    sessionStorage.clear()
+    await click('Try again')
+    expect(sessionStorage.getItem('pole.invitation.login-handoff')).toBe(
+      'private-invitation-capability',
+    )
+    expect(restartSignIn).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for the email link instead of losing the invitation when storage is blocked', async () => {
+    await act(async () => root.render(<InvitationPage signInUnavailable />))
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError')
+    })
+    await click('Try again')
+    blocked.mockRestore()
+    expect(restartSignIn).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Open the link in your invitation email again.')
+    expect(container.querySelector('h1')?.textContent).toBe('Join Alpha')
+  })
+})
+
+it('asks for the email link when the page opens without an invitation', async () => {
+  window.history.replaceState(null, '', '/invitations#token=')
+  await act(async () => root.render(<InvitationPage />))
+  expect(container.textContent).toContain('Open the link in your vPole invitation email')
+  expect(container.querySelector('a')?.getAttribute('href')).toBe('/')
 })

@@ -121,6 +121,7 @@ const onBackground: [background: string, text: string[], edges: string[]][] = [
     (state): [string, string[], string[]] => [`tile-${state}`, ['tile-text'], []],
   ),
   ['sidebar', ['sidebar-text', 'sidebar-text-strong'], ['sun', 'field']],
+  ['scene', ['sidebar-text-strong'], ['sun', 'field']],
   ['sidebar-selected', ['sidebar-text', 'sidebar-text-strong'], ['sun']],
 ]
 

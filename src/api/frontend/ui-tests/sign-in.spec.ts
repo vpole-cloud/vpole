@@ -161,10 +161,10 @@ test('an invitation is readable before sign-in and is still there after it', asy
   })
 
   await page.goto('/invitations#token=invitation-capability')
-  await expect(page.getByText('You are invited to')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Join Alpha' })).toBeVisible()
   expect(identityProvider.visits).toEqual([])
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await identityProvider.signIn(ada)
+  await identityProvider.signIn({ ...ada, email: 'ada@example.test' })
 
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toBeVisible()
   expect(identityProvider.visits).toEqual([

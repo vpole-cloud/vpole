@@ -98,6 +98,9 @@
   /* The logo; the sun also marks the current place on navy. */
   --color-sun: #fddd26;
   --color-field: #79d7c4;
+  /* The sky behind the logo's sun, and its field without light. They look the same in both themes. */
+  --color-scene: #122641;
+  --color-scene-field: #1b3354;
 
   --color-backdrop: rgb(10 21 36 / 55%);
   --shadow-raised: 0 12px 32px rgb(10 21 36 / 22%);

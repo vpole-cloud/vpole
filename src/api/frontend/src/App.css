@@ -657,21 +657,6 @@
   }
 }
 
-.sign-in-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: var(--space-6);
-}
-.sign-in-page__panel {
-  width: min(100%, 440px);
-  display: grid;
-  gap: var(--space-4);
-  justify-items: start;
-}
-.sign-in-page__panel p {
-  margin: 0;
-}
 .ui-view-bar {
   display: flex;
   align-items: center;

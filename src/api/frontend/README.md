@@ -20,7 +20,7 @@ The **Sandbox** panel in the corner selects what the console meets:
 | Option       | Values                                                                                                                                                        |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Content      | typical, empty, many (lists with several pages)                                                                                                               |
-| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator                                                                         |
+| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, a user without a tenant, platform administrator                                                |
 | Deployments  | healthy, creating, starting, not ready, progressing, retrying, retrying for long, failed                                                                      |
 | Requirements | what create forms can choose from: complete, no storage profile, storage profile on another target, no deployment target; empty content has no resource group |
 | API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                            |
@@ -112,7 +112,7 @@ so `tenant-access` hints refresh it; a read overtaken by an access change is rep
 accepted, and a revocation drops the held read.
 
 The Members view manages invitations and membership with the `pole/tenants.members.manage` and
-`pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “No tenant access”; tenant workspace views stay hidden while account and platform administration remain available.
+`pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “You have no tenant yet” instead of the console, where they can check again and sign out; a platform administrator also gets a link to the platform pages, which keep the console's menu.
 See [tenant invitations](../../features/Tenants/README.md) for the explicit onboarding and acceptance flow.
 
 Modules can register dirty forms with the shell's navigation service. Leaving a module, selecting
@@ -384,6 +384,10 @@ opened without a session leads to sign-in and back to the same URL. Two paths di
 is readable before sign-in, and `/signed-out` does not start Keycloak, so a session that still exists
 does not sign the user in again. The shell renders only with a session. A failed start and a session
 that ends while the console is open show a page with a button; neither redirects by itself.
+These pages, the invitation and the page without a tenant use `ui/EntryPage.tsx`: the logo, one panel and
+the field with the sun of `ui/FieldScene.tsx`. The sun is up to come in, low without a session or a
+tenant, and absent when sign-in is unavailable. The scene is decoration, so the text always says the same.
+`main.tsx` applies the theme before the first page.
 `keycloak.ts` turns off the client's own redirect after the start, because `login-required` would
 otherwise open sign-in as soon as a session is lost.
 

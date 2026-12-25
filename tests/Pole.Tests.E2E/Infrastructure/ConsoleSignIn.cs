@@ -11,10 +11,14 @@ internal static class ConsoleSignIn
     /// Opens the console without a session, which leads to Keycloak, and signs in there. The browser then
     /// returns to the console by itself; the caller waits for what it needs next.
     /// </summary>
-    public static async Task SignInAsync(this PoleE2EFixture fixture, IPage page, TestUser user)
+    public static async Task SignInAsync(
+        this PoleE2EFixture fixture,
+        IPage page,
+        TestUser user,
+        string path = "")
     {
         await page.GotoAsync(
-            fixture.FrontendBaseAddress.AbsoluteUri,
+            new Uri(fixture.FrontendBaseAddress, path).AbsoluteUri,
             new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.SubmitKeycloakLoginAsync(user.Email, user.Password);
     }
