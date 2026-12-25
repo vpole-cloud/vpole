@@ -55,7 +55,6 @@ public sealed class ObservationMetricsTests
             });
         var context = new ResourceDeploymentObservationContext(
             deployment.ToReconciliationSnapshot(),
-            deployment.Revision,
             1);
         var store = new Store();
         var observer = new Observer();

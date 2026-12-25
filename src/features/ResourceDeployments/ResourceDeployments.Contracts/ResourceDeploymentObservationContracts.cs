@@ -13,9 +13,12 @@ public interface IResourceDeploymentObserver
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+///     What an observation is bound to. The revision of the deployment is left out on purpose: every step of a periodic
+///     verification raises it, while nothing about the workload changes.
+/// </summary>
 public sealed record ResourceDeploymentObservationContext(
     ResourceDeploymentReconciliationSnapshot Deployment,
-    long DeploymentRevision,
     long TargetConnectionVersion
 );
 

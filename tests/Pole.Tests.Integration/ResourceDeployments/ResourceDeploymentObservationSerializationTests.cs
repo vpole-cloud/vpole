@@ -64,7 +64,6 @@ public sealed class ResourceDeploymentObservationSerializationTests
                 ObjectId.GenerateNewId().ToString(),
                 ObjectId.GenerateNewId().ToString(),
                 1,
-                2,
                 3,
                 ObjectId.GenerateNewId().ToString(),
                 4,

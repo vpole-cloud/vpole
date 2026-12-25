@@ -389,12 +389,11 @@ internal static class ResourceDeploymentFilters
     {
         var deployment = context.Deployment;
         return
-            ForExactDeploymentAtRevision(
+            ForExactDeployment(
                 deployment.TenantId,
                 deployment.ResourceType,
                 deployment.ResourceId,
-                deployment.Id,
-                context.DeploymentRevision) &
+                deployment.Id) &
             Builders<ResourceDeployment>.Filter.Eq(item => item.DesiredGeneration, deployment.DesiredGeneration) &
             Builders<ResourceDeployment>.Filter.Eq(item => item.ResourceRevision, deployment.ResourceRevision) &
             Builders<ResourceDeployment>.Filter.Eq(item => item.FixedReplicas, deployment.FixedReplicas) &

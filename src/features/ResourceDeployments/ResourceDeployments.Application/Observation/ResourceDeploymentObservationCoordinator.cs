@@ -34,8 +34,7 @@ public sealed class ResourceDeploymentObservationCoordinator(
 
     private static bool
         SameContext(ResourceDeploymentObservationContext? current, ResourceDeploymentObservationContext expected) =>
-        current is not null && current.DeploymentRevision == expected.DeploymentRevision &&
-        current.TargetConnectionVersion == expected.TargetConnectionVersion &&
+        current is not null && current.TargetConnectionVersion == expected.TargetConnectionVersion &&
         current.Deployment.Id == expected.Deployment.Id &&
         current.Deployment.TenantId == expected.Deployment.TenantId &&
         current.Deployment.ResourceType == expected.Deployment.ResourceType &&

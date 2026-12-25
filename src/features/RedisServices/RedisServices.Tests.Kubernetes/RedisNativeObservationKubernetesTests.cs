@@ -82,7 +82,6 @@ public sealed class RedisNativeObservationKubernetesTests(
                 1,
                 DateTime.UtcNow,
                 new ResourceDeploymentResolvedPlacementSnapshot(targetId, 1, NamespaceName, null, storage, compute)),
-            1,
             1);
         var manifest = resource.ToKubernetes(NamespaceName, storage, compute, identity);
         Assert.IsType<RedisKubernetesApplied>(

@@ -54,7 +54,6 @@ public sealed class RedisNativeObservationTests
                 null,
                 null,
                 ResourceDeploymentTestData.ContractCompute("target"))),
-        3,
         1);
 
     internal static readonly WorkloadIdentityLabels Identity = new(

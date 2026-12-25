@@ -34,7 +34,7 @@ public sealed class ResourceDeploymentsObservationDocumentTests
         var id = ObjectId.GenerateNewId().ToString();
         var utc = DateTime.UnixEpoch;
         var tenant = ObjectId.GenerateNewId().ToString();
-        var pin = new ObservationContextPin("pole/web-service", id, id, id, id, 1, 2, 3, id, 4, 5, "namespace");
+        var pin = new ObservationContextPin("pole/web-service", id, id, id, id, 1, 3, id, 4, 5, "namespace");
         return kind switch
         {
             "control" => new ObservationControlDocument(

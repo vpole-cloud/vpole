@@ -15,7 +15,6 @@ public sealed record ObservationContextPin(
     string IsolationScopeId,
     string RuntimeCellId,
     long ResourceRevision,
-    long DeploymentRevision,
     long DesiredGeneration,
     string DeploymentTargetId,
     long TargetConnectionVersion,
