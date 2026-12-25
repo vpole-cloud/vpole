@@ -41,8 +41,26 @@ export interface SourceSettings {
 export interface SourceInput extends RepositoryLocation, SourceSettings {
   idempotencyKey: string
 }
-export interface Diagnostic {
+/** A resource that still uses what a plan removes. */
+export interface PlanBlocker {
+  resource: ResourceIdentity
+  required: ResourceIdentity
+  managedBy: 'Manual' | 'AnotherSource' | 'ThisSourceDeclared' | 'ThisSourceRemoved'
+  sourceId: string | null
+  presence: 'Active' | 'Deleting' | null
+  /** The resource whose page manages the blocker. */
+  page: { resourceTypeId: string; resourceId: string } | null
+}
+/** Why vPole refused a plan. The names are missing for a caller who may not see them. */
+export interface BlockedPlanReason {
   code: string
+  resource: ResourceIdentity | null
+  missingReference: { kind: string; name: string } | null
+  blockers: PlanBlocker[]
+  omittedBlockerCount: number
+  hiddenBlockerCount: number
+}
+export interface Diagnostic extends BlockedPlanReason {
   file: string | null
   document: number | null
   field: string | null

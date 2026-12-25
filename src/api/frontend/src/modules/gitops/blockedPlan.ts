@@ -1,0 +1,209 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { ApiError } from '../../api/transport'
+import type { ResourceTypeRegistration } from '../../shell/contracts'
+import { runExecuting } from './model'
+import type { BlockedPlanReason, GitOpsRun, PlanBlocker } from './types'
+
+/** A preview that vPole refused, with what the server says about the reason. */
+export class BlockedPlanError extends ApiError {
+  readonly reason: BlockedPlanReason
+  constructor(message: string, source: ApiError, reason: BlockedPlanReason) {
+    super(message, source.status, {}, source.code)
+    this.reason = reason
+  }
+}
+
+export function blockedPlanReason(error: ApiError): BlockedPlanReason | null {
+  const problem = error.problem as (Partial<BlockedPlanReason> & { reason?: unknown }) | undefined
+  if (error.code !== 'gitops.preview-blocked' || typeof problem?.reason !== 'string') return null
+  return {
+    code: problem.reason,
+    resource: problem.resource ?? null,
+    missingReference: problem.missingReference ?? null,
+    blockers: problem.blockers ?? [],
+    omittedBlockerCount: problem.omittedBlockerCount ?? 0,
+    hiddenBlockerCount: problem.hiddenBlockerCount ?? 0,
+  }
+}
+
+/** Where the message is shown. It decides what the person can do next. */
+export type BlockedPlanContext = 'preview' | 'run' | 'confirmed-run' | 'unfinished-run'
+
+export const runContext = (run: GitOpsRun): BlockedPlanContext =>
+  runExecuting(run)
+    ? 'unfinished-run'
+    : run.lifecycle?.authorization === 'UserConfirmed'
+      ? 'confirmed-run'
+      : 'run'
+
+// `{resource}` and `{missing}` stand for the names, which the message shows apart from the text.
+const retained = 'GitLifecycleDependencyRetained'
+const nothingToSolve = new Set(['GitLifecycleNoChanges', 'AwaitingConfirmation'])
+const changedMeanwhile = 'Something changed while the plan was built.'
+const repositoryUnreadable = 'The repository cannot be read. Check the connection.'
+const earlierStep = 'An earlier step that {resource} depends on is blocked.'
+
+const sentences: Record<string, string> = {
+  GitLifecycleOperationInProgress:
+    'A build or a deployment of {resource} is running. Wait until it ends.',
+  GitLifecycleRetainPolicyRequired: 'Change the prune policy of the source to Retain first.',
+  GitLifecycleNoChanges: 'There is nothing to change.',
+  GitLifecycleUnsupported: 'GitOps cannot remove or adopt {resource}.',
+  GitLifecycleResourceProtected: '{resource} is protected and cannot be removed this way.',
+  GitLifecycleDependencyCycle:
+    'The changes depend on each other in a circle. Split them into two commits.',
+  GitLifecycleApprovalStale: 'The approved plan is out of date.',
+  DeclarationIdentityChanged: '{resource} is no longer the resource that was selected.',
+  DeclarationManagedResourceMissing:
+    '{resource} no longer exists, although this source manages it.',
+  DeclarationAdoptionRequired: '{resource} already exists outside this source. Adopt it first.',
+  DeclarationReplacementRequired:
+    'This change needs a replacement of {resource}. Request a replacement plan.',
+  DeclarationPreconditionsChanged: changedMeanwhile,
+  StaleExecution: changedMeanwhile,
+  DeclarationReferenceUnavailable: '{resource} uses {missing}, which is unavailable.',
+  DeclarationDependencyBlocked: earlierStep,
+  LifecycleDependencyBlocked: earlierStep,
+  DeclarationPostconditionFailed: '{resource} did not reach the declared state.',
+  DeclarationPlanningUnsupported: 'GitOps cannot plan this change of {resource}.',
+  OwnershipConflict: 'Another source manages {resource}.',
+  AwaitingConfirmation: 'The plan waits for your confirmation.',
+  RepositoryProviderUnavailable: repositoryUnreadable,
+  RepositoryAccessUnavailable: repositoryUnreadable,
+  RepositoryTemporarilyUnavailable: repositoryUnreadable,
+}
+
+/** Codes of the resource kinds. The first match counts, so the narrow patterns come first. */
+const kindSentences: readonly [RegExp, string][] = [
+  [
+    /^(ResourceDeleting|policy-stopping|destination-cleanup-pending)$/,
+    '{resource} is being deleted. Wait until that ends.',
+  ],
+  [
+    /^ExplicitAdoptionRequired$|NameExists$|-name-exists$|AlreadyReserved$|LocationConflict$|^(source-policy|telemetry-binding)-exists$/,
+    'Another resource already has the name or address of {resource}.',
+  ],
+  [
+    /^Immutable|-immutable$|^PlacementChanged$|^StorageShrinkUnsupported$/,
+    'A changed field of {resource} cannot be changed after it was created.',
+  ],
+  [
+    /^(SecretKeysInUse|destination-in-use|telemetry-destination-in-use|ManagedDatabaseDependency)$/,
+    '{resource} is still in use.',
+  ],
+  [/^QuotaUnavailable$/, 'The quota does not allow this change of {resource}.'],
+  [
+    /^(Secret|Consumer|Bootstrap|Binding|Credential)|credential|^telemetry-secret-/,
+    '{resource} cannot use its secret. Check the secret, its keys and its binding.',
+  ],
+  [
+    /^(WebServiceLifecycleBuildInProgress|PendingRevision)$/,
+    'An earlier change of {resource} is still running. Wait until it ends.',
+  ],
+  [
+    /^(ExpectedRevisionConflict|revision-conflict|source-revision-changed)$/,
+    '{resource} changed while the plan was built.',
+  ],
+  [
+    /Unavailable$|-unavailable$|Missing$|Ambiguous$|^not-found$/,
+    'Something that {resource} needs is missing or unavailable.',
+  ],
+]
+
+const count = (number: number, one: string, many: string) =>
+  `${number} ${number === 1 ? one : many}`
+
+/** What is wrong, without the next step. */
+export function blockedPlanSentence(reason: BlockedPlanReason): string {
+  if (reason.code === retained) {
+    if (reason.blockers.length > 0)
+      return reason.resource
+        ? '{resource} cannot be removed, because other resources still use it.'
+        : 'The plan is blocked, because other resources still use what it removes.'
+    // A refusal without blockers can be about a resource that stays, so it does not mention a removal.
+    return reason.hiddenBlockerCount > 0
+      ? `${count(reason.hiddenBlockerCount, 'resource that you cannot see still uses', 'resources that you cannot see still use')} a resource of this plan.`
+      : '{resource} is still in use.'
+  }
+  const known = Object.hasOwn(sentences, reason.code) ? sentences[reason.code] : undefined
+  return (
+    known ??
+    (reason.resource
+      ? (kindSentences.find(([code]) => code.test(reason.code))?.[1] ??
+        'The change of {resource} was refused.')
+      : 'vPole has no description for this reason.')
+  )
+}
+
+/** What to do after the cause is gone, with the labels of the buttons. */
+export function blockedPlanNextStep(code: string, context: BlockedPlanContext): string | null {
+  if (nothingToSolve.has(code)) return null
+  switch (context) {
+    case 'preview':
+      return 'Then choose “Build lifecycle preview” again.'
+    case 'run':
+      return 'This was the state when the run ended. “Sync” in the overview of the source plans again.'
+    case 'confirmed-run':
+      return 'This was the state when the run ended. Build a new lifecycle preview to try again.'
+    case 'unfinished-run':
+      return 'The run has not ended. vPole tries again.'
+  }
+}
+
+export const isError = (code: string) => !nothingToSolve.has(code)
+
+/** Who manages a blocker, and what has to happen to it first. */
+export function blockerTexts({ resource, managedBy, presence }: PlanBlocker) {
+  if (presence === 'Deleting')
+    return { state: 'already being deleted', step: 'Wait until the deletion ends.' }
+  switch (managedBy) {
+    case 'Manual':
+      return {
+        state: 'not managed by Git',
+        step: Object.hasOwn(kinds, resource.kind)
+          ? 'Delete it first. Or adopt it into this source, and then remove both declarations together.'
+          : 'Delete it first.',
+      }
+    case 'AnotherSource':
+      return { state: 'managed by another source', step: 'Remove it in that source first.' }
+    case 'ThisSourceDeclared':
+      return {
+        state: 'still declared in this source',
+        step: 'Remove its declaration from this source too.',
+      }
+    case 'ThisSourceRemoved':
+      return {
+        state: 'no longer declared in this source',
+        step: 'Remove it first, in a plan of its own.',
+      }
+  }
+}
+
+/** The kinds that Git can manage: the type whose label the console uses, or words of their own. */
+const kinds: Record<string, { type: string } | { label: string }> = {
+  BackupDestination: { type: 'pole/backup-destination' },
+  BackupPolicy: { type: 'pole/backup-policy' },
+  PostgresCluster: { type: 'pole/postgresql' },
+  RedisService: { type: 'pole/redis' },
+  SeaweedFSService: { type: 'pole/seaweedfs' },
+  Secret: { type: 'pole/secret' },
+  WebService: { type: 'pole/web-service' },
+  DomainZone: { label: 'Domain zone' },
+  FunctionApp: { label: 'Function app' },
+  HostnameBinding: { label: 'Hostname' },
+  IsolationScope: { label: 'Isolation scope' },
+  ResourceConnection: { label: 'Connection' },
+  ResourceGroup: { label: 'Resource group' },
+  SecretBinding: { label: 'Secret binding' },
+  SourceBuildConfiguration: { label: 'Build configuration' },
+  SourceRepository: { label: 'Source repository' },
+}
+
+export function kindLabel(kind: string, resourceTypes: readonly ResourceTypeRegistration[]) {
+  const known = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined
+  if (!known) return kind
+  if ('label' in known) return known.label
+  return resourceTypes.find((type) => type.id === known.type)?.label ?? kind
+}

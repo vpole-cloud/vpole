@@ -28,6 +28,50 @@ const applied = gitOpsSource('source-applied', {
   inventory: { owned: 12, pendingRemoval: 2, revision: 4 },
 })
 
+const cache = { kind: 'RedisService', name: 'cache', resourceId: 'redis-cache' }
+/** A removal that a connection made by hand and a scope of another source block. */
+const blockedReason = {
+  resource: cache,
+  missingReference: null,
+  blockers: [
+    {
+      resource: { kind: 'ResourceConnection', name: 'api-cache', resourceId: 'connection' },
+      required: cache,
+      managedBy: 'Manual' as const,
+      sourceId: null,
+      presence: 'Active' as const,
+      page: { resourceTypeId: 'pole/web-service', resourceId: 'service-api' },
+    },
+    {
+      resource: {
+        kind: 'IsolationScope',
+        name: 'scope-with-a-long-name-'.repeat(4) + 'end',
+        resourceId: 'scope',
+      },
+      required: cache,
+      managedBy: 'AnotherSource' as const,
+      sourceId: 'source-other',
+      presence: 'Active' as const,
+      page: null,
+    },
+  ],
+  omittedBlockerCount: 3,
+  hiddenBlockerCount: 0,
+}
+const blockedRun = {
+  ...gitOpsRunFixture,
+  id: 'run-blocked',
+  diagnostics: [
+    {
+      code: 'GitLifecycleDependencyRetained',
+      file: null,
+      document: null,
+      field: null,
+      ...blockedReason,
+    },
+  ],
+}
+
 const listing = (api: FakePoleApi, items: GitOpsSource[], hasMore = false) =>
   api.on('GET', sources, (request) => ({ body: gitOpsPage(request, items, hasMore) }))
 
@@ -286,6 +330,50 @@ test.describe('a source', () => {
     await expect(page.getByText('Preview history unavailable.')).toBeVisible()
     await expect(page.getByText('Loading preview history…')).toHaveCount(0)
   })
+
+  test('says what blocks a plan and opens the page that manages the blocker', async ({
+    page,
+    api,
+  }) => {
+    memberOf(api, alpha)
+    api.json('GET', sourcePath, applied)
+    api.on('GET', `${sourcePath}/previews`, (request) => ({ body: gitOpsPage(request) }))
+    api.problem('POST', `${sourcePath}/previews`, 409, {
+      detail: 'The requested lifecycle plan is blocked',
+      code: 'gitops.preview-blocked',
+      reason: 'GitLifecycleDependencyRetained',
+      ...blockedReason,
+    })
+
+    await page.goto(open('previews'))
+    await page.getByRole('button', { name: 'Build lifecycle preview' }).click()
+
+    const message = page.getByRole('alert')
+    await expect(message).toContainText('Redis cache cannot be removed')
+    await expect(message.getByRole('listitem').first()).toContainText(
+      'Connection api-cache, not managed by Git. Delete it first.',
+    )
+    await expect(message.getByRole('listitem').last()).toHaveText('and 3 more')
+    await expect(message.getByRole('link', { name: 'Open that source' })).toHaveAttribute(
+      'href',
+      /source-other/,
+    )
+    await expect(message.getByRole('link', { name: 'api-cache' })).toHaveAttribute(
+      'href',
+      /service-api/,
+    )
+  })
+
+  test('shows the stored reason of a blocked run without announcing it', async ({ page, api }) => {
+    memberOf(api, alpha)
+    api.json('GET', sourcePath, { ...applied, status: 'Blocked', latestRun: blockedRun })
+
+    await page.goto(open())
+
+    await expect(page.getByText(/This was the state when the run ended\./)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'api-cache' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
 })
 
 test.describe('every GitOps screen fits desktop and phone and stays readable', () => {
@@ -304,6 +392,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
       fullyAppliedCommit: 'c'.repeat(40),
     },
   })
+  const blocked = { ...long, latestRun: blockedRun }
   const sourcePath = `${sources}/${long.id}`
   const resource = (section: string, extra = '') => `/gitops/${long.id}/${section}${extra}`
   const preview = { ...previewFixture(6), id: 'preview-long' }
@@ -344,7 +433,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
   const world = (api: FakePoleApi) => {
     memberOf(api, alpha)
     listing(api, [long, applied])
-    api.json('GET', sourcePath, long)
+    api.json('GET', sourcePath, blocked)
     api.on('GET', `${sourcePath}/resources`, (request) => ({
       body: { ...gitOpsPage(request), inventoryRevision: 0 },
     }))

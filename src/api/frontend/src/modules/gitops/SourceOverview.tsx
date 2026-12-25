@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button, Notice, StatusBadge } from '../../ui/components'
+import { RunDiagnostics } from './RunDiagnostics'
 import { SourceCommands } from './SourceCommands'
-import { safeCode } from './model'
 import type { GitOpsSource } from './types'
 export function SourceOverview({
   source,
@@ -97,13 +97,7 @@ export function SourceOverview({
           Open run preview
         </Button>
       )}
-      {source.latestRun?.diagnostics.map((item, index) => (
-        <Notice key={index} tone="error">
-          {safeCode(item.code)}
-          {item.file ? ` · ${item.file}` : ''}
-          {item.field ? ` · ${item.field}` : ''}
-        </Notice>
-      ))}
+      {source.latestRun && <RunDiagnostics run={source.latestRun} />}
     </section>
   )
 }

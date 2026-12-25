@@ -98,7 +98,12 @@ export class FakePoleApi {
     method: HttpMethod,
     path: string | RegExp,
     status: number,
-    problem: { detail: string; code?: string; errors?: Record<string, string[]> },
+    problem: {
+      detail: string
+      code?: string
+      errors?: Record<string, string[]>
+      [field: string]: unknown
+    },
     times?: number,
   ) {
     return this.on(

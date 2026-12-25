@@ -26,6 +26,8 @@ export class ApiError extends Error {
   fieldErrors: Record<string, string[]>
   /** The quota that refused the request. */
   quota?: { key: string; limit: number; requested: number }
+  /** The fields of the problem, for a feature that explains its own codes. */
+  problem?: Readonly<Record<string, unknown>>
   constructor(
     message: string,
     status: number,
@@ -86,6 +88,7 @@ export async function responseError(response: Response): Promise<ApiError> {
     const { quota, limit, requested } = value
     if (typeof quota === 'string' && typeof limit === 'number' && typeof requested === 'number')
       error.quota = { key: quota, limit, requested }
+    error.problem = value
     return error
   } catch {
     return new ApiError(fallback, response.status)

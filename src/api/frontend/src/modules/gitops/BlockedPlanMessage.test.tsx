@@ -1,0 +1,288 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// @vitest-environment jsdom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { responseError } from '../../api/transport'
+import { AppContext } from '../../shell/AppContext'
+import { createTestApp } from '../../test/TestApp'
+import { safeGitOpsError } from './api'
+import {
+  BlockedPlanError,
+  blockedPlanNextStep,
+  blockedPlanSentence,
+  kindLabel,
+  type BlockedPlanContext,
+} from './blockedPlan'
+import { BlockedPlanMessage } from './BlockedPlanMessage'
+import { RunDiagnostics } from './RunDiagnostics'
+import { gitOpsRunFixture } from './testFixtures'
+import { gitOpsTestServices } from './testServices'
+import type { BlockedPlanReason, GitOpsRun, PlanBlocker } from './types'
+
+const cache = { kind: 'RedisService', name: 'cache', resourceId: 'redis' }
+const blocker = (changes: Partial<PlanBlocker> = {}): PlanBlocker => ({
+  resource: { kind: 'ResourceConnection', name: 'api-cache', resourceId: 'connection' },
+  required: cache,
+  managedBy: 'Manual',
+  sourceId: null,
+  presence: 'Active',
+  page: { resourceTypeId: 'pole/web-service', resourceId: 'api' },
+  ...changes,
+})
+const reason = (changes: Partial<BlockedPlanReason> = {}): BlockedPlanReason => ({
+  code: 'GitLifecycleDependencyRetained',
+  resource: cache,
+  missingReference: null,
+  blockers: [],
+  omittedBlockerCount: 0,
+  hiddenBlockerCount: 0,
+  ...changes,
+})
+const resourceTypes = [
+  { id: 'pole/redis', label: 'Redis', viewId: 'redis' },
+  { id: 'pole/web-service', label: 'Web service', viewId: 'web-services' },
+  { id: 'pole/gitops-source', label: 'GitOps source', viewId: 'gitops' },
+]
+
+let app: ReturnType<typeof createTestApp>
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  app = createTestApp()
+})
+afterEach(async () => {
+  await act(async () => app.root.unmount())
+  app.container.remove()
+})
+async function render(content: React.ReactNode, types = resourceTypes) {
+  const services = gitOpsTestServices({ resourceTypes: types })
+  services.navigation.resourceHref = (item) => `/${item.resourceTypeId}/${item.resourceId}`
+  await act(async () =>
+    app.root.render(<AppContext.Provider value={services}>{content}</AppContext.Provider>),
+  )
+  return app.container
+}
+const show = (value: BlockedPlanReason, context: BlockedPlanContext = 'preview') =>
+  render(<BlockedPlanMessage reason={value} context={context} />)
+const items = () => [...app.container.querySelectorAll('li')].map((item) => item.textContent)
+
+describe('the blockers', () => {
+  it('names a connection made by hand and links to the page that manages it', async () => {
+    const view = await show(reason({ blockers: [blocker()] }))
+
+    expect(view.textContent).toContain(
+      'Redis cache cannot be removed, because other resources still use it. GitLifecycleDependencyRetained',
+    )
+    expect(items()).toEqual([
+      'Connection api-cache, not managed by Git. Delete it first. Or adopt it into this source, and then remove both declarations together.',
+    ])
+    expect(view.querySelector('a')?.getAttribute('href')).toBe('/pole/web-service/api')
+    expect(view.textContent).toContain('Then choose “Build lifecycle preview” again.')
+    expect(view.querySelector('[role="alert"]')).not.toBeNull()
+  })
+
+  it('gives each manager its own next step and links to another source', async () => {
+    await show(
+      reason({
+        blockers: [
+          blocker({ managedBy: 'AnotherSource', sourceId: 'other' }),
+          blocker({ resource: { ...cache, resourceId: '2' }, managedBy: 'ThisSourceDeclared' }),
+          blocker({ resource: { ...cache, resourceId: '3' }, managedBy: 'ThisSourceRemoved' }),
+          blocker({ resource: { ...cache, resourceId: '4' }, presence: 'Deleting' }),
+        ],
+      }),
+    )
+
+    expect(items()).toEqual([
+      'Connection api-cache, managed by another source. Remove it in that source first. Open that source',
+      'Redis cache, still declared in this source. Remove its declaration from this source too.',
+      'Redis cache, no longer declared in this source. Remove it first, in a plan of its own.',
+      'Redis cache, already being deleted. Wait until the deletion ends.',
+    ])
+    expect(app.container.querySelector('a[href="/pole/gitops-source/other"]')).not.toBeNull()
+  })
+
+  it('does not offer Git for a kind that Git cannot manage', async () => {
+    const archive = { kind: 'BackupArchive', name: 'old', resourceId: 'archive' }
+    await show(reason({ blockers: [blocker({ resource: archive, page: null })] }))
+
+    expect(items()).toEqual(['BackupArchive old, not managed by Git. Delete it first.'])
+    expect(app.container.querySelector('a')).toBeNull()
+  })
+
+  it('shows plain text when the console has no page for the type', async () => {
+    const view = await render(
+      <BlockedPlanMessage
+        reason={reason({
+          blockers: [blocker({ managedBy: 'AnotherSource', sourceId: 'other' })],
+        })}
+        context="preview"
+      />,
+      [],
+    )
+
+    expect(view.textContent).toContain('api-cache')
+    expect(view.querySelector('a')).toBeNull()
+  })
+
+  it('says what each blocker uses when they use different resources', async () => {
+    const view = await show(reason({ resource: null, blockers: [blocker()] }))
+
+    expect(view.textContent).toContain(
+      'The plan is blocked, because other resources still use what it removes.',
+    )
+    expect(items()[0]).toContain('not managed by Git. It uses Redis cache. Delete it first.')
+  })
+
+  it('counts the blockers that it does not list', async () => {
+    await show(reason({ blockers: [blocker()], omittedBlockerCount: 5, hiddenBlockerCount: 2 }))
+
+    expect(items().slice(1)).toEqual(['and 5 more', 'and 2 more that you cannot see'])
+  })
+
+  it.each([
+    [1, '1 resource that you cannot see still uses a resource of this plan.'],
+    [2, '2 resources that you cannot see still use a resource of this plan.'],
+  ])('gives only the number of %i hidden blockers', async (hiddenBlockerCount, text) => {
+    const view = await show(reason({ resource: null, hiddenBlockerCount }))
+
+    expect(view.textContent).toContain(text)
+    expect(view.querySelector('li')).toBeNull()
+    expect(view.querySelector('strong')).toBeNull()
+  })
+})
+
+describe('the reason', () => {
+  it('does not claim a removal when nothing is known about the blockers', async () => {
+    expect((await show(reason())).textContent).toContain('Redis cache is still in use.')
+  })
+
+  it('names the reference that is missing', async () => {
+    const view = await show(
+      reason({
+        code: 'DeclarationReferenceUnavailable',
+        missingReference: { kind: 'ResourceGroup', name: 'absent' },
+      }),
+    )
+    expect(view.textContent).toContain(
+      'Redis cache uses Resource group absent, which is unavailable.',
+    )
+  })
+
+  it('uses neutral words for names that the caller may not see', async () => {
+    const view = await show(reason({ code: 'DeclarationReferenceUnavailable', resource: null }))
+    expect(view.textContent).toContain(
+      'A resource of this source uses another resource, which is unavailable.',
+    )
+  })
+
+  it.each([
+    ['ResourceDeleting', 'is being deleted'],
+    ['destination-name-exists', 'already has the name or address'],
+    ['BindingNameExists', 'already has the name or address'],
+    ['ImmutablePlacementChange', 'cannot be changed after it was created'],
+    ['destination-identity-immutable', 'cannot be changed after it was created'],
+    ['SecretKeysInUse', 'is still in use'],
+    ['QuotaUnavailable', 'quota'],
+    ['SecretUnavailable', 'cannot use its secret'],
+    ['credential-grant-denied', 'cannot use its secret'],
+    ['WebServiceLifecycleBuildInProgress', 'still running'],
+    ['revision-conflict', 'changed while the plan was built'],
+    ['DeploymentTargetUnavailable', 'missing or unavailable'],
+    ['SomethingNew', 'The change of {resource} was refused.'],
+    ['constructor', 'The change of {resource} was refused.'],
+  ])('explains the code %s of a kind', (code, text) => {
+    expect(blockedPlanSentence(reason({ code }))).toContain(text)
+  })
+
+  it('has words for a code without a resource', () => {
+    expect(blockedPlanSentence(reason({ code: 'LifecyclePreviewBlocked', resource: null }))).toBe(
+      'vPole has no description for this reason.',
+    )
+  })
+
+  it('has no next step when there is nothing to solve', () => {
+    expect(blockedPlanNextStep('GitLifecycleNoChanges', 'preview')).toBeNull()
+  })
+
+  it('takes the label of a registered type', () => {
+    expect(
+      kindLabel('PostgresCluster', [{ id: 'pole/postgresql', label: 'PG', viewId: 'p' }]),
+    ).toBe('PG')
+    expect(kindLabel('IsolationScope', [])).toBe('Isolation scope')
+    expect(kindLabel('Unknown', [])).toBe('Unknown')
+  })
+})
+
+describe('a stored run', () => {
+  const run = (changes: Partial<GitOpsRun> = {}): GitOpsRun => ({
+    ...gitOpsRunFixture,
+    diagnostics: [
+      { ...reason({ blockers: [blocker()] }), file: null, document: null, field: null },
+    ],
+    ...changes,
+  })
+  const confirmed = { previewId: 'preview', authorization: 'UserConfirmed' as const }
+
+  it.each([
+    [run(), '“Sync” in the overview of the source plans again.'],
+    [run({ lifecycle: confirmed }), 'Build a new lifecycle preview to try again.'],
+    [run({ status: 'WaitingRetry' }), 'The run has not ended. vPole tries again.'],
+  ])('says what happens next', async (value, text) => {
+    const view = await render(<RunDiagnostics run={value} />)
+
+    expect(view.textContent).toContain(text)
+    expect(view.textContent).toContain('Connection api-cache')
+    expect(view.querySelector('[role]')).toBeNull()
+  })
+
+  it('keeps the place in a manifest', async () => {
+    const view = await render(
+      <RunDiagnostics
+        run={run({
+          diagnostics: [
+            {
+              ...reason({ code: 'InvalidDeclaration', resource: null }),
+              file: 'app.yaml',
+              document: 2,
+              field: 'spec',
+            },
+          ],
+        })}
+      />,
+    )
+    expect(view.textContent).toBe('InvalidDeclaration · app.yaml · document 2 · spec')
+  })
+})
+
+describe('the problem of the API', () => {
+  const problem = (body: object) =>
+    responseError(new Response(JSON.stringify(body), { status: 409 }))
+
+  it('keeps its reason and hides its free text', async () => {
+    const error = safeGitOpsError(
+      await problem({
+        code: 'gitops.preview-blocked',
+        detail: 'private detail',
+        reason: 'GitLifecycleDependencyRetained',
+        resource: cache,
+        blockers: [blocker()],
+        omittedBlockerCount: 0,
+        hiddenBlockerCount: 0,
+      }),
+    )
+    expect(error).toBeInstanceOf(BlockedPlanError)
+    expect((error as BlockedPlanError).reason).toEqual(reason({ blockers: [blocker()] }))
+    expect(error.message).not.toContain('private')
+    expect(safeGitOpsError(error)).toBe(error)
+  })
+
+  it('stays an ordinary error without a reason or with another code', async () => {
+    for (const body of [
+      { code: 'gitops.preview-blocked' },
+      { code: 'gitops.preview-stale', reason: 'GitLifecycleNoChanges' },
+    ])
+      expect(safeGitOpsError(await problem(body))).not.toBeInstanceOf(BlockedPlanError)
+  })
+})

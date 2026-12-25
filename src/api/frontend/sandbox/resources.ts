@@ -399,12 +399,42 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     commit: 'c0ffee1'.padEnd(40, '0'),
     status: 'ConfigurationApplied' as const,
   }
+  const connection = { kind: 'ResourceConnection', name: 'api-cache', resourceId: 'connection' }
+  const cache = { kind: 'RedisService', name: 'cache', resourceId: 'redis-cache' }
+  const blocked = {
+    ...run,
+    id: 'run-blocked',
+    sourceId: 'source-previews',
+    status: 'Blocked' as const,
+    diagnostics: [
+      {
+        code: 'GitLifecycleDependencyRetained',
+        file: null,
+        document: null,
+        field: null,
+        resource: cache,
+        missingReference: null,
+        blockers: [
+          {
+            resource: connection,
+            required: cache,
+            managedBy: 'Manual' as const,
+            sourceId: null,
+            presence: 'Active' as const,
+            page: { resourceTypeId: 'pole/web-service', resourceId: services[0].id },
+          },
+        ],
+        omittedBlockerCount: 0,
+        hiddenBlockerCount: 0,
+      },
+    ],
+  }
   const sources = [
     { ...source, latestRun: run },
-    gitOpsSource('source-previews', { status: 'Blocked', activity: 'Paused' }),
+    gitOpsSource('source-previews', { status: 'Blocked', activity: 'Paused', latestRun: blocked }),
     ...more(count(60), (number) => gitOpsSource(`source-${number}`)),
   ]
-  const runs = [run, ...more(count(60), (number) => ({ ...run, id: `run-old-${number}` }))]
+  const runs = [run, blocked, ...more(count(60), (number) => ({ ...run, id: `run-old-${number}` }))]
 
   // Copies are made at 03:00 UTC, so "Last good copy" is always from the last night.
   const night = (daysAgo: number, minute = 0) => {

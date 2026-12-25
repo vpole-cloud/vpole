@@ -8,6 +8,7 @@ import {
   sendJson,
   sendWithoutResponse,
 } from '../../api/transport'
+import { BlockedPlanError, blockedPlanReason } from './blockedPlan'
 import type {
   CandidateSearch,
   AdoptionCandidate,
@@ -53,7 +54,10 @@ const messages: Record<string, string> = {
     'Change the source prune policy to Retain before retaining removed declarations.',
 }
 export function safeGitOpsError(error: unknown): ApiError {
-  if (error instanceof ApiError)
+  if (error instanceof BlockedPlanError) return error
+  if (error instanceof ApiError) {
+    const reason = blockedPlanReason(error)
+    if (reason) return new BlockedPlanError(messages[error.code], error, reason)
     return new ApiError(
       messages[error.code] ??
         (error.status === 400
@@ -65,6 +69,7 @@ export function safeGitOpsError(error: unknown): ApiError {
       Object.fromEntries(Object.keys(error.fieldErrors).map((key) => [key, ['Invalid value.']])),
       error.code,
     )
+  }
   return new ApiError(
     'The server response was not received. Check current state before repeating a command.',
     0,

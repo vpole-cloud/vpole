@@ -7,6 +7,7 @@ import { Button, DataTable, EmptyState, Notice, StatusBadge } from '../../ui/com
 import { fetchRuns, fetchRun, fetchOperations } from './api'
 import { useGitOpsQuery } from './useGitOpsQuery'
 import { PageControls } from './PageControls'
+import { RunDiagnostics } from './RunDiagnostics'
 import { sourceInterval, phaseLabel, safeCode, runExecuting } from './model'
 import { selectedReference } from './navigation'
 import type { GitOpsSource, GitOpsRun } from './types'
@@ -168,14 +169,7 @@ function RunDetails({
               {run.resource.operations.lifecycle.awaitingConfirmation}.
             </p>
           )}
-          {run.resource.diagnostics.map((item, index) => (
-            <Notice key={index} tone="error">
-              {safeCode(item.code)}
-              {item.file ? ` · ${item.file}` : ''}
-              {item.document !== null ? ` · document ${item.document}` : ''}
-              {item.field ? ` · ${item.field}` : ''}
-            </Notice>
-          ))}
+          <RunDiagnostics run={run.resource} />
           <SourceCommands
             source={source}
             run={run.resource}

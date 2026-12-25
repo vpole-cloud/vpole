@@ -5,6 +5,8 @@ import { useState } from 'react'
 import { ApiError } from '../../api/transport'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { AdoptionPicker } from './AdoptionPicker'
+import { BlockedPlanError } from './blockedPlan'
+import { BlockedPlanMessage } from './BlockedPlanMessage'
 import { InventorySelection } from './InventorySelection'
 import {
   initialLifecycleDraft,
@@ -272,7 +274,11 @@ export function LifecycleForm({
           requires a new source and explicit adoption.
         </Notice>
       )}
-      {error && <Notice tone="error">{error.message}</Notice>}
+      {error instanceof BlockedPlanError ? (
+        <BlockedPlanMessage reason={error.reason} context="preview" />
+      ) : (
+        error && <Notice tone="error">{error.message}</Notice>
+      )}
       {unknown && (
         <Notice>
           The preview response was not received. Inspect preview history before starting another
