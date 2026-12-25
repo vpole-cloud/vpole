@@ -126,7 +126,7 @@ public sealed class GitRunResumptionTests(
         Assert.False(
             await Store.DelayAsync(
                 first.Handle,
-                new GitRunDiagnostic("TemporaryUnavailable", null, null, null),
+                new GitRunDiagnostic("TemporaryUnavailable", null, null, null, null),
                 default));
 
         Assert.Equal(
@@ -196,7 +196,7 @@ public sealed class GitRunResumptionTests(
     }
 
     private Task<bool> Suspend(GitRunHandle handle, bool delayed) => delayed
-        ? Store.DelayAsync(handle, new GitRunDiagnostic("TemporaryUnavailable", null, null, null), default)
+        ? Store.DelayAsync(handle, new GitRunDiagnostic("TemporaryUnavailable", null, null, null, null), default)
         : Store.WaitCleanupAsync(handle, default);
 
     private static DateTime Due(GitRunState state, bool delayed) => delayed

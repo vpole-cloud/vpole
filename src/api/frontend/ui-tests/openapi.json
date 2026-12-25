@@ -11194,6 +11194,33 @@
           }
         }
       },
+      "BlockedReferenceView": {
+        "required": ["kind", "name"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "BlockedResourceView": {
+        "required": ["kind", "name", "resourceId"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        }
+      },
       "CompleteGitHubInstallationBody": {
         "required": ["confirmationToken"],
         "type": "object",
@@ -14857,8 +14884,11 @@
       "GitLifecycleAction": {
         "enum": ["Adopt", "Remove", "Replace", "Detach", "Apply", "Retain"]
       },
+      "GitLifecycleBlockerManager": {
+        "enum": ["Manual", "AnotherSource", "ThisSourceDeclared", "ThisSourceRemoved"]
+      },
       "GitLifecyclePresence": {
-        "enum": ["Active", "Deleting"]
+        "enum": ["Active", "Deleting", null]
       },
       "GitPlannedAction": {
         "enum": ["Create", "Update", "NoOp", "Blocked", "Adopt", "Replace", "Remove", "Detach"]
@@ -16439,6 +16469,56 @@
           }
         }
       },
+      "PlanBlockerPageView": {
+        "required": ["resourceTypeId", "resourceId"],
+        "type": "object",
+        "properties": {
+          "resourceTypeId": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlanBlockerView": {
+        "required": ["resource", "required", "managedBy", "sourceId", "presence", "page"],
+        "type": "object",
+        "properties": {
+          "resource": {
+            "$ref": "#/components/schemas/BlockedResourceView"
+          },
+          "required": {
+            "$ref": "#/components/schemas/BlockedResourceView"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/GitLifecycleBlockerManager"
+          },
+          "sourceId": {
+            "type": ["null", "string"]
+          },
+          "presence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitLifecyclePresence"
+              }
+            ]
+          },
+          "page": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlanBlockerPageView"
+              }
+            ]
+          }
+        }
+      },
       "PlatformAuditRecordDto": {
         "required": [
           "id",
@@ -17658,7 +17738,17 @@
         }
       },
       "RepositoryRunDiagnosticView": {
-        "required": ["code", "file", "document", "field"],
+        "required": [
+          "code",
+          "file",
+          "document",
+          "field",
+          "resource",
+          "missingReference",
+          "blockers",
+          "omittedBlockerCount",
+          "hiddenBlockerCount"
+        ],
         "type": "object",
         "properties": {
           "code": {
@@ -17674,6 +17764,42 @@
           },
           "field": {
             "type": ["null", "string"]
+          },
+          "resource": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BlockedResourceView"
+              }
+            ]
+          },
+          "missingReference": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BlockedReferenceView"
+              }
+            ]
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanBlockerView"
+            }
+          },
+          "omittedBlockerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hiddenBlockerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
           }
         }
       },

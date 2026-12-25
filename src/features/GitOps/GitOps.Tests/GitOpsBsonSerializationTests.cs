@@ -103,6 +103,50 @@ public sealed class GitOpsBsonSerializationTests
         RoundTrip(run);
     }
 
+    [Fact]
+    public void A_blocked_run_keeps_its_blockers_and_a_run_stored_before_them_stays_readable()
+    {
+        var resource = new GitResourceIdentity("RedisService", "cache", "redis");
+        var run = GitReconciliationRunFactory.Create(
+                new GitRunStamp(new GitSourceIdentity("tenant", "source"), "run", 1, 1, 1),
+                new GitRepositoryLocation("Example", "connection", "repository", "main", ""),
+                new GitRunInitiator(GitRunTrigger.Poll, null),
+                Now,
+                new GitInputUnresolved(),
+                null) with
+            {
+                Diagnostics =
+                [
+                    new GitRunDiagnostic(
+                        "GitLifecycleDependencyRetained",
+                        null,
+                        null,
+                        null,
+                        new GitRunBlock(
+                            resource,
+                            null,
+                            [
+                                new GitRunBlocker(
+                                    new GitResourceIdentity("ResourceConnection", "api-cache", "connection"),
+                                    resource,
+                                    GitLifecycleBlockerManager.Manual,
+                                    null,
+                                    GitLifecyclePresence.Active,
+                                    new GitRunBlockerPage("pole/web-service", "service")),
+                            ],
+                            1)),
+                ],
+            };
+        RoundTrip(run);
+
+        var document = run.ToBsonDocument();
+        document["Diagnostics"].AsBsonArray.Single().AsBsonDocument.Remove("Block");
+        var old = BsonSerializer.Deserialize<GitReconciliationRun>(document);
+        Assert.Equal(
+            new GitRunDiagnostic("GitLifecycleDependencyRetained", null, null, null, null),
+            Assert.Single(old.Diagnostics));
+    }
+
     private static void RoundTrip<T>(T model)
         where T : notnull
     {

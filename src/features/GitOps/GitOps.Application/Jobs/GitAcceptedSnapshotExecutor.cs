@@ -42,7 +42,7 @@ public sealed class GitAcceptedSnapshotExecutor(
             return await runs.CompleteAsync(
                 claim.Handle,
                 GitRunCompletion.Failed,
-                [new GitRunDiagnostic("StoredSnapshotInvalid", null, null, null)],
+                [new GitRunDiagnostic("StoredSnapshotInvalid", null, null, null, null)],
                 ct)
                 ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
                 : Lost();
@@ -69,7 +69,7 @@ public sealed class GitAcceptedSnapshotExecutor(
             if (result.Failure is GitLifecycleRepositoryDeferred)
                 return await runs.DelayAsync(
                     claim.Handle,
-                    new GitRunDiagnostic(nameof(RepositoryTemporarilyUnavailable), null, null, null),
+                    new GitRunDiagnostic(nameof(RepositoryTemporarilyUnavailable), null, null, null, null),
                     ct)
                     ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, context, results)
                     : Lost();
@@ -82,6 +82,7 @@ public sealed class GitAcceptedSnapshotExecutor(
                         nameof(DeclarationPreconditionsChanged),
                         declaration.File,
                         declaration.Document,
+                        null,
                         null),
                     ct)
                     ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, context, results)
@@ -92,6 +93,7 @@ public sealed class GitAcceptedSnapshotExecutor(
                         DeclarationFailureDiagnostics.Code(result.Failure, provider)!,
                         declaration.File,
                         declaration.Document,
+                        null,
                         null));
         }
 

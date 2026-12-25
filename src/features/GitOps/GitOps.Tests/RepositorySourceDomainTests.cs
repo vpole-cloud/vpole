@@ -231,7 +231,7 @@ public sealed class RepositorySourceDomainTests
             Now));
         run = run.Complete(new GitClaimIdentity("worker", 1), GitRunCompletion.Failed, Now) with
         {
-            Diagnostics = [new GitRunDiagnostic("RepositoryNotFound", null, null, null)],
+            Diagnostics = [new GitRunDiagnostic("RepositoryNotFound", null, null, null, null)],
         };
         Assert.IsType<GitInputUnresolved>(run.Input);
         RoundTrip(run);
@@ -246,7 +246,7 @@ public sealed class RepositorySourceDomainTests
             new GitClaimIdentity("worker", 1),
             Now,
             Now.AddMinutes(1),
-            new GitRunDiagnostic("Unavailable", null, null, null));
+            new GitRunDiagnostic("Unavailable", null, null, null, null));
         RoundTrip(run);
         Assert.Throws<InvalidOperationException>(() => run.Claim(new GitRunLease("next", 2, Now.AddMinutes(2)), Now));
         run = run.Claim(new GitRunLease("next", 2, Now.AddMinutes(3)), Now.AddMinutes(1));

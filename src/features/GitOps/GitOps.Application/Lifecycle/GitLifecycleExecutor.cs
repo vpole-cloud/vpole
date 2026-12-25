@@ -81,7 +81,7 @@ public sealed class GitLifecycleExecutor(
                     if (access is LifecycleAccessTransient)
                         return await runs.DelayAsync(
                             claim.Handle,
-                            new GitRunDiagnostic(nameof(RepositoryTemporarilyUnavailable), null, null, null),
+                            new GitRunDiagnostic(nameof(RepositoryTemporarilyUnavailable), null, null, null, null),
                             ct)
                             ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
                             : Lost();
@@ -112,7 +112,8 @@ public sealed class GitLifecycleExecutor(
                             DeclarationFailureDiagnostics.Code(
                                 blocked.Failure,
                                 providers.Find(operation.Resource.Kind)!)!,
-                            ct);
+                            ct,
+                            GitBlockDiagnostics.Block(blocked.Failure, operation.Resource));
                 }
 
                 pending.Remove(operation.Id);
@@ -748,11 +749,12 @@ public sealed class GitLifecycleExecutor(
     private async Task<RepositoryExecutionReport> BlockAsync(
         GitWorkClaim claim,
         string code,
-        CancellationToken ct) =>
+        CancellationToken ct,
+        GitRunBlock? block = null) =>
         await runs.CompleteAsync(
             claim.Handle,
             GitRunCompletion.Blocked,
-            [new GitRunDiagnostic(code, null, null, null)],
+            [new GitRunDiagnostic(code, null, null, null, block)],
             ct)
             ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
             : Lost();

@@ -153,7 +153,10 @@ internal sealed class DeclarativeResourceConnectionProvider(
                 new GitLifecycleResourceReference(new ResourceAddress(Kind, item.Name), item.Id),
                 request.Resource,
                 LifecycleVersion(item),
-                GitLifecycleDependencyOrder.AfterDependentRemovalRequested))
+                GitLifecycleDependencyOrder.AfterDependentRemovalRequested,
+                new GitLifecycleManagingResource(
+                    ResourceTypeId.Create(item.SourceResourceTypeId),
+                    item.SourceResourceId)))
             .ToArray();
     }
 

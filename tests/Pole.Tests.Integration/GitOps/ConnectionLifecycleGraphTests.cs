@@ -167,7 +167,18 @@ public sealed class ConnectionLifecycleGraphTests(
                     owner.Revision,
                     new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
                 default);
-        Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<GitPreviewRejected>(result.Value).Failure);
+        var rejected = Assert.IsType<GitPreviewRejected>(result.Value);
+        // Both ends of the connection are removed, and it is still one blocker.
+        Assert.Null(rejected.Resource);
+        var blockers = Assert.IsType<GitLifecycleDependencyRetained>(rejected.Failure).Blockers!;
+        Assert.Equal(1, blockers.Total);
+        var blocker = Assert.Single(blockers.Items);
+        Assert.Equal(connection.Id, blocker.Dependent.ResourceId);
+        Assert.Equal(
+            foreign ? GitLifecycleBlockerManager.AnotherSource : GitLifecycleBlockerManager.Manual,
+            blocker.ManagedBy);
+        Assert.Equal(deleting ? GitLifecyclePresence.Deleting : GitLifecyclePresence.Active, blocker.Presence);
+        Assert.Equal(connection.SourceResourceId, blocker.ManagedOn!.ResourceId);
         Assert.Equal(
             connection.Revision + (deleting ? 1 : 0),
             (await Connections.Find(item => item.Id == connection.Id).SingleAsync()).Revision);

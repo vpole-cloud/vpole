@@ -265,6 +265,49 @@ public sealed class SeaweedFSGitOpsTests(
         Assert.Single(await claims.Find(item => item.TenantId == Data.TenantId).ToListAsync());
     }
 
+    [Theory]
+    [InlineData(true, GitLifecycleBlockerManager.ThisSourceDeclared)]
+    [InlineData(false, GitLifecycleBlockerManager.ThisSourceRemoved)]
+    public async Task A_cluster_with_a_metadata_database_names_the_instance_that_blocks_its_removal(
+        bool declared,
+        GitLifecycleBlockerManager managedBy)
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var cluster = await SeedMetadataClusterAsync("shared-ha");
+        var files = SeaweedFSSnapshot("shared-ha", "Replicated");
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var instance = await LoadSeaweedFSAsync();
+        await Inventory.InsertOneAsync(
+            await Inventory.Find(item => item.ResourceId == instance.Id).SingleAsync() with
+            {
+                Id = $"{Data.TenantId}/PostgresCluster/{cluster.Name}",
+                Kind = "PostgresCluster",
+                Name = cluster.Name,
+                ResourceId = cluster.Id,
+            });
+        var owner = (await Services.GetRequiredService<GitRepositorySources>()
+            .LoadAsync(Data.TenantId, source, default))!;
+        repository.Publish(
+            owner.Repository.ExternalRepositoryId,
+            declared ? files : [AdoptionManifest("ResourceGroup", files)],
+            "remove");
+
+        var outcome = await Services.GetRequiredService<GitLifecyclePreviews>()
+            .CreateAsync(
+                new CreateLifecyclePreview(
+                    new GitSourceIdentity(owner.TenantId, owner.Id),
+                    owner.Revision,
+                    new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
+                default);
+
+        var rejected = Assert.IsType<GitPreviewRejected>(outcome.Value);
+        Assert.Equal(cluster.Id, rejected.Resource!.ResourceId);
+        var blockers = Assert.IsType<GitLifecycleDependencyRetained>(rejected.Failure).Blockers!;
+        var blocker = Assert.Single(blockers.Items);
+        Assert.Equal(Reference("SeaweedFSService", instance.Id).ResourceId, blocker.Dependent.ResourceId);
+        Assert.Equal(managedBy, blocker.ManagedBy);
+    }
+
     [Fact]
     public async Task A_metadata_cluster_group_and_scope_report_and_fence_their_dependent_instance()
     {

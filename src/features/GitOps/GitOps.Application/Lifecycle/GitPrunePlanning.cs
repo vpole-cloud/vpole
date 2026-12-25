@@ -73,10 +73,10 @@ public sealed class GitPrunePlanning(
                 if (returned.Length > 0)
                 {
                     // The whole commit waits: a later run creates a new resource when this one is gone.
-                    var failures = new List<(IDeclarationFailure Failure, string Code)>();
+                    var failures = new List<GitPreviewRejected>();
                     foreach (var removal in returned)
                         failures.Add(await ReadFailureAsync(source.TenantId, removal, tx.Session, token));
-                    await BlockAsync(claim, run, failures.Select(item => item.Code), tx.Session, token);
+                    await BlockAsync(claim, run, failures, tx.Session, token);
                     return tx.Commit(new GitPruneBlocked(failures[0].Failure));
                 }
 
@@ -115,12 +115,7 @@ public sealed class GitPrunePlanning(
                 var now = await new GitDatabaseClock(sources).NowAsync(run.Stamp.Source, tx.Session, token);
                 if (outcome is GitPreviewRejected rejected)
                 {
-                    await BlockAsync(
-                        claim,
-                        run,
-                        [DeclarationFailureDiagnostics.CommonCode(rejected.Failure) ?? "LifecyclePreviewBlocked"],
-                        tx.Session,
-                        token);
+                    await BlockAsync(claim, run, [rejected], tx.Session, token);
                     return tx.Commit(new GitPruneBlocked(rejected.Failure));
                 }
 
@@ -143,7 +138,7 @@ public sealed class GitPrunePlanning(
                 var waiting
                     = run.AwaitApproval(preview).Complete(claim.Handle.Identity, GitRunCompletion.Blocked, now) with
                     {
-                        Diagnostics = [new GitRunDiagnostic("AwaitingConfirmation", null, null, null)],
+                        Diagnostics = [new GitRunDiagnostic("AwaitingConfirmation", null, null, null, null)],
                     };
                 await SaveAsync(waiting, state.CompleteRun(run.Stamp, GitRunCompletion.Blocked), tx.Session, token);
                 return tx.Commit(new GitPruneAwaitingConfirmation(preview.Id));
@@ -151,7 +146,7 @@ public sealed class GitPrunePlanning(
             ct);
 
     /// <summary>The kind explains itself why its resource cannot be used while it is being deleted.</summary>
-    private async Task<(IDeclarationFailure Failure, string Code)> ReadFailureAsync(
+    private async Task<GitPreviewRejected> ReadFailureAsync(
         string tenant,
         GitStartedRemoval removal,
         IClientSessionHandle session,
@@ -168,13 +163,13 @@ public sealed class GitPrunePlanning(
                 ct) is DeclarationReadBlocked blocked
                 ? blocked.Failure
                 : new DeclarationIdentityChanged();
-        return (failure, DeclarationFailureDiagnostics.Code(failure, provider)!);
+        return new GitPreviewRejected(failure, removal.Resource);
     }
 
     private async Task BlockAsync(
         GitWorkClaim claim,
         GitReconciliationRun run,
-        IEnumerable<string> codes,
+        IEnumerable<GitPreviewRejected> refusals,
         IClientSessionHandle session,
         CancellationToken ct)
     {
@@ -182,9 +177,7 @@ public sealed class GitPrunePlanning(
         var now = await new GitDatabaseClock(sources).NowAsync(run.Stamp.Source, session, ct);
         var blocked = run.Complete(claim.Handle.Identity, GitRunCompletion.Blocked, now) with
         {
-            Diagnostics = codes.Distinct()
-                .Select(code => new GitRunDiagnostic(code, null, null, null))
-                .ToImmutableArray(),
+            Diagnostics = refusals.Select(item => GitBlockDiagnostics.Of(item, providers)).ToImmutableArray(),
         };
         await SaveAsync(blocked, state.CompleteRun(run.Stamp, GitRunCompletion.Blocked), session, ct);
     }

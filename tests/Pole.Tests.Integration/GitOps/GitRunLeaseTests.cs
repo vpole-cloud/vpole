@@ -104,7 +104,7 @@ public sealed class GitRunLeaseTests(
             await Store.CompleteAsync(
                 second.Handle,
                 GitRunCompletion.Failed,
-                [new GitRunDiagnostic("ReadUnavailable", null, null, null)],
+                [new GitRunDiagnostic("ReadUnavailable", null, null, null, null)],
                 default));
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
         Assert.Equal(1, state.CompletedGeneration);
@@ -186,7 +186,7 @@ public sealed class GitRunLeaseTests(
             Assert.True(
                 await Store.DelayAsync(
                     claim.Handle,
-                    new GitRunDiagnostic("TemporaryUnavailable", null, null, null),
+                    new GitRunDiagnostic("TemporaryUnavailable", null, null, null, null),
                     default));
             var persisted = (await Sources.RunAsync(source.TenantId, source.Id, claim.Run.Id, default))!;
             Assert.Equal(Commit, persisted.Commit);

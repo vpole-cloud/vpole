@@ -117,7 +117,7 @@ public union CreateLifecyclePreviewOutcome(
     GitSourceRevisionConflict,
     GitSourceBusy,
     GitPreviewReadFailed,
-    GitPreviewRejected);
+    LifecyclePlanBlocked);
 
 public sealed class CreateLifecyclePreviewValidator : AbstractValidator<CreateLifecyclePreviewRequest>
 {
@@ -198,7 +198,8 @@ public sealed class CreateLifecyclePreviewValidator : AbstractValidator<CreateLi
 }
 
 public sealed class CreateLifecyclePreviewHandler(
-    GitLifecyclePreviews previews
+    GitLifecyclePreviews previews,
+    GitBlockViews blocks
 ) : IMediatorOutcomeHandler<CreateLifecyclePreviewRequest, CreateLifecyclePreviewOutcome>
 {
     public async Task<CreateLifecyclePreviewOutcome> HandleAsync(
@@ -243,7 +244,9 @@ public sealed class CreateLifecyclePreviewHandler(
             GitSourceRevisionConflict stale => stale,
             GitSourceBusy busy => busy,
             GitPreviewReadFailed failed => failed,
-            GitPreviewRejected blocked => blocked,
+            GitPreviewRejected rejected => new LifecyclePlanBlocked(
+                rejected.Failure,
+                blocks.View(request.TenantId, rejected)),
         };
     }
 
@@ -270,7 +273,7 @@ public static class CreateLifecyclePreviewEndpoint
                     GitSourceRevisionConflict stale => RepositoryHttpMappings.Map(stale),
                     GitSourceBusy busy => RepositoryHttpMappings.Map(busy),
                     GitPreviewReadFailed failed => LifecycleHttpMappings.Map(failed),
-                    GitPreviewRejected blocked => LifecycleHttpMappings.Map(blocked),
+                    LifecyclePlanBlocked blocked => LifecycleHttpMappings.Map(blocked),
                 }))
             .WithName("CreateGitLifecyclePreview")
             .WithoutAudit("A preview only proposes a change; its confirmation is recorded.")

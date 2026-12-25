@@ -21,8 +21,10 @@ public sealed record GitReconciliationPreviewRequest(
     GitAcceptedSnapshot Snapshot
 );
 
+/// <param name="Resource">The resource of the source that the reason is about, when it is a single one.</param>
 public sealed record GitPreviewRejected(
-    IDeclarationFailure Failure
+    IDeclarationFailure Failure,
+    GitResourceIdentity? Resource = null
 );
 
 public sealed record GitPreviewBuilt(
@@ -110,7 +112,7 @@ public sealed class GitLifecyclePreviewBuilder(
                 foreach (var item in adoption.Resources)
                 {
                     if (!desired.ContainsKey((item.Kind, item.Name)))
-                        return Reject(new DeclarationIdentityChanged());
+                        return Reject(new DeclarationIdentityChanged(), item);
                     Select(item, GitLifecycleAction.Adopt, null);
                 }
 
@@ -119,7 +121,7 @@ public sealed class GitLifecyclePreviewBuilder(
                 foreach (var item in removal.Resources)
                 {
                     if (desired.ContainsKey((item.Kind, item.Name)) || !owned.Any(owner => Identity(owner) == item))
-                        return Reject(new DeclarationIdentityChanged());
+                        return Reject(new DeclarationIdentityChanged(), item);
                     Select(item, GitLifecycleAction.Remove, null);
                 }
 
@@ -130,7 +132,7 @@ public sealed class GitLifecyclePreviewBuilder(
                     if (item.Original.Kind != item.DesiredKind || !desired.TryGetValue(
                             (item.DesiredKind, item.DesiredName),
                             out var next))
-                        return Reject(new DeclarationIdentityChanged());
+                        return Reject(new DeclarationIdentityChanged(), item.Original);
                     Select(
                         item.Original,
                         GitLifecycleAction.Replace,
@@ -180,6 +182,7 @@ public sealed class GitLifecyclePreviewBuilder(
 
         var dependencySets = new Dictionary<(string Owner, GitResourceIdentity Target), GitPreviewDependencySet>();
         var inspected = new HashSet<string>(StringComparer.Ordinal);
+        var blocking = new List<GitBlockingDependency>();
         while (selected.Values.FirstOrDefault(item => !inspected.Contains(item.Resource.ResourceId)) is var pending &&
                pending.Resource is not null)
         {
@@ -189,7 +192,12 @@ public sealed class GitLifecyclePreviewBuilder(
 
             var lifecycleRead = await resources.ReadAsync(source.TenantId, pending.Resource, session, ct);
             if (lifecycleRead is DeclarationReadBlocked rejected)
-                return Reject(rejected.Failure);
+            {
+                if (blocking.Count > 0)
+                    continue;
+                return await RejectRemovalAsync(rejected.Failure, pending.Resource);
+            }
+
             var sets = await resources.DependencySetsAsync(source.TenantId, pending.Resource, session, ct);
             foreach (var set in sets)
             {
@@ -205,13 +213,21 @@ public sealed class GitLifecyclePreviewBuilder(
                                 dependency.Dependent.Kind,
                                 dependency.Dependent.ResourceId))
                         .FirstOrDefaultAsync(ct);
+                    // The rest of the plan is still inspected, so that one answer names everything that blocks it.
                     if (owner?.SourceId != source.Id)
-                        return Reject(new GitLifecycleDependencyRetained());
+                    {
+                        blocking.Add(new GitBlockingDependency(dependency.Dependent, pending.Resource, owner));
+                        continue;
+                    }
 
                     if (desired.TryGetValue((owner.Kind, owner.Name), out var next))
                     {
                         if (pending.Action != GitLifecycleAction.Replace)
-                            return Reject(new GitLifecycleDependencyRetained());
+                        {
+                            blocking.Add(new GitBlockingDependency(dependency.Dependent, pending.Resource, owner));
+                            continue;
+                        }
+
                         var id = ObjectId.GenerateNewId().ToString();
                         desired[(owner.Kind, owner.Name)] = next with { ResourceId = id };
                         Select(
@@ -226,6 +242,9 @@ public sealed class GitLifecyclePreviewBuilder(
                 }
             }
         }
+
+        if (blocking.Count > 0)
+            return await resources.RetainedAsync(source, blocking, IsDeclared, session, ct);
 
         if (snapshot is not null)
         {
@@ -243,11 +262,11 @@ public sealed class GitLifecyclePreviewBuilder(
             input = (GitPreviewRepositoryInput)input with { Snapshot = snapshot };
         }
 
-        var collected = snapshot is null ? [] : await PinReferencesAsync(source, snapshot, originalIds, session, ct);
-        if (collected is null)
-            return Reject(new DeclarationReferenceUnavailable(new ResourceAddress("Reference", "unavailable")));
+        var pinned = new List<GitPreviewPinnedReference>();
+        if (snapshot is not null &&
+            await PinReferencesAsync(source, snapshot, originalIds, pinned, session, ct) is { } unavailable)
+            return unavailable;
 
-        var pinned = collected.ToList();
         if (snapshot is not null)
         {
             pinned.AddRange(await previewReferences.DerivedAsync(source.TenantId, snapshot, session, ct));
@@ -261,7 +280,9 @@ public sealed class GitLifecyclePreviewBuilder(
                     session,
                     ct);
                 if (resolved is DeclarationReadBlocked failed)
-                    return Reject(failed.Failure);
+                    return Reject(
+                        failed.Failure,
+                        new GitResourceIdentity(consumer.Kind, consumer.Name, consumer.ResourceId));
                 foreach (var reference in ((GitPreviewReferencesSnapshot)resolved.Value).References.Where(reference =>
                              reference.Version is not null || reference.State == GitPreviewReferenceState.Planned))
                 {
@@ -297,7 +318,7 @@ public sealed class GitLifecyclePreviewBuilder(
                         projected.Desired.Identity)))
                     replacements.Add(new GitReplacementSelection(Identity(owner), owner.Kind, owner.Name));
                 else if (preview is DeclarationReadBlocked blocked)
-                    return Reject(blocked.Failure);
+                    return Reject(blocked.Failure, Identity(owner));
             }
 
             if (replacements.Count > 0)
@@ -326,13 +347,13 @@ public sealed class GitLifecyclePreviewBuilder(
                     (selectedItem.Action == GitLifecycleAction.Adopt &&
                         owner.Materialization == GitResourceMaterialization.Created))) ||
                 (selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Detach && owner is null))
-                return Reject(new GitDeclarationOwnershipConflict());
+                return Reject(new GitDeclarationOwnershipConflict(), resource);
 
             var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
             if (read is DeclarationReadBlocked blocked)
-                return Reject(blocked.Failure);
+                return Reject(blocked.Failure, resource);
             if (read is GitLifecycleResourceAbsent && selectedItem.Action == GitLifecycleAction.Adopt)
-                return Reject(new DeclarationManagedResourceMissing());
+                return Reject(new DeclarationManagedResourceMissing(), resource);
             var current = read.Value as GitLifecycleResourceSnapshot;
             var warnings = Warnings(selectedItem.Action, current?.Protection);
             if (selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace &&
@@ -362,11 +383,11 @@ public sealed class GitLifecyclePreviewBuilder(
                     session,
                     ct);
                 if (preview is DeclarationReadBlocked failed)
-                    return Reject(failed.Failure);
+                    return Reject(failed.Failure, resource);
                 var result = (GitLifecycleAdoptionPreview)preview.Value;
                 if (!JsonElement.DeepEquals(result.Current.Projection.Identity, result.Desired.Identity) &&
                     providers.Find(resource.Kind) is not IDeclarativeResourceAdoptionProvider)
-                    return Reject(new DeclarationReplacementRequired());
+                    return Reject(new DeclarationReplacementRequired(), resource);
                 expected = expected! with
                 {
                     Versions = GitLifecyclePreviewReferences.Merge(
@@ -408,11 +429,11 @@ public sealed class GitLifecyclePreviewBuilder(
             var owner = owned.SingleOrDefault(value => value.Kind == item.Kind && value.Name == item.Name);
             var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
             if (read is DeclarationReadBlocked blocked)
-                return Reject(blocked.Failure);
+                return Reject(blocked.Failure, resource);
             if (read is GitLifecycleResourceAbsent && owner?.Materialization == GitResourceMaterialization.Created)
-                return Reject(new DeclarationManagedResourceMissing());
+                return Reject(new DeclarationManagedResourceMissing(), resource);
             if (owner is null && read is GitLifecycleResourceSnapshot)
-                return Reject(new DeclarationAdoptionRequired());
+                return Reject(new DeclarationAdoptionRequired(), resource);
             var changed = Array.Empty<string>();
             if (owner is not null && read is GitLifecycleResourceSnapshot)
             {
@@ -425,10 +446,10 @@ public sealed class GitLifecyclePreviewBuilder(
                     session,
                     ct);
                 if (projected is DeclarationReadBlocked failed)
-                    return Reject(failed.Failure);
+                    return Reject(failed.Failure, resource);
                 var preview = (GitLifecycleAdoptionPreview)projected.Value;
                 if (!JsonElement.DeepEquals(preview.Current.Projection.Identity, preview.Desired.Identity))
-                    return Reject(new DeclarationReplacementRequired());
+                    return Reject(new DeclarationReplacementRequired(), resource);
                 changed = DeclarationPlanValues
                     .ChangedFields(new UpdateDeclarationPlan(preview.Current, preview.Desired))
                     .ToArray();
@@ -478,7 +499,7 @@ public sealed class GitLifecyclePreviewBuilder(
                 session,
                 ct);
             if (operation.Expected is not null && current is null)
-                return Reject(new DeclarationPreconditionsChanged());
+                return Reject(new DeclarationPreconditionsChanged(), operation.Resource);
             operations[operations.IndexOf(operation)] = operation with { Expected = current };
         }
 
@@ -498,6 +519,33 @@ public sealed class GitLifecyclePreviewBuilder(
             GitResourceIdentity resource,
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
+
+        bool IsDeclared(ManagedDeclaration owner) => desired.ContainsKey((owner.Kind, owner.Name));
+
+        // An owner can know that its resource is in use without knowing by what; the contributors can name it.
+        async Task<GitPreviewRejected> RejectRemovalAsync(IDeclarationFailure failure, GitResourceIdentity resource)
+        {
+            if (failure is not GitLifecycleDependencyRetained { Blockers: null })
+                return Reject(failure, resource);
+            var users = new List<GitBlockingDependency>();
+            foreach (var dependency in (await resources.DependencySetsAsync(source.TenantId, resource, session, ct))
+                     .SelectMany(set => set.Dependencies)
+                     .Where(item => item.Order == GitLifecycleDependencyOrder.BeforeRemoval))
+                users.Add(
+                    new GitBlockingDependency(
+                        dependency.Dependent,
+                        resource,
+                        await inventory.Find(
+                                session,
+                                ManagedDeclarationFilters.Resource(
+                                    source.TenantId,
+                                    dependency.Dependent.Kind,
+                                    dependency.Dependent.ResourceId))
+                            .FirstOrDefaultAsync(ct)));
+            return users.Count == 0
+                ? Reject(failure, resource)
+                : await resources.RetainedAsync(source, users, IsDeclared, session, ct);
+        }
     }
 
     private async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
@@ -560,14 +608,15 @@ public sealed class GitLifecyclePreviewBuilder(
             : new DeclarationReadBlocked(new DeclarationReplacementRequired());
     }
 
-    private async Task<GitPreviewPinnedReference[]?> PinReferencesAsync(
+    /// <summary>Adds the references outside the snapshot, or returns the refusal for the first unavailable one.</summary>
+    private async Task<GitPreviewRejected?> PinReferencesAsync(
         RepositorySource source,
         GitAcceptedSnapshot snapshot,
         IReadOnlyDictionary<(string Kind, string Name), string> originalIds,
+        List<GitPreviewPinnedReference> result,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var result = new List<GitPreviewPinnedReference>();
         var internalAddresses = snapshot.Resources.Select(item => (item.Kind, item.Name)).ToHashSet();
         foreach (var item in snapshot.Resources)
         {
@@ -599,11 +648,11 @@ public sealed class GitLifecyclePreviewBuilder(
                         session,
                         ct));
                 if (id is null)
-                    return null;
+                    return Unavailable();
                 var resource = new GitResourceIdentity(address.Kind, address.Name, id);
                 var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
                 if (read is not GitLifecycleResourceSnapshot found)
-                    return null;
+                    return Unavailable();
                 result.Add(
                     new GitPreviewPinnedReference(
                         item.ResourceId,
@@ -613,10 +662,14 @@ public sealed class GitLifecyclePreviewBuilder(
                             .Select(version => new GitResourceVersion(version.DocumentId, version.Revision))
                             .ToImmutableArray(),
                         GitPreviewReferenceState.Existing));
+
+                GitPreviewRejected Unavailable() => Reject(
+                    new DeclarationReferenceUnavailable(address),
+                    new GitResourceIdentity(item.Kind, item.Name, item.ResourceId));
             }
         }
 
-        return result.ToArray();
+        return null;
     }
 
     private CompiledDeclaration Restore(AcceptedDeclaration item) => compiler.Restore(
@@ -648,7 +701,8 @@ public sealed class GitLifecyclePreviewBuilder(
 
     private static GitResourceIdentity Identity(ManagedDeclaration item) => new(item.Kind, item.Name, item.ResourceId);
 
-    private static GitPreviewRejected Reject(IDeclarationFailure failure) => new(failure);
+    private static GitPreviewRejected Reject(IDeclarationFailure failure, GitResourceIdentity? resource = null) =>
+        new(failure, resource);
 
     private enum PreviewWarning
     {
