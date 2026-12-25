@@ -241,6 +241,19 @@ public sealed class CliTenantCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("tenant", "list")]
+    [InlineData("tenant", "select")]
+    [InlineData("forward")]
+    public async Task Without_a_saved_server_the_command_says_how_to_sign_in(params string[] arguments)
+    {
+        Assert.Equal(1, await cli.RunAsync(null, arguments));
+
+        Assert.Equal(
+            Lines("No Pole server is saved. Run 'pole login --server <url>' first."),
+            cli.Error.ToString());
+    }
+
+    [Theory]
     [InlineData("tenant", "select", "--id")]
     [InlineData("tenant", "select", " ")]
     [InlineData("tenant")]

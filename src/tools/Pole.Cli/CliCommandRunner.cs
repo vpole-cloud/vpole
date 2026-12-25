@@ -41,6 +41,11 @@ public sealed class CliCommandRunner(
             console.Error.WriteLine("Sign-in is required. Run 'pole login' and retry.");
             return 1;
         }
+        catch (CliProfileMissingException)
+        {
+            console.Error.WriteLine("No Pole server is saved. Run 'pole login --server <url>' first.");
+            return 1;
+        }
         catch (OperationCanceledException)
         {
             console.Error.WriteLine("The operation timed out or was cancelled before it completed.");
@@ -466,7 +471,7 @@ public sealed class CliCommandRunner(
             IReadOnlyList<TenantDto> Tenants)> GetAuthenticatedTenantsAsync(CancellationToken cancellationToken)
     {
         var profile = await LoadProfileAsync(cancellationToken) ??
-            throw new InvalidOperationException("No Pole server is saved. Run 'pole login --server <url>' first.");
+            throw new CliProfileMissingException();
         var (server, identity) = profile;
         var provider = CreateTokenProvider(server, identity);
         var accessToken = await provider.GetAccessTokenAsync(cancellationToken, allowInteractiveLogin: false);
@@ -552,6 +557,8 @@ public sealed class CliCommandRunner(
             "Usage: pole login [--server <url>] | pole status | pole tenant list | pole tenant select [<name> | --id <tenant-id>] | pole forward [<kind>/<name> [--endpoint <name>] [--deployment <id>]] [--local-port <port>] | pole logout");
         return 2;
     }
+
+    private sealed class CliProfileMissingException() : InvalidOperationException("No Pole server is saved.");
 
     private sealed record NamedResource(
         string Kind,
