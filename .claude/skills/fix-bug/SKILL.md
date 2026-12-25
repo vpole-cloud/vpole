@@ -14,8 +14,8 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 2. Reproduce the failure at the cheapest boundary that still proves the bug. When the issue contains a failing test, start from it.
 3. State the root cause with file and symbol references, the proposed regression-test seam, the minimal fix, affected contracts, and focused validation.
 4. If a deterministic regression test is not feasible, explain the limiting boundary and propose the strongest available evidence instead.
-5. If the bug is or may be a vulnerability, publish nothing: show the diagnosis to the user and follow [SECURITY.md](../../../SECURITY.md). Otherwise, for an issue, publish this diagnosis as its [plan page](../../../docs/feature-workflow.md#plan-page); add a data-flow diagram only when the failure crosses features.
-6. Wait for explicit approval before editing repository files: from the user or, for a child issue of an approved epic, from its epic session under [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions). Only the user approves work on a vulnerability. Then keep the [task notes](../../../docs/feature-workflow.md#task-notes) current so another session can resume.
+5. If the bug is or may be a [private vulnerability](../../../docs/feature-workflow.md#vulnerabilities), publish nothing and show the diagnosis to the user. Otherwise, for an issue, publish this diagnosis as its [plan page](../../../docs/feature-workflow.md#plan-page); add a data-flow diagram only when the failure crosses features.
+6. Wait for explicit approval before editing repository files: from the user or, for a child issue of an approved epic, from its epic session under [delegated decisions](../../../docs/feature-workflow.md#delegated-decisions). Only the user approves work on a private vulnerability. Then keep the [task notes](../../../docs/feature-workflow.md#task-notes) current so another session can resume.
 
 ## Fix And Verify
 
