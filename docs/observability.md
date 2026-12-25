@@ -82,7 +82,7 @@ MassTransit consume filters restore `TraceContext` from headers first, then fall
 
 Derived messages should publish while `TraceContext` is set. For example, the DNS delete filter restores the consumed message context before publishing its follow-up delete event.
 
-The `Pole.Outbox` meter reports bounded delivery counters, publish duration, retry delay,
+The `Pole.Outbox` meter reports bounded delivery counters, publish duration, publish delay, retry delay,
 cleanup counts, pending/abandoned counts, and oldest-pending age. Metric tags use stable event
 names, outcomes, and failure codes; they do not contain tenant IDs, message IDs, trace IDs,
 correlation IDs, exception messages, or payload data.
@@ -102,15 +102,41 @@ bounded topics, scopes, outcomes, recovery categories and a controlled server/cl
 They exclude tenant/resource/target/connection/session/user IDs, native resource versions,
 selectors, payloads, URLs, credentials and raw exception messages.
 
-| Instrument family | Meaning |
-| --- | --- |
-| `pole.realtime.delivery.attempts`, `.recipients`, `.duration` | Server publish outcomes and authorized send recipients; duration includes authorization and SignalR dispatch. |
-| `pole.realtime.connections.transitions`, `.subscriptions.transitions`, `.coverage.transitions` | Server lifecycle/coverage changes; healthy identical heartbeat coverage is not another transition. |
-| `pole.realtime.reconnects`, `pole.realtime.fallbacks` | Bounded optional client-reported transitions (`source=client`); server uncovered coverage uses `source=server`. |
-| `pole.observation.reads`, `.sources.transitions`, `.samples`, `.sample.duration` | Shared/live/unavailable read selection, source gain/loss and sample outcomes/duration. |
-| `pole.storage.observation.reads`, `.sources.transitions`, `.samples`, `.sample.duration` | Admin storage shared/live/unavailable reads, accepted source transitions and committed sample outcomes/duration; read kind is coherent/classes/volumes/claims. |
-| `pole.kubernetes.watch.outcomes` | LIST/open/EOF/410/malformed/stalled-headers/cancelled/unavailable recovery categories. |
-| `pole.outbox.pending.oldest_age` | Existing age of the oldest pending outbox event, refreshed by processing/cleanup passes. |
+| Instrument family                                                                              | Meaning                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pole.realtime.delivery.attempts`, `.recipients`, `.duration`                                  | Server publish outcomes and authorized send recipients; duration includes authorization and SignalR dispatch.                                                  |
+| `pole.realtime.commit_to_delivery.duration`                                                    | Time from the outbox write of a change to its last SignalR send, by topic and scope. See [delay of a change](#delay-of-a-change).                              |
+| `pole.realtime.connections.transitions`, `.subscriptions.transitions`, `.coverage.transitions` | Server lifecycle/coverage changes; healthy identical heartbeat coverage is not another transition.                                                             |
+| `pole.realtime.reconnects`, `pole.realtime.fallbacks`                                          | Bounded optional client-reported transitions (`source=client`); server uncovered coverage uses `source=server`.                                                |
+| `pole.observation.reads`, `.sources.transitions`, `.samples`, `.sample.duration`               | Shared/live/unavailable read selection, source gain/loss and sample outcomes/duration.                                                                         |
+| `pole.storage.observation.reads`, `.sources.transitions`, `.samples`, `.sample.duration`       | Admin storage shared/live/unavailable reads, accepted source transitions and committed sample outcomes/duration; read kind is coherent/classes/volumes/claims. |
+| `pole.kubernetes.watch.outcomes`                                                               | LIST/open/EOF/410/malformed/stalled-headers/cancelled/unavailable recovery categories.                                                                         |
+| `pole.outbox.publish.delay`                                                                    | Time from the outbox write of an event to its accepted publish, by event type, including retries.                                                              |
+| `pole.outbox.pending.oldest_age`                                                               | Existing age of the oldest pending outbox event, refreshed by processing/cleanup passes.                                                                       |
+
+Histograms are in seconds and set their own bucket boundaries through `DurationBuckets`, so an exporter needs no
+views. `Short` gives useful percentiles from 1 ms to 10 s. The default boundaries of
+OpenTelemetry suit milliseconds and put every value up to 5 s into one bucket.
+
+### Delay of a change
+
+`pole.realtime.commit_to_delivery.duration` shows how long a change waited before the server sent it to the browsers.
+Compare it with `pole.outbox.publish.delay`: the rest is the broker, the consumer and the delivery.
+
+- The time starts when the outbox message is written inside the transaction, because the exact time of the commit is
+  not available. The rest of that transaction is therefore included.
+- The outbox sends this time in the message header `X-Pole-Event-Written-At`, and `EventWriteTimeConsumeFilter` makes it
+  available while the message is handled. Only this metric uses it. A message with a missing or unreadable time is
+  handled as usual and not measured. The header names its message, because MassTransit copies headers to the messages
+  that a consumer publishes, and those must not inherit the time.
+- A change is recorded once, after its last recipient, and only if it had one. A platform change that refreshes the
+  eligibility of several tenants is recorded once for each tenant.
+- Retries of the outbox and redeliveries by the broker are included, with the original write time.
+- An event that a consumer writes gets its own time. For `search` the time therefore starts at the update of the search
+  index and not at the original change.
+- The start and the end can come from two API replicas. The difference between their clocks is added to the value, and a
+  negative value is recorded as zero.
+- The browser then waits up to 250 ms and reads over HTTP. This metric does not include that.
 
 These counters are operational diagnostics, not durable audit events or a delivery acknowledgement.
 An authorized recipient and a successful SignalR send do not prove browser processing. Client

@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Pole.Features.Realtime.Contracts;
+using Pole.Observability;
 
 namespace Pole.Features.Realtime.Application;
 
@@ -20,6 +21,7 @@ public enum RealtimeDeliveryOutcome
 public sealed class RealtimeMetrics : IDisposable
 {
     public const string MeterName = "Pole.Realtime";
+    private readonly Histogram<double> commitToDelivery;
     private readonly Counter<long> connections;
     private readonly Counter<long> coverage;
     private readonly Counter<long> deliveryAttempts;
@@ -40,7 +42,13 @@ public sealed class RealtimeMetrics : IDisposable
         deliveryDuration = meter.CreateHistogram<double>(
             "pole.realtime.delivery.duration",
             "s",
-            "Server authorization and SignalR send duration; not browser delivery latency.");
+            "Server authorization and SignalR send duration; not browser delivery latency.",
+            advice: DurationBuckets.Short);
+        commitToDelivery = meter.CreateHistogram<double>(
+            "pole.realtime.commit_to_delivery.duration",
+            "s",
+            "Time from the outbox write of a change to its last SignalR send, including redeliveries.",
+            advice: DurationBuckets.Short);
         connections = meter.CreateCounter<long>("pole.realtime.connections.transitions");
         subscriptions = meter.CreateCounter<long>("pole.realtime.subscriptions.transitions");
         coverage = meter.CreateCounter<long>("pole.realtime.coverage.transitions");
@@ -76,6 +84,11 @@ public sealed class RealtimeMetrics : IDisposable
         deliveryDuration.Record(duration.TotalSeconds, tags);
     }
 
+    /// <summary>Clocks of two processes can differ, so a delivery may seem to precede its write; that counts as zero.</summary>
+    public void RecordCommitToDelivery(RealtimeTopic topic, TimeSpan duration) => commitToDelivery.Record(
+        Math.Max(0, duration.TotalSeconds),
+        new TagList { { "topic", topic.Name }, { "scope", Scope(topic) } });
+
     public void RecordConnection(bool connected) => connections.Add(
         1,
         new TagList { { "outcome", connected ? "connected" : "disconnected" } });
@@ -102,14 +115,16 @@ public sealed class RealtimeMetrics : IDisposable
     private static TagList Tags(RealtimeTopic? topic, string outcome) => new()
     {
         { "topic", topic?.Name ?? "unknown" },
-        {
-            "scope",
-            topic?.Scope switch
-            {
-                RealtimeScope.Tenant => "tenant", RealtimeScope.Platform => "platform",
-                RealtimeScope.User => "user", _ => "unknown",
-            }
-        },
+        { "scope", Scope(topic) },
         { "outcome", outcome },
+    };
+
+    private static string Scope(RealtimeTopic? topic) => topic?.Scope switch
+    {
+        RealtimeScope.Tenant => "tenant",
+        RealtimeScope.Platform => "platform",
+        RealtimeScope.User => "user",
+        RealtimeScope.ResourceGroup => "resource_group",
+        _ => "unknown",
     };
 }

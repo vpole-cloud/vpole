@@ -77,8 +77,9 @@ release interests. See the [observation lifecycle](../ResourceDeployments/README
 and [frontend query ownership](../../api/frontend/README.md#realtime-query-ownership).
 
 `Pole.Realtime` measures delivery attempts, authorized send recipients, bounded outcomes and
-server authorization/send duration; it also records connection, subscription and coverage
-transitions. These measurements do not establish commit-to-browser latency or successful
+server authorization/send duration, and the time from the outbox write of a change to its last
+send; it also records connection, subscription and coverage
+transitions. These measurements do not establish commit-to-visible latency or successful
 application connectivity. Metric labels contain registered topics, normalized scopes/outcomes
 and a controlled server/client source, never account or workspace identifiers.
 

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -62,6 +64,40 @@ public sealed class OutboxProcessorLifecycleTests(
         Assert.Null(saved.PendingKey);
         var published = Assert.Single(publisher.Messages);
         Assert.IsType<RuntimeCellReconciliationRequestedEvent>(published);
+    }
+
+    [Fact]
+    public async Task Process_Retry_PublishesWithTheOriginalWriteTimeAndMeasuresTheWholeWait()
+    {
+        var enqueuedAtUtc = InitialNowUtc.AddMilliseconds(-1250);
+        await Fixture.DbContext.OutboxMessages.InsertOneAsync(CreateValidMessage(enqueuedAtUtc: enqueuedAtUtc));
+        var delays = new ConcurrentQueue<double>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, owner) =>
+            {
+                if (instrument.Meter.Name == OutboxMetrics.MeterName && instrument.Name == "pole.outbox.publish.delay")
+                    owner.EnableMeasurementEvents(instrument);
+            },
+        };
+        // Other tests use the same meter name; only this one waits for exactly this long.
+        listener.SetMeasurementEventCallback<double>((
+            _, value,
+            _, _) => delays.Enqueue(value));
+        listener.Start();
+        var failing = new RecordingPublisher((
+            _, _,
+            _) => throw new InvalidOperationException("broker unavailable"));
+        var publisher = new RecordingPublisher();
+
+        await CreateJob(failing).ProcessOutboxMessagesAsync();
+        Assert.DoesNotContain(delays, delay => Math.Abs(delay - 1.25) < 0.001);
+        _timeProvider.SetUtcNow(InitialNowUtc.AddMinutes(10));
+        await CreateJob(publisher).ProcessOutboxMessagesAsync();
+
+        Assert.Equal(enqueuedAtUtc, Assert.Single(failing.EnqueuedTimes));
+        Assert.Equal(enqueuedAtUtc, Assert.Single(publisher.EnqueuedTimes));
+        Assert.Contains(delays, delay => Math.Abs(delay - 601.25) < 0.001);
     }
 
     [Fact]
@@ -310,12 +346,15 @@ public sealed class OutboxProcessorLifecycleTests(
     ) : IOutboxPublisher
     {
         public List<object> Messages { get; } = [];
+        public List<DateTime> EnqueuedTimes { get; } = [];
 
         public async Task PublishAsync(
             object message,
             Type messageType,
+            DateTime enqueuedAtUtc,
             CancellationToken cancellationToken)
         {
+            EnqueuedTimes.Add(enqueuedAtUtc);
             if (publish is not null)
             {
                 await publish(message, messageType, cancellationToken);

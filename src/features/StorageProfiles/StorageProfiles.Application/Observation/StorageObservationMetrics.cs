@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Pole.Observability;
 
 namespace Pole.Features.StorageProfiles.Application.Observation;
 
@@ -47,7 +48,7 @@ public sealed class StorageObservationMetrics : IDisposable
         reads = meter.CreateCounter<long>("pole.storage.observation.reads");
         sources = meter.CreateCounter<long>("pole.storage.observation.sources.transitions");
         samples = meter.CreateCounter<long>("pole.storage.observation.samples");
-        duration = meter.CreateHistogram<double>("pole.storage.observation.sample.duration", "s");
+        duration = meter.CreateHistogram<double>("pole.storage.observation.sample.duration", "s", advice: DurationBuckets.Short);
     }
 
     public void Dispose()

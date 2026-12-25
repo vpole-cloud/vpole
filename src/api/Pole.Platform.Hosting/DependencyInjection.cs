@@ -109,6 +109,7 @@ public static class DependencyInjection
                     cfg.Host(configuration.GetConnectionString("pole-rabbitmq"));
                     cfg.UsePublishFilter(typeof(TraceContextPublishFilter<>), context);
                     cfg.UseConsumeFilter(typeof(TraceContextConsumeFilter<>), context);
+                    cfg.UseConsumeFilter(typeof(EventWriteTimeConsumeFilter<>), context);
                     cfg.ConfigureEndpoints(context);
                 });
                 configurator.AddConsumers(assemblies);

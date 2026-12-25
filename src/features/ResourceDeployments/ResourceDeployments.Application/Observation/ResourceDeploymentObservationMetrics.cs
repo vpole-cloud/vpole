@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Pole.Observability;
 
 namespace Pole.Features.ResourceDeployments.Application.Observation;
 
@@ -39,7 +40,7 @@ public sealed class ResourceDeploymentObservationMetrics : IDisposable
         reads = meter.CreateCounter<long>("pole.observation.reads");
         sources = meter.CreateCounter<long>("pole.observation.sources.transitions");
         samples = meter.CreateCounter<long>("pole.observation.samples");
-        duration = meter.CreateHistogram<double>("pole.observation.sample.duration", "s");
+        duration = meter.CreateHistogram<double>("pole.observation.sample.duration", "s", advice: DurationBuckets.Short);
     }
 
     public void Dispose()

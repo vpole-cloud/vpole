@@ -127,7 +127,7 @@ public sealed class OutboxProcessorJob(
         var startedAt = timeProvider.GetTimestamp();
         try
         {
-            await publisher.PublishAsync(deserializedEvent, eventType, cancellationToken);
+            await publisher.PublishAsync(deserializedEvent, eventType, message.EnqueuedAtUtc, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -151,7 +151,7 @@ public sealed class OutboxProcessorJob(
         }
 
         var duration = timeProvider.GetElapsedTime(startedAt);
-        metrics.RecordPublished(message.EventType, duration);
+        metrics.RecordPublished(message.EventType, duration, publishedAtUtc - message.EnqueuedAtUtc);
         logger.LogInformation(
             "Published outbox message {MessageId} of type {EventType} on attempt {AttemptCount}",
             message.Id,

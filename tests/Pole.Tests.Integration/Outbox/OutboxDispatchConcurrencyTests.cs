@@ -263,6 +263,7 @@ public sealed class OutboxDispatchConcurrencyTests(
         public Task PublishAsync(
             object message,
             Type messageType,
+            DateTime enqueuedAtUtc,
             CancellationToken cancellationToken) => publish(message, messageType, cancellationToken);
     }
 }

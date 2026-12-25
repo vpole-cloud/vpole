@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MassTransit;
+using Pole.Observability;
 
 namespace Pole.Features.Outbox.Application;
 
@@ -10,6 +11,7 @@ public interface IOutboxPublisher
     Task PublishAsync(
         object message,
         Type messageType,
+        DateTime enqueuedAtUtc,
         CancellationToken cancellationToken);
 }
 
@@ -20,5 +22,10 @@ public sealed class MassTransitOutboxPublisher(
     public Task PublishAsync(
         object message,
         Type messageType,
-        CancellationToken cancellationToken) => publishEndpoint.Publish(message, messageType, cancellationToken);
+        DateTime enqueuedAtUtc,
+        CancellationToken cancellationToken) => publishEndpoint.Publish(
+        message,
+        messageType,
+        context => EventWriteTime.SetHeader(context, enqueuedAtUtc),
+        cancellationToken);
 }
