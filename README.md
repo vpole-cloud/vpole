@@ -14,8 +14,12 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `create-group-integrations.html` | Resource group, new resource, web service from Git, new database, YAML, Integrations |
 | `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
 | `administration.html` | Administration: first start, connecting the cluster, overview, tenants, new tenant, one tenant, cluster, its credentials, network isolation, compute profiles, storage, and a tenant's form while new applications are paused |
+| `private-access-and-profile.html` | Private Access: own access, everyone's access, none; the Access section of a database with giving, given, nobody and turned off; a member's page; the user's profile |
 
 One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
+
+The menu entry Private Access was added last, so the older files do not show it. It is hidden while Private Access is turned off. The
+mockups write the command as `vpole`; until [#127](https://github.com/vpole-cloud/vpole/issues/127) renames it, it is `pole`.
 
 All names and data are invented. The mockups show layout, wording and style; an issue decides what is built and when, and wins
 where it differs. Some screens need data that the API does not return yet.
@@ -34,6 +38,8 @@ where it differs. Some screens need data that the API does not return yet.
   message has a picture; a filter without results, a failure and an empty page do not.
 - Administration has its own menu with a yellow frame instead of the tenant selector, because its changes affect the whole
   installation. It never shows what a tenant runs.
+- What belongs to one tenant is in the menu of that tenant. The profile holds only what belongs to the person: name, email, tenants,
+  theme and the link to password settings.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
