@@ -29,20 +29,15 @@ internal static class ResourceConnectionAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
-
     /// <summary>
-    ///     A record of <paramref name="actionId" /> for <paramref name="connection" />, naming its source and
+    ///     An entry of <paramref name="actionId" /> for <paramref name="connection" />, naming its source and
     ///     destination from <paramref name="resources" />. A connection of a resource to itself names it once.
     /// </summary>
-    public static AppendTenantAuditRecordRequest Record(
+    public static ActorAuditEntry Entry(
         ResourceConnection connection,
         string actionId,
-        AuditActor actor,
         IReadOnlyCollection<RegisteredResource> resources) => new(
-        connection.TenantId,
         actionId,
-        actor,
         [
             .. new[]
                 {

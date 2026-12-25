@@ -158,17 +158,27 @@ public abstract class ResourceCommandParityTestBase(
     /// <summary>Leaves only the given kinds in the repository, and approves the plan that removes the rest.</summary>
     private protected async Task<GitReconciliationRun> RemoveFromRepositoryAsync(
         ManifestFile[] files,
-        params string[] keptKinds)
+        params string[] keptKinds) => await RemoveFromRepositoryAsync(KeptManifests(files, keptKinds));
+
+    /// <summary>Leaves only the given files in the repository, and approves the plan that removes the rest.</summary>
+    private protected async Task<GitReconciliationRun> RemoveFromRepositoryAsync(ManifestFile[] kept)
     {
-        var run = await RunRemovalAsync(files, keptKinds);
+        var run = await RunRemovalAsync(kept);
         Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
         return run;
     }
 
     /// <summary>The run after its first pass, with a change that somebody makes after the approval.</summary>
-    private protected async Task<GitReconciliationRun> RunRemovalAsync(
+    private protected Task<GitReconciliationRun> RunRemovalAsync(
         ManifestFile[] files,
         string[] keptKinds,
+        Func<Task>? afterApproval = null) => RunRemovalAsync(KeptManifests(files, keptKinds), afterApproval);
+
+    private ManifestFile[] KeptManifests(ManifestFile[] files, string[] kinds) =>
+        [.. kinds.Select(kind => AdoptionManifest(kind, files) with { Path = $"{kind}.yaml" })];
+
+    private protected async Task<GitReconciliationRun> RunRemovalAsync(
+        ManifestFile[] kept,
         Func<Task>? afterApproval = null)
     {
         var sources = Services.GetRequiredService<GitRepositorySources>();
@@ -176,7 +186,7 @@ public abstract class ResourceCommandParityTestBase(
         var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
         repository.Publish(
             owner.Repository.ExternalRepositoryId,
-            [.. keptKinds.Select(kind => AdoptionManifest(kind, files) with { Path = $"{kind}.yaml" })],
+            kept,
             "removed");
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
         var reviewed = (await previews.CreateAsync(
@@ -226,14 +236,17 @@ public abstract class ResourceCommandParityTestBase(
             })
             .Where(item => item.Id.Length > 0)
             .ToArray();
-        var placement = await PlacementAsync(name);
+        var placement = Resource.IsWorkload ? await PlacementAsync(name) : null;
         var state = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (collection, filter) in new[]
-                 {
-                     (Resource.Collection, new BsonDocument("_id", ObjectId.Parse(id))),
-                     ("ResourceDeployments", new BsonDocument("_id", ObjectId.Parse(placement.Id))),
-                     ("ResourceRegistrations", new BsonDocument("ResourceId", id)),
-                 })
+        List<(string Collection, BsonDocument Filter)> documents =
+            [(Resource.Collection, new BsonDocument("_id", ObjectId.Parse(id)))];
+        if (placement is not null)
+        {
+            documents.Add(("ResourceDeployments", new BsonDocument("_id", ObjectId.Parse(placement.Id))));
+            documents.Add(("ResourceRegistrations", new BsonDocument("ResourceId", id)));
+        }
+
+        foreach (var (collection, filter) in documents)
         {
             var document = await Fixture.Database.GetCollection<BsonDocument>(collection).Find(filter).SingleAsync();
             document.Remove("_id");
@@ -254,7 +267,8 @@ public abstract class ResourceCommandParityTestBase(
             string.Join(
                 "\n",
                 messages.Where(item => item.PayloadJson.Contains(id, StringComparison.Ordinal) &&
-                        !item.EventType.StartsWith("pole.resource-connections/", StringComparison.Ordinal))
+                        (!Resource.IsWorkload ||
+                            !item.EventType.StartsWith("pole.resource-connections/", StringComparison.Ordinal)))
                     .Select(item => $"{item.TenantId} {item.EventType} {NormalizedJson(item.PayloadJson)}")));
         // The records and events of a connection differ: Git removes it by an operation of its own.
         var records = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, id))
@@ -283,7 +297,7 @@ public abstract class ResourceCommandParityTestBase(
 
         string Own(string json) => ownIds.Aggregate(
             json.Replace(id, "<resource>", StringComparison.Ordinal)
-                .Replace(placement.Id, "<placement>", StringComparison.Ordinal)
+                .Replace(placement?.Id ?? "<placement>", "<placement>", StringComparison.Ordinal)
                 .Replace(name, "<name>", StringComparison.Ordinal),
             (text, own) => text.Replace(own.Id, own.Label, StringComparison.Ordinal));
     }
@@ -308,11 +322,13 @@ public abstract class ResourceCommandParityTestBase(
         }
     }
 
+    /// <summary>A resource that is not a workload has neither a placement nor a registration.</summary>
     private protected sealed record ComparedResource(
         string Kind,
         string Collection,
         string EventNamespace,
-        string AuditNamespace
+        string AuditNamespace,
+        bool IsWorkload = true
     );
 
     /// <summary><paramref name="InnerId" /> is an ID generated inside the document, such as the ID of a binding.</summary>

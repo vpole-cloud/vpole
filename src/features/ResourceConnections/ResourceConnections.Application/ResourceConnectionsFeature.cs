@@ -53,6 +53,7 @@ public static class ResourceConnectionsFeature
         services.TryAddSingleton(provider => provider
             .GetRequiredService<IMongoDatabase>()
             .GetCollection<ResourceConnectionCleanupTombstone>("ResourceConnectionCleanupTombstones"));
+        services.TryAddScoped<ResourceConnectionAuditEntries>();
         services.TryAddScoped<MongoCreateResourceConnection>();
         services.TryAddScoped<ResourceConnectionTopologyAdmission>();
         services.AddScoped<DeclarativeResourceConnectionProvider>();

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.DependencyInjection;
+using Pole.Actors;
 using Pole.Features.Audit.Domain;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Endpoints;
@@ -32,6 +34,8 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
         var created = Assert.IsType<CreateResourceConnectionResponse>(
             (await Mediator.Send(create)).AssertHandlerOutcome().Value);
         Assert.IsType<ConnectionNameAlreadyExists>((await Mediator.Send(create)).AssertHandlerOutcome().Value);
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         var delete = new DeleteResourceConnectionRequest(created.Id, Data.TenantId, Data.User);
         Assert.IsType<DeleteResourceConnectionResponse>((await Mediator.Send(delete)).AssertHandlerOutcome().Value);
         Assert.IsType<DeleteResourceConnectionResponse>((await Mediator.Send(delete)).AssertHandlerOutcome().Value);

@@ -74,8 +74,6 @@ public union CreateResourceConnectionOutcome(
     ConnectionDestinationTargetAmbiguous,
     ConnectionNameAlreadyExists);
 
-public sealed record ConnectionSourceUnsupported;
-
 public sealed class CreateResourceConnectionHandler(
     PersistResourceConnectionCreation persist,
     ResourceConnectionEndpointCatalog endpointCatalog

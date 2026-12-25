@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
@@ -49,6 +50,8 @@ public sealed class ResourceConnectionPlanningTests(
             .OperationsAsync(Data.TenantId, source, unchanged.Context!.RunId, 1, 30, default))!.Items;
         Assert.Equal(GitPlannedAction.NoOp, operations.Single(item => item.Kind == "ResourceConnection").Plan!.Action);
 
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         var deletion = await Services.GetRequiredService<BeginResourceConnectionDeletion>()(
             connection.TenantId,
             connection.Id,

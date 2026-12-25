@@ -4,6 +4,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceConnections.Application.Connections;
@@ -77,20 +79,16 @@ public sealed class ResourceConnectionLifecycleTests(
         var connection = Connection();
         await Connections.InsertOneAsync(connection);
         using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
         var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>(
             (await Provider.ReadLifecycleAsync(Read(connection), session, default)).Value);
         var request = new RemoveLifecycleResourceRequest(authorization.Authority, snapshot.Resource, snapshot.Version);
-        Assert.IsType<GitLifecycleRemovalRequested>((await Provider.RemoveAsync(request, session, default)).Value);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(request, commit: false)).Value);
         Assert.Equal(authorization.Authority, authorization.Observed);
         Assert.Equal(GitLifecycleMutationEffect.Remove, authorization.Effect);
-        await session.AbortTransactionAsync();
 
         Assert.IsType<ActiveResourceConnection>((await Load(connection.Id)).Lifecycle);
         Assert.Equal(0, await DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEvent));
-        session.StartTransaction();
-        Assert.IsType<GitLifecycleRemovalRequested>((await Provider.RemoveAsync(request, session, default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(request)).Value);
         Assert.IsType<DeletingResourceConnection>((await Load(connection.Id)).Lifecycle);
         Assert.Equal(1, await DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEvent));
     }
@@ -116,16 +114,12 @@ public sealed class ResourceConnectionLifecycleTests(
         var authority = change == "authority"
             ? authorization.Authority with { ActionId = "unreviewed" }
             : authorization.Authority;
-        session.StartTransaction();
-        var outcome = await Provider.RemoveAsync(
-            new RemoveLifecycleResourceRequest(authority, snapshot.Resource, snapshot.Version),
-            session,
-            default);
+        var outcome = await RemoveAsync(
+            new RemoveLifecycleResourceRequest(authority, snapshot.Resource, snapshot.Version));
         if (change == "authority")
             Assert.IsType<StaleGitExecution>(outcome.Value);
         else
             Assert.IsType<DeclarationPreconditionsChanged>(outcome.Value);
-        await session.AbortTransactionAsync();
         Assert.IsType<ActiveResourceConnection>((await Load(connection.Id)).Lifecycle);
         Assert.Equal(0, await DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEvent));
     }
@@ -138,15 +132,14 @@ public sealed class ResourceConnectionLifecycleTests(
         using var session = await Fixture.Client.StartSessionAsync();
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            session.StartTransaction();
             var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>(
                 (await Provider.ReadLifecycleAsync(Read(connection), session, default)).Value);
             Assert.IsType<GitLifecycleRemovalRequested>(
-                (await Provider.RemoveAsync(
-                    new RemoveLifecycleResourceRequest(authorization.Authority, snapshot.Resource, snapshot.Version),
-                    session,
-                    default)).Value);
-            await session.CommitTransactionAsync();
+                (await RemoveAsync(
+                    new RemoveLifecycleResourceRequest(
+                        authorization.Authority,
+                        snapshot.Resource,
+                        snapshot.Version))).Value);
         }
 
         Assert.Equal(1, await DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEvent));
@@ -327,6 +320,23 @@ public sealed class ResourceConnectionLifecycleTests(
         await stale.AbortTransactionAsync();
         Assert.IsType<ActiveResourceConnection>((await Load(connection.Id)).Lifecycle);
     }
+
+    /// <summary>Removes as the lifecycle executor does: in its transaction, with a scope that acts for the removal.</summary>
+    private Task<RemoveLifecycleResourceOutcome> RemoveAsync(
+        RemoveLifecycleResourceRequest request,
+        bool commit = true) => Services.GetRequiredService<MongoRunTransaction>()
+        .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
+        {
+            await using var scope = Services.GetRequiredService<GitActorScopes>()
+                .Create(new GitRemovalActor(request.Authority, request.Resource), transaction.AllowJoin());
+            var outcome = await scope.ServiceProvider
+                .GetServices<IDeclarativeResourceLifecycleProvider>()
+                .Single(item => item.Kind == request.Resource.Address.Kind)
+                .RemoveAsync(request, transaction.Session, ct);
+            return commit && outcome is GitLifecycleRemovalRequested
+                ? transaction.Commit(outcome)
+                : transaction.Abort(outcome);
+        });
 
     private Task<ResourceConnection> Load(string id) => Connections.Find(item => item.Id == id).SingleAsync();
 

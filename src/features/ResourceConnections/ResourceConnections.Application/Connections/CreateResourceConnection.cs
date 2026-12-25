@@ -29,6 +29,8 @@ public sealed record CreateResourceConnectionCommand(
 
 public sealed record ConnectionResourceMissing;
 
+public sealed record ConnectionSourceUnsupported;
+
 public sealed record ConnectionEndpointUnsupported;
 
 public sealed record ConnectionSourceHasNoPlacements;
@@ -68,7 +70,8 @@ internal sealed class MongoCreateResourceConnection(
     ResourceConnectionTopologyAdmission admission,
     IMongoCollection<ResourceConnection> connections,
     StoreOutboxWrites storeOutboxWrites,
-    AppendTenantAuditRecord appendAuditRecord
+    ResourceConnectionAuditEntries auditEntries,
+    AppendTenantAuditRecords appendAuditRecords
 )
 {
     public Task<CreateResourceConnectionPersistenceOutcome> InvokeAsync(
@@ -77,23 +80,29 @@ internal sealed class MongoCreateResourceConnection(
         CancellationToken cancellationToken = default) => transactions(
         async (transaction, ct) =>
         {
-            var result = await CreateAsync(
-                new CreateResourceConnectionInSession(ObjectId.GenerateNewId().ToString(), command, actor),
+            var result = await CreateAsync(ObjectId.GenerateNewId().ToString(), command, transaction.Session, ct);
+            if (result is not ResourceConnection connection)
+                return transaction.Abort(result);
+            var mutation = await auditEntries.MutationAsync(
+                connection,
+                ResourceConnectionAudit.Created,
                 transaction.Session,
                 ct);
-            return result is ResourceConnection ? transaction.Commit(result) : transaction.Abort(result);
+            await appendAuditRecords(mutation.RecordsOf(actor), transaction.Session, ct);
+            return transaction.Commit(result);
         },
         cancellationToken);
 
+    /// <summary>Writes the connection and its event. The caller records the audit entry in the same transaction.</summary>
     public async Task<CreateResourceConnectionPersistenceOutcome> CreateAsync(
-        CreateResourceConnectionInSession request,
+        string connectionId,
+        CreateResourceConnectionCommand command,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
         if (!session.IsInTransaction)
             throw new InvalidOperationException("Connection creation requires an active transaction.");
 
-        var command = request.Command;
         var references = new[]
             {
                 new FenceRegisteredResourceRequest(
@@ -130,9 +139,9 @@ internal sealed class MongoCreateResourceConnection(
         async Task<CreateResourceConnectionPersistenceOutcome> PersistAsync(ResolvedResourceConnectionTopology topology)
         {
             // Both groups come from the registrations fenced above. They equal the groups the pipeline authorized through
-            // the owners' named locators, because a resource's group never changes, and the connection keeps them.
+            // the owners' locators, because a resource's group never changes, and the connection keeps them.
             var connection = ResourceConnectionFactory.Create(
-                request.Id,
+                connectionId,
                 command.TenantId,
                 command.Name,
                 command.SourceResourceType,
@@ -167,10 +176,6 @@ internal sealed class MongoCreateResourceConnection(
                             { EventCore = EventCore.Create(command.TenantId) }),
                 ],
                 cancellationToken);
-            await appendAuditRecord(
-                ResourceConnectionAudit.Record(connection, ResourceConnectionAudit.Created, request.Actor, resources),
-                session,
-                cancellationToken);
             return connection;
         }
 
@@ -180,9 +185,3 @@ internal sealed class MongoCreateResourceConnection(
             .ResourceGroupId;
     }
 }
-
-internal sealed record CreateResourceConnectionInSession(
-    string Id,
-    CreateResourceConnectionCommand Command,
-    AuditActor Actor
-);

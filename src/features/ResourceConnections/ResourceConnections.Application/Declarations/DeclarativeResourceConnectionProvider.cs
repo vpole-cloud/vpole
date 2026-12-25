@@ -3,16 +3,19 @@
 
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
-using Pole.Features.ResourceConnections.Application.Auditing;
+using Pole.Features.ResourceConnections.Application.Commands;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Application.Topology;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Mediator;
 using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Declarations;
@@ -34,11 +37,12 @@ internal sealed class DeclarativeResourceConnectionProvider(
     ResourceGroupLocators resourceTypes,
     ResourceConnectionEndpointCatalog endpoints,
     ResourceConnectionTopologyAdmission admission,
-    MongoCreateResourceConnection creation,
-    MongoBeginResourceConnectionDeletion deletion,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     FenceResourceRegistrationPlanningSnapshot fenceRegistration,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    IGitOperationCommands commands,
+    MongoRunTransaction transactions,
+    IMediator mediator
 ) : ITransactionalDeclarativeResourceProvider, IDeclarativeResourceLifecycleProvider,
     IDeclarativeLifecycleDependencyProvider, IDeclarativeAdoptionPreviewProvider
 {
@@ -257,23 +261,35 @@ internal sealed class DeclarativeResourceConnectionProvider(
         var expected = ResourceConnectionPlanningVersion.FromDocuments(
             request.Resource.ResourceId,
             current.Version.Documents.ToDictionary(item => item.DocumentId, item => item.Revision))!;
-        var outcome = await deletion.ExecuteAsync(
-            new BeginResourceConnectionDeletionRequest(
+        return await mediator.Send(
+            new DeleteResourceConnection(
                 request.Authority.TenantId,
-                request.Resource.ResourceId,
-                ResourceConnectionAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
-                expected,
-                request.Authority),
-            session,
-            cancellationToken);
-        return outcome switch
+                request.Resource.Address.Name,
+                Accepted: expected),
+            cancellationToken) switch
         {
-            ResourceConnection => new GitLifecycleRemovalRequested(),
-            ResourceConnectionMissing => new GitLifecycleResourceRemoved(),
-            ResourceConnectionDeletionConflict => new DeclarationPreconditionsChanged(),
-            ResourceConnectionGitOwned => new StaleGitExecution(),
+            ResourceConnectionCommandOutcome outcome => outcome switch
+            {
+                ResourceConnectionSaved => new GitLifecycleRemovalRequested(),
+                ResourceConnectionCommandError error => Refused(error),
+            },
+            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+            PipelineRejected => new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
         };
     }
+
+    private static RemoveLifecycleResourceOutcome Refused(ResourceConnectionCommandError error) => error switch
+    {
+        ActorDeclined or ResourceConnectionGitOwned => new StaleGitExecution(),
+        // The refusal aborted the transaction, so Git reads the connection again before it records a removal.
+        ResourceConnectionNameNotFound or ResourceConnectionDeletionConflict or ResourceConnectionVersionChanged =>
+            new DeclarationPreconditionsChanged(),
+        // Only a creation has these answers.
+        ConnectionNameAlreadyExists or ConnectionSourceUnsupported or ConnectionEndpointUnsupported or
+            ConnectionResourceMissing or ConnectionSourceHasNoPlacements or ConnectionPlacementDeleting or
+            ConnectionDestinationTargetMissing or ConnectionDestinationTargetAmbiguous =>
+            new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
+    };
 
     public string Kind => ResourceKind;
 
@@ -348,54 +364,66 @@ internal sealed class DeclarativeResourceConnectionProvider(
         .Find(session, ResourceConnectionFilters.ByName(request.TenantId, request.Name))
         .FirstOrDefaultAsync(cancellationToken))?.Id;
 
+    /// <summary>Sends the command with the IDs that Git accepted for the names. The command decides and writes.</summary>
     public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken cancellationToken) =>
-        git.ExecuteAsync(
-            operation,
-            async (session, ct) =>
-            {
-                var resolved = await ResolveDeclarationAsync(
-                    operation.Context.TenantId,
-                    operation.Declaration,
-                    operation.Input,
-                    session,
-                    ct);
-                if (resolved is null)
-                    return new GitOperationResult(operation.ResourceId, new ConnectionDeclarationUnavailable());
+        commands.RunAsync(operation, token => CreateAsync(operation, token), cancellationToken);
 
-                var result = await creation.CreateAsync(
-                    new CreateResourceConnectionInSession(
-                        operation.ResourceId,
-                        resolved.Command,
-                        ResourceConnectionAudit.GitOps(operation.Context.SourceId, operation.Context.RunId)),
-                    session,
-                    ct);
-                return result switch
-                {
-                    ResourceConnection => new GitOperationResult(operation.ResourceId, Changed: true),
-                    ConnectionNameAlreadyExists => new GitOperationResult(
-                        operation.ResourceId,
-                        new DeclarationPreconditionsChanged()),
-                    ConnectionResourceMissing => new GitOperationResult(
-                        operation.ResourceId,
-                        new ConnectionDeclarationUnavailable()),
-                    ConnectionPlacementDeleting => new GitOperationResult(
-                        operation.ResourceId,
-                        new ConnectionDeclarationUnavailable()),
-                    ConnectionEndpointUnsupported => new GitOperationResult(
-                        operation.ResourceId,
-                        new ConnectionDeclarationEndpointUnavailable()),
-                    ConnectionSourceHasNoPlacements => new GitOperationResult(
-                        operation.ResourceId,
-                        new ConnectionDeclarationTopologyUnavailable()),
-                    ConnectionDestinationTargetMissing => new GitOperationResult(
-                        operation.ResourceId,
-                        new ConnectionDeclarationTopologyUnavailable()),
-                    ConnectionDestinationTargetAmbiguous => new GitOperationResult(
-                        operation.ResourceId,
-                        new ConnectionDeclarationTopologyUnavailable()),
-                };
-            },
+    private async Task<GitOperationResult> CreateAsync(GitOperation operation, CancellationToken cancellationToken)
+    {
+        var accepted = await transactions.InvokeOutcomeAsync<AcceptedReferences>(
+            async (transaction, ct) => transaction.Commit(
+                new AcceptedReferences(
+                    await ResolveDeclarationAsync(
+                        operation.Context.TenantId,
+                        operation.Declaration,
+                        operation.Input,
+                        transaction.Session,
+                        ct))),
             cancellationToken);
+        if (accepted.Resolved?.Command is not { } resolved)
+            return new GitOperationResult(operation.ResourceId, new ConnectionDeclarationUnavailable());
+
+        var spec = DeclarationJson.Read<ResourceConnectionDeclaration>(operation.Declaration.Spec);
+        var sent = await mediator.Send(
+            new CreateResourceConnection(
+                resolved.TenantId,
+                resolved.Name,
+                new ResourceReference(spec.Source.Kind, spec.Source.Name),
+                new ResourceReference(spec.Destination.Kind, spec.Destination.Name),
+                spec.Endpoint,
+                new AcceptedResourceConnection(
+                    operation.ResourceId,
+                    new AuthorizedResource(resolved.SourceResourceType.Value, resolved.SourceResourceId),
+                    new AuthorizedResource(resolved.DestinationResourceType.Value, resolved.DestinationResourceId))),
+            cancellationToken);
+        return sent switch
+        {
+            ResourceConnectionCommandOutcome outcome => outcome switch
+            {
+                ResourceConnectionSaved => new GitOperationResult(operation.ResourceId, Changed: true),
+                ResourceConnectionCommandError error => Failed(operation, error),
+            },
+            // The operation's actor covers exactly this command, so the pipeline has no reason to refuse it.
+            PipelineRejected => new GitOperationResult(operation.ResourceId, new ConnectionDeclarationUnavailable()),
+        };
+    }
+
+    private static GitOperationResult Failed(GitOperation operation, ResourceConnectionCommandError error) => error switch
+    {
+        ActorDeclined declined => ((GitActorDeclined)declined).Result,
+        ConnectionNameAlreadyExists => new GitOperationResult(
+            operation.ResourceId,
+            new DeclarationPreconditionsChanged()),
+        ConnectionEndpointUnsupported or ConnectionSourceUnsupported => new GitOperationResult(
+            operation.ResourceId,
+            new ConnectionDeclarationEndpointUnavailable()),
+        ConnectionSourceHasNoPlacements or ConnectionDestinationTargetMissing or ConnectionDestinationTargetAmbiguous =>
+            new GitOperationResult(operation.ResourceId, new ConnectionDeclarationTopologyUnavailable()),
+        // Only a removal has the answers after these two.
+        ConnectionResourceMissing or ConnectionPlacementDeleting or ResourceConnectionNameNotFound or
+            ResourceConnectionVersionChanged or ResourceConnectionDeletionConflict or ResourceConnectionGitOwned =>
+            new GitOperationResult(operation.ResourceId, new ConnectionDeclarationUnavailable()),
+    };
 
     public async Task<ReadCurrentDeclarationOutcome> ReadCurrentAsync(
         ReadCurrentDeclarationRequest request,
@@ -594,6 +622,10 @@ internal sealed class DeclarativeResourceConnectionProvider(
                 new ConnectionDeclarationTopologyUnavailable()),
         };
     }
+
+    private sealed record AcceptedReferences(
+        ResolvedDeclaration? Resolved
+    );
 
     private sealed record ResolvedDeclaration(
         CreateResourceConnectionCommand Command,

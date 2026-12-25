@@ -110,7 +110,7 @@ public sealed class ResourceConnectionNameRuleTests
             new DeclarativeProviderRegistry(
             [
                 new DeclarativeResourceConnectionProvider(
-                    null!, locators, endpoints, null!, null!, null!, null!, null!, null!),
+                    null!, locators, endpoints, null!, null!, null!, null!, null!, null!, null!),
             ]));
 
         var snapshot = compiler.Compile(

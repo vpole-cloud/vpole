@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.GitOps.Application;
@@ -52,6 +53,7 @@ public sealed class ResourceConnectionReconciliationTests(
         collection.AddSingleton<LoadResourceRegistrationPlanningSnapshot>((_, _, _) =>
             Task.FromResult<ResourceRegistrationPlanningSnapshot?>(null));
         collection.AddSingleton<AppendTenantAuditRecord>((_, _, _) => Task.CompletedTask);
+        collection.AddSingleton<AppendTenantAuditRecords>((_, _, _) => Task.CompletedTask);
         collection.AddGitOpsFeature();
         collection.AddResourceConnectionsFeature();
         collection.RemoveAll<IResourceConnectionPolicyTarget>();
@@ -103,6 +105,8 @@ public sealed class ResourceConnectionReconciliationTests(
     {
         var connection = ConnectionWithTwoTargets();
         await Connections.InsertOneAsync(connection);
+        scope.ServiceProvider.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         var deletion = await scope.ServiceProvider.GetRequiredService<BeginResourceConnectionDeletion>()(
             connection.TenantId,
             connection.Id,

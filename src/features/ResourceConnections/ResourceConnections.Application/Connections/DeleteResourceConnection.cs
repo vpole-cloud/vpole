@@ -6,15 +6,13 @@ using Pole.Database;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
-using Pole.Features.GitOps.Primitives;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceConnections.Application.Auditing;
+using Pole.Features.ResourceConnections.Application.Declarations;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceConnections.Events;
-using Pole.Features.ResourceGroups.Contracts;
-using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Connections;
 
@@ -36,13 +34,19 @@ public sealed record ResourceConnectionMissing(
     string Id
 );
 
-public sealed record BeginResourceConnectionDeletionRequest(
-    string TenantId,
-    string ConnectionId,
-    AuditActor Actor,
-    ResourceConnectionPlanningVersion? Expected = null,
-    GitLifecycleAuthority? Lifecycle = null
+/// <summary>
+///     The connection is being deleted. <paramref name="Started" /> is false when an earlier request already did it, so
+///     this one changed nothing.
+/// </summary>
+internal sealed record ResourceConnectionDeletion(
+    ResourceConnection Connection,
+    bool Started
 );
+
+internal union BeginResourceConnectionDeletionOutcome(
+    ResourceConnectionDeletion,
+    ResourceConnectionDeletionConflict,
+    ResourceConnectionGitOwned);
 
 public delegate Task<DeleteResourceConnectionPersistenceOutcome> BeginResourceConnectionDeletion(
     string tenantId,
@@ -54,10 +58,10 @@ internal sealed class MongoBeginResourceConnectionDeletion(
     IMongoCollection<ResourceConnection> connections,
     RunMongoOutcomeTransaction<DeleteResourceConnectionPersistenceOutcome> transactions,
     StoreOutboxWrites storeOutboxWrites,
-    IGitOpsMutations git,
+    IGitOwnership git,
     TimeProvider timeProvider,
-    LoadResourceRegistrationPlanningSnapshot loadRegistration,
-    AppendTenantAuditRecord appendAuditRecord
+    ResourceConnectionAuditEntries auditEntries,
+    AppendTenantAuditRecords appendAuditRecords
 )
 {
     public Task<DeleteResourceConnectionPersistenceOutcome> InvokeAsync(
@@ -67,57 +71,73 @@ internal sealed class MongoBeginResourceConnectionDeletion(
         CancellationToken cancellationToken = default) => transactions(
         async (transaction, ct) =>
         {
-            var outcome = await ExecuteAsync(
-                new BeginResourceConnectionDeletionRequest(tenantId, connectionId, actor),
-                transaction.Session,
-                ct);
-            return outcome is ResourceConnection ? transaction.Commit(outcome) : transaction.Abort(outcome);
+            var session = transaction.Session;
+            if (await LoadAsync(tenantId, connectionId, session, ct) is not { } current)
+                return transaction.Abort(new ResourceConnectionMissing(connectionId));
+            return await BeginAsync(current, session, ct) switch
+            {
+                ResourceConnectionDeletion deletion => transaction.Commit(await RecordAsync(deletion)),
+                ResourceConnectionDeletionConflict conflict => transaction.Abort(conflict),
+                ResourceConnectionGitOwned owned => transaction.Abort(owned),
+            };
+
+            async Task<ResourceConnection> RecordAsync(ResourceConnectionDeletion deletion)
+            {
+                if (!deletion.Started)
+                    return deletion.Connection;
+                var mutation = await auditEntries.MutationAsync(
+                    deletion.Connection,
+                    ResourceConnectionAudit.DeletionRequested,
+                    session,
+                    ct);
+                await appendAuditRecords(mutation.RecordsOf(actor), session, ct);
+                return deletion.Connection;
+            }
         },
         cancellationToken);
 
-    internal async Task<DeleteResourceConnectionPersistenceOutcome> ExecuteAsync(
-        BeginResourceConnectionDeletionRequest request,
+    public Task<ResourceConnection?> LoadAsync(
+        string tenantId,
+        string connectionId,
+        IClientSessionHandle session,
+        CancellationToken ct) => connections
+        .Find(session, ResourceConnectionFilters.ByTenantAndId(tenantId, connectionId))
+        .FirstOrDefaultAsync(ct)!;
+
+    /// <summary>
+    ///     Starts the deletion of the connection that was read in the same transaction, and writes its event. The caller
+    ///     records the audit entry of a deletion that this call started.
+    /// </summary>
+    public async Task<BeginResourceConnectionDeletionOutcome> BeginAsync(
+        ResourceConnection current,
         IClientSessionHandle session,
         CancellationToken ct)
     {
         if (!session.IsInTransaction)
             throw new InvalidOperationException("Connection deletion requires a caller-owned transaction.");
 
-        var current = await connections.Find(
-                session,
-                ResourceConnectionFilters.ByTenantAndId(request.TenantId, request.ConnectionId))
-            .FirstOrDefaultAsync(ct);
-        if (current is null)
-            return new ResourceConnectionMissing(request.ConnectionId);
-
-        if (request.Expected is { } expected && (expected.ConnectionId != current.Id ||
-                expected.Revision != current.Revision || expected.ReferenceFence != current.ReferenceFence))
-            return new ResourceConnectionDeletionConflict(request.ConnectionId);
-
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    request.TenantId,
-                    "ResourceConnection",
-                    request.ConnectionId,
-                    Lifecycle: request.Lifecycle,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
+        if (!await git.AllowsRemovalAsync(
+                new GitOwnedResourceRequest(
+                    current.TenantId,
+                    DeclarativeResourceConnectionProvider.ResourceKind,
+                    current.Id),
                 session,
                 ct))
-            return new ResourceConnectionGitOwned(request.ConnectionId);
+            return new ResourceConnectionGitOwned(current.Id);
 
         if (current.Lifecycle is DeletingResourceConnection)
-            return current;
+            return new ResourceConnectionDeletion(current, Started: false);
 
         var deleting = current.BeginDeletion(timeProvider.GetUtcNow().UtcDateTime);
         var replaced = await connections.ReplaceOneAsync(
             session,
             ResourceConnectionFilters.AtPlanningVersion(
-                request.TenantId,
+                current.TenantId,
                 new ResourceConnectionPlanningVersion(current.Id, current.Revision, current.ReferenceFence)),
             deleting,
             cancellationToken: ct);
         if (replaced.ModifiedCount != 1)
-            return new ResourceConnectionDeletionConflict(request.ConnectionId);
+            return new ResourceConnectionDeletionConflict(current.Id);
 
         await storeOutboxWrites(
             session,
@@ -129,37 +149,10 @@ internal sealed class MongoBeginResourceConnectionDeletion(
                         current.SourceResourceGroupId,
                         current.DestinationResourceGroupId)
                     {
-                        EventCore = EventCore.Create(request.TenantId),
+                        EventCore = EventCore.Create(current.TenantId),
                     }),
             ],
             ct);
-        await appendAuditRecord(
-            ResourceConnectionAudit.Record(
-                deleting,
-                ResourceConnectionAudit.DeletionRequested,
-                request.Actor,
-                await LoadResourcesAsync(deleting, session, ct)),
-            session,
-            ct);
-        return deleting;
-    }
-
-    private async Task<IReadOnlyCollection<RegisteredResource>> LoadResourcesAsync(
-        ResourceConnection connection,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var resources = new List<RegisteredResource>();
-        foreach (var (type, id) in new[]
-                 {
-                     (connection.SourceResourceTypeId, connection.SourceResourceId),
-                     (connection.DestinationResourceTypeId, connection.DestinationResourceId),
-                 }.Distinct())
-            if (await loadRegistration(
-                    new LoadRegisteredResourceRequest(connection.TenantId, ResourceTypeId.Create(type), id),
-                    session,
-                    ct) is { } snapshot)
-                resources.Add(snapshot.Resource);
-        return resources;
+        return new ResourceConnectionDeletion(deleting, Started: true);
     }
 }

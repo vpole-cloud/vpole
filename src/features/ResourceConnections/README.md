@@ -195,6 +195,21 @@ sessions or eliminate the temporary interval before CNI convergence or recovery.
 Each recovery cycle revisits these tombstones, so historical deletions retain Mongo metadata and
 generate cleanup reads; there is currently no garbage-collection policy.
 
+### Shared commands
+
+`CreateResourceConnection` and `DeleteResourceConnection` in the `Commands` folder change a connection for a user and for
+Git. GitOps sends them. The API still has its own handlers, which write through the same steps, until it moves to the
+commands in [#350](https://github.com/vpole-cloud/vpole/issues/350).
+
+- The creation names both resources by kind and name. A user needs `pole/resource-connections.write` in the group of each
+  one. The handler connects the IDs that were authorized, and Git the IDs of its accepted plan. Neither looks a name up
+  again, so a name that moves to another resource in the meantime changes nothing.
+- The deletion addresses the connection by name and needs `pole/resource-connections.delete` in both groups. A user can
+  accept a version: the connection's ID and `Generation`. `Revision` also grows when a policy is applied. Git accepts the
+  revision and planning fence of its approved plan.
+- A repeated deletion answers like the first one and changes nothing.
+- `ResourceConnectionCommandError` lists every refusal, and each entry translates it.
+
 ### Deletion confirmation
 
 A user who deletes a resource confirms the connections that go with it. Its feature uses two delegates from
