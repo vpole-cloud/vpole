@@ -10,6 +10,7 @@ using Pole.Features.Audit.Domain;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -222,10 +223,7 @@ public sealed class SeaweedFSRetentionTests(
         var body = Case.CreateBody();
         body = body with
         {
-            Spec = body.Spec with
-            {
-                Mode = SeaweedFSMode.Replicated, ExistingPostgresId = ObjectId.GenerateNewId().ToString()
-            }
+            Mode = SeaweedFSMode.Replicated, Metadata = new SeaweedFSMetadataSpec("shared-ha"),
         };
         using var rejected = await client.PostAsJsonAsync(Route, body, Json);
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
@@ -239,7 +237,7 @@ public sealed class SeaweedFSRetentionTests(
         var services = Case.Instances;
         var service = await services.Find(x => x.Id == serviceId).SingleAsync();
         Assert.Equal(
-            body.Spec.ExistingPostgresId,
+            MetadataPostgresLocator.Named,
             Assert.IsType<ExistingPostgresSeaweedFSMetadata>(service.Spec.Metadata).PostgresId);
         Assert.Equal(new SeaweedFSQuotaCharge(3000, 3072, 12, 18), service.QuotaCharge);
         using var deleted = await SeaweedFSTestCase.DeleteAsync(client, service.Name);

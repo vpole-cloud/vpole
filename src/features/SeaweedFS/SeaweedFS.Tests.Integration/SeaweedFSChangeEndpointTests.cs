@@ -19,7 +19,6 @@ public sealed class SeaweedFSChangeEndpointTests(
 ) : SeaweedFSHostTestBase(fixture)
 {
     private const string Name = "seaweedfs-main";
-    private const string ChangedEvent = "pole.seaweedfs/v1/seaweedfs-service-changed";
     private static readonly object Blue = new { tags = new[] { "blue" } };
 
     [Fact]
@@ -51,7 +50,7 @@ public sealed class SeaweedFSChangeEndpointTests(
         var changed = await Case.LoadInstanceAsync(instance.Id);
         Assert.Equal((instance.Revision + 2, "green"), (changed.Revision, Assert.Single(changed.Tags)));
         Assert.Equal(ETag(changed), await ReadETagAsync(client, instance.Id));
-        Assert.Equal(2, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(2, await Case.CountChangesAsync());
     }
 
     [Fact]
@@ -71,7 +70,7 @@ public sealed class SeaweedFSChangeEndpointTests(
             "seaweedfs.revision-changed");
 
         Assert.Equal(stored.Revision, (await Case.LoadInstanceAsync(instance.Id)).Revision);
-        Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(1, await Case.CountChangesAsync());
         Assert.Equal(records, (await Case.AuditRecordsAsync()).Count);
     }
 
@@ -137,7 +136,7 @@ public sealed class SeaweedFSChangeEndpointTests(
         Assert.IsType<ActiveSeaweedFSLifecycle>(restored.Lifecycle);
         Assert.Equal(deleting.Revision + 1, restored.Revision);
         Assert.Equal(instance.QuotaCharge, restored.QuotaCharge);
-        Assert.Equal(2, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(2, await Case.CountChangesAsync());
 
         await AssertAcceptedAsync(DeleteAsync(client, Name, ETag(restored)), instance.Id);
         Clock.Now = Clock.Now.AddSeconds(1);
@@ -169,7 +168,7 @@ public sealed class SeaweedFSChangeEndpointTests(
 
         var repeated = await Case.LoadInstanceAsync(instance.Id);
         Assert.Equal((deleting.Revision, deleting.Lifecycle), (repeated.Revision, repeated.Lifecycle));
-        Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(1, await Case.CountChangesAsync());
         Assert.Equal(records, (await Case.AuditRecordsAsync()).Count);
     }
 
@@ -196,7 +195,7 @@ public sealed class SeaweedFSChangeEndpointTests(
         var stored = await Case.LoadInstanceAsync(instance.Id);
         Assert.Equal(instance.Revision, stored.Revision);
         Assert.IsType<ActiveSeaweedFSLifecycle>(stored.Lifecycle);
-        Assert.Equal(0, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(0, await Case.CountChangesAsync());
         Assert.Equal(records, (await Case.AuditRecordsAsync()).Count);
     }
 

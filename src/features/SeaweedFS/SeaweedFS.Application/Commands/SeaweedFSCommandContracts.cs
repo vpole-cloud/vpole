@@ -26,6 +26,11 @@ public sealed record SeaweedFSStorageSpec(
     string Profile
 );
 
+/// <summary>An existing cluster for the filer metadata of a replicated instance. Without it, the instance gets its own.</summary>
+public sealed record SeaweedFSMetadataSpec(
+    string? PostgresCluster = null
+);
+
 /// <summary>The command is saved. The reconciler applies it later.</summary>
 public sealed record SeaweedFSSaved(
     string SeaweedFSId,

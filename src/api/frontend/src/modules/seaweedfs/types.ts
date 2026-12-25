@@ -13,13 +13,15 @@ export interface SeaweedFSSpec {
   mode: SeaweedFSMode
   storage: { sizeGb: number; storageProfileId: string }
 }
+/** Refers to other resources by name, as a `SeaweedFSService` in Git does. */
 export interface SeaweedFSInput {
   name: string
-  resourceGroupId: string
-  spec: SeaweedFSSpec
+  resourceGroup: string
+  mode: SeaweedFSMode
+  storage: { sizeGb: number; profile: string }
   tags: string[]
-  computeProfileId?: string
-  placement: { isolationScopeId: string; deploymentTargetId: string }
+  placement: { isolationScope: string; deploymentTarget: string; computeProfile: string }
+  metadata?: { postgresCluster: string }
 }
 export interface SeaweedFSInstance {
   id: string

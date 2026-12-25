@@ -17,7 +17,14 @@ namespace Pole.Tests.Architecture;
 public sealed class ResourceCommandBoundaryTests
 {
     /// <summary>Features whose REST and GitOps mutations are already shared.</summary>
-    private static readonly string[] Features = ["RedisServices"];
+    private static readonly string[] Features = ["RedisServices", "SeaweedFS"];
+
+    /// <summary>Endpoints of operations that only a user has: Git declares neither buckets nor credentials.</summary>
+    private static readonly string[] UserOnlyEndpoints =
+    [
+        "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Buckets/",
+        "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Services/GetSeaweedFSCredentials.cs",
+    ];
 
     private const string CollectionWrite =
         "^(Insert(One|Many)|Update(One|Many)|ReplaceOne|Delete(One|Many)|FindOneAnd(Update|Replace|Delete)|BulkWrite)(Async)?$";
@@ -28,7 +35,7 @@ public sealed class ResourceCommandBoundaryTests
     ///     service is added here deliberately.
     /// </summary>
     private const string AllowedService =
-        @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction)$";
+        @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()
@@ -36,7 +43,7 @@ public sealed class ResourceCommandBoundaryTests
         foreach (var feature in Features)
         {
             var entries = ArchitectureSources.ProductionCSharp()
-                .Where(source => IsEntry(source.RelativePath, feature))
+                .Where(source => IsEntry(source.RelativePath, feature) && !IsUserOnly(source.RelativePath))
                 .ToArray();
 
             Assert.Contains(entries, source => source.RelativePath.Contains("/Endpoints/", StringComparison.Ordinal));
@@ -46,6 +53,15 @@ public sealed class ResourceCommandBoundaryTests
             var own = DeclaredTypes(entries);
             Assert.Empty(entries.SelectMany(entry => Violations(entry, own)));
         }
+    }
+
+    [Fact]
+    public void Every_exception_still_exists()
+    {
+        var paths = ArchitectureSources.ProductionCSharp().Select(source => source.RelativePath).ToArray();
+        Assert.All(
+            UserOnlyEndpoints,
+            exception => Assert.Contains(paths, path => path.StartsWith(exception, StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -81,6 +97,37 @@ public sealed class ResourceCommandBoundaryTests
         Assert.Equal(rejected, Violations(source, DeclaredTypes([source])).Any());
     }
 
+    /// <summary>ASP.NET Core also takes a route parameter without an attribute from the services.</summary>
+    [Theory]
+    [InlineData("[FromServices] PersistItem persist", true)]
+    [InlineData("PersistItem persist", true)]
+    [InlineData("[FromServices] IMediator mediator", false)]
+    [InlineData("IMediator mediator", false)]
+    [InlineData("[AsParameters] ItemRequest request", false)]
+    [InlineData("[FromBody] ItemBody body", false)]
+    [InlineData("CancellationToken ct", false)]
+    public void Guard_recognizes_a_service_of_a_route(string parameter, bool rejected)
+    {
+        var source = new ArchitectureSource(
+            "src/features/Sample/Sample.Application/Endpoints/Entry.cs",
+            CSharpSyntaxTree.ParseText(
+                $$"""
+                  internal static class Entry
+                  {
+                      public static void Map(IEndpointRouteBuilder app)
+                      {
+                          app.MapPost("/", async ({{parameter}}) => await Task.CompletedTask).WithName("Create");
+                          items.Select((Item item) => item.Name);
+                      }
+                  }
+                  """));
+
+        Assert.Equal(rejected, Violations(source, DeclaredTypes([source])).Any());
+    }
+
+    private static bool IsUserOnly(string path) =>
+        UserOnlyEndpoints.Any(exception => path.StartsWith(exception, StringComparison.Ordinal));
+
     private static bool IsEntry(string path, string feature) =>
         path.StartsWith($"src/features/{feature}/{feature}.Application/Endpoints/", StringComparison.Ordinal) ||
         path.StartsWith($"src/features/{feature}/{feature}.Application/Declarations/", StringComparison.Ordinal);
@@ -103,11 +150,24 @@ public sealed class ResourceCommandBoundaryTests
             .Select(node => ArchitectureSources.Describe(source, node, $"'{node}' may change a resource without a command"));
     }
 
-    /// <summary>A constructor parameter of a class, or a <c>[FromServices]</c> parameter of a route.</summary>
+    /// <summary>A constructor parameter of a class, or a parameter of a route that is not a part of the request.</summary>
     private static bool IsInjected(ParameterSyntax parameter) =>
         parameter.Parent?.Parent is ClassDeclarationSyntax or ConstructorDeclarationSyntax ||
-        parameter.AttributeLists.SelectMany(list => list.Attributes)
-            .Any(attribute => attribute.Name.ToString() == "FromServices");
+        (IsOfRoute(parameter) && parameter.Type?.ToString() != "CancellationToken" &&
+            parameter.AttributeLists.SelectMany(list => list.Attributes)
+                .All(attribute => attribute.Name.ToString() is "FromServices" or "FromKeyedServices"));
+
+    private static bool IsOfRoute(ParameterSyntax parameter) =>
+        parameter.Parent?.Parent is ParenthesizedLambdaExpressionSyntax
+        {
+            Parent: ArgumentSyntax
+            {
+                Parent: ArgumentListSyntax
+                {
+                    Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax called },
+                },
+            },
+        } && Regex.IsMatch(called.Name.Identifier.ValueText, "^Map(Get|Post|Put|Patch|Delete|Methods)$");
 
     private static bool IsFence(SyntaxNode node) =>
         node.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method &&

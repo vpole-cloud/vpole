@@ -15,6 +15,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Endpoints;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Testing;
 using Pole.Features.SeaweedFS.Application;
@@ -152,16 +153,19 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
             (IMediator)ActivatorUtilities.CreateInstance(provider, mediator),
             fakes));
 
-        var createSecret = services
-            .Last(descriptor => descriptor.ServiceType == typeof(CreateBoundManagedSecret))
-            .ImplementationFactory!;
-        services.AddScoped<CreateBoundManagedSecret>(provider =>
-        {
-            var original = (CreateBoundManagedSecret)createSecret(provider);
-            return (
+        Replace<PrepareManagedSecret>(
+            services,
+            original => (request, ct) => (fakes.For(request.TenantId).PrepareSecret ?? original)(request, ct));
+        Replace<CreateBoundManagedSecret>(
+            services,
+            original => (
                 request, session,
-                ct) => (fakes.For(request.Prepared.TenantId).CreateSecret ?? original)(request, session, ct);
-        });
+                ct) => (fakes.For(request.Prepared.TenantId).CreateSecret ?? original)(request, session, ct));
+        Replace<CreateResourceDeployment>(
+            services,
+            original => (
+                request, session,
+                ct) => (fakes.For(request.TenantId).CreatePlacement ?? original)(request, session, ct));
 
         var appendAudit = services.Last(descriptor => descriptor.ServiceType == typeof(AppendTenantAuditRecord));
         services.Add(new ServiceDescriptor(
@@ -177,6 +181,13 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
                 });
             },
             appendAudit.Lifetime));
+    }
+
+    private static void Replace<T>(IServiceCollection services, Func<T, T> replacement)
+        where T : class
+    {
+        var original = services.Last(descriptor => descriptor.ServiceType == typeof(T)).ImplementationFactory!;
+        services.AddScoped<T>(provider => replacement((T)original(provider)));
     }
 }
 
@@ -206,7 +217,8 @@ internal sealed record MetadataPostgres(
 internal sealed class MetadataPostgresLocator : IResourceNameLocator<MetadataPostgres>
 {
     private static readonly string Group = ObjectId.GenerateNewId().ToString();
-    private static readonly string Named = ObjectId.GenerateNewId().ToString();
+    /// <summary>The cluster that every name means.</summary>
+    public static readonly string Named = ObjectId.GenerateNewId().ToString();
 
     public Task<string?> LocateAsync(
         TenantReadScope scope,

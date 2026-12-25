@@ -8,7 +8,7 @@ using Pole.Workloads;
 using System.Collections.Immutable;
 using MongoDB.Bson;
 using Pole.Features.ComputeProfiles.Domain;
-using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.StorageProfiles.Domain;
@@ -23,15 +23,12 @@ public static class SeaweedFSTestData
     public const string StorageProfileName = "storage-" + DefaultStorageProfileId;
     public const string ComputeProfileName = "profile-" + DefaultComputeProfileId;
 
-    public static CreateSeaweedFSServiceRequestBody CreateBody(string resourceGroupId, string name) => new(
+    public static CreateSeaweedFSServiceRequestBody CreateBody(string resourceGroup, string name) => new(
         name,
-        resourceGroupId,
-        ValidSeaweedFSSpec(),
-        ImmutableHashSet<string>.Empty);
-
-    public static SeaweedFSSpecDto ValidSeaweedFSSpec() => new(
+        resourceGroup,
         SeaweedFSMode.SingleNode,
-        new SeaweedFSStorageDto(5, DefaultStorageProfileId));
+        new SeaweedFSStorageSpec(5, StorageProfileName),
+        ImmutableHashSet<string>.Empty);
 
     public static StorageProfile SeedStorageProfile(
         string id = DefaultStorageProfileId,

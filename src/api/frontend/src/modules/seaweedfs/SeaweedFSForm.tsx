@@ -8,6 +8,12 @@ import {
   fetchPostgresManagedDatabaseCandidates,
   validationMessage,
 } from '../../api'
+import {
+  isResourceName,
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
@@ -63,6 +69,7 @@ export function NewSeaweedFSView({
     computeProfile,
     storageProfile,
     profiles,
+    names,
     allowed,
   } = useResourceChoices(
     api,
@@ -104,10 +111,9 @@ export function NewSeaweedFSView({
     : requirements.target.kind === 'ready' && target
       ? requirement(candidates, postgresClusters, postgresId)
       : { kind: 'waiting' }
-  const candidateSelected =
-    !usesExistingPostgres ||
-    (candidates.isCurrent &&
-      postgresClusters.some((item) => item.id === postgresId && item.deploymentTargetId === target))
+  const postgresCluster = candidates.isCurrent
+    ? postgresClusters.find((item) => item.id === postgresId && item.deploymentTargetId === target)
+    : undefined
   const capacity = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['seaweedfs', 'capacity', mode, size, usesExistingPostgres],
@@ -176,14 +182,14 @@ export function NewSeaweedFSView({
           if (
             !capacity.isCurrent ||
             !allowed ||
-            !candidateSelected ||
-            !/^[a-z0-9-]{1,30}$/.test(name.trim()) ||
+            (usesExistingPostgres && !postgresCluster) ||
+            !isResourceName(name.trim()) ||
             !Number.isInteger(size) ||
             size < 1 ||
             size > 16384
           ) {
             setValidation(
-              'Use a name of up to 30 lowercase letters, digits or hyphens and 1–16384 GiB of storage. Select available placement and profiles.',
+              `Name: ${resourceNameRule} Use 1–16384 GiB of storage and select available placement and profiles.`,
             )
             return
           }
@@ -195,7 +201,7 @@ export function NewSeaweedFSView({
                   { ...api, token: origin.credential() },
                   {
                     name: name.trim(),
-                    resourceGroupId: group,
+                    resourceGroup: names.resourceGroup,
                     tags: [
                       ...new Set(
                         tags
@@ -204,13 +210,16 @@ export function NewSeaweedFSView({
                           .filter(Boolean),
                       ),
                     ],
-                    spec: {
-                      mode,
-                      ...(usesExistingPostgres ? { existingPostgresId: postgresId } : {}),
-                      storage: { sizeGb: size, storageProfileId: storageProfile },
+                    mode,
+                    storage: { sizeGb: size, profile: names.storageProfile },
+                    placement: {
+                      isolationScope: names.isolationScope,
+                      deploymentTarget: names.deploymentTarget,
+                      computeProfile: names.computeProfile,
                     },
-                    computeProfileId: computeProfile,
-                    placement: { isolationScopeId: isolation, deploymentTargetId: target },
+                    ...(postgresCluster
+                      ? { metadata: { postgresCluster: postgresCluster.name } }
+                      : {}),
                   },
                   signal,
                 )
@@ -234,12 +243,12 @@ export function NewSeaweedFSView({
         <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
-            <Field label="Name" hint="Up to 30 lowercase letters, digits or hyphens.">
+            <Field label="Name" hint={resourceNameRule}>
               <input
                 className="field__control"
                 required
-                maxLength={30}
-                pattern="[a-z0-9-]+"
+                maxLength={resourceNameMaximumLength}
+                pattern={resourceNamePattern}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
@@ -258,8 +267,8 @@ export function NewSeaweedFSView({
               >
                 <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
               </select>
-              {error('ResourceGroupId') && (
-                <span className="field-error">{error('ResourceGroupId')}</span>
+              {error('ResourceGroup') && (
+                <span className="field-error">{error('ResourceGroup')}</span>
               )}
             </Field>
             <Field
@@ -290,8 +299,8 @@ export function NewSeaweedFSView({
                   </option>
                 ))}
               </select>
-              {error('Placement.IsolationScopeId') && (
-                <span className="field-error">{error('Placement.IsolationScopeId')}</span>
+              {error('Placement.IsolationScope') && (
+                <span className="field-error">{error('Placement.IsolationScope')}</span>
               )}
             </Field>
             <Field label="Deployment target" note={note('target')}>
@@ -317,8 +326,8 @@ export function NewSeaweedFSView({
                   </option>
                 ))}
               </select>
-              {error('Placement.DeploymentTargetId') && (
-                <span className="field-error">{error('Placement.DeploymentTargetId')}</span>
+              {error('Placement.DeploymentTarget') && (
+                <span className="field-error">{error('Placement.DeploymentTarget')}</span>
               )}
             </Field>
             <Field label="Deployment mode">
@@ -395,8 +404,8 @@ export function NewSeaweedFSView({
                     </option>
                   ))}
                 </select>
-                {error('Spec.ExistingPostgresId') && (
-                  <span className="field-error">{error('Spec.ExistingPostgresId')}</span>
+                {error('Metadata.PostgresCluster') && (
+                  <span className="field-error">{error('Metadata.PostgresCluster')}</span>
                 )}
               </Field>
             )}
@@ -411,8 +420,8 @@ export function NewSeaweedFSView({
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
               />
-              {error('Spec.Storage.SizeGb') && (
-                <span className="field-error">{error('Spec.Storage.SizeGb')}</span>
+              {error('Storage.SizeGb') && (
+                <span className="field-error">{error('Storage.SizeGb')}</span>
               )}
             </Field>
             <Field label="Storage profile" note={note('storage')}>
@@ -430,8 +439,8 @@ export function NewSeaweedFSView({
                   </option>
                 ))}
               </select>
-              {error('Spec.Storage.StorageProfileId') && (
-                <span className="field-error">{error('Spec.Storage.StorageProfileId')}</span>
+              {error('Storage.Profile') && (
+                <span className="field-error">{error('Storage.Profile')}</span>
               )}
             </Field>
             <Field label="Compute profile" note={note('compute')}>
@@ -449,8 +458,8 @@ export function NewSeaweedFSView({
                   </option>
                 ))}
               </select>
-              {error('ComputeProfileId') && (
-                <span className="field-error">{error('ComputeProfileId')}</span>
+              {error('Placement.ComputeProfile') && (
+                <span className="field-error">{error('Placement.ComputeProfile')}</span>
               )}
             </Field>
             <Field label="Tags" hint="Separate tags with commas.">

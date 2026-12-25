@@ -9,7 +9,6 @@ using Xunit;
 using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
-using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
 namespace Pole.Features.SeaweedFS.Tests;
 
@@ -72,58 +71,6 @@ public sealed class SeaweedFSServiceTests
         Assert.Equal(diskGb, totals.StorageGb);
     }
 
-    [Fact]
-    public void Create_validation_rejects_missing_storage_and_single_node_external_metadata()
-    {
-        var validator = new CreateSeaweedFSServiceRequestBodyValidator();
-        var group = ObjectId.GenerateNewId().ToString();
-        var missing = new CreateSeaweedFSServiceRequestBody(
-            "test",
-            group,
-            new(SeaweedFSMode.SingleNode, null!),
-            ImmutableHashSet<string>.Empty);
-        Assert.False(validator.Validate(missing).IsValid);
-        var incompatible = missing with
-        {
-            Spec = new(
-                SeaweedFSMode.SingleNode,
-                new(10, ObjectId.GenerateNewId().ToString()),
-                ObjectId.GenerateNewId().ToString())
-        };
-        Assert.False(validator.Validate(incompatible).IsValid);
-    }
-
-    [Theory]
-    [InlineData(" ")]
-    [InlineData("")]
-    [InlineData(" 6560f1f0a1b2c3d4e5f60718")]
-    [InlineData("6560F1F0A1B2C3D4E5F60718")]
-    public void Create_validation_rejects_non_canonical_existing_metadata_ids(string postgresId)
-    {
-        var body = new CreateSeaweedFSServiceRequestBody(
-            "test",
-            ObjectId.GenerateNewId().ToString(),
-            new(SeaweedFSMode.Replicated, new(10, ObjectId.GenerateNewId().ToString()), postgresId),
-            ImmutableHashSet<string>.Empty);
-
-        Assert.False(new CreateSeaweedFSServiceRequestBodyValidator().Validate(body).IsValid);
-    }
-
-    [Fact]
-    public void Create_validation_accepts_a_canonical_existing_metadata_id()
-    {
-        var body = new CreateSeaweedFSServiceRequestBody(
-            "test",
-            ObjectId.GenerateNewId().ToString(),
-            new(
-                SeaweedFSMode.Replicated,
-                new(10, ObjectId.GenerateNewId().ToString()),
-                ObjectId.GenerateNewId().ToString()),
-            ImmutableHashSet<string>.Empty);
-
-        Assert.True(new CreateSeaweedFSServiceRequestBodyValidator().Validate(body).IsValid);
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -132,14 +79,16 @@ public sealed class SeaweedFSServiceTests
     {
         var id = ObjectId.GenerateNewId().ToString();
         var tags = ImmutableHashSet.Create<string>(tag!);
-        var create = new CreateSeaweedFSServiceRequestBody(
-            "test",
+        var create = new CreateSeaweedFS(
             id,
-            new(SeaweedFSMode.SingleNode, new(10, id)),
+            "test",
+            "apps",
+            SeaweedFSMode.SingleNode,
+            new SeaweedFSStorageSpec(10, "standard"),
             tags);
         var change = new ConfigureSeaweedFS(id, "test", tags);
 
-        Assert.False(new CreateSeaweedFSServiceRequestBodyValidator().Validate(create).IsValid);
+        Assert.False(new CreateSeaweedFSValidator().Validate(create).IsValid);
         Assert.False(new ConfigureSeaweedFSValidator().Validate(change).IsValid);
     }
 

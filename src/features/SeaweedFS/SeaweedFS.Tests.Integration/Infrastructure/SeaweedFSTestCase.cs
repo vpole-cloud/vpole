@@ -67,7 +67,7 @@ public sealed class SeaweedFSTestCase(
     }
 
     public CreateSeaweedFSServiceRequestBody CreateBody(string name = "seaweedfs-main") =>
-        SeaweedFSTestData.CreateBody(Group.Id, name);
+        SeaweedFSTestData.CreateBody(Group.Name, name);
 
     public async Task<CreateSeaweedFSServiceResponse> CreateInstanceAsync(
         HttpClient client,
@@ -105,12 +105,11 @@ public sealed class SeaweedFSTestCase(
         return await client.SendAsync(request);
     }
 
-    /// <summary>Creates an active instance through its real handler, without HTTP.</summary>
+    /// <summary>Creates an active instance as the case's user.</summary>
     public async Task<SeaweedFSService> SeedInstanceAsync(string name = "seaweedfs-main")
     {
-        var outcome = await Create<CreateSeaweedFSServiceHandler>()
-            .HandleAsync(new CreateSeaweedFSServiceRequest(CreateBody(name), TenantId, User));
-        return await LoadInstanceAsync(Assert.IsType<CreateSeaweedFSServiceResponse>(outcome.Value).SeaweedFSId);
+        using var client = CreateClient();
+        return await LoadInstanceAsync((await CreateInstanceAsync(client, CreateBody(name))).SeaweedFSId);
     }
 
     public async Task<SeaweedFSBucket> SeedBucketAsync(string instanceId, string name = "assets")
@@ -134,6 +133,11 @@ public sealed class SeaweedFSTestCase(
 
     public Task<long> CountEventsAsync(string eventType) => Collection<OutboxMessage>("OutboxMessages")
         .CountDocumentsAsync(message => message.TenantId == TenantId && message.EventType == eventType);
+
+    /// <summary>Change events after the creations; a creation sends one of each itself.</summary>
+    public async Task<long> CountChangesAsync() =>
+        await CountEventsAsync("pole.seaweedfs/v1/seaweedfs-service-changed") -
+        await CountEventsAsync("pole.seaweedfs/v1/seaweedfs-service-created");
 
     /// <summary>This tenant's audit records, oldest first.</summary>
     public Task<List<TenantAuditRecord>> AuditRecordsAsync() => Collection<TenantAuditRecord>("TenantAuditRecords")

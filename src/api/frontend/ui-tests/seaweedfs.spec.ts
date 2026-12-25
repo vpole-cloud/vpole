@@ -405,19 +405,18 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   expect(candidates.query.get('deploymentTargetId')).toBe(availableDeploymentTarget.id)
   const [creation] = api.requestsTo('POST', '/api/v1/seaweedfs')
   expect(tenantOf(creation.headers)).toBe(alpha.id)
-  expect(creation.body).toMatchObject({
+  expect(creation.body).toEqual({
     name: 'objects',
-    resourceGroupId: group.id,
-    spec: {
-      mode: 'Replicated',
-      existingPostgresId: 'pg-shared',
-      storage: { sizeGb: 1, storageProfileId: 'standard' },
-    },
-    computeProfileId: 'small',
+    resourceGroup: group.name,
+    mode: 'Replicated',
+    storage: { sizeGb: 1, profile: seaweedFSStorageProfile.technicalName },
+    tags: [],
     placement: {
-      isolationScopeId: group.defaultIsolationScopeId,
-      deploymentTargetId: availableDeploymentTarget.id,
+      isolationScope: 'default',
+      deploymentTarget: availableDeploymentTarget.technicalName,
+      computeProfile: availableComputeProfile.technicalName,
     },
+    metadata: { postgresCluster: 'shared-ha' },
   })
 })
 

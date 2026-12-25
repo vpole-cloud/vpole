@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Pole.Features.Postgres.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Secrets.Contracts;
@@ -34,7 +35,7 @@ public sealed class SeaweedFSTestFakes
         Find(tenantId) ?? throw new InvalidOperationException("No running case owns this tenant.");
 }
 
-/// <summary>An external contract fails until its case configures it; credential creation uses the real one.</summary>
+/// <summary>An external contract fails until its case configures it; credentials and the placement use the real one.</summary>
 public sealed class SeaweedFSTenantFakes
 {
     public ClaimPostgresManagedDatabase ClaimMetadata { get; set; } = (
@@ -50,7 +51,11 @@ public sealed class SeaweedFSTenantFakes
     public PurgeSeaweedFSBucketData PurgeBucket { get; set; } = (_, _) =>
         Unexpected<PurgeSeaweedFSBucketDataOutcome>(nameof(PurgeBucket));
 
+    public PrepareManagedSecret? PrepareSecret { get; set; }
+
     public CreateBoundManagedSecret? CreateSecret { get; set; }
+
+    public CreateResourceDeployment? CreatePlacement { get; set; }
 
     /// <summary>
     ///     Makes this tenant's audit writes fail after appending, so a test proves that the caller's transaction

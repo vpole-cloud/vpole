@@ -68,7 +68,6 @@ public sealed class SeaweedFSHttpMappingTests(
 
     private static readonly Row[] Rows =
     [
-        .. Create(),
         new("GET", "", null, new ListSeaweedFSOutcome([], 0, 1, 20), 200),
         new("GET", "capacity?mode=SingleNode&sizeGb=1", null, new GetSeaweedFSCapacityOutcome(3, 4), 200),
 
@@ -207,7 +206,7 @@ public sealed class SeaweedFSHttpMappingTests(
                 .Select(row => row.Refusal == typeof(TestDeclined) ? nameof(ActorDeclined) : row.Refusal.Name)
                 .Order(StringComparer.Ordinal));
 
-        var endpointOutcomes = typeof(CreateSeaweedFSServiceOutcome).Assembly.GetTypes()
+        var endpointOutcomes = typeof(CreateSeaweedFSBucketOutcome).Assembly.GetTypes()
             .Where(type => type.Namespace?.StartsWith(
                     "Pole.Features.SeaweedFS.Application.Endpoints.",
                     StringComparison.Ordinal) == true &&
@@ -235,6 +234,14 @@ public sealed class SeaweedFSHttpMappingTests(
 
         return
         [
+            new("POST", "", SeaweedFSTestData.CreateBody("apps", "media"), saved, 202),
+            new(
+                "POST",
+                "",
+                SeaweedFSTestData.CreateBody("apps", "media"),
+                new SeaweedFSCommandOutcome(new SeaweedFSCommandError(new SeaweedFSServiceNameAlreadyExists("media"))),
+                409,
+                "seaweedfs.name-conflict"),
             new("PUT", "media", new { tags = new[] { "blue" } }, saved, 202),
             new("POST", "media/restore", null, saved, 202),
             new("DELETE", "media", null, saved, 202),
@@ -253,7 +260,6 @@ public sealed class SeaweedFSHttpMappingTests(
                 409,
                 "seaweedfs.restore-unavailable"),
             Refused(new SeaweedFSNameNotFound("media"), 404, "seaweedfs.not-found"),
-            Refused(new SeaweedFSServiceNameAlreadyExists("media"), 409, "seaweedfs.name-conflict"),
             Refused(
                 new SeaweedFSReferenceUnavailable(SeaweedFSReference.StorageProfile, "missing"),
                 422,
@@ -311,64 +317,6 @@ public sealed class SeaweedFSHttpMappingTests(
                 422,
                 "quotas.reservation.exceeded"),
             Refused(new TestDeclined(), 409, "actor.declined"),
-        ];
-    }
-
-    private static IEnumerable<Row> Create()
-    {
-        Row Row(CreateSeaweedFSServiceOutcome outcome, int status, string? code = null) => new(
-            "POST",
-            "",
-            SeaweedFSTestData.CreateBody(Instance, "media"),
-            outcome,
-            status,
-            code);
-
-        var placement = JsonSerializer.Deserialize<PlacementSummaryDto>("{}", Json)!;
-        return
-        [
-            Row(new CreateSeaweedFSServiceResponse(Instance, placement), 202),
-            Row(new SeaweedFSServiceNameAlreadyExists("media"), 409, "seaweedfs.name-conflict"),
-            Row(new SeaweedFSRuntimeClassUnsupported(), 422, "seaweedfs.runtime-class-unsupported"),
-            Row(
-                new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads()),
-                409,
-                "deployment-targets.no-workload-target"),
-            Row(
-                new ComputeProfileResolutionError(new ComputeProfileNotFound(Instance)),
-                404,
-                "compute-profiles.not-found"),
-            Row(
-                new StorageProfileResolutionError(new StorageProfileNotFound(Instance)),
-                404,
-                "storage-profiles.not-found"),
-            Row(
-                new CreateResourceDeploymentError(new ResourcePlacementUnavailable(Instance)),
-                409,
-                "resource-deployments.placement-unavailable"),
-            Row(
-                new ResourceRegistrationMutationError(new ResourceRegistrationResourceGroupNotFound(Instance)),
-                404,
-                "resource-groups.not-found"),
-            Row(
-                new QuotaExecutionError(
-                    new QuotaReservationError(new QuotaExceeded(SeaweedFSStorageGbQuota.QuotaKey, 1, 2, 0))),
-                422,
-                "quotas.reservation.exceeded"),
-            Row(new ManagedSecretEncryptionUnavailable(), 503, "seaweedfs.encryption-unavailable"),
-            Row(new ManagedSecretReferenceRejected(), 409, "seaweedfs.secret-reference-rejected"),
-            Row(new ManagedSecretChanged(), 409, "seaweedfs.secret-changed"),
-            Row(new ManagedSecretUnavailable(), 409, "seaweedfs.secret-unavailable"),
-            Row(new PostgresManagedDatabaseUnavailable(), 422, "seaweedfs.metadata-postgres-unavailable"),
-            Row(
-                new PostgresManagedDatabaseIneligible(PostgresManagedDatabaseIneligibility.SynchronousHaRequired),
-                422,
-                "seaweedfs.metadata-postgres-ineligible"),
-            Row(new PostgresManagedDatabaseChanged(), 409, "seaweedfs.metadata-postgres-changed"),
-            Row(
-                new PostgresManagedDatabaseProtectionUnavailable(),
-                503,
-                "seaweedfs.metadata-protection-unavailable"),
         ];
     }
 
