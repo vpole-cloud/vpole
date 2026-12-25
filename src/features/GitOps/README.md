@@ -307,8 +307,10 @@ it replaces manual changes of declared resources.
 
 A declaration that returns while its resource is being deleted does not stop the deletion and does not bring the data back.
 The run is `Blocked` with the reason of the kind, and the other changes of that commit wait too. When the resource is gone,
-the next run creates a new, empty resource with a new ID, without another approval. To save the data of a SeaweedFS instance
-before its deadline, detach the source and then restore the instance.
+the next synchronization creates a new, empty resource with a new ID. The finished removal needs no new approval for this. As
+for every new resource, the Retain policy asks for one while another removed resource of the same kind is still kept. A retry
+of the blocked run keeps the old resource ID and stays `Blocked`, so start a new synchronization instead. To save the data of
+a SeaweedFS instance before its deadline, detach the source and then restore the instance.
 
 An automatic removal under the Prune policy keeps its run until the cleanup ends, and a new commit waits for it. It never
 covers resources with protected data, so the wait is normally short. If such a cleanup hangs, new commits wait until it ends
