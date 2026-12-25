@@ -338,6 +338,91 @@ public sealed partial class GitPrunePlanningTests
         Assert.Equal("next", (await gadgets.Documents.Find(_ => true).SingleAsync())["Value"].AsString);
     }
 
+    [Theory]
+    [InlineData(GitPrunePolicy.Retain)]
+    [InlineData(GitPrunePolicy.Prune)]
+    public async Task A_returned_declaration_holds_its_whole_commit_and_then_gets_a_new_resource(GitPrunePolicy policy)
+    {
+        var (source, approved) = await StartApprovedRemovalAsync(policy);
+        repository.Commit = NextCommit;
+        repository.Files = [Manifest("Gadget", "kept", value: "next"), Manifest("Widget", "old")];
+
+        for (var poll = 0; poll < 2; poll++)
+        {
+            await SyncAsync(source);
+
+            var blocked = await Latest(source);
+            Assert.Equal(GitRunCompletion.Blocked, Assert.IsType<GitRunFinished>(blocked.State).Completion);
+            Assert.Equal(nameof(DeclarationIdentityChanged), Assert.Single(blocked.Diagnostics).Code);
+            Assert.Equal("value", (await gadgets.Documents.Find(_ => true).SingleAsync())["Value"].AsString);
+            Assert.Equal(["kept-id", "old-id"], await OwnedIdsAsync());
+        }
+
+        await widgets.Documents.DeleteOneAsync(_ => true);
+        await SyncAsync(source);
+
+        await AssertReturnedAsync(source);
+        Assert.Equal(approved.Id, (await CompletionsAsync()).Single().RunId);
+        await SyncAsync(source);
+        await AssertCompletedAsync(source, GitRunCompletion.AlreadyCurrent);
+    }
+
+    [Fact]
+    public async Task A_declaration_that_returns_after_the_resource_is_gone_gets_a_new_resource_at_once()
+    {
+        var (source, _) = await StartApprovedRemovalAsync(GitPrunePolicy.Retain);
+        await widgets.Documents.DeleteOneAsync(_ => true);
+        repository.Commit = NextCommit;
+        repository.Files = [Manifest("Gadget", "kept", value: "next"), Manifest("Widget", "old")];
+
+        await SyncAsync(source);
+
+        await AssertReturnedAsync(source);
+    }
+
+    [Fact]
+    public async Task A_retry_of_the_blocked_commit_never_recreates_the_removed_resource_ID()
+    {
+        var (source, _) = await StartApprovedRemovalAsync(GitPrunePolicy.Retain);
+        repository.Commit = NextCommit;
+        repository.Files = [Manifest("Gadget", "kept", value: "next"), Manifest("Widget", "old")];
+        await SyncAsync(source);
+        await widgets.Documents.DeleteOneAsync(_ => true);
+
+        // A retry keeps the accepted snapshot, and with it the ID of the removed resource.
+        Assert.IsType<GitSourceScheduled>(
+            (await Sources.RetryAsync(
+                new RetryGitSourceCommand(
+                    new GitSourceCommand(
+                        source.TenantId,
+                        source.Id,
+                        source.Revision,
+                        "retry",
+                        new GitRunInitiator(GitRunTrigger.Manual, Data.UserId)),
+                    (await Latest(source)).Id),
+                TestAuditActors.User,
+                default)).Value);
+        await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
+
+        await AssertCompletedAsync(source, GitRunCompletion.Blocked);
+        Assert.Equal("value", (await gadgets.Documents.Find(_ => true).SingleAsync())["Value"].AsString);
+        Assert.Equal(0, await widgets.Documents.CountDocumentsAsync(_ => true));
+        await SyncAsync(source);
+        await AssertReturnedAsync(source);
+    }
+
+    private async Task AssertReturnedAsync(RepositorySource source)
+    {
+        var applied = await Latest(source);
+        Assert.IsType<GitInputAccepted>(applied.Input);
+        Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(applied.State).Completion);
+        var created = (await widgets.Documents.Find(_ => true).SingleAsync())["_id"].AsString;
+        Assert.NotEqual("old-id", created);
+        Assert.Equal(new HashSet<string> { "kept-id", created }, (await OwnedIdsAsync()).ToHashSet());
+        Assert.Equal("next", (await gadgets.Documents.Find(_ => true).SingleAsync())["Value"].AsString);
+        Assert.Equal(1, widgets.RemovalRequests);
+    }
+
     /// <summary>Confirms the removal of protected widgets and leaves the run waiting for their slow deletion.</summary>
     private async Task<(RepositorySource Source, GitReconciliationRun Run)> StartApprovedRemovalAsync(
         GitPrunePolicy policy,

@@ -302,6 +302,13 @@ new commit without a new approval of the old plan. A plan with a removal that ha
 adoption, ends as `Blocked` and needs a new approval. A started removal is proven by its `BeginRemoval` receipt, which
 names the source and the exact resource ID. Each later run releases the inventory entry when the provider answers that this
 resource no longer exists, and records `RemovalCompleted` for the original run. It never asks a provider to delete again.
+Without a new approval, the next run also applies ordinary changes that the interrupted plan did not reach. Like every run,
+it replaces manual changes of declared resources.
+
+A declaration that returns while its resource is being deleted does not stop the deletion and does not bring the data back.
+The run is `Blocked` with the reason of the kind, and the other changes of that commit wait too. When the resource is gone,
+the next run creates a new, empty resource with a new ID, without another approval. To save the data of a SeaweedFS instance
+before its deadline, detach the source and then restore the instance.
 
 An automatic removal under the Prune policy keeps its run until the cleanup ends, and a new commit waits for it. It never
 covers resources with protected data, so the wait is normally short. If such a cleanup hangs, new commits wait until it ends

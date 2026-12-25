@@ -4,11 +4,19 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.GitOps.Application.Mongo;
+using Pole.Features.GitOps.Application.Runs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
 
 namespace Pole.Features.GitOps.Application.Lifecycle;
+
+/// <summary>A removal that has started and is not completed; <c>Gone</c> means that its resource no longer exists.</summary>
+internal sealed record GitStartedRemoval(
+    GitResourceIdentity Resource,
+    bool Gone,
+    IReadOnlyList<GitOperationReceipt> Begun
+);
 
 /// <summary>
 ///     Removals that an earlier run started and did not finish, because the source moved on while the resource was still
@@ -16,27 +24,86 @@ namespace Pole.Features.GitOps.Application.Lifecycle;
 ///     the same source and the same resource ID. Nothing here asks a provider to delete.
 /// </summary>
 public sealed class GitStartedRemovals(
+    GitRunStore runs,
     IMongoCollection<ManagedDeclaration> inventory,
     IMongoCollection<GitOperationReceipt> receipts,
     IMongoCollection<GitSynchronizationState> states,
-    GitLifecycleResources resources
+    GitLifecycleResources resources,
+    MongoRunTransaction transactions
 )
 {
     /// <summary>
-    ///     Releases the entries whose resource no longer exists and completes the operations that removed them. Call it
-    ///     only in a transaction that already wrote the execution fence of the run.
+    ///     Releases what is gone before a run accepts a new snapshot, so that a declaration that returned gets a new
+    ///     resource ID. False means that the run lost its claim.
     /// </summary>
-    internal async Task ReleaseGoneAsync(GitRunStamp run, IClientSessionHandle session, CancellationToken ct)
+    internal Task<bool> ReleaseGoneAsync(GitRunHandle handle, CancellationToken ct) =>
+        transactions.InvokeOutcomeAsync<bool>(
+            async (tx, token) =>
+            {
+                if (await runs.TouchAsync(handle, tx.Session, token) is not { } run)
+                    return tx.Abort(false);
+
+                var source = run.Stamp.Source;
+                var owned = await inventory
+                    .Find(tx.Session, ManagedDeclarationFilters.SourceInventory(source.TenantId, source.SourceId))
+                    .ToListAsync(token);
+                var started = await FindAsync(source, owned, tx.Session, token);
+                await ReleaseAsync(run.Stamp, started.Where(item => item.Gone), tx.Session, token);
+                return tx.Commit(true);
+            },
+            ct);
+
+    /// <summary>
+    ///     Finds started removals among the entries of a source. A resource that is active, or that its provider cannot
+    ///     read, is not one of them.
+    /// </summary>
+    internal async Task<IReadOnlyList<GitStartedRemoval>> FindAsync(
+        GitSourceIdentity source,
+        IReadOnlyCollection<ManagedDeclaration> entries,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var stored = await receipts.Find(session, GitLifecycleCleanupFilters.RemovalReceipts(source)).ToListAsync(ct);
+        var finished = stored.Where(item => item.Lifecycle!.Step == GitLifecycleStep.RemovalCompleted)
+            .Select(item => (item.RunId, item.Lifecycle!.ActionId))
+            .ToHashSet();
+        var begun = stored.Where(item => item.Lifecycle!.Step == GitLifecycleStep.BeginRemoval &&
+                !finished.Contains((item.RunId, item.Lifecycle.ActionId)))
+            .ToLookup(item => item.Lifecycle!.Subject);
+
+        var started = new List<GitStartedRemoval>();
+        foreach (var entry in entries.Where(item => item.Materialization == GitResourceMaterialization.Created))
+        {
+            var resource = new GitResourceIdentity(entry.Kind, entry.Name, entry.ResourceId);
+            if (!begun.Contains(resource))
+                continue;
+
+            var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
+            if (read is GitLifecycleResourceAbsent or GitLifecycleResourceSnapshot
+                {
+                    Presence: GitLifecyclePresence.Deleting,
+                })
+                started.Add(
+                    new GitStartedRemoval(resource, read is GitLifecycleResourceAbsent, begun[resource].ToArray()));
+        }
+
+        return started;
+    }
+
+    /// <summary>
+    ///     Releases the entries of <paramref name="gone" /> and completes the operations that removed them. Call it only
+    ///     in a transaction that already wrote the execution fence of the run.
+    /// </summary>
+    internal async Task ReleaseAsync(
+        GitRunStamp run,
+        IEnumerable<GitStartedRemoval> gone,
+        IClientSessionHandle session,
+        CancellationToken ct)
     {
         GitTransactionGuard.Require(session);
         var (tenant, source) = (run.Source.TenantId, run.Source.SourceId);
-        var pending = await inventory.Find(session, ManagedDeclarationFilters.PendingRemoval(tenant, source))
-            .ToListAsync(ct);
-        foreach (var removal in await LoadAsync(run.Source, pending, session, ct))
+        foreach (var removal in gone)
         {
-            if (await resources.ReadAsync(tenant, removal.Resource, session, ct) is not GitLifecycleResourceAbsent)
-                continue;
-
             await inventory.DeleteOneAsync(
                 session,
                 ManagedDeclarationFilters.SourceInventory(tenant, source) &
@@ -53,48 +120,6 @@ public sealed class GitStartedRemovals(
                 removal.Begun.Select(item => Completed(item, state.InventoryRevision)),
                 cancellationToken: ct);
         }
-    }
-
-    /// <summary>The IDs of the resources among <paramref name="entries" /> that are still being deleted.</summary>
-    internal async Task<IReadOnlySet<string>> StillDeletingAsync(
-        GitSourceIdentity source,
-        IReadOnlyCollection<ManagedDeclaration> entries,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var deleting = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var removal in await LoadAsync(source, entries, session, ct))
-            if (await resources.ReadAsync(source.TenantId, removal.Resource, session, ct) is GitLifecycleResourceSnapshot
-                {
-                    Presence: GitLifecyclePresence.Deleting,
-                })
-                deleting.Add(removal.Resource.ResourceId);
-        return deleting;
-    }
-
-    private async Task<IReadOnlyList<StartedRemoval>> LoadAsync(
-        GitSourceIdentity source,
-        IReadOnlyCollection<ManagedDeclaration> entries,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        if (entries.Count == 0)
-            return [];
-
-        var stored = await receipts.Find(
-                session,
-                GitLifecycleCleanupFilters.RemovalReceipts(source, entries.Select(item => item.ResourceId)))
-            .ToListAsync(ct);
-        var finished = stored.Where(item => item.Lifecycle!.Step == GitLifecycleStep.RemovalCompleted)
-            .Select(item => (item.RunId, item.Lifecycle!.ActionId))
-            .ToHashSet();
-        var begun = stored.Where(item => item.Lifecycle!.Step == GitLifecycleStep.BeginRemoval &&
-                !finished.Contains((item.RunId, item.Lifecycle.ActionId)))
-            .ToLookup(item => item.Lifecycle!.Subject);
-        return entries.Select(item => new GitResourceIdentity(item.Kind, item.Name, item.ResourceId))
-            .Where(begun.Contains)
-            .Select(resource => new StartedRemoval(resource, begun[resource].ToArray()))
-            .ToArray();
     }
 
     // The completion belongs to the run and the approval that requested the deletion.
@@ -119,9 +144,4 @@ public sealed class GitStartedRemovals(
             },
         };
     }
-
-    private sealed record StartedRemoval(
-        GitResourceIdentity Resource,
-        IReadOnlyList<GitOperationReceipt> Begun
-    );
 }

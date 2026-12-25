@@ -143,12 +143,13 @@ public sealed class GitLifecyclePreviewBuilder(
                     (intent is GitPreviewRelocateSource && source.Prune == GitPrunePolicy.Retain);
                 var missing = owned.Where(item => !desired.ContainsKey((item.Kind, item.Name))).ToArray();
                 // A removal that is already running needs no second decision. A removal that depends on it adds it below.
-                var deleting = await startedRemovals.StillDeletingAsync(
+                var started = await startedRemovals.FindAsync(
                     new GitSourceIdentity(source.TenantId, source.Id),
                     missing,
                     session,
                     ct);
-                foreach (var item in missing.Where(item => !deleting.Contains(item.ResourceId)))
+                var deleting = started.Where(item => !item.Gone).Select(item => item.Resource).ToHashSet();
+                foreach (var item in missing.Where(item => !deleting.Contains(Identity(item))))
                     Select(Identity(item), retain ? GitLifecycleAction.Retain : GitLifecycleAction.Remove, null);
                 break;
         }

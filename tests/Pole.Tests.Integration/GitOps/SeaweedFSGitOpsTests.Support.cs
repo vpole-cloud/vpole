@@ -84,13 +84,19 @@ public abstract partial class DeclarativePipelineTestBase
     }
 
     /// <summary>Deletes the instance as a signed-in user, in the scope of one request.</summary>
-    private protected async Task<SeaweedFSCommandOutcome> DeleteSeaweedFSAsync(string name)
+    private protected Task<SeaweedFSCommandOutcome> DeleteSeaweedFSAsync(string name) =>
+        SendAsUserAsync(new DeleteSeaweedFS(Data.TenantId, name));
+
+    private protected Task<SeaweedFSCommandOutcome> RestoreSeaweedFSAsync(string name) =>
+        SendAsUserAsync(new RestoreSeaweedFS(Data.TenantId, name));
+
+    private async Task<SeaweedFSCommandOutcome> SendAsUserAsync(IMediatorRequest<SeaweedFSCommandOutcome> command)
     {
         await using var request = Services.CreateAsyncScope();
         request.ServiceProvider.GetRequiredService<ActorContext>()
             .Establish(new UserActor(TestAuditActors.UserId, null, IsPlatformAdministrator: false));
         var sent = await request.ServiceProvider.GetRequiredService<IMediator>()
-            .Send(new DeleteSeaweedFS(Data.TenantId, name), CancellationToken.None);
+            .Send(command, CancellationToken.None);
         return Assert.IsType<SeaweedFSCommandOutcome>(sent.Value);
     }
 
