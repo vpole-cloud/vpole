@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 
 export interface ValueRow {
   key: string
@@ -52,7 +52,8 @@ export function useWriteOnlyValues(keys: readonly string[] = []) {
  * window is used, or the window loses the focus.
  */
 export function useClearOnLeave(clear: () => void, cancel: () => void, active = true) {
-  useEffect(() => {
+  // Before the next paint, so that no other section is ever shown with the values still in the page.
+  useLayoutEffect(() => {
     const hide = () => {
       clear()
       cancel()
