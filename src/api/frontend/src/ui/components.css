@@ -383,6 +383,9 @@ form:not([class]) > * + * {
 .panel
   :where(
     :is(.row-actions, .button, .ui-page-header) + .ui-table-scroll,
+    .panel__title + :is(.choice-cards, .field__hint),
+    :is(.choice-cards, .field-pair, .create-summary, .field-error) + *,
+    .web-service-facts + :is(details, .field__hint),
     .ui-table-scroll + *,
     .field + .row-actions
   ) {
@@ -634,6 +637,193 @@ form:not([class]) > * + * {
   margin-top: var(--space-5);
 }
 
+/* A page of one resource */
+.page-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5);
+}
+.page-columns > :only-child {
+  grid-column: 1 / -1;
+}
+.copy-fact--wide {
+  grid-column: 1 / -1;
+}
+.copy-fact {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+}
+.copy-fact code {
+  padding-block: 3px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.copy-button {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-inner);
+  color: var(--color-text-soft);
+  background: transparent;
+  cursor: pointer;
+}
+.copy-button:hover {
+  color: var(--color-text);
+  background: var(--color-selected);
+}
+.instance-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: var(--space-3) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+.instance-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--space-3);
+  color: var(--color-tile-text);
+  overflow-wrap: anywhere;
+}
+.instance-tile__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.instance-tile--ready {
+  background: var(--color-tile-ready);
+}
+.instance-tile--updating {
+  background: var(--color-tile-updating)
+    repeating-linear-gradient(
+      135deg,
+      var(--color-tile-updating) 0 8px,
+      var(--color-tile-updating-stripe) 8px 16px
+    );
+}
+.instance-tile--attention {
+  background: var(--color-tile-attention);
+}
+.recent-changes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recent-changes > * + * {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.recent-changes p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.disclosure > summary {
+  cursor: pointer;
+}
+.disclosure > summary > h2 {
+  display: inline;
+}
+.disclosure[open] > summary {
+  margin-bottom: var(--space-4);
+}
+/* A part of the page inside a panel needs no frame of its own. */
+.disclosure > .panel {
+  margin-top: var(--space-6);
+  padding: 0;
+  border: 0;
+}
+
+/* The creation page of a resource: its fields and what they come down to */
+.create-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5);
+}
+.create-layout__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.create-layout__summary {
+  position: sticky;
+  top: var(--space-5);
+}
+.create-layout__actions {
+  display: grid;
+  gap: var(--space-2);
+}
+.create-layout__actions .button {
+  text-align: center;
+}
+.create-summary {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+}
+.create-summary dt {
+  font-weight: 600;
+}
+.create-summary dd {
+  margin: 2px 0 0;
+  color: var(--color-text-soft);
+  overflow-wrap: anywhere;
+}
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.choice-cards {
+  display: grid;
+  gap: var(--space-2);
+}
+.choice-card {
+  display: flex;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-control);
+  border-radius: var(--corner);
+  cursor: pointer;
+}
+.choice-card.is-selected {
+  border-color: var(--color-action);
+  background: var(--color-selected);
+}
+.choice-card__text {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 2px;
+}
+.choice-card > :last-child:not(.choice-card__text) {
+  flex: 0 0 auto;
+}
+@media (max-width: 860px) {
+  .page-columns,
+  .create-layout,
+  .field-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .create-layout__summary {
+    position: static;
+  }
+}
+
 /* Menus */
 .ui-menu {
   position: relative;
@@ -651,6 +841,12 @@ form:not([class]) > * + * {
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+.ui-menu--actions .ui-menu__button {
+  padding-inline: var(--space-3);
+  border-color: var(--color-control);
+  background: var(--color-surface);
+  font-weight: 600;
 }
 .ui-menu__button:hover:not(:disabled),
 .ui-menu__button[aria-expanded='true'] {
@@ -721,8 +917,16 @@ form:not([class]) > * + * {
 .ui-menu__item:focus {
   background: var(--color-selected);
 }
+.ui-menu__item--danger {
+  color: var(--color-attention);
+}
 .ui-menu__item:focus-visible {
   outline-offset: -2px;
+}
+
+.page-header .ui-menu__popup {
+  right: 0;
+  left: auto;
 }
 
 /* Dialogs */

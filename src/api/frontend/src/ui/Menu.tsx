@@ -10,6 +10,8 @@ export interface MenuItem {
   detail?: string
   /** Set on every item of a choice; exactly one of them is true. */
   checked?: boolean
+  /** The action cannot be undone. */
+  danger?: boolean
   onSelect: () => void
 }
 export interface MenuGroup {
@@ -122,7 +124,7 @@ export function Menu({
                     role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
                     aria-checked={item.checked}
                     tabIndex={-1}
-                    className="ui-menu__item"
+                    className={`ui-menu__item${item.danger ? ' ui-menu__item--danger' : ''}`}
                     data-item-id={item.id}
                     onClick={() => {
                       close()

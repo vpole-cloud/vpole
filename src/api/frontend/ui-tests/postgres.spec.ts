@@ -1,0 +1,222 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, test } from './support/fixtures'
+import type { FakePoleApi } from './support/fakePoleApi'
+import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import {
+  availableComputeProfile,
+  availableDeploymentTarget,
+  availableStorageProfile,
+  observation,
+  placement,
+  postgresCluster,
+  resourceGroup,
+  running,
+  serviceWorkspace,
+} from './support/resources'
+import { ada, alpha, memberOf, page as pageOf } from './support/world'
+
+const group = resourceGroup('group-data', { name: 'Customer data' })
+const connectionString = '/api/v1/postgres/pg-orders/connection-string'
+const applied = {
+  endpoints: [
+    {
+      kind: 'PostgreSql',
+      host: 'orders-rw.data.svc.cluster.local',
+      port: 5432,
+      scheme: 'postgresql',
+    },
+  ],
+}
+const pod = (name: string, ready: boolean, reasons: string[] = []) => ({
+  name,
+  phase: ready ? 'Running' : 'Pending',
+  ready,
+  currentGeneration: true,
+  restartCount: 0,
+  reasons,
+})
+
+const ready = { ready: true, readyReplicas: 1, pods: [pod('orders-1', true)] }
+
+/** A tenant that can create a database; `become` changes the created one while its page is open. */
+const world = (api: FakePoleApi, role: 'Owner' | 'Viewer' = 'Owner') => {
+  let current = postgresCluster('pg-orders', group, {
+    name: 'orders',
+    placement: placement('pg-orders', group, { status: 'Pending', observedGeneration: 0 }),
+  })
+  let workload: Record<string, unknown> = ready
+  memberOf(api, { ...alpha, role })
+  serviceWorkspace(api, group, [])
+  running(api, 'pole/postgresql', current, group.id, [current.placement])
+  api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, []) }))
+  api.on('GET', '/api/v1/postgres/pg-orders', () => ({ body: current }))
+  api.on('POST', '/api/v1/postgres', () => ({ status: 202, body: current }))
+  api.on('GET', '/api/v1/resource-deployments/pg-orders-deployment/observation', () => ({
+    body: {
+      ...observation(current.placement, workload),
+      checkedAtUtc: new Date().toISOString(),
+    },
+  }))
+  api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
+  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
+  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+  api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+  const become = (changes: Record<string, unknown>, pods: Record<string, unknown> = workload) => {
+    workload = pods
+    current = { ...current, placement: placement('pg-orders', group, changes) }
+  }
+  return { become }
+}
+
+test.beforeEach(async ({ signIn }) => {
+  await signIn(ada)
+})
+
+test('a name is enough to create a database, and its password can be copied when it is deployed', async ({
+  page,
+  api,
+}) => {
+  const { become } = world(api)
+  api.on('GET', connectionString, () => {
+    const [{ body }] = api.requestsTo('POST', '/api/v1/postgres')
+    const { password } = body as { password: string }
+    return { body: { username: 'postgres', password, connectionString: `Password=${password}` } }
+  })
+  const main = page.getByRole('main')
+
+  // The whole form works from the keyboard.
+  await page.goto('/postgres/new')
+  await expect(main.getByText('Defaults: PostgreSQL 17')).toBeVisible()
+  await main.getByLabel('Name', { exact: true }).focus()
+  await page.keyboard.type('orders')
+  await page.keyboard.press('Enter')
+
+  const status = main.getByTestId('deployment-status')
+  await expect(status).toHaveText('Creating')
+  await expect(main.getByRole('button', { name: 'Show credentials' })).toBeDisabled()
+  const [sent] = api.requestsTo('POST', '/api/v1/postgres')
+  const { password, ...input } = sent.body as { password: string }
+  expect(password).toMatch(/^[A-Za-z0-9]{24}$/)
+  expect(input).toMatchObject({
+    name: 'orders',
+    instances: 1,
+    replicationMode: 'Asynchronous',
+    storage: 10,
+    version: 17,
+  })
+
+  // The page follows the deployment by itself.
+  become(applied, ready)
+  await expect(status).toHaveText('Ready')
+  await expect(main.getByText('orders-rw.data.svc.cluster.local')).toBeVisible()
+  expect(api.requestsTo('GET', connectionString)).toHaveLength(0)
+  await expect(main.getByText(password)).toHaveCount(0)
+
+  await main.getByRole('button', { name: 'Show credentials' }).click()
+  await expect(main.getByText(password, { exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    const copied: string[] = []
+    Object.assign(window, { copied })
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text: string) => Promise.resolve(void copied.push(text)) },
+    })
+  })
+  await main.getByRole('button', { name: 'Copy password' }).click()
+  await expect(page.getByText('Password copied.')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([
+    password,
+  ])
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }) + location),
+  ).not.toContain(password)
+
+  await main.getByRole('button', { name: 'Hide credentials' }).click()
+  await expect(main.getByText(password)).toHaveCount(0)
+})
+
+test('a user who may not read the credentials still sees the address', async ({ page, api }) => {
+  const { become } = world(api, 'Viewer')
+  become(applied, ready)
+  await page.goto('/postgres/pg-orders')
+  const main = page.getByRole('main')
+  await expect(main.getByText('orders-rw.data.svc.cluster.local')).toBeVisible()
+  await expect(
+    main.getByText('Your access does not include the user and the password'),
+  ).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Show credentials' })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'More actions' })).toHaveCount(0)
+})
+
+test('two targets need a choice, and every setting of the API can be set', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  api.json('GET', '/api/v1/deployment-targets/available', [
+    availableDeploymentTarget,
+    { ...availableDeploymentTarget, id: 'target-2', displayName: 'Secondary cluster' },
+  ])
+  const main = page.getByRole('main')
+  await page.goto('/postgres/new')
+  // The settings that need a choice are open, and the field says why.
+  await expect(main.getByText('There is no default. Select one.')).toBeVisible()
+  await main.getByLabel('Name', { exact: true }).fill('orders')
+  await main.getByLabel('Deployment target').selectOption('target-2')
+  await main.getByRole('radio', { name: 'High availability' }).check()
+  await expect(main.getByLabel('Instances', { exact: true })).toHaveValue('3')
+  await main.getByLabel('Instances', { exact: true }).fill('5')
+  await expect(main.getByRole('radio', { name: 'Custom' })).toBeChecked()
+  await main.getByLabel('Version').selectOption('16')
+  await main.getByLabel('Storage per instance (GiB)').fill('20')
+  await main.getByRole('radio', { name: 'Set my own password' }).check()
+  await main.getByLabel('Database password').fill('my-own-test-password')
+  await expect(main.getByText('5 with 20 GiB each, 100 GiB in total')).toBeVisible()
+  await main.getByRole('button', { name: 'Create database' }).click()
+  await expect(main.getByTestId('deployment-status')).toBeVisible()
+  expect(api.requestsTo('POST', '/api/v1/postgres')[0].body).toMatchObject({
+    instances: 5,
+    replicationMode: 'SynchronousHa',
+    storage: 20,
+    version: 16,
+    password: 'my-own-test-password',
+    placement: { deploymentTargetId: 'target-2' },
+  })
+})
+
+test('every state of the instances says in words what they do', async ({ page, api }) => {
+  const { become } = world(api)
+  const main = page.getByRole('main')
+  const status = main.getByTestId('deployment-status')
+  const states = [
+    { workload: ready, status: 'Ready', tile: 'Instance 1Ready' },
+    {
+      workload: { ready: false, pods: [pod('orders-1', false, ['ContainerCreating'])] },
+      status: 'Starting',
+      tile: 'Instance 1Starting',
+    },
+    {
+      workload: { ready: false, pods: [pod('orders-1', false, ['CrashLoopBackOff'])] },
+      status: 'Not ready',
+      tile: 'Instance 1Not readyCrashLoopBackOff',
+    },
+    { workload: { ready: false, pods: [] }, status: 'Starting', tile: 'Instance 1Not started' },
+  ]
+  for (const state of states) {
+    become(applied, state.workload)
+    await page.goto('/postgres/pg-orders')
+    await expect(status).toHaveText(state.status)
+    await expect(main.getByRole('listitem').filter({ hasText: 'Instance 1' })).toHaveText(
+      state.tile,
+    )
+    for (const viewport of [desktop, mobile]) {
+      await page.setViewportSize(viewport)
+      await expectFitsViewport(page)
+      for (const theme of ['light', 'dark'] as const) {
+        await useTheme(page, theme)
+        await expectReadableText(main)
+      }
+    }
+  }
+})

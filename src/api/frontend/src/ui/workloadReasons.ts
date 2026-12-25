@@ -10,3 +10,20 @@ const explanations: Record<string, string> = {
 
 /** Explains the reasons that need a change to the image; other codes are shown as reported. */
 export const workloadReason = (code: string) => explanations[code] ?? code
+
+const observationProblems: Record<string, string> = {
+  Unsupported: 'This provider does not publish runtime observations.',
+  Forbidden: 'The target credentials cannot read this workload.',
+  NotFound: 'No owned native workload was found. Provisioning or cleanup may still be in progress.',
+  OwnershipMismatch: 'Native ownership could not be verified.',
+  TargetUnavailable: 'The selected target is unavailable.',
+  ClusterUnavailable: 'The cluster could not be reached.',
+  Timeout: 'The observation timed out.',
+  Superseded:
+    'A newer deployment revision replaced this observation. The next one shows the current state.',
+  ResourceNotFound: 'The logical resource is no longer available.',
+}
+
+/** Why there is no observation of a workload. */
+export const observationProblem = (reason: string) =>
+  observationProblems[reason] ?? 'Runtime observation is unavailable.'

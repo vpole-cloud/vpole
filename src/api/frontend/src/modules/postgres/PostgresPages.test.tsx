@@ -90,6 +90,12 @@ let acceptedWithoutRefresh: boolean
 let failDetails: boolean
 let missing: number | undefined
 let pendingReveal: Promise<Response> | undefined
+let availableTargets: { id: string; displayName: string }[]
+let observation: Record<string, unknown>
+let refusal: object | undefined
+let sizeLimits: { minSizeGb: number | null; maxSizeGb: number | null } | undefined
+/** Answers the reads of the pods in place of `observation`. */
+let observationAnswer: (() => Promise<Response>) | undefined
 let pendingDetails: Promise<Response> | undefined
 const requests = strictFetch()
 const fetchMock = requests.fetch
@@ -134,6 +140,11 @@ beforeEach(() => {
   missing = undefined
   pendingReveal = undefined
   pendingDetails = undefined
+  availableTargets = [{ id: 'target', displayName: 'Local cluster' }]
+  observation = { kind: 'Unavailable', reason: 'Unsupported' }
+  refusal = undefined
+  sizeLimits = undefined
+  observationAnswer = undefined
   requests.reset()
   fetchMock.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
@@ -161,11 +172,22 @@ beforeEach(() => {
         nextCursor: null,
       })
     if (url.pathname.endsWith('/connection-string'))
-      return pendingReveal ?? json({ connectionString: 'ephemeral-credential' })
+      return (
+        pendingReveal ??
+        json({
+          username: 'postgres',
+          password: 'ephemeral-password',
+          connectionString: 'ephemeral-credential',
+        })
+      )
     if (url.pathname.endsWith('/password'))
       return json({ id: cluster.id, placement: cluster.placement })
-    if (url.pathname.endsWith('/postgres/'))
-      return init?.method === 'POST' ? json(cluster) : json(paged([cluster]))
+    if (url.pathname.endsWith('/postgres/')) {
+      if (init?.method !== 'POST') return json(paged([cluster]))
+      return refusal
+        ? Promise.resolve(new Response(JSON.stringify(refusal), { status: 422 }))
+        : json(cluster)
+    }
     if (url.pathname.endsWith('/postgres/database')) {
       if (missing) return Promise.resolve(new Response('{}', { status: missing }))
       if (!init?.method && failDetails)
@@ -225,15 +247,24 @@ beforeEach(() => {
           lifecycle: 'active',
         },
       ])
-    if (url.pathname.endsWith('/deployment-targets/available'))
-      return json([{ id: 'target', displayName: 'Local cluster' }])
+    if (url.pathname.endsWith('/deployment-targets/available')) return json(availableTargets)
     if (url.pathname.endsWith('/compute-profiles/available'))
       return json([
-        { id: 'small', displayName: 'Small', isDefault: true },
-        { id: 'large', displayName: 'Large', isDefault: false },
+        {
+          id: 'small',
+          displayName: 'Small',
+          isDefault: true,
+          resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
+        },
+        {
+          id: 'large',
+          displayName: 'Large',
+          isDefault: false,
+          resources: { requests: { cpuMillis: 1000, memoryMi: 2048 } },
+        },
       ])
     if (url.pathname.endsWith('/storage-profiles'))
-      return json([{ id: 'disk', displayName: 'Standard disk', isDefault: true }])
+      return json([{ id: 'disk', displayName: 'Standard disk', isDefault: true, sizeLimits }])
     if (url.pathname.endsWith('/resource-deployments/operations'))
       return json({
         items: [],
@@ -244,12 +275,16 @@ beforeEach(() => {
         counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       })
     if (url.pathname.endsWith('/observation'))
-      return json({
-        deploymentRevision: cluster.placement?.deploymentRevision,
-        desiredGeneration: cluster.placement?.desiredGeneration,
-        checkedAtUtc: new Date().toISOString(),
-        observation: { kind: 'Unavailable', reason: 'Unsupported' },
-      })
+      return (
+        observationAnswer?.() ??
+        json({
+          deploymentId: cluster.placement.deploymentId,
+          deploymentRevision: cluster.placement.deploymentRevision,
+          desiredGeneration: cluster.placement.desiredGeneration,
+          checkedAtUtc: new Date().toISOString(),
+          observation,
+        })
+      )
     if (url.pathname.endsWith('/resource-connections/endpoints'))
       return json({
         availability: 'Supported',
@@ -337,6 +372,32 @@ async function fill(name: string, value: string) {
     )
   })
 }
+/** What a realtime hint or the reread of every minute does. */
+const reread = () =>
+  act(async () => {
+    await querySession.client.refetchQueries({ type: 'active' })
+  })
+const submit = (name: string) =>
+  act(async () =>
+    field(name)
+      .closest('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+const choose = (title: string) =>
+  act(async () =>
+    [...container.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+      .find((input) => input.closest('label')!.querySelector('strong')!.textContent === title)!
+      .click(),
+  )
+/** Opens or closes a part of the page that shows its content on demand. */
+const toggle = (title: string) =>
+  act(async () =>
+    [...container.querySelectorAll('summary')]
+      .find((summary) => summary.textContent === title)!
+      .click(),
+  )
+const created = () =>
+  JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!.body as string)
 async function open() {
   await render()
   await click('orders')
@@ -344,17 +405,21 @@ async function open() {
 
 it('registers typed resource routing, pages the catalog and discovers PostgreSQL choices', async () => {
   await render()
-  await click('New PostgreSQL')
+  await click('New database')
+  const first = ['Name', 'Resource group', 'Storage per instance (GiB)', 'Compute profile']
+  expect(requiredLabels(container)).toEqual(first)
+  expect(text()).toContain(
+    'Defaults: PostgreSQL 17, asynchronous replication, Production scope, Local cluster, Standard disk, a generated password.',
+  )
+  await toggle('More settings')
+  await choose('Set my own password')
   expect(requiredLabels(container)).toEqual([
-    'Name',
-    'Resource group',
+    ...first,
+    'Version',
     'Isolation scope',
     'Deployment target',
-    'Version',
-    'Instances',
-    'Storage per instance (GiB)',
     'Storage profile',
-    'Compute profile',
+    'Instances',
     'Database password',
   ])
   expect(field('Isolation scope').value).toBe('scope')
@@ -373,40 +438,136 @@ it('registers typed resource routing, pages the catalog and discovers PostgreSQL
   await fill('Database password', 'write-only-test-value')
   expect(stored()).not.toContain('write-only-test-value')
   await click('PostgreSQL databases')
-  expect(dialog()).toContain('Your changes in New PostgreSQL database will be lost.')
+  expect(dialog()).toContain('Your changes in New database will be lost.')
   await click('Cancel')
   expect(field('Name').value).toBe('new-database')
   await click('PostgreSQL databases')
   await click('Discard and continue')
-  await click('New PostgreSQL')
-  expect(field('Database password').value).toBe('')
+  await click('New database')
   expect(field('Name').value).toBe('')
+  await toggle('More settings')
+  await choose('Set my own password')
+  expect(field('Database password').value).toBe('')
 })
 
-it('requires an explicit synchronous HA selection and at least three instances', async () => {
+it('creates a database from its name alone, with a new password that is kept nowhere', async () => {
   await render()
-  await click('New PostgreSQL')
-  expect(field('Replication mode').value).toBe('Asynchronous')
-  await fill('Name', 'metadata-host')
-  await fill('Database password', 'test-only-password')
-  await fill('Replication mode', 'SynchronousHa')
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
-  await fill('Instances', '3')
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  const created = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
-  expect(JSON.parse(created[1]!.body as string)).toMatchObject({
-    instances: 3,
-    replicationMode: 'SynchronousHa',
+  await click('New database')
+  await fill('Name', 'orders')
+  expect(text()).toContain('generated; you can see it on the page of the database')
+  await submit('Name')
+  const { password, ...input } = created()
+  expect(input).toEqual({
+    name: 'orders',
+    resourceGroupId: 'group',
+    version: 17,
+    instances: 1,
+    replicationMode: 'Asynchronous',
+    storage: 10,
+    storageProfileId: 'disk',
+    computeProfileId: 'small',
+    placement: { isolationScopeId: 'scope', deploymentTargetId: 'target' },
   })
+  expect(password).toMatch(/^[A-Za-z0-9]{24}$/)
+  expect(stored()).not.toContain(password)
+  expect(window.location.href).not.toContain(password)
+  expect(container.innerHTML).not.toContain(password)
+  expect(
+    JSON.stringify(
+      querySession.client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state),
+    ),
+  ).not.toContain(password)
+})
+
+it('sets both values of a reliability choice and keeps every other combination possible', async () => {
+  const selected = () =>
+    container.querySelector('[aria-label="Reliability"] .is-selected strong')?.textContent
+  await render()
+  await click('New database')
+  await fill('Name', 'metadata-host')
+  await toggle('More settings')
+  expect(selected()).toBe('One instance')
+  await choose('High availability')
+  expect(field('Instances').value).toBe('3')
+  expect(field('Replication mode').value).toBe('SynchronousHa')
+  expect(text()).toContain('3 with 10 GiB each, 30 GiB in total')
+  await fill('Instances', '2')
+  expect(selected()).toBe('Custom')
+  await submit('Name')
+  expect(text()).toContain('Synchronous HA needs at least three instances.')
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  await fill('Instances', '5')
+  await submit('Name')
+  expect(created()).toMatchObject({ instances: 5, replicationMode: 'SynchronousHa' })
+})
+
+it('opens the settings that need a choice and asks for it at the field', async () => {
+  availableTargets.push({ id: 'other', displayName: 'Other cluster' })
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  expect(field('Deployment target').value).toBe('')
+  expect(text()).toContain('There is no default. Select one.')
+  // The user may close them; an attempt to create opens them again.
+  await toggle('More settings')
+  expect(text()).not.toContain('There is no default. Select one.')
+  await submit('Name')
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  await fill('Deployment target', 'other')
+  await submit('Name')
+  expect(created().placement.deploymentTargetId).toBe('other')
+})
+
+it.each([
+  [{ minSizeGb: null, maxSizeGb: null }, 10, 'At least 1 GiB.'],
+  [{ minSizeGb: 20, maxSizeGb: null }, 20, 'At least 20 GiB.'],
+  [{ minSizeGb: null, maxSizeGb: 5 }, 5, 'From 1 to 5 GiB.'],
+  [{ minSizeGb: 2, maxSizeGb: 500 }, 10, 'From 2 to 500 GiB.'],
+])('starts with a size that the storage profile allows: %j', async (limits, size, hint) => {
+  sizeLimits = limits
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  expect(text()).toContain(hint)
+  await submit('Name')
+  expect(created().storage).toBe(size)
+})
+
+it('rereads the choices after a refusal and keeps the draft', async () => {
+  availableTargets.push({ id: 'other', displayName: 'Other cluster' })
+  refusal = { title: 'The deployment target is not available.' }
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  await fill('Deployment target', 'other')
+  expect(text()).not.toContain('Refresh choices')
+  await submit('Name')
+  expect(text()).toContain('The deployment target is not available.')
+  availableTargets.pop()
+  await click('Refresh choices')
+  expect(field('Name').value).toBe('orders')
+  expect(text()).toContain('The selected deployment target is no longer available.')
+})
+
+it('says at the field which quota refused the database', async () => {
+  refusal = {
+    code: 'quotas.reservation.exceeded',
+    title: 'Quota exceeded',
+    quota: 'MemoryMi',
+    limit: 1024,
+    requested: 2048,
+  }
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  await submit('Name')
+  expect(field('Compute profile').closest('label')!.textContent).toContain(
+    'This needs 2048 MiB. The tenant quota for memory is 1024 MiB',
+  )
+  expect(field('Name').value).toBe('orders')
 })
 
 it('saves synchronous HA explicitly and preserves it in a conflicting draft', async () => {
@@ -415,16 +576,12 @@ it('saves synchronous HA explicitly and preserves it in a conflicting draft', as
   await fill('Replication mode', 'SynchronousHa')
   await fill('Instances', '3')
   cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, storage: 5 } }
-  await click('Refresh database')
+  await reread()
   expect(field('Replication mode').value).toBe('SynchronousHa')
   await click('Review and reapply draft')
   await click('Reapply changes')
   expect(field('Replication mode').value).toBe('SynchronousHa')
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   const saved = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   expect(JSON.parse(saved[1]!.body as string)).toEqual({
     expectedRevision: 2,
@@ -438,26 +595,18 @@ it('preserves configuration drafts through sections and refresh, confirms leavin
   await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   await section('Overview')
-  await click('Refresh database')
+  await reread()
   await section('Configuration')
   expect(field('Storage per instance (GiB)').value).toBe('2')
   await click('PostgreSQL databases')
   expect(dialog()).toContain('Your changes in orders will be lost.')
   await click('Cancel')
   failUpdate = true
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   expect(text()).toContain('Cannot shrink storage.')
   expect(field('Storage per instance (GiB)').value).toBe('2')
   failUpdate = false
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   expect(JSON.parse(put[1]!.body as string)).toEqual({ expectedRevision: 1, storage: 2 })
 })
@@ -472,34 +621,34 @@ it('keeps Git-owned configuration read-only while allowing credential operations
   }
   await open()
   expect(text()).toContain('Git manages this configuration.')
-  expect(text()).not.toContain('Delete database')
+  expect(text()).not.toContain('More actions')
   await section('Configuration')
   expect(text()).toContain('Database configuration is read-only.')
   await section('Credentials')
-  await click('Reveal connection string')
-  expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
+  await click('Show credentials')
+  expect(text()).toContain('ephemeral-credential')
   expect(text()).toContain('Rotate password')
 })
 
 it('clears revealed values on section change, role downgrade and tenant change', async () => {
   await open()
   await section('Credentials')
-  await click('Reveal connection string')
-  expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
+  await click('Show credentials')
+  expect(text()).toContain('ephemeral-credential')
   expect(stored()).not.toContain('ephemeral-credential')
   await section('Overview')
-  expect(container.querySelector('textarea')).toBeNull()
+  expect(text()).not.toMatch(/ephemeral|late-/)
   await section('Credentials')
-  expect(container.querySelector('textarea')).toBeNull()
-  await click('Reveal connection string')
+  expect(text()).not.toMatch(/ephemeral|late-/)
+  await click('Show credentials')
   await render('Viewer')
-  expect(container.querySelector('textarea')).toBeNull()
-  expect(text()).not.toContain('Delete database')
+  expect(text()).not.toMatch(/ephemeral|late-/)
+  expect(text()).not.toContain('More actions')
   expect(
     fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/connection-string')),
   ).toHaveLength(2)
   await render('Owner', 'beta')
-  expect(container.querySelector('textarea')).toBeNull()
+  expect(text()).not.toMatch(/ephemeral|late-/)
 })
 
 it('shows the database activity and keeps a revealed connection string out of it', async () => {
@@ -513,8 +662,8 @@ it('shows the database activity and keeps a revealed connection string out of it
   expect(history().at(-1)?.searchParams.get('resourceType')).toBe('pole/postgresql')
   expect(history().at(-1)?.searchParams.get('resourceId')).toBe(cluster.id)
   await section('Credentials')
-  await click('Reveal connection string')
-  expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
+  await click('Show credentials')
+  expect(text()).toContain('ephemeral-credential')
   await section('Activity')
   expect(text()).not.toContain('ephemeral-credential')
   expect(JSON.stringify(history())).not.toContain('ephemeral-credential')
@@ -527,14 +676,22 @@ it('does not reveal a late response after browser blur', async () => {
   })
   await open()
   await section('Credentials')
-  await click('Reveal connection string')
+  await click('Show credentials')
   const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/connection-string'))!
   await act(async () => {
     window.dispatchEvent(new Event('blur'))
-    resolve(new Response(JSON.stringify({ connectionString: 'late-secret' })))
+    resolve(
+      new Response(
+        JSON.stringify({
+          username: 'postgres',
+          password: 'late-password',
+          connectionString: 'late-secret',
+        }),
+      ),
+    )
   })
   expect((call[1]?.signal as AbortSignal).aborted).toBe(true)
-  expect(container.querySelector('textarea')).toBeNull()
+  expect(text()).not.toMatch(/ephemeral|late-/)
 })
 
 it('keeps credentials unavailable until the current generation is applied', async () => {
@@ -542,7 +699,7 @@ it('keeps credentials unavailable until the current generation is applied', asyn
   await open()
   await section('Credentials')
   const reveal = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-    (element) => element.textContent === 'Reveal connection string',
+    (element) => element.textContent === 'Show credentials',
   )!
   expect(reveal.disabled).toBe(true)
 })
@@ -553,15 +710,17 @@ it('polls the actual wire pending state without claiming readiness', async () =>
   const interval = vi.spyOn(window, 'setInterval')
   await open()
   expect(interval).toHaveBeenCalledWith(expect.any(Function), 2500)
-  expect(text()).toContain('Deployed means that the configuration was applied.')
+  expect(status()).toBe('ordersCreating')
   interval.mockRestore()
 })
 
 it('confirms deletion before issuing a tenant-scoped mutation', async () => {
   await open()
+  await click('More actions')
   await click('Delete database')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   await click('Cancel')
+  await click('More actions')
   await click('Delete database')
   await click('Delete database')
   const deletion = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
@@ -587,7 +746,7 @@ it('allows a writer to retry failed deletion without enabling configuration chan
         init?.method === 'POST',
     ),
   ).toBe(true)
-  expect(text()).not.toContain('Delete database')
+  expect(text()).not.toContain('More actions')
   await section('Configuration')
   expect(text()).toContain('Database configuration is read-only.')
 })
@@ -613,25 +772,17 @@ it('requires explicit reapplication of changed fields after a concurrent scale',
   await section('Configuration')
   await fill('Compute profile', 'large')
   cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3, storage: 10 } }
-  await click('Refresh database')
+  await reread()
   expect(field('Instances').value).toBe('1')
   expect(text()).toContain('The server configuration changed since revision 1')
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
   await click('Review and reapply draft')
   await click('Reapply changes')
   expect(field('Instances').value).toBe('3')
   expect(field('Storage per instance (GiB)').value).toBe('10')
   expect(field('Compute profile').value).toBe('large')
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   expect(JSON.parse(put[1]!.body as string)).toEqual({
     expectedRevision: 2,
@@ -644,7 +795,7 @@ it('discards a conflicting draft in favor of the current server revision', async
   await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3, storage: 10 } }
-  await click('Refresh database')
+  await reread()
   await click('Discard changes')
   await click('Discard changes')
   expect(field('Instances').value).toBe('3')
@@ -657,22 +808,14 @@ it('refreshes a stale write conflict and keeps its draft until explicit review',
   await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   conflictUpdate = true
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   expect(text()).toContain('The server configuration changed since revision 1')
   expect(field('Storage per instance (GiB)').value).toBe('2')
   conflictUpdate = false
   await click('Review and reapply draft')
   await click('Reapply changes')
   expect(field('Instances').value).toBe('3')
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(puts[1]![1]!.body as string)).toEqual({ expectedRevision: 2, storage: 2 })
 })
@@ -684,7 +827,7 @@ it('preserves its draft on token renewal and sends the current credential', asyn
   const before = fetchMock.mock.calls.length
   await render('Owner', 'alpha', 'renewed-token')
   expect(field('Storage per instance (GiB)').value).toBe('2')
-  await click('Refresh database')
+  await reread()
   const reads = fetchMock.mock.calls
     .slice(before)
     .filter(([url]) => String(url).endsWith('/postgres/database'))
@@ -704,7 +847,10 @@ it('does not cancel a slow PostgreSQL refresh when polling repeats', async () =>
   pendingDetails = new Promise((accept) => {
     resolve = accept
   })
-  await click('Refresh database')
+  // The answer comes later, so nothing waits for it here.
+  await act(async () => {
+    void querySession.client.refetchQueries({ type: 'active' })
+  })
   const reads = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/postgres/database'))
   const call = reads.at(-1)!
   const callback = interval.mock.calls.find(
@@ -724,21 +870,19 @@ it('does not cancel a slow PostgreSQL refresh when polling repeats', async () =>
     cluster.placement.observedGeneration = 1
     resolve(new Response(JSON.stringify(cluster)))
   })
-  expect(text()).toContain('Database overview')
+  expect(text()).toContain('Running now')
   expect(status()).toBe('ordersDeployed')
   interval.mockRestore()
 })
 
 it('keeps passwords and revealed connections outside both query and mutation caches', async () => {
   await render()
-  await click('New PostgreSQL')
+  await click('New database')
   await fill('Name', 'new-database')
+  await toggle('More settings')
+  await choose('Set my own password')
   await fill('Database password', 'write-only-test-value')
-  await act(async () =>
-    field('Name')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Name')
   const cache = () =>
     JSON.stringify({
       queries: querySession.client
@@ -752,8 +896,8 @@ it('keeps passwords and revealed connections outside both query and mutation cac
     })
   expect(cache()).not.toContain('write-only-test-value')
   await section('Credentials')
-  await click('Reveal connection string')
-  expect(container.querySelector('textarea')?.value).toBe('ephemeral-credential')
+  await click('Show credentials')
+  expect(text()).toContain('ephemeral-credential')
   expect(cache()).not.toContain('ephemeral-credential')
   expect(querySession.client.getMutationCache().getAll()).toHaveLength(0)
 })
@@ -763,36 +907,26 @@ it('keeps an accepted write distinct from a failed refresh and blocks duplicate 
   await section('Configuration')
   await fill('Storage per instance (GiB)', '2')
   acceptedWithoutRefresh = true
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(text()).toContain(
-    'Configuration was accepted. Refresh the database to load its new revision.',
-  )
+  await submit('Instances')
+  expect(text()).toContain('Configuration was accepted. The page is loading its new revision.')
   expect(text()).toContain('Metadata refresh unavailable')
   expect(
     [...container.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => visible(button) && button.textContent === 'Save changes',
     )!.disabled,
   ).toBe(true)
-  await act(async () =>
-    field('Instances')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Instances')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   failDetails = false
-  await click('Refresh database')
+  await click('Try again')
   expect(field('Storage per instance (GiB)').value).toBe('2')
-  expect(text()).not.toContain('Refresh the database to load its new revision.')
+  expect(text()).not.toContain('Configuration was accepted.')
 })
 
 it('shows the deployment status once, and the state of the resource only when it is unusual', async () => {
   await open()
   expect(status()).toBe('ordersDeployed')
-  expect(text()).toContain('Database overview')
+  expect(text()).toContain('Running now')
   const badges = () => [...container.querySelectorAll('.status')].map((badge) => badge.textContent)
   expect(badges().filter((badge) => badge === 'Deployed')).toHaveLength(1)
   expect(badges()).not.toContain('Active')
@@ -806,21 +940,16 @@ it('shows the deployment status once, and the state of the resource only when it
       desiredOperation: 'Delete',
     },
   }
-  await click('Refresh database')
+  await reread()
   expect(status()).toBe('ordersDeleting')
 })
 
 it('replaces the creation page with the page of the new database', async () => {
   await render()
-  await click('New PostgreSQL')
+  await click('New database')
   await fill('Name', 'orders')
-  await fill('Database password', 'write-only-test-value')
   const entries = window.history.length
-  await act(async () =>
-    field('Name')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Name')
   expect(dialog()).toBeUndefined()
   expect(window.location.pathname).toBe('/postgres/database')
   expect(window.history.length).toBe(entries)
@@ -851,7 +980,131 @@ it('treats a malformed ID as a missing page, and a finished deletion as a deleti
   await section('Credentials')
   expect(text()).toContain('Credentials are available only while the database is active.')
   missing = 404
-  await click('Refresh database')
+  await reread()
   expect(text()).toContain('This database was deleted')
   expect(text()).not.toContain('Open in gamma')
+})
+
+const pod = (name: string, changes: object = {}) => ({
+  name,
+  phase: 'Running',
+  ready: true,
+  currentGeneration: true,
+  restartCount: 0,
+  reasons: [],
+  ...changes,
+})
+const seen = (pods: ReturnType<typeof pod>[], desiredReplicas = pods.length) => {
+  const ready = pods.filter((item) => item.ready).length
+  return {
+    kind: 'Observed',
+    ready: ready === desiredReplicas,
+    rolloutCurrent: true,
+    desiredReplicas,
+    currentReplicas: pods.length,
+    updatedReplicas: pods.length,
+    readyReplicas: ready,
+    availableReplicas: ready,
+    podsTruncated: false,
+    pods,
+    events: [],
+    eventsUnavailableReason: null,
+  }
+}
+
+it('says Ready in every section only while the pods are observed ready', async () => {
+  observation = seen([pod('orders-1')])
+  await open()
+  expect(status()).toBe('ordersReady')
+  await section('Configuration')
+  expect(status()).toBe('ordersReady')
+  observation = seen([
+    pod('orders-1', { ready: false, reasons: ['CrashLoopBackOff'], restartCount: 4 }),
+  ])
+  await reread()
+  expect(status()).toBe('ordersNot ready')
+  observation = seen([pod('orders-1', { ready: false, reasons: ['ContainerCreating'] })])
+  await reread()
+  expect(status()).toBe('ordersStarting')
+  observation = { kind: 'Unavailable', reason: 'Timeout' }
+  await reread()
+  expect(status()).toBe('ordersDeployed')
+})
+
+it('does not trust the earlier pods while it repeats a failed read', async () => {
+  observation = seen([pod('orders-1')])
+  await open()
+  expect(status()).toBe('ordersReady')
+  observationAnswer = () => Promise.resolve(new Response('{}', { status: 503 }))
+  await reread()
+  expect(status()).toBe('ordersDeployed')
+  observationAnswer = () => new Promise(() => {})
+  await act(async () => {
+    void querySession.client.refetchQueries({ type: 'active' })
+  })
+  expect(status()).toBe('ordersDeployed')
+})
+
+it('shows the instances, also those that do not exist yet, and why one is not ready', async () => {
+  observation = seen(
+    [pod('orders-1'), pod('orders-2', { ready: false, reasons: ['Unschedulable'] })],
+    3,
+  )
+  await open()
+  const tiles = [...container.querySelectorAll('.instance-tile')].map((tile) => tile.textContent)
+  expect(tiles).toEqual([
+    'Instance 1Ready',
+    'Instance 2Not readyUnschedulable',
+    'Instance 3Not started',
+  ])
+})
+
+it('shows the address, and the user and the password only after a click', async () => {
+  await open()
+  expect(text()).toContain('orders.internal')
+  expect(text()).toContain('5432')
+  expect(text()).not.toContain('ephemeral')
+  await click('Show credentials')
+  expect(text()).toContain('ephemeral-password')
+  expect(text()).toContain('ephemeral-credential')
+  await click('Hide credentials')
+  expect(text()).not.toContain('ephemeral')
+  // Another password may come with a newer generation.
+  await click('Show credentials')
+  Object.assign(cluster.placement, { desiredGeneration: 2, status: 'Pending' })
+  await reread()
+  expect(text()).not.toContain('ephemeral')
+  expect(text()).toContain('can be shown again when the current change is deployed')
+})
+
+it('reads names and endpoints only for open deployment details', async () => {
+  const reads = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      /isolation-scopes|deployment-targets|storage-profiles|resource-connections/.test(String(url)),
+    ).length
+  await open()
+  expect(reads()).toBe(0)
+  await toggle('Deployment details')
+  expect(reads()).toBe(4)
+  expect(text()).toContain('Local cluster')
+  expect(text()).toContain('Production')
+  expect(text()).toContain('Standard disk')
+  expect(text()).toContain('1 of 1 applied')
+})
+
+it('shows the last changes only to a reader of the activity', async () => {
+  await open()
+  const recent = fetchMock.mock.calls
+    .map(([url]) => new URL(String(url), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-records/resource'))
+  expect(recent.map((url) => url.searchParams.get('pageSize'))).toEqual(['3'])
+  expect(text()).toContain('ada@example.com')
+  expect(text()).toContain('instances: 1 → 3')
+})
+
+it('names the resource group of each database in the list', async () => {
+  await render()
+  expect(container.querySelector('[data-testid="resource-row-database"]')?.textContent).toContain(
+    'Applications',
+  )
 })

@@ -24,7 +24,10 @@ open Pole.Features.ResourceDeployments.Contracts
 open Pole.Mediator
 open Pole.Validation
 
-type GetPostgresClusterConnectionStringResponse = { ConnectionString: string }
+type GetPostgresClusterConnectionStringResponse =
+    { ConnectionString: string
+      Username: string
+      Password: string }
 
 type GetPostgresClusterConnectionStringOutcome =
     | PostgresClusterConnectionString of GetPostgresClusterConnectionStringResponse
@@ -120,7 +123,9 @@ type GetPostgresClusterConnectionStringHandler
                                 connectionString["SSL Mode"] <- "Disable"
 
                                 let disclosed =
-                                    { ConnectionString = connectionString.ConnectionString }
+                                    { ConnectionString = connectionString.ConnectionString
+                                      Username = PostgresManagedSecret.administrator
+                                      Password = credentials.Password }
                                     |> PostgresClusterConnectionString
 
                                 // The read is recorded and committed before the credential leaves the handler; a

@@ -69,6 +69,36 @@ const deploymentStates = {
     release: {},
     restarted: false,
   }),
+  /** Nothing was deployed yet, so there is nothing to observe. */
+  creating: () => ({
+    placement: { status: 'Reconciling', observedGeneration: 0 },
+    operation: { phase: 'Running' },
+    workload: { kind: 'Unavailable', reason: 'NotFound' },
+    release: { outcome: 'Pending', completedAtUtc: null },
+    restarted: false,
+  }),
+  /** Deployed, and the pods still start. */
+  starting: () => ({
+    placement: {},
+    operation: {},
+    workload: {
+      ready: false,
+      rolloutCurrent: false,
+      readyReplicas: 0,
+      availableReplicas: 0,
+      pods: [pod('Pending', false, ['ContainerCreating'])],
+    },
+    release: {},
+    restarted: false,
+  }),
+  /** Deployed, and a pod reports an error. */
+  'not-ready': () => ({
+    placement: {},
+    operation: {},
+    workload: brokenWorkload,
+    release: {},
+    restarted: true,
+  }),
   progressing: () => ({
     placement: { status: 'Reconciling', desiredGeneration: 2, observedGeneration: 1 },
     operation: { phase: 'Running' },
@@ -110,6 +140,29 @@ function pod(phase: string, ready: boolean, reasons: string[] = [], restartCount
   }
 }
 
+type Workload = Record<string, unknown> & { pods?: ReturnType<typeof pod>[] }
+
+/** The workload of a resource with several instances: the last one is in the state that the others left. */
+export const workloadOf = (workload: Workload, resource: object): Workload => {
+  const instances = (resource as { spec?: { instances?: number } }).spec?.instances ?? 1
+  const { pods } = workload
+  if (!pods || instances < 2) return workload
+  const all = Array.from({ length: instances }, (_, index) => ({
+    ...(index < instances - 1 ? pods[0] : pods.at(-1)!),
+    name: `instance-${index + 1}`,
+  }))
+  const ready = all.filter((item) => item.ready).length
+  return {
+    ...workload,
+    desiredReplicas: instances,
+    currentReplicas: instances,
+    updatedReplicas: instances,
+    readyReplicas: ready,
+    availableReplicas: ready,
+    pods: all,
+  }
+}
+
 export const deploymentState = (deployments: Deployments) => deploymentStates[deployments]()
 
 /** `count` items after the named ones, so a long inventory still starts with the familiar resources. */
@@ -126,6 +179,23 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   const placed = deploymentState(state.deployments).placement
   const at = (id: string, group: { defaultIsolationScopeId: string }) =>
     placement(id, group, placed)
+
+  const database = (id: string, group: { defaultIsolationScopeId: string }) => {
+    const placement = at(id, group)
+    return {
+      ...placement,
+      endpoints: placement.observedGeneration
+        ? [
+            {
+              kind: 'PostgreSql',
+              host: `${id}-rw.customer-data.svc.cluster.local`,
+              port: 5432,
+              scheme: 'postgresql',
+            },
+          ]
+        : [],
+    }
+  }
 
   const applications = resourceGroup('group-apps', {
     name: 'Applications',
@@ -184,7 +254,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   const postgres = [
     postgresCluster('pg-orders', data, {
       name: 'orders-primary',
-      placement: at('pg-orders', data),
+      placement: database('pg-orders', data),
       spec: {
         instances: 3,
         storage: 100,
@@ -195,12 +265,12 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     }),
     postgresCluster('pg-analytics', data, {
       name: 'analytics',
-      placement: at('pg-analytics', data),
+      placement: database('pg-analytics', data),
     }),
     ...more(count(40), (number) =>
       postgresCluster(`pg-tenant-${number}`, data, {
         name: `tenant-db-${number}`,
-        placement: at(`pg-tenant-${number}`, data),
+        placement: database(`pg-tenant-${number}`, data),
       }),
     ),
   ]

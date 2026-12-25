@@ -1,25 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState } from 'react'
-import { deploymentStatus } from '../modules/operations/deploymentStatus'
-import { useRuntimeObservation } from '../modules/operations/useRuntimeSnapshot'
+import { useState } from 'react'
+import { deploymentStatus, observedStatus } from '../modules/operations/deploymentStatus'
+import { useObservedPods, type ObservedPods } from '../modules/operations/useObservedPods'
 import type { ResourcePlacement } from '../types'
 import { Button, DataTable, Notice, StatusBadge } from './components'
-import { workloadReason } from './workloadReasons'
-
-const reasons: Record<string, string> = {
-  Unsupported: 'This provider does not publish runtime observations.',
-  Forbidden: 'The target credentials cannot read this workload.',
-  NotFound: 'No owned native workload was found. Provisioning or cleanup may still be in progress.',
-  OwnershipMismatch: 'Native ownership could not be verified.',
-  TargetUnavailable: 'The selected target is unavailable.',
-  ClusterUnavailable: 'The cluster could not be reached.',
-  Timeout: 'The observation timed out.',
-  Superseded:
-    'A newer deployment revision replaced this observation. Refresh for the current state.',
-  ResourceNotFound: 'The logical resource is no longer available.',
-}
+import { observationProblem, workloadReason } from './workloadReasons'
 
 export function ResourceHealth({
   placements,
@@ -59,39 +46,18 @@ export function ResourceHealthTarget({
   active,
   targetName,
   resourceType,
+  live = false,
 }: {
   placement: ResourcePlacement
   active: boolean
   targetName?: string
   resourceType?: string
+  /** For a page that updates itself: no refresh button, and the words of the status beside the name. */
+  live?: boolean
 }) {
-  const details = useRuntimeObservation({ placement, active, resourceType })
-  const [podsExpanded, setPodsExpanded] = useState(false)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!active) return
-    const updateClock = () => setNow(Date.now())
-    updateClock()
-    document.addEventListener('visibilitychange', updateClock)
-    const timer = window.setInterval(updateClock, 10000)
-    return () => {
-      document.removeEventListener('visibilitychange', updateClock)
-      window.clearInterval(timer)
-    }
-  }, [active])
-  const result = details.resource
-  const fresh =
-    result &&
-    details.snapshotCurrent &&
-    result.deploymentId === placement.deploymentId &&
-    result.deploymentRevision === (placement.deploymentRevision ?? 1) &&
-    result.desiredGeneration === placement.desiredGeneration
-  const value = fresh ? result.observation : null
-  const stale =
-    details.status === 'error' ||
-    !fresh ||
-    Boolean(result && now - Date.parse(result.checkedAtUtc) > 45000)
-  const observed = value?.kind === 'Observed' ? value : null
+  const pods = useObservedPods({ placement, active, resourceType })
+  const { result, observed, stale } = pods
+  const words = live && pods.current ? observedStatus(placement, pods.current) : null
   const ready =
     !stale &&
     observed?.ready &&
@@ -109,30 +75,36 @@ export function ResourceHealthTarget({
           <StatusBadge
             data-testid="readiness-status"
             tone={
-              ready
-                ? 'success'
-                : !observed || stale
-                  ? 'neutral'
-                  : observed.rolloutCurrent
-                    ? 'warning'
-                    : 'info'
+              words
+                ? words.tone
+                : ready
+                  ? 'success'
+                  : !observed || stale
+                    ? 'neutral'
+                    : observed.rolloutCurrent
+                      ? 'warning'
+                      : 'info'
             }
           >
-            {stale && result
-              ? 'Stale observation'
-              : ready
-                ? 'Ready'
-                : observed
-                  ? observed.rolloutCurrent
-                    ? 'Not ready'
-                    : 'Rollout in progress'
-                  : details.status === 'loading'
-                    ? 'Checking…'
-                    : 'Readiness unavailable'}
+            {words
+              ? words.label
+              : stale && result
+                ? 'Stale observation'
+                : ready
+                  ? 'Ready'
+                  : observed
+                    ? observed.rolloutCurrent
+                      ? 'Not ready'
+                      : 'Rollout in progress'
+                    : pods.status === 'loading'
+                      ? 'Checking…'
+                      : 'Readiness unavailable'}
           </StatusBadge>
-          <Button disabled={details.status === 'loading'} onClick={() => void details.refresh()}>
-            Refresh readiness
-          </Button>
+          {!live && (
+            <Button disabled={pods.status === 'loading'} onClick={() => void pods.refresh()}>
+              Refresh readiness
+            </Button>
+          )}
         </div>
       </div>
       <p className="field__hint">
@@ -140,14 +112,31 @@ export function ResourceHealthTarget({
         {placement.desiredGeneration} · apply confirmed {placement.observedGeneration}.
         {result && <> Last observed {new Date(result.checkedAtUtc).toLocaleString()}.</>}
       </p>
-      {details.error && (
+      <ObservedPodDetails pods={pods} retry={live} />
+    </article>
+  )
+}
+
+/** The numbers, the pods and the warnings of one observation, and why there is none. */
+export function ObservedPodDetails({
+  pods,
+  retry,
+}: {
+  pods: ObservedPods
+  /** Offers to read again after a failure, where nothing else on the page does. */
+  retry: boolean
+}) {
+  const [podsExpanded, setPodsExpanded] = useState(false)
+  const { observed } = pods
+  return (
+    <>
+      {pods.error && (
         <Notice tone="error">
-          {details.error} Previous evidence is stale; readiness is unknown.
+          {pods.error} Previous evidence is stale; readiness is unknown.{' '}
+          {retry && <Button onClick={() => void pods.refresh()}>Try again</Button>}
         </Notice>
       )}
-      {value?.kind === 'Unavailable' && (
-        <Notice>{reasons[value.reason] ?? 'Runtime observation is unavailable.'}</Notice>
-      )}
+      {pods.unavailableReason && <Notice>{observationProblem(pods.unavailableReason)}</Notice>}
       {observed && (
         <>
           <dl className="web-service-facts">
@@ -225,6 +214,6 @@ export function ResourceHealthTarget({
           </details>
         </>
       )}
-    </article>
+    </>
   )
 }

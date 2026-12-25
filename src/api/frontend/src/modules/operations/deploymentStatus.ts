@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { StatusTone } from '../../ui/components'
-import type { ResourceDeploymentOperation, ResourcePlacement } from './types'
+import type {
+  ObservedWorkloadPod,
+  ResourceDeploymentOperation,
+  ResourcePlacement,
+  WorkloadObservation,
+} from './types'
 
 /**
  * From this many failed attempts in a row the console warns, about ten minutes after the first failure.
@@ -31,7 +36,7 @@ export interface DeploymentStatus {
  * The one status of a deployment for every resource kind, and all of its words. "Retrying" lasts from the
  * first failed attempt until one succeeds, also while the next attempt waits or runs, so the status does not
  * jump. A failure that vPole does not retry is the only one in the color of attention. The totals of the
- * server use the same rule. "Deployed" says nothing about the pods: this status never observes them.
+ * server use the same rule. "Deployed" says nothing about the pods; `observedStatus` adds what they do.
  */
 export function deploymentStatus(placement: Placement): DeploymentStatus {
   const { status, desiredOperation, desiredGeneration, observedGeneration } = placement
@@ -57,6 +62,36 @@ export function deploymentStatus(placement: Placement): DeploymentStatus {
   if (observedGeneration < desiredGeneration)
     return { kind: 'normal', label: 'Updating', tone: 'info' }
   return { kind: 'normal', label: 'Deployed', tone: 'done' }
+}
+
+/** What Kubernetes reports for a pod that starts normally. `Other` hides an unknown word, so it proves no error. */
+const ordinaryReasons = [
+  'ContainerCreating',
+  'PodInitializing',
+  'ContainersNotReady',
+  'Completed',
+  'Other',
+]
+/** Why a pod is not ready, when that is an error and not a start that takes its time. */
+export const podErrors = (pod: Pick<ObservedWorkloadPod, 'ready' | 'reasons'>) =>
+  pod.ready ? [] : pod.reasons.filter((reason) => !ordinaryReasons.includes(reason))
+
+type Observed = Extract<WorkloadObservation, { kind: 'Observed' }>
+
+function podsStatus({ ready, pods }: Observed): DeploymentStatus {
+  if (ready) return { kind: 'normal', label: 'Ready', tone: 'success' }
+  return pods.some((pod) => podErrors(pod).length)
+    ? { kind: 'normal', label: 'Not ready', tone: 'danger' }
+    : { kind: 'normal', label: 'Starting', tone: 'info' }
+}
+
+/**
+ * The status of a deployment whose pods are observed. Pass only a current observation: without one the
+ * status stays "Deployed". The pods say something only after the wanted configuration was deployed.
+ */
+export function observedStatus(placement: Placement, observed: Observed | null): DeploymentStatus {
+  const status = deploymentStatus(placement)
+  return observed && status.label === 'Deployed' ? podsStatus(observed) : status
 }
 
 /** The words of an operation's phase, for the operations and for their totals. */

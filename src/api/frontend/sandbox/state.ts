@@ -5,7 +5,16 @@
 export const sandboxOptions = {
   content: ['typical', 'empty', 'many'],
   user: ['owner', 'viewer', 'administrator'],
-  deployments: ['healthy', 'progressing', 'retrying', 'retrying-long', 'failed'],
+  deployments: [
+    'healthy',
+    'creating',
+    'starting',
+    'not-ready',
+    'progressing',
+    'retrying',
+    'retrying-long',
+    'failed',
+  ],
   requirements: ['complete', 'no-profile', 'other-target', 'no-target'],
   api: ['normal', 'slow', 'failing'],
 } as const

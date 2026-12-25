@@ -24,6 +24,8 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   fieldErrors: Record<string, string[]>
+  /** The quota that refused the request. */
+  quota?: { key: string; limit: number; requested: number }
   constructor(
     message: string,
     status: number,
@@ -58,7 +60,9 @@ export async function responseError(response: Response): Promise<ApiError> {
   try {
     const problem: unknown = JSON.parse(text)
     if (!problem || typeof problem !== 'object') return new ApiError(fallback, response.status)
-    const value = problem as { detail?: unknown; title?: unknown; errors?: unknown; code?: unknown }
+    const value = problem as Partial<
+      Record<'detail' | 'title' | 'errors' | 'code' | 'quota' | 'limit' | 'requested', unknown>
+    >
     const fields: Record<string, string[]> = {}
     if (value.errors && typeof value.errors === 'object') {
       for (const [key, messages] of Object.entries(value.errors)) {
@@ -73,12 +77,16 @@ export async function responseError(response: Response): Promise<ApiError> {
           ? value.title
           : ''
     const messages = Object.values(fields).flat().join(' ')
-    return new ApiError(
+    const error = new ApiError(
       [description, messages].filter(Boolean).join(' ') || fallback,
       response.status,
       fields,
       typeof value.code === 'string' ? value.code : '',
     )
+    const { quota, limit, requested } = value
+    if (typeof quota === 'string' && typeof limit === 'number' && typeof requested === 'number')
+      error.quota = { key: quota, limit, requested }
+    return error
   } catch {
     return new ApiError(fallback, response.status)
   }

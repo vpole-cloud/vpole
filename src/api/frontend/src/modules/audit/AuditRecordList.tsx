@@ -36,6 +36,7 @@ export function AuditRecordList({
   label,
   queryKey,
   active = true,
+  live = false,
   load,
   deniedMessage,
   emptyMessage,
@@ -43,6 +44,8 @@ export function AuditRecordList({
   label: string
   queryKey: readonly unknown[]
   active?: boolean
+  /** For a page that updates itself: no refresh button, only "Try again" after a failed read. */
+  live?: boolean
   load: (after: string | undefined, signal: AbortSignal) => Promise<AuditPageResult<ListedRecord>>
   deniedMessage: string
   emptyMessage: string
@@ -54,6 +57,7 @@ export function AuditRecordList({
     scope: [api.baseUrl, api.tenantId],
     key: ['audit-records', ...queryKey, cursor ?? null],
     active,
+    interval: live ? 60000 : false,
     load: (signal) => load(cursor, signal),
   })
   const result = records.resource
@@ -62,16 +66,19 @@ export function AuditRecordList({
     <div className="audit-records">
       <div className="panel__header">
         <h2 className="panel__title">{label}</h2>
-        <Button disabled={records.status === 'loading'} onClick={() => void records.refresh()}>
-          Refresh activity
-        </Button>
+        {!live && (
+          <Button disabled={records.status === 'loading'} onClick={() => void records.refresh()}>
+            Refresh activity
+          </Button>
+        )}
       </div>
       <p className="field__hint">
         Each entry is a change vPole accepted. It does not confirm that the change has been applied.
       </p>
       {records.error && (
         <Notice tone="error">
-          {records.error} {page && 'The activity shown may be out of date.'}
+          {records.error} {page && 'The activity shown may be out of date.'}{' '}
+          {live && <Button onClick={() => void records.refresh()}>Try again</Button>}
         </Notice>
       )}
       {records.status === 'loading' && !result && <p className="field__hint">Loading activity…</p>}

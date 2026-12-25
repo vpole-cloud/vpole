@@ -40,10 +40,7 @@ export function auditApi(baseUrl: string, credential: () => string | undefined, 
       if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError'))
         throw new DOMException('Aborted', 'AbortError')
       // Server text never reaches the page.
-      throw new ApiError(
-        'Activity is unavailable. Refresh to retry.',
-        error instanceof ApiError ? error.status : 0,
-      )
+      throw new ApiError('Activity is unavailable.', error instanceof ApiError ? error.status : 0)
     }
   }
   return {
@@ -52,8 +49,9 @@ export function auditApi(baseUrl: string, credential: () => string | undefined, 
       resourceId: string,
       after: string | undefined,
       signal: AbortSignal,
+      size = pageSize,
     ): Promise<AuditPageResult> => {
-      const query = new URLSearchParams({ resourceType, resourceId, pageSize })
+      const query = new URLSearchParams({ resourceType, resourceId, pageSize: size })
       if (after) query.set('after', after)
       return read<AuditRecord>('/audit-records/resource', query, signal)
     },

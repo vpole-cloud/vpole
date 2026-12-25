@@ -81,6 +81,13 @@
   --color-attention: #ad3420;
   --color-attention-surface: #ffeeea;
 
+  /* An instance that runs, starts or has a problem. The tiles look the same in both themes. */
+  --color-tile-text: #122641;
+  --color-tile-ready: #79d7c4;
+  --color-tile-updating: #a9cdf5;
+  --color-tile-updating-stripe: #d3e5fa;
+  --color-tile-attention: #ff8f79;
+
   /* The sidebar stays navy in both themes. */
   --color-sidebar: #122641;
   --color-sidebar-selected: #1f3a5e;

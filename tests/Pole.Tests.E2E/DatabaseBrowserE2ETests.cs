@@ -75,14 +75,15 @@ public sealed partial class DatabaseBrowserE2ETests(
             // An empty list repeats the link of its heading.
             await content.GetByRole(
                     AriaRole.Link,
-                    new LocatorGetByRoleOptions { Name = "New PostgreSQL", Exact = true })
+                    new LocatorGetByRoleOptions { Name = "New database", Exact = true })
                 .First.ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
+            await OpenMoreSettingsAsync(content, timeout.Token);
             await content.GetByLabel("Deployment target").SelectOptionAsync(placement.TargetId);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
             var create = content.GetByRole(
                 AriaRole.Button,
-                new LocatorGetByRoleOptions { Name = "Create PostgreSQL", Exact = true });
+                new LocatorGetByRoleOptions { Name = "Create database", Exact = true });
             try
             {
                 await Assertions.Expect(create)
@@ -90,8 +91,8 @@ public sealed partial class DatabaseBrowserE2ETests(
             }
             catch
             {
-                // This is before entering credentials; the form contains metadata only.
-                await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New PostgreSQL database");
+                // The form contains metadata only: the password is generated when the form is sent.
+                await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New database");
                 output.WriteLine("Creation form prerequisite messages: " + await content.InnerTextAsync());
                 throw;
             }
@@ -99,9 +100,9 @@ public sealed partial class DatabaseBrowserE2ETests(
             Assert.True(
                 await content.GetByLabel("Instances", new LocatorGetByLabelOptions { Exact = true }).IsEnabledAsync());
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
-            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New PostgreSQL database");
-            await content.GetByLabel("Database password", new LocatorGetByLabelOptions { Exact = true })
-                .FillAsync($"test-{Guid.NewGuid():N}");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New database");
+            await content.GetByLabel("Storage per instance (GiB)", new LocatorGetByLabelOptions { Exact = true })
+                .FillAsync("1");
             var accepted = await page.RunAndWaitForResponseAsync(
                 () => create.ClickAsync(),
                 response => response.Request.Method == "POST" &&
@@ -116,10 +117,21 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .WaitForAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             await WaitForAppliedAsync("postgres", id, timeout.Token);
+            // The page reads the result by itself, and only then offers the generated password.
             await content.GetByRole(
                     AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Refresh database", Exact = true })
+                    new LocatorGetByRoleOptions { Name = "Show credentials", Exact = true })
                 .ClickAsync();
+            var hide = content.GetByRole(
+                AriaRole.Button,
+                new LocatorGetByRoleOptions { Name = "Hide credentials", Exact = true });
+            await Assertions.Expect(
+                    content.GetByRole(
+                        AriaRole.Button,
+                        new LocatorGetByRoleOptions { Name = "Copy password", Exact = true }))
+                .ToBeVisibleAsync();
+            await hide.ClickAsync();
+            await content.GetByText("Deployment details", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
             await Assertions.Expect(content.GetByText("postgresql · TCP", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
@@ -207,6 +219,19 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Overview" })
                 .ClickAsync();
         });
+    }
+
+    /// <summary>
+    ///     Opens the settings that have defaults. The form opens them by itself when a default is missing, so a
+    ///     click can meet that and close them again.
+    /// </summary>
+    private static async Task OpenMoreSettingsAsync(ILocator content, CancellationToken cancellationToken)
+    {
+        while (!await content.GetByLabel("Deployment target").IsVisibleAsync())
+        {
+            await content.GetByText("More settings", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
+            await Task.Delay(250, cancellationToken);
+        }
     }
 
     [Fact]

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ResourceDeploymentOperation as Operation } from './types'
-import { deploymentStatus, isUnsettled, operationStatus } from './deploymentStatus'
+import { deploymentStatus, isUnsettled, observedStatus, operationStatus } from './deploymentStatus'
 
 type Phase = Operation['phase']
 
@@ -161,4 +161,34 @@ it('names the operations in the words of their totals', () => {
     'Retrying',
   )
   expect(operation('Failed', { status: 'DeleteFailed', failedAttempts: 1 })).toBe('Failed')
+})
+
+describe('observedStatus', () => {
+  const observed = (ready: boolean, ...pods: { ready: boolean; reasons: string[] }[]) =>
+    ({ kind: 'Observed', ready, pods }) as Parameters<typeof observedStatus>[1]
+  const label = (
+    observation: Parameters<typeof observedStatus>[1],
+    changes: Partial<typeof placement> = {},
+  ) => observedStatus({ ...placement, ...changes }, observation).label
+
+  it('adds what the pods do to a deployed configuration', () => {
+    expect(label(observed(true, { ready: true, reasons: [] }))).toBe('Ready')
+    expect(label(observed(false))).toBe('Starting')
+    // A pod that starts, and a reason that the server does not know.
+    for (const reason of ['ContainerCreating', 'PodInitializing', 'ContainersNotReady', 'Other'])
+      expect(label(observed(false, { ready: false, reasons: [reason] }))).toBe('Starting')
+    for (const reason of ['CrashLoopBackOff', 'ImagePullBackOff', 'Unschedulable'])
+      expect(label(observed(false, { ready: false, reasons: [reason] }))).toBe('Not ready')
+    // A ready pod still reports why it restarted earlier.
+    expect(label(observed(false, { ready: true, reasons: ['OOMKilled'] }))).toBe('Starting')
+  })
+
+  it('says nothing about pods without a current observation, or before the configuration is deployed', () => {
+    const ready = observed(true, { ready: true, reasons: [] })
+    expect(label(null)).toBe('Deployed')
+    expect(label(ready, { status: 'Reconciling' })).toBe('Ready')
+    expect(label(ready, { desiredGeneration: 3 })).toBe('Updating')
+    expect(label(ready, { desiredOperation: 'Delete' })).toBe('Deleting')
+    expect(label(ready, { status: 'Failed', failedAttempts: 1, retryable: true })).toBe('Retrying')
+  })
 })

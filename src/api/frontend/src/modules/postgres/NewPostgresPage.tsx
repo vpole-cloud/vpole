@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } from '../../api'
-import { useScopedQuery } from '../../data/useScopedQuery'
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
+import { quotaRefusal } from '../../data/quotaRefusal'
+import { isBlocking, requirement, type Requirement } from '../../data/requirements'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
-import { isBlocking, requirement } from '../../data/requirements'
 import { useResourceChoices } from '../../data/useResourceChoices'
+import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
+import { ChoiceCards, type Choice } from '../../ui/ChoiceCards'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { Disclosure } from '../../ui/Disclosure'
 import { GroupOptions } from '../../ui/GroupOptions'
 import {
   MissingRequirements,
@@ -21,18 +24,55 @@ import {
   type RequirementName,
 } from '../../ui/Requirement'
 import { CreatePage } from '../../ui/ResourcePage'
-import type { PostgresReplicationMode } from './types'
 import { postgresReplicationLabels } from './configurationModel'
-import { postgresPermissions } from './permissions'
 import { postgresList, postgresType } from './pages'
+import { generatePassword } from './password'
+import { postgresPermissions } from './permissions'
+import { reliabilityOf, reliabilityValues, type Reliability } from './reliability'
+import type { PostgresReplicationMode } from './types'
+
+const reliabilityChoices: Choice<Reliability>[] = [
+  {
+    value: 'One',
+    title: 'One instance',
+    description: 'For development. The database stops while its node restarts.',
+    detail: '1 instance',
+  },
+  {
+    value: 'High',
+    title: 'High availability',
+    description:
+      'For production. Another instance takes over after a failure. It needs three different hosts, and each write waits for a second instance.',
+    detail: '3 instances',
+  },
+]
+const passwordChoices: Choice<'generated' | 'own'>[] = [
+  {
+    value: 'generated',
+    title: 'Generate a password',
+    description: 'You can see and copy it on the page of the database.',
+  },
+  { value: 'own', title: 'Set my own password', description: 'It stays only in this form.' },
+]
+/** The fields under "More settings", as the API names them in its errors. */
+const moreFields = [
+  'Version',
+  'Placement.IsolationScopeId',
+  'Placement.DeploymentTargetId',
+  'StorageProfileId',
+  'Instances',
+  'ReplicationMode',
+  'Password',
+]
+const defaultStorage = 10
 
 export function NewPostgresPage() {
   const { navigation } = useAppServices()
   return (
     <CreatePage
       parent={{ label: postgresList, href: navigation.href('postgres') }}
-      title="New PostgreSQL database"
-      description="CloudNativePG manages replication and password rotation. The target needs a configured PostgreSQL operator."
+      title="New database"
+      description="A PostgreSQL database that the CloudNativePG operator runs on the deployment target."
       permission={postgresPermissions.write}
     >
       <NewPostgresForm />
@@ -41,9 +81,8 @@ export function NewPostgresPage() {
 }
 
 function NewPostgresForm() {
-  const { api, navigation } = useAppServices()
+  const { api, navigation, tenant } = useAppServices()
   const origin = useProviderInvalidation(api)
-  const scopeKey = `${origin.identity}:create-postgres`
   const capabilities = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['postgres', 'capabilities'],
@@ -86,124 +125,171 @@ function NewPostgresForm() {
         (_, index) => ({ id: String(capabilities.resource!.from + index) }),
       )
     : []
-  const [instances, setInstances] = useState(1)
-  const [replicationMode, setReplicationMode] = useState<PostgresReplicationMode>('Asynchronous')
-  const [size, setSize] = useState(1)
-  const [password, setPassword] = useState('')
+  const [{ instances, replicationMode }, setReliability] = useState(reliabilityValues.One)
+  const [chosenSize, setSize] = useState<number | null>(null)
+  /** Null while vPole generates the password. */
+  const [ownPassword, setOwnPassword] = useState<string | null>(null)
   const [validation, setValidation] = useState('')
   const [submitted, setSubmitted] = useState(false)
-  const mutation = useScopedMutation(scopeKey)
+  const mutation = useScopedMutation(`${origin.identity}:create-postgres`)
+  const reliability = reliabilityOf({ instances, replicationMode })
+  const more = Boolean(isolationScopeId || targetId || storageId || version || ownPassword !== null)
   const dirty =
     !submitted &&
-    Boolean(
-      name ||
-      password ||
-      groupId ||
-      isolationScopeId ||
-      targetId ||
-      computeId ||
-      storageId ||
-      version ||
-      instances !== 1 ||
-      replicationMode !== 'Asynchronous' ||
-      size !== 1,
-    )
-  useUnsavedChanges(dirty, 'New PostgreSQL database')
-  const note = (name: RequirementName) => (
-    <RequirementNote
-      name={name}
-      state={requirements[name]}
-      resource="PostgreSQL"
-      target={targets.resource?.find((item) => item.id === target)?.displayName}
-      groupsWithoutPermission={groupsWithoutPermission}
-    />
-  )
+    Boolean(name || groupId || computeId || more || reliability !== 'One' || chosenSize !== null)
+  useUnsavedChanges(dirty, 'New database')
+
   const versionRequirement = requirement(capabilities, versions, version ? String(version) : '')
   // A chosen version that is no longer offered must be chosen again; the form never replaces it silently.
   const selectedVersion =
     versionRequirement.kind === 'gone' ? undefined : (version ?? capabilities.resource?.to)
-  const fieldError = (field: string) => validationMessage(mutation.error, field)
-  const allowed = hasHealthyCurrentQueryData(capabilities) && choicesReady
+  const profile = storageProfiles.find((item) => item.id === storageProfile)
+  const minimumSize = Math.max(1, profile?.sizeLimits?.minSizeGb ?? 1)
+  const maximumSize = profile?.sizeLimits?.maxSizeGb ?? Infinity
+  const size = chosenSize ?? Math.min(Math.max(defaultStorage, minimumSize), maximumSize)
+  const validSize = Number.isInteger(size) && size >= minimumSize && size <= maximumSize
+  const targetName = targets.resource?.find((item) => item.id === target)?.displayName
+  const canReadCredentials = tenant.can(postgresPermissions.credentialsRead, {
+    resourceGroupId: group,
+  })
+
+  // "More settings" opens when something in it needs the user: a choice without a default or a refusal.
+  const undecided = (state: Requirement, chosen: unknown) =>
+    ['missing', 'failed', 'gone'].includes(state.kind) || (state.kind === 'ready' && !chosen)
+  const needsMore =
+    undecided(requirements.isolation, isolation) ||
+    undecided(requirements.target, target) ||
+    undecided(requirements.storage, storageProfile) ||
+    undecided(versionRequirement, selectedVersion)
+  const [moreOpen, setMoreOpen] = useState(needsMore)
+  const [neededMore, setNeededMore] = useState(needsMore)
+  if (needsMore !== neededMore) {
+    setNeededMore(needsMore)
+    if (needsMore) setMoreOpen(true)
+  }
+
+  const fieldError = (field: string, quotas: string[] = []) => {
+    const message = validationMessage(mutation.error, field) || quotaRefusal(mutation.error, quotas)
+    return message && <span className="field-error">{message}</span>
+  }
+  const note = (field: RequirementName, chosen: string) =>
+    requirements[field].kind === 'ready' && !chosen ? (
+      <span className="field-missing">There is no default. Select one.</span>
+    ) : (
+      <RequirementNote
+        name={field}
+        state={requirements[field]}
+        resource="PostgreSQL"
+        target={targetName}
+        groupsWithoutPermission={groupsWithoutPermission}
+      />
+    )
+  const required: [label: string, state: Requirement][] = [
+    ['Resource group', requirements.group],
+    ['Isolation scope', requirements.isolation],
+    ['Deployment target', requirements.target],
+    ['Version', versionRequirement],
+    ['Storage profile', requirements.storage],
+    ['Compute profile', requirements.compute],
+  ]
+  // A refusal can mean that a choice is gone. Without a realtime connection nothing else rereads them.
+  const rereadable =
+    Boolean(mutation.error) ||
+    required.some(([, { kind }]) => kind === 'failed' || kind === 'missing')
+  const passwordSummary =
+    ownPassword !== null
+      ? 'your own'
+      : canReadCredentials
+        ? 'generated; you can see it on the page of the database'
+        : 'generated, but your access does not let you see it'
+
   return (
-    <section className="panel">
-      <form
-        className="database-form"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (mutation.busy) return
-          if (
-            !allowed ||
-            versionRequirement.kind !== 'ready' ||
-            !selectedVersion ||
-            !name.trim() ||
-            !password ||
-            !Number.isInteger(size) ||
-            size < 1 ||
-            !Number.isInteger(instances) ||
-            instances < 1 ||
-            (replicationMode === 'SynchronousHa' && instances < 3)
-          ) {
-            setValidation('Complete required fields and select available placement and profiles.')
-            return
-          }
-          setValidation('')
-          void mutation
-            .run(
-              async (signal) => {
-                const created = await createPostgresCluster(
-                  api.baseUrl,
-                  {
-                    name: name.trim(),
-                    resourceGroupId: group,
-                    version: selectedVersion,
-                    instances,
-                    replicationMode,
-                    storage: size,
-                    storageProfileId: storageProfile,
-                    computeProfileId: computeProfile,
-                    password,
-                    placement: { isolationScopeId: isolation, deploymentTargetId: target },
-                  },
-                  origin.credential(),
-                  api.tenantId,
-                  signal,
-                )
-                await origin.invalidate([
-                  ['postgres'],
-                  ['resource-groups'],
-                  ['overview'],
-                  ['search'],
-                  ['audit-records'],
-                ])
-                return created
-              },
-              (cluster) => {
-                if (!origin.isCurrent()) return
-                setPassword('')
-                setSubmitted(true)
-                navigation.openResource(
-                  { resourceTypeId: postgresType, resourceId: cluster.id },
-                  { replace: true },
-                )
-              },
-            )
-            .catch(() => {})
-        }}
-      >
-        <RequiredFieldsNote />
-        <fieldset disabled={mutation.busy}>
-          <div className="form-grid">
+    <form
+      className="create-layout"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (mutation.busy) return
+        const incomplete =
+          !hasHealthyCurrentQueryData(capabilities) ||
+          !choicesReady ||
+          versionRequirement.kind !== 'ready' ||
+          !selectedVersion ||
+          !Number.isInteger(instances) ||
+          instances < 1 ||
+          (replicationMode === 'SynchronousHa' && instances < 3) ||
+          ownPassword === ''
+        if (incomplete || !name.trim() || !validSize) {
+          if (incomplete) setMoreOpen(true)
+          setValidation(
+            replicationMode === 'SynchronousHa' && instances < 3
+              ? 'Synchronous HA needs at least three instances.'
+              : 'Complete the required fields and select available values.',
+          )
+          return
+        }
+        setValidation('')
+        void mutation
+          .run(
+            async (signal) => {
+              const created = await createPostgresCluster(
+                api.baseUrl,
+                {
+                  name: name.trim(),
+                  resourceGroupId: group,
+                  version: selectedVersion,
+                  instances,
+                  replicationMode,
+                  storage: size,
+                  storageProfileId: storageProfile,
+                  computeProfileId: computeProfile,
+                  // A generated password exists only in this request; the server keeps it encrypted.
+                  password: ownPassword ?? generatePassword(),
+                  placement: { isolationScopeId: isolation, deploymentTargetId: target },
+                },
+                origin.credential(),
+                api.tenantId,
+                signal,
+              )
+              await origin.invalidate([
+                ['postgres'],
+                ['resource-groups'],
+                ['overview'],
+                ['search'],
+                ['audit-records'],
+              ])
+              return created
+            },
+            (cluster) => {
+              if (!origin.isCurrent()) return
+              setOwnPassword(null)
+              setSubmitted(true)
+              navigation.openResource(
+                { resourceTypeId: postgresType, resourceId: cluster.id },
+                { replace: true },
+              )
+            },
+          )
+          .catch((error: unknown) => {
+            if (moreFields.some((field) => validationMessage(error, field))) setMoreOpen(true)
+          })
+      }}
+    >
+      <fieldset className="create-layout__fields" disabled={mutation.busy}>
+        <section className="panel" aria-label="Database">
+          <h2 className="panel__title">Database</h2>
+          <RequiredFieldsNote />
+          <div className="field-pair">
             <Field label="Name">
               <input
                 className="field__control"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 required
-                aria-invalid={Boolean(fieldError('Name'))}
+                aria-invalid={Boolean(validationMessage(mutation.error, 'Name'))}
               />
-              {fieldError('Name') && <span className="field-error">{fieldError('Name')}</span>}
+              {fieldError('Name')}
             </Field>
-            <Field label="Resource group" note={note('group')}>
+            <Field label="Resource group" note={note('group', group)}>
               <select
                 className="field__control"
                 value={group}
@@ -218,13 +304,111 @@ function NewPostgresForm() {
               >
                 <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
               </select>
-              {fieldError('GroupId') && (
-                <span className="field-error">{fieldError('GroupId')}</span>
-              )}
+              {fieldError('ResourceGroupId')}
+            </Field>
+          </div>
+        </section>
+        <section className="panel" aria-label="Reliability and size">
+          <h2 className="panel__title">Reliability</h2>
+          <ChoiceCards
+            label="Reliability"
+            value={reliability}
+            choices={
+              reliability === 'Custom'
+                ? [
+                    ...reliabilityChoices,
+                    {
+                      value: 'Custom',
+                      title: 'Custom',
+                      description: `${postgresReplicationLabels[replicationMode]}, set under More settings.`,
+                      detail: `${instances} ${instances === 1 ? 'instance' : 'instances'}`,
+                    },
+                  ]
+                : reliabilityChoices
+            }
+            onChange={(choice) => {
+              if (choice !== 'Custom') setReliability(reliabilityValues[choice])
+            }}
+          />
+          {quotaRefusal(mutation.error, ['WorkloadInstances']) && (
+            <span className="field-error">
+              {quotaRefusal(mutation.error, ['WorkloadInstances'])}
+            </span>
+          )}
+          <div className="field-pair">
+            <Field
+              label="Storage per instance (GiB)"
+              hint={`It can grow later, but not shrink. ${
+                maximumSize < Infinity
+                  ? `From ${minimumSize} to ${maximumSize} GiB.`
+                  : `At least ${minimumSize} GiB.`
+              }`}
+              required
+            >
+              <input
+                className="field__control"
+                type="number"
+                min={minimumSize}
+                max={maximumSize < Infinity ? maximumSize : undefined}
+                step="1"
+                value={size}
+                onChange={(event) => setSize(Number(event.target.value))}
+              />
+              {fieldError('Storage')}
+            </Field>
+            <Field label="Compute profile" note={note('compute', computeProfile)}>
+              <select
+                className="field__control"
+                value={computeProfile}
+                onChange={(event) => setComputeId(event.target.value)}
+                required
+              >
+                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
+                {compute.resource?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.displayName}
+                    {item.isDefault ? ' (default)' : ''}: {item.resources.requests.cpuMillis} mCPU,{' '}
+                    {item.resources.requests.memoryMi} MiB
+                  </option>
+                ))}
+              </select>
+              {fieldError('ComputeProfileId', ['CpuMillis', 'MemoryMi'])}
+            </Field>
+          </div>
+        </section>
+        <Disclosure title="More settings" open={moreOpen} onToggle={setMoreOpen}>
+          <div className="field-pair">
+            <Field
+              label="Version"
+              note={
+                <RequirementMessage
+                  state={versionRequirement}
+                  plural="PostgreSQL versions"
+                  singular="PostgreSQL version"
+                  missing="No PostgreSQL version is available. A platform administrator can enable one."
+                />
+              }
+            >
+              <select
+                className="field__control"
+                value={selectedVersion ?? ''}
+                onChange={(event) => setVersion(Number(event.target.value))}
+                required
+              >
+                {!selectedVersion && (
+                  <RequirementPlaceholder state={versionRequirement} choose="Select a version" />
+                )}
+                {versions.map(({ id }) => (
+                  <option key={id} value={id}>
+                    PostgreSQL {id}
+                  </option>
+                ))}
+              </select>
+              {fieldError('Version')}
             </Field>
             <Field
               label="Isolation scope"
-              note={note('isolation')}
+              note={note('isolation', isolation)}
               hint="Resources in the same scope share a runtime boundary."
             >
               <select
@@ -252,11 +436,9 @@ function NewPostgresForm() {
                   </option>
                 ))}
               </select>
-              {fieldError('Placement.IsolationScopeId') && (
-                <span className="field-error">{fieldError('Placement.IsolationScopeId')}</span>
-              )}
+              {fieldError('Placement.IsolationScopeId')}
             </Field>
-            <Field label="Deployment target" note={note('target')}>
+            <Field label="Deployment target" note={note('target', target)}>
               <select
                 className="field__control"
                 value={target}
@@ -272,55 +454,43 @@ function NewPostgresForm() {
                   choose="Select a target"
                   waiting="Select a scope first"
                 />
-                {targets.resource?.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.displayName}
+                {targets.resource?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.displayName}
                   </option>
                 ))}
               </select>
-              {fieldError('Placement.DeploymentTargetId') && (
-                <span className="field-error">{fieldError('Placement.DeploymentTargetId')}</span>
-              )}
+              {fieldError('Placement.DeploymentTargetId')}
             </Field>
-            <Field
-              label="Version"
-              note={
-                <RequirementMessage
-                  state={versionRequirement}
-                  plural="PostgreSQL versions"
-                  singular="PostgreSQL version"
-                  missing="No PostgreSQL version is available. A platform administrator can enable one."
-                />
-              }
-            >
+            <Field label="Storage profile" note={note('storage', storageProfile)}>
               <select
                 className="field__control"
-                value={selectedVersion ?? ''}
-                onChange={(event) => setVersion(Number(event.target.value))}
+                value={storageProfile}
+                onChange={(event) => setStorageId(event.target.value)}
                 required
               >
-                {!selectedVersion && (
-                  <RequirementPlaceholder state={versionRequirement} choose="Select a version" />
-                )}
-                {versions.map(({ id }) => (
-                  <option key={id} value={id}>
-                    PostgreSQL {id}
+                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
+                {storageProfiles.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.displayName}
+                    {item.isDefault ? ' (default)' : ''}
                   </option>
                 ))}
               </select>
-              {fieldError('Version') && (
-                <span className="field-error">{fieldError('Version')}</span>
-              )}
+              {fieldError('StorageProfileId')}
             </Field>
             <Field
               label="Replication mode"
-              hint="Synchronous HA requires at least three instances on separate worker hosts and waits for a standby before acknowledging writes."
+              hint="Synchronous HA needs at least three instances on separate hosts and waits for a standby before it acknowledges a write."
             >
               <select
                 className="field__control"
                 value={replicationMode}
                 onChange={(event) =>
-                  setReplicationMode(event.target.value as PostgresReplicationMode)
+                  setReliability({
+                    instances,
+                    replicationMode: event.target.value as PostgresReplicationMode,
+                  })
                 }
               >
                 {Object.entries(postgresReplicationLabels).map(([value, label]) => (
@@ -329,6 +499,7 @@ function NewPostgresForm() {
                   </option>
                 ))}
               </select>
+              {fieldError('ReplicationMode')}
             </Field>
             <Field label="Instances" required>
               <input
@@ -337,120 +508,112 @@ function NewPostgresForm() {
                 min="1"
                 step="1"
                 value={instances}
-                onChange={(event) => setInstances(Number(event.target.value))}
+                onChange={(event) =>
+                  setReliability({ instances: Number(event.target.value), replicationMode })
+                }
               />
-              {fieldError('Instances') && (
-                <span className="field-error">{fieldError('Instances')}</span>
-              )}
-            </Field>
-            <Field label="Storage per instance (GiB)" required>
-              <input
-                className="field__control"
-                type="number"
-                min="1"
-                step="1"
-                value={size}
-                onChange={(event) => setSize(Number(event.target.value))}
-              />
-              {fieldError('Storage') && (
-                <span className="field-error">{fieldError('Storage')}</span>
-              )}
-            </Field>
-            <Field label="Storage profile" note={note('storage')}>
-              <select
-                className="field__control"
-                value={storageProfile}
-                onChange={(event) => setStorageId(event.target.value)}
-                required
-              >
-                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
-                {storageProfiles.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.displayName}
-                    {profile.isDefault ? ' (default)' : ''}
-                  </option>
-                ))}
-              </select>
-              {fieldError('StorageProfileId') && (
-                <span className="field-error">{fieldError('StorageProfileId')}</span>
-              )}
-            </Field>
-            <Field label="Compute profile" note={note('compute')}>
-              <select
-                className="field__control"
-                value={computeProfile}
-                onChange={(event) => setComputeId(event.target.value)}
-                required
-              >
-                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
-                {compute.resource?.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.displayName}
-                    {profile.isDefault ? ' (default)' : ''}
-                  </option>
-                ))}
-              </select>
-              {fieldError('ComputeProfileId') && (
-                <span className="field-error">{fieldError('ComputeProfileId')}</span>
-              )}
+              {fieldError('Instances')}
             </Field>
           </div>
-        </fieldset>
-        <fieldset disabled={mutation.busy}>
-          <legend>Initial credentials</legend>
-          <p className="field__hint">
-            The password stays only in this form. Leaving the page clears it.
-          </p>
-          <div className="form-grid">
-            <p>Administrator · postgres</p>
+          <h3>Password of the user postgres</h3>
+          <ChoiceCards
+            label="Password"
+            choices={passwordChoices}
+            value={ownPassword === null ? 'generated' : 'own'}
+            onChange={(choice) => setOwnPassword(choice === 'own' ? '' : null)}
+          />
+          {ownPassword !== null && (
             <Field label="Database password">
               <input
                 className="field__control"
                 type="password"
                 autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                value={ownPassword}
+                onChange={(event) => setOwnPassword(event.target.value)}
                 required
               />
-              {fieldError('Password') && (
-                <span className="field-error">{fieldError('Password')}</span>
-              )}
             </Field>
+          )}
+          {fieldError('Password')}
+        </Disclosure>
+        {!moreOpen && choicesReady && selectedVersion && (
+          <p className="field__hint">
+            {more || reliability === 'Custom' ? 'Settings' : 'Defaults'}:{' '}
+            {[
+              `PostgreSQL ${selectedVersion}`,
+              postgresReplicationLabels[replicationMode].toLowerCase().replace('ha', 'HA'),
+              `${scopes.items.find((item) => item.id === isolation)?.name} scope`,
+              targetName,
+              profile?.displayName,
+              ownPassword === null ? 'a generated password' : 'your own password',
+            ].join(', ')}
+            .
+          </p>
+        )}
+      </fieldset>
+      <section className="panel create-layout__summary" aria-label="What will be created">
+        <h2 className="panel__title">What will be created</h2>
+        <dl className="create-summary">
+          <div>
+            <dt>Database</dt>
+            <dd>
+              {name.trim() || 'No name yet,'} in{' '}
+              {groups.items.find((item) => item.id === group)?.name ?? 'no group yet'}
+            </dd>
           </div>
-        </fieldset>
+          <div>
+            <dt>Instances</dt>
+            <dd>
+              {instances} with {size} GiB{' '}
+              {instances === 1 ? '' : `each, ${instances * size} GiB in total`}
+            </dd>
+          </div>
+          <div>
+            <dt>Password</dt>
+            <dd>
+              {passwordSummary}
+              {ownPassword === null && !canReadCredentials && (
+                <>
+                  .{' '}
+                  <Button
+                    onClick={() => {
+                      setOwnPassword('')
+                      setMoreOpen(true)
+                    }}
+                  >
+                    Set my own password
+                  </Button>
+                </>
+              )}
+            </dd>
+          </div>
+        </dl>
         {validation && <Notice tone="error">{validation}</Notice>}
         {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
-        <MissingRequirements
-          fields={[
-            ['Resource group', requirements.group],
-            ['Isolation scope', requirements.isolation],
-            ['Deployment target', requirements.target],
-            ['Version', versionRequirement],
-            ['Storage profile', requirements.storage],
-            ['Compute profile', requirements.compute],
-          ]}
-        />
-        <div className="row-actions">
+        <MissingRequirements fields={required} />
+        <div className="create-layout__actions">
           <Button
             variant="primary"
             type="submit"
             disabled={mutation.busy || blocked || isBlocking(versionRequirement)}
           >
-            {mutation.busy ? 'Creating…' : 'Create PostgreSQL'}
+            {mutation.busy ? 'Creating…' : 'Create database'}
           </Button>
-          <Button
-            onClick={() => {
-              refresh()
-              void capabilities.refresh()
-            }}
-          >
-            Refresh choices
-          </Button>
+          {rereadable && (
+            <Button
+              onClick={() => {
+                refresh()
+                void capabilities.refresh()
+              }}
+            >
+              Refresh choices
+            </Button>
+          )}
           <a className="button" href={navigation.href('postgres')}>
             Cancel
           </a>
         </div>
-      </form>
-    </section>
+      </section>
+    </form>
   )
 }

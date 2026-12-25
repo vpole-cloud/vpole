@@ -21,7 +21,7 @@ The **Sandbox** panel in the corner selects what the console meets:
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Content      | typical, empty, many (lists with several pages)                                                                                                               |
 | User         | owner of Alpha who also views the empty Beta, viewer of Alpha, platform administrator                                                                         |
-| Deployments  | healthy, progressing, retrying, retrying for long, failed                                                                                                     |
+| Deployments  | healthy, creating, starting, not ready, progressing, retrying, retrying for long, failed                                                                      |
 | Requirements | what create forms can choose from: complete, no storage profile, storage profile on another target, no deployment target; empty content has no resource group |
 | API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                            |
 
@@ -285,9 +285,9 @@ manages application databases and roles. Name, version, group, target and storag
 after creation. Operator-managed storage can grow; updates preserve the resolved compute profile
 unless the user selects a replacement. Readiness comes from the current deployment generation.
 
-The PostgreSQL pages store nothing in the browser. An initial password is forgotten when the creation
-page is left. Revealed connection strings and rotation passwords clear on section/resource,
-tenant/permission changes or browser blur. Credential reads use `no-store`, require the
+The PostgreSQL pages store nothing in the browser. Unless the user sets a password, the creation request
+carries one that the page generates when the form is sent and then forgets. Revealed credentials and
+rotation passwords clear on section/resource, tenant/permission changes or browser blur. Credential reads use `no-store`, require the
 credentials permission and
 wait for the current deployment generation to be applied. Values never enter URLs or storage.
 The screenshot suite captures credential sections before any value is entered or revealed.
@@ -462,6 +462,25 @@ across refresh, real artifact/reconciliation results, search/command navigation 
 Its prerequisites and cleanup are documented in
 [Aspire E2E testing](../../../docs/aspire-e2e-testing.md). Publication requires the full
 [local quality gate](../../../docs/agent-delivery.md).
+
+### The pages of a resource
+
+The PostgreSQL pages are the example for the other resources, which still have their earlier pages.
+
+- **One status, beside the name.** `ResourceStatus` with the `current` observation of `useObservedPods` says
+  "Ready", "Starting" or "Not ready"; without a fresh observation it stays at "Deployed". `PlacementFailure`
+  explains a failure above every section. Nothing else on the page repeats the status.
+- **The overview answers questions in their order**: how to connect, what runs now (`RunningInstances`), what
+  changed (`RecentChanges`), and closed `Deployment details` with the rest. A `Disclosure` reads its data only
+  while it is open.
+- **No refresh buttons.** The page rereads its data; "Try again" appears only after a failed read. Shared parts
+  hide their button with the `live` property.
+- **Rare and dangerous actions** are in the "More actions" menu.
+- **The creation page asks for what has no good default.** The rest is under "More settings", which opens by
+  itself when a field in it needs a choice or was refused. A line names the defaults, and a panel says what will
+  be created. A refusal by a quota (`quotaRefusal`) stands at the field that can lower the request.
+- `ChoiceCards` offers common combinations of API values by their purpose. The API values stay the only state:
+  `reliabilityOf` derives the choice from them, and any other combination is shown as "Custom".
 
 ### Operations and observed health
 
