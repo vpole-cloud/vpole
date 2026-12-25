@@ -761,11 +761,13 @@ public sealed class FunctionInvocationDispatcher(
         DateTimeOffset? occurredAtUtc = null,
         long executionDurationMilliseconds = 0)
     {
-        var now = occurredAtUtc ?? timeProvider.GetUtcNow();
+        var now = timeProvider.GetUtcNow();
+        var endedAtUtc = occurredAtUtc ?? now;
         FunctionInvocation completed;
         FunctionMeterOutcome outcome;
         if (error.Retryable && invocation.CanRetry)
         {
+            // The end can come from the clock of the pod, which must not change the backoff or the order of the runs.
             completed = invocation.ScheduleRetry(
                 invocation.Lease!.Token,
                 now + RetryDelay(invocation, revision),
@@ -775,12 +777,12 @@ public sealed class FunctionInvocationDispatcher(
         }
         else
         {
-            completed = invocation.Fail(invocation.Lease!.Token, error, now);
+            completed = invocation.Fail(invocation.Lease!.Token, error, endedAtUtc);
             outcome = error.Retryable ? FunctionMeterOutcome.PlatformFailure : FunctionMeterOutcome.PermanentFailure;
         }
 
         var meter = invocation.State == FunctionInvocationState.Running
-            ? FunctionMeterEvent.Completed(completed, outcome, executionDurationMilliseconds, now)
+            ? FunctionMeterEvent.Completed(completed, outcome, executionDurationMilliseconds, endedAtUtc)
             : null;
         await SaveTransitionAsync(invocation, completed, meter, cancellationToken);
     }

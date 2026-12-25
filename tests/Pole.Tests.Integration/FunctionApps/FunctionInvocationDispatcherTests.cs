@@ -147,7 +147,7 @@ public sealed class FunctionInvocationDispatcherTests(
             .SingleAsync();
         Assert.Equal(FunctionInvocationState.RetryScheduled, persisted.State);
         Assert.Equal(1, persisted.AttemptNumber);
-        Assert.Equal(Now.AddSeconds(7), persisted.NextAttemptAtUtc);
+        Assert.Equal(Now.AddSeconds(5), persisted.NextAttemptAtUtc);
         Assert.Equal("dependency_busy", persisted.Error?.Code);
         Assert.True(persisted.Error?.Retryable is true);
         Assert.Null(persisted.Lease);
@@ -781,6 +781,65 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Equal(FunctionInvocationState.Pending, (await LoadAsync(newRun)).State);
     }
 
+    [Theory]
+    [InlineData(-30 * 86_400)]
+    [InlineData(170)]
+    [InlineData(365 * 86_400)]
+    public async Task Clock_of_the_pod_does_not_change_the_backoff(int podIsAheadBySeconds)
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        var podTime = Now.AddSeconds(podIsAheadBySeconds);
+
+        await CreateDispatcher(CreateFailingAgent(podTime)).RunOnceAsync(CancellationToken.None);
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.RetryScheduled, persisted.State);
+        Assert.Equal(Now.AddSeconds(5), persisted.NextAttemptAtUtc);
+        Assert.Equal(Now, persisted.UpdatedAtUtc);
+        var completed = await DbContext.FunctionMeterEvents
+            .Find(meter => meter.InvocationId == invocation.Id && meter.Phase == FunctionMeterEventPhase.Completed)
+            .SingleAsync();
+        Assert.Equal(podTime, completed.OccurredAtUtc);
+    }
+
+    [Fact]
+    public async Task Retry_of_a_pod_that_reports_an_old_time_does_not_go_before_a_waiting_run()
+    {
+        var failing = CreateSubject();
+        var other = CreateSubjectOfAnotherTenant("other");
+        var failingRun = Assert.Single(CreateDueRuns(failing, 1, Now.AddHours(-1)));
+        var otherRun = CreateInvocation(other);
+        await InsertAsync(failing, failingRun);
+        await InsertAsync(other, otherRun);
+        await CreateDispatcher(CreateFailingAgent(Now.AddDays(-30)), options: Places(1))
+            .RunOnceAsync(CancellationToken.None);
+        Assert.Equal(FunctionInvocationState.RetryScheduled, (await LoadAsync(failingRun)).State);
+
+        await CreateDispatcher(
+                new RecordingAgentClient(),
+                options: Places(1),
+                timeProvider: new FixedTimeProvider(Now.AddMinutes(1)))
+            .RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(FunctionInvocationState.RetryScheduled, (await LoadAsync(failingRun)).State);
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(otherRun)).State);
+    }
+
+    [Fact]
+    public async Task Pod_whose_clock_is_ahead_does_not_keep_a_replaced_revision_longer_than_24_hours()
+    {
+        var replacedAt = Now.AddHours(-23);
+        var subject = CreateReplacedSubject(replacedAt);
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(10, [86_400]));
+        await InsertAsync(subject, invocation);
+
+        await CreateDispatcher(CreateFailingAgent(Now.AddSeconds(170))).RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(replacedAt.AddHours(24), (await LoadAsync(invocation)).NextAttemptAtUtc);
+    }
+
     [Fact]
     public async Task Servers_share_the_due_runs_and_start_each_run_once()
     {
@@ -1044,6 +1103,27 @@ public sealed class FunctionInvocationDispatcherTests(
                                 PoleFunctionProtocolErrors.CapacityExhausted,
                                 "Agent capacity is exhausted.",
                                 Retryable: true))),
+    };
+
+    private static RecordingAgentClient CreateFailingAgent(DateTimeOffset completedAtUtc) => new()
+    {
+        ObserveHandler = (endpoint, attemptId) => Task.FromResult(
+            new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
+                HttpStatusCode.OK,
+                new FunctionAttemptStatusResponse(
+                    endpoint.TargetUid!,
+                    completedAtUtc,
+                    new CompletedFunctionAttemptStatus(
+                        attemptId,
+                        Now,
+                        completedAtUtc,
+                        FunctionAttemptOutcome.RetryableFailure,
+                        Result: null,
+                        Failure: new FunctionAttemptFailure(
+                            "dependency_busy",
+                            "Try again.",
+                            FunctionFailureOrigin.User))),
+                Error: null)),
     };
 
     private async Task InsertAsync(FunctionSubject subject, params FunctionInvocation[] invocations)

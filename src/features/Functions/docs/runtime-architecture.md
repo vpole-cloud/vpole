@@ -162,7 +162,8 @@ and does not wait for them. One server handles at most `Functions:Timers:BatchSi
   Alone it gets at most half of the places, rounded up. The tenants with the fewest runs go first, so tenants with
   many due runs share the places evenly.
 - **Order:** the run whose record has not changed for the longest time goes first. A record changes when the run is
-  created, tried or recovered, so new runs and repeated tries line up behind a waiting run.
+  created, tried or recovered, so new runs and repeated tries line up behind a waiting run. The order and
+  the backoff use the clock of the server, never the times that a Pod reports.
 - **Servers:** a run is leased only for a free place and starts at once. The others wait in Mongo, where every server
   can take them. The rule counts only the runs of one server, so each server gives a tenant its own share.
 
