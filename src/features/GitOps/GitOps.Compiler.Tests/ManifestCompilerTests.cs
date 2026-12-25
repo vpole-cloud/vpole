@@ -57,6 +57,22 @@ public sealed class ManifestCompilerTests
                 .Valid);
     }
 
+    [Theory]
+    // The API group before the project moved to its own domain.
+    [InlineData("pole.io/v1alpha1")]
+    [InlineData("gitops.vpole.cloud/v2")]
+    [InlineData("")]
+    public void Another_api_version_is_named_as_the_reason(string apiVersion)
+    {
+        var result = Compiler()
+            .Compile([new ManifestFile("old.yaml", Valid.Replace(SnapshotSchema.ApiVersion, apiVersion))]);
+
+        Assert.Equal(
+            new DeclarationDiagnostic("old.yaml", 1, "apiVersion", "UnsupportedApiVersion"),
+            Assert.Single(result.Diagnostics));
+        Assert.Empty(result.Declarations);
+    }
+
     [Fact]
     public void External_input_and_persisted_spec_limits_remain_bounded()
     {
