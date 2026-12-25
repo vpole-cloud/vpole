@@ -31,8 +31,19 @@ public sealed record KubernetesListWatchChange<T>(
 );
 
 /// <summary>Independent, bounded LIST/WATCH state for one native kind and selector.</summary>
+/// <remarks>
+///     The API server ends every watch after its time limit. That is no outage: the watch is opened again from its last
+///     version, so no event is lost and the caller notices nothing. It becomes <c>Unavailable</c> when the reopening
+///     fails or brings no headers in time.
+/// </remarks>
 public static class KubernetesListWatch
 {
+    /// <summary>
+    ///     A watch that ends sooner counts as an outage and waits for its retry, so a server that ends every watch early
+    ///     causes no busy loop.
+    /// </summary>
+    private static readonly TimeSpan HealthyDuration = TimeSpan.FromSeconds(30);
+
     public static async IAsyncEnumerable<KubernetesListWatchChange<T>> WatchAsync<T>(
         Func<string?, CancellationToken, Task<KubernetesListPage<T>>> listPage,
         Func<string, Action<Exception>, CancellationToken, IAsyncEnumerable<(WatchEventType Type, T Item)>> watch,
@@ -45,6 +56,7 @@ public static class KubernetesListWatch
         metrics ??= KubernetesWatchMetrics.Shared;
         string? version = null;
         var retry = TimeSpan.FromMilliseconds(500);
+        var covered = false; // Ready was reported and no outage since.
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -115,7 +127,9 @@ public static class KubernetesListWatch
                         opened.Task.IsCompletedSuccessfully && !lifetime.IsCancellationRequested)
                     {
                         ready = true;
-                        yield return new KubernetesListWatchChange<T>(KubernetesListWatchChangeKind.Ready);
+                        if (!covered)
+                            yield return new KubernetesListWatchChange<T>(KubernetesListWatchChangeKind.Ready);
+                        covered = true;
                     }
 
                     while (!cancellationToken.IsCancellationRequested)
@@ -128,7 +142,9 @@ public static class KubernetesListWatch
                         if (!ready && opened.Task.IsCompletedSuccessfully && !lifetime.IsCancellationRequested)
                         {
                             ready = true;
-                            yield return new KubernetesListWatchChange<T>(KubernetesListWatchChangeKind.Ready);
+                            if (!covered)
+                                yield return new KubernetesListWatchChange<T>(KubernetesListWatchChangeKind.Ready);
+                            covered = true;
                         }
 
                         var (type, item) = events.Current;
@@ -160,10 +176,14 @@ public static class KubernetesListWatch
 
                 cancellationToken.ThrowIfCancellationRequested();
                 // A quiet, functioning transport can expire without a bookmark or data frame.
-                if (openedAt is { } since && clock.GetUtcNow() - since >= TimeSpan.FromSeconds(30))
+                var healthy = openedAt is { } since && clock.GetUtcNow() - since >= HealthyDuration;
+                if (healthy)
                     retry = TimeSpan.FromMilliseconds(500);
                 if (openingState != 2)
                     metrics.Record(failure is { } reason ? Recovery(reason) : KubernetesWatchOutcome.Eof);
+                if (covered && healthy && (failure is null or Failure.Eof))
+                    continue;
+                covered = false;
                 yield return new KubernetesListWatchChange<T>(KubernetesListWatchChangeKind.Unavailable);
                 if (failure is Failure.Expired or Failure.Malformed)
                     version = null;
