@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Contracts;
@@ -101,6 +102,23 @@ public sealed class SeaweedFSDeletionTests(
         Assert.All(await ConnectionsAsync(), item => Assert.IsType<DeletingResourceConnection>(item.Lifecycle));
     }
 
+    [Fact]
+    public async Task Git_does_not_remove_a_connection_that_its_approved_plan_did_not_list()
+    {
+        var files = Declaration();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var service = await CreateWebServiceAsync();
+
+        var run = await RunRemovalAsync(
+            files,
+            ["ResourceGroup"],
+            () => ConnectAsync("late", WebServiceResourceDeployment.ResourceType, service.Id, Declared));
+
+        Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
+        Assert.IsType<ActiveSeaweedFSLifecycle>((await InstanceAsync(Declared)).Lifecycle);
+        Assert.IsType<ActiveResourceConnection>(Assert.Single(await ConnectionsAsync()).Lifecycle);
+    }
+
     /// <summary>The user confirms again, as for the first deletion, or sends no confirmation at all.</summary>
     [Fact]
     public async Task A_repeated_deletion_changes_nothing()
@@ -185,7 +203,11 @@ public sealed class SeaweedFSDeletionTests(
     private async Task<string> ConsumerIdAsync() =>
         (await RedisResources.Find(item => item.Name == Consumer).SingleAsync()).Id;
 
-    private async Task ConnectAsync(string name, ResourceTypeId sourceType, string sourceId)
+    private async Task ConnectAsync(
+        string name,
+        ResourceTypeId sourceType,
+        string sourceId,
+        string destination = Requested)
     {
         var created = await Services.GetRequiredService<PersistResourceConnectionCreation>()(
             new CreateResourceConnectionCommand(
@@ -194,7 +216,7 @@ public sealed class SeaweedFSDeletionTests(
                 sourceType,
                 sourceId,
                 SeaweedFSResourceDeployment.ResourceType,
-                (await InstanceAsync(Requested)).Id,
+                (await InstanceAsync(destination)).Id,
                 "s3"),
             Data.Actor);
         Assert.True(created.Value is ResourceConnection, created.Value?.ToString());

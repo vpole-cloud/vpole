@@ -160,6 +160,17 @@ public abstract class ResourceCommandParityTestBase(
         ManifestFile[] files,
         params string[] keptKinds)
     {
+        var run = await RunRemovalAsync(files, keptKinds);
+        Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
+        return run;
+    }
+
+    /// <summary>The run after its first pass, with a change that somebody makes after the approval.</summary>
+    private protected async Task<GitReconciliationRun> RunRemovalAsync(
+        ManifestFile[] files,
+        string[] keptKinds,
+        Func<Task>? afterApproval = null)
+    {
         var sources = Services.GetRequiredService<GitRepositorySources>();
         var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
         var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
@@ -183,10 +194,10 @@ public abstract class ResourceCommandParityTestBase(
                 new ConfirmLifecyclePreview(identity, preview.Id, preview.Revision, Data.UserId),
                 TestAuditActors.User,
                 default)).Value);
+        if (afterApproval is not null)
+            await afterApproval();
         await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
-        var run = (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
-        Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
-        return run;
+        return (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
     }
 
     private protected async Task AssertSameStateAsync()

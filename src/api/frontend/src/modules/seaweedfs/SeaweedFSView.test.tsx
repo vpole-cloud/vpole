@@ -505,3 +505,23 @@ it('says that a prepared instance cannot be restored after its deletion', async 
   expect(dialogText()).toContain('It is removed at once and cannot be restored.')
   expect(dialogText()).toContain('No connections use it.')
 })
+
+it.each(['Deleting', 'Purging'])(
+  'closes the deletion dialog for good when the instance becomes %s',
+  async (lifecycle) => {
+    await render('Owner')
+    await click('Delete instance')
+    command = () => {
+      instanceOverride = { revision: 2, lifecycle }
+      return outdated()
+    }
+    await click('Delete', container.querySelector('dialog')!)
+    expect(container.querySelector('dialog')).toBeNull()
+    expect(container.textContent).toContain(lifecycle)
+
+    instanceOverride = { revision: 3 }
+    await click('Refresh SeaweedFS')
+    expect(button('Delete instance')).toBeDefined()
+    expect(container.querySelector('dialog')).toBeNull()
+  },
+)

@@ -179,6 +179,10 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
   const canWrite = can.write && current
   // Bucket and credential operations stay manual; desired instance configuration belongs to its Git source.
   const managedByGit = Boolean(instance.gitOps)
+  // Somebody else can delete the instance while the dialog is open. Forget the dialog then, so that it does not come
+  // back when the instance is restored.
+  const deletable = available || instance.lifecycle === 'Prepared'
+  if (deleting && !deletable) setDeleting(false)
   const allowed = (operation: PendingAction['operation'], isBucket: boolean) =>
     current &&
     (isBucket || !managedByGit) &&
@@ -554,7 +558,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
                 : 'The resource will become available after reconciliation.'}
         </ConfirmationDialog>
       )}
-      {deleting && instance.lifecycle !== 'Deleting' && allowed('delete', false) && (
+      {deleting && deletable && allowed('delete', false) && (
         <SeaweedFSDeletionDialog
           instance={instance}
           scopeKey={scopeKey}

@@ -24,7 +24,6 @@ public sealed record SeaweedFSConflict(
 
 public sealed record SeaweedFSCredentialFailure;
 
-/// <summary>Outcome of an operation on the instance itself.</summary>
 /// <summary>Outcome of a bucket lifecycle operation that does not touch credentials.</summary>
 public union SeaweedFSBucketLifecycleOutcome(
     SeaweedFSBucketDto,
