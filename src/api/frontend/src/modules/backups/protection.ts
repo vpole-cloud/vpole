@@ -3,6 +3,7 @@
 
 import type { StatusTone } from '../../ui/components'
 import type { PostgresCluster } from '../postgres/types'
+import { lastPlannedTime } from './schedule'
 import type { BackupArchive, BackupOperation, BackupPolicy } from './types'
 
 export type ProtectionState =
@@ -11,11 +12,13 @@ export type ProtectionState =
   | 'changes-missing'
   | 'first-copy'
   | 'no-copy'
+  | 'overdue'
   | 'paused'
   | 'protected'
   | 'stopping'
   | 'stopped'
   | 'unprotected'
+  | 'unknown'
 
 /** The one status of a database's backups, in the order of the list: what needs attention comes first. */
 export const protectionWords: Record<ProtectionState, { label: string; tone: StatusTone }> = {
@@ -23,7 +26,9 @@ export const protectionWords: Record<ProtectionState, { label: string; tone: Sta
   'copy-failed': { label: 'Last copy failed', tone: 'danger' },
   'changes-missing': { label: 'Recent changes not saved', tone: 'warning' },
   'no-copy': { label: 'No copy yet', tone: 'danger' },
+  overdue: { label: 'No recent copy', tone: 'danger' },
   unprotected: { label: 'Not protected', tone: 'danger' },
+  unknown: { label: 'State not known', tone: 'neutral' },
   'first-copy': { label: 'First copy running', tone: 'info' },
   paused: { label: 'Paused', tone: 'neutral' },
   stopping: { label: 'Stopping', tone: 'info' },
@@ -49,19 +54,38 @@ export interface ProtectedDatabase {
   /** The newest finished copy of `current` among the operations that were read. */
   lastCopy?: BackupOperation
   runningCopy?: BackupOperation
+  /** The last planned time without a good copy after it, when the state is `overdue`. */
+  missedAt?: number
   state: ProtectionState
+}
+
+/** What the lists hold and what the reader may see of them. */
+export interface ProtectionFacts {
+  policies: readonly BackupPolicy[]
+  archives: readonly BackupArchive[]
+  /** Null while the databases are not known, so none is called deleted or unprotected. */
+  clusters: readonly PostgresCluster[] | null
+  /** The newest operations of the tenant, not all of them. Null while they are not known. */
+  operations: readonly BackupOperation[] | null
+  /** Whether the reader may see the databases, or the backups, of a resource group. */
+  seesDatabases: (resourceGroupId: string) => boolean
+  seesBackups: (resourceGroupId: string) => boolean
+  now: number
 }
 
 const isCopy = (operation: BackupOperation) => operation.kind !== 'Restore'
 export const isRunning = ({ state }: BackupOperation) => state === 'Pending' || state === 'Running'
 
-function stateOf(
-  policy: BackupPolicy | undefined,
-  retired: BackupArchive[],
+/** How long after its planned time a copy may take to appear before it counts as missed. */
+const grace = 60 * 60 * 1000
+
+function policyState(
+  policy: BackupPolicy,
   lastCopy: BackupOperation | undefined,
   runningCopy: BackupOperation | undefined,
+  missedAt: number | undefined,
+  operationsKnown: boolean,
 ): ProtectionState {
-  if (!policy) return retired.length ? 'stopped' : 'unprotected'
   if (policy.deleting) return 'stopping'
   if (policy.failureCode) return 'setup-failed'
   const lastSuccess = Date.parse(policy.lastSuccessfulBackupAt ?? '') || 0
@@ -69,7 +93,18 @@ function stateOf(
     return 'copy-failed'
   if (!lastSuccess) return runningCopy ? 'first-copy' : 'no-copy'
   if (policy.walArchivingStatus === 'Failing') return 'changes-missing'
-  return policy.suspended ? 'paused' : 'protected'
+  if (policy.suspended) return 'paused'
+  // The failed operation may no longer be among the newest ones, but the policy shows the gap.
+  if (missedAt !== undefined && !runningCopy) return 'overdue'
+  return operationsKnown ? 'protected' : 'unknown'
+}
+
+/** The last planned time, when no good copy was completed since. */
+function missedCopy({ schedule, lastSuccessfulBackupAt }: BackupPolicy, now: number) {
+  const planned = lastPlannedTime(schedule, now - grace)
+  return planned !== undefined && (Date.parse(lastSuccessfulBackupAt ?? '') || 0) < planned
+    ? planned
+    : undefined
 }
 
 /** Joins policies, archives and databases by the ID of the database. */
@@ -78,43 +113,49 @@ export function protectedDatabases({
   archives,
   clusters,
   operations,
-}: {
-  policies: readonly BackupPolicy[]
-  archives: readonly BackupArchive[]
-  /** Null while the databases are not known, so none is called deleted or unprotected. */
-  clusters: readonly PostgresCluster[] | null
-  operations: readonly BackupOperation[]
-}): ProtectedDatabase[] {
+  seesDatabases,
+  seesBackups,
+  now,
+}: ProtectionFacts): ProtectedDatabase[] {
   const ids = new Set([
     ...policies.map((policy) => policy.resourceId),
     ...archives.map((archive) => archive.resourceId),
     ...(clusters ?? []).map((cluster) => cluster.id),
   ])
   return [...ids]
-    .map((id) => {
+    .map((id): ProtectedDatabase => {
       const policy = policies.find((item) => item.resourceId === id)
       const own = archives.filter((item) => item.resourceId === id)
       const current = own.find((item) => item.id === policy?.archiveId)
       const retired = own.filter((item) => item !== current)
-      const cluster = clusters && (clusters.find((item) => item.id === id) ?? null)
-      const copies = operations.filter(
+      const cluster = clusters?.find((item) => item.id === id)
+      const resourceGroupId =
+        cluster?.resourceGroupId ?? policy?.resourceGroupId ?? own[0].resourceGroupId
+      const copies = (operations ?? []).filter(
         (operation) => isCopy(operation) && operation.archiveId === policy?.archiveId,
       )
       const lastCopy = copies.find((operation) => !isRunning(operation))
       const runningCopy = copies.find(isRunning)
+      const missedAt = policy && missedCopy(policy, now)
       return {
         id,
         name: cluster?.name ?? own[0]?.resourceName ?? id,
         resourceType: policy?.resourceType ?? own[0]?.resourceType ?? 'pole/postgresql',
-        resourceGroupId:
-          cluster?.resourceGroupId ?? policy?.resourceGroupId ?? own[0].resourceGroupId,
-        cluster: clusters ? cluster : undefined,
+        resourceGroupId,
+        cluster: cluster ?? (clusters && seesDatabases(resourceGroupId) ? null : undefined),
         policy,
         current,
         retired,
         lastCopy,
         runningCopy,
-        state: stateOf(policy, retired, lastCopy, runningCopy),
+        missedAt,
+        state: policy
+          ? policyState(policy, lastCopy, runningCopy, missedAt, operations !== null)
+          : !seesBackups(resourceGroupId)
+            ? 'unknown'
+            : retired.length
+              ? 'stopped'
+              : 'unprotected',
       }
     })
     .sort(

@@ -1,23 +1,17 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
+import { Button, Notice } from '../../ui/components'
 import { CreatePage } from '../../ui/ResourcePage'
-import { BackupForm } from './BackupForm'
+import { NewBackupForm } from './BackupForm'
 import { backupPermissions } from './permissions'
 import { useProtection } from './useProtection'
 
 export function NewBackupPage() {
   const { tenant, navigation } = useAppServices()
-  const { databases } = useProtection()
-  const [chosen, setChosen] = useState(new URLSearchParams(navigation.search).get('database') ?? '')
-  const candidates = (databases ?? []).filter(
-    (item) =>
-      !item.policy &&
-      item.cluster?.lifecycle === 'Active' &&
-      tenant.can(backupPermissions.write, { resourceGroupId: item.resourceGroupId }),
-  )
+  const { databases, read, clusters } = useProtection()
+  const failure = read.failure || clusters.failure
   return (
     <CreatePage
       parent={{ label: 'Backups', href: navigation.href('backups') }}
@@ -25,10 +19,24 @@ export function NewBackupPage() {
       description="Regular copies of one database in a storage outside the cluster."
       permission={backupPermissions.write}
     >
-      <BackupForm
-        database={candidates.find((item) => item.id === chosen)}
-        candidates={candidates}
-        onDatabase={setChosen}
+      {failure && (
+        <Notice tone="error">
+          The databases could not be loaded: {failure}{' '}
+          <Button onClick={() => void read.refresh()}>Try again</Button>
+        </Notice>
+      )}
+      <NewBackupForm
+        initialDatabase={new URLSearchParams(navigation.search).get('database') ?? ''}
+        candidates={
+          databases && clusters.resource
+            ? databases.filter(
+                (item) =>
+                  (item.state === 'unprotected' || item.state === 'stopped') &&
+                  item.cluster?.lifecycle === 'Active' &&
+                  tenant.can(backupPermissions.write, { resourceGroupId: item.resourceGroupId }),
+              )
+            : null
+        }
       />
     </CreatePage>
   )

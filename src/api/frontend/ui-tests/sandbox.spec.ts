@@ -108,14 +108,18 @@ const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: stri
   expect(views.map((view) => view.id)).toEqual(expect.arrayContaining(hidden))
   expect(views.length).toBeGreaterThan(hidden.length)
   for (const view of views) {
+    // A view within another one is opened from there, and the menu marks the entry of the outer view.
+    const entry = views.find((item) => item.id === view.within) ?? view
     const link = page
       .getByRole('navigation', { name: 'Primary' })
-      .getByRole('link', { name: view.label, exact: true })
+      .getByRole('link', { name: entry.label, exact: true })
     if (hidden.includes(view.id)) {
       await expect(link).toHaveCount(0)
       continue
     }
     await link.click()
+    if (view.within) await page.getByRole('main').locator(`a[href="${view.path}"]`).click()
+    await expect(page).toHaveURL(view.path)
     await expect(link).toHaveAttribute('aria-current', 'page')
     await expectLoaded(page, view.label)
     await expectReadableInBothThemes(page, view.label)
@@ -158,8 +162,7 @@ test('one resource of every registered type opens with all its sections', async 
   expect(resourceTypes.map((type) => type.id).sort()).toEqual(Object.keys(examples).sort())
   for (const { id, viewId } of resourceTypes) {
     const { path } = views.find((view) => view.id === viewId)!
-    // Backups shows its destinations and policies on one page.
-    await page.goto(viewId === 'backups' ? path : `${path}/${encodeURIComponent(examples[id])}`)
+    await page.goto(`${path}/${encodeURIComponent(examples[id])}`)
     await expectLoaded(page, id)
     await expectReadableInBothThemes(page, id)
     const sections = page
@@ -176,9 +179,9 @@ test('one resource of every registered type opens with all its sections', async 
 test('every create form opens with its choices', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/')
-  const { resourceTypes } = await catalog(page)
-  for (const { id, viewId } of resourceTypes.filter((type) => type.viewId !== 'backups')) {
-    await page.goto(`/${viewId}/new`)
+  const { views, resourceTypes } = await catalog(page)
+  for (const { id, viewId } of resourceTypes) {
+    await page.goto(`${views.find((view) => view.id === viewId)!.path}/new`)
     await expectLoaded(page, `create ${id}`)
     await expectReadableInBothThemes(page, `create ${id}`)
     await expect(

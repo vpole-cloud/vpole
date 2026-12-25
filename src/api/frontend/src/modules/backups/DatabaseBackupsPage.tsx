@@ -1,46 +1,61 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, ConfirmationDialog, EmptyState, StatusBadge } from '../../ui/components'
+import { Button, EmptyState, Notice, StatusBadge } from '../../ui/components'
 import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
+import { BackupChangeForm } from './BackupForm'
+import { BackupConfirmation } from './BackupConfirmation'
+import { stillHolds } from './confirmations'
 import { DatabaseHistory } from './DatabaseHistory'
 import { DatabaseOverview } from './DatabaseOverview'
-import { databaseSections } from './pages'
+import { databaseSections, setupHref } from './pages'
 import { backupPermissions } from './permissions'
-import { BackupForm } from './BackupForm'
 import { protectionWords, type ProtectedDatabase } from './protection'
 import { ProtectionNotices } from './ProtectionNotices'
 import { RestoreForm } from './RestoreForm'
-import { useProtection } from './useProtection'
+import type { BackupPolicy } from './types'
+import { useBackupWrites } from './useBackupWrites'
+import { useBackupClient, useProtection, type Protection } from './useProtection'
 
 const parentOf = (href: string) => ({ label: 'Backups', href })
 
 /** The backups of one database. The database itself may be gone: its copies are found here too. */
 export function DatabaseBackupsPage({ id, section }: { id: string; section: string }) {
   const { navigation } = useAppServices()
-  const { databases, read } = useProtection()
+  const protection = useProtection()
+  const { databases, read, clusters } = protection
   const parent = parentOf(navigation.href('backups'))
   // Links from other pages know the policy and not its database.
   const database = databases?.find((item) => item.id === id || item.policy?.id === id)
   if (database)
-    return <DatabaseBackups key={database.id} database={database} section={section} pageId={id} />
-  if (databases && read.isCurrent)
-    return <ResourceNotFound kind="database" parent={parent} deleted={false} />
+    return (
+      <DatabaseBackups
+        key={database.id}
+        database={database}
+        protection={protection}
+        section={section}
+        pageId={id}
+      />
+    )
+  const failure = read.failure || clusters.failure
+  if (databases && read.isCurrent && !read.isUnconfirmed && !failure)
+    return <ResourceNotFound kind="database" parent={parent} />
   return (
     <div className="page">
       <PageHeader parent={parent} title="Backups of a database" />
       <EmptyState
-        title={read.failure ? 'Unable to open these backups.' : 'Loading backups…'}
-        error={Boolean(read.failure)}
+        title={failure ? 'Unable to open these backups.' : 'Loading backups…'}
+        error={Boolean(failure)}
       >
-        {read.failure && (
+        {failure && (
           <>
-            <p>{read.failure}</p>
+            <p>{failure}</p>
             <Button onClick={() => void read.refresh()}>Try again</Button>
           </>
         )}
@@ -51,32 +66,79 @@ export function DatabaseBackupsPage({ id, section }: { id: string; section: stri
 
 function DatabaseBackups({
   database,
+  protection: { read, policies, archives, operations },
   section,
   pageId,
 }: {
   database: ProtectedDatabase
+  protection: Protection
   section: string
   pageId: string
 }) {
   const { tenant, navigation } = useAppServices()
+  const { client } = useBackupClient()
   const { policy, cluster, state, name, resourceGroupId } = database
-  const [stopping, setStopping] = useState(false)
   const inGroup = { resourceGroupId }
+  const writes = useBackupWrites(resourceGroupId)
+  // The same key goes with every attempt of one copy, so a retry cannot start a second one.
+  const copyKey = useRef<string>(undefined)
+  const [stopping, setStopping] = useState<BackupPolicy>()
+  const [visited, setVisited] = useState<readonly string[]>([section])
+  const [configurationDirty, setConfigurationDirty] = useState(false)
+  const [restoreDirty, setRestoreDirty] = useState(false)
+  if (!visited.includes(section)) setVisited([...visited, section])
+
   const changeable = Boolean(policy && !policy.deleting)
   const canWrite = tenant.can(backupPermissions.write, inGroup)
-  const canChange = canEditDesiredConfiguration(canWrite && changeable, policy?.gitOps)
-  const canStop = canEditDesiredConfiguration(
-    tenant.can(backupPermissions.delete, inGroup) && changeable,
-    policy?.gitOps,
-  )
+  const canDelete = tenant.can(backupPermissions.delete, inGroup)
   const canRestore = tenant.can(backupPermissions.restore, inGroup)
-  const hasCopies = Boolean(database.current) || database.retired.length > 0
-  const restorable = canRestore && hasCopies
+  const canChange = canEditDesiredConfiguration(canWrite && changeable, policy?.gitOps)
+  const canStop = canEditDesiredConfiguration(canDelete && changeable, policy?.gitOps)
+  if (stopping && !canDelete) setStopping(undefined)
+  const restorable = canRestore && Boolean(database.current || database.retired.length)
+  const ready = hasHealthyCurrentQueryData(policies) && !writes.busy
+
+  const backUpNow = () => {
+    if (!policy) return
+    copyKey.current ??= crypto.randomUUID()
+    const key = copyKey.current
+    writes.run((signal) => client.run(policy.id, key, signal), {
+      message: `vPole starts a copy of ${name}.`,
+      accepted: () => {
+        copyKey.current = undefined
+      },
+    })
+  }
+  const togglePause = () => {
+    if (!policy) return
+    writes.run(
+      (signal) => client.savePolicy({ ...policy, suspended: !policy.suspended }, signal, policy),
+      { message: `The schedule of ${name} is ${policy.suspended ? 'running again' : 'paused'}.` },
+    )
+  }
   const actions = [
     ...(canChange
-      ? [{ id: 'pause', label: policy?.suspended ? 'Resume schedule' : 'Pause schedule' }]
+      ? [
+          {
+            id: 'pause',
+            label: policy?.suspended ? 'Resume schedule' : 'Pause schedule',
+            onSelect: togglePause,
+          },
+        ]
       : []),
-    ...(canStop ? [{ id: 'stop', label: 'Stop backups', danger: true }] : []),
+    ...(canStop
+      ? [
+          {
+            id: 'stop',
+            label: 'Stop backups',
+            danger: true,
+            onSelect: () => {
+              writes.clearError()
+              setStopping(policy)
+            },
+          },
+        ]
+      : []),
   ]
   const word = protectionWords[state]
   return (
@@ -106,7 +168,16 @@ function DatabaseBackups({
       status={<StatusBadge tone={word.tone}>{word.label}</StatusBadge>}
       actions={
         <>
-          {canWrite && changeable && <Button>Back up now</Button>}
+          {state === 'stopped' && canWrite && cluster?.lifecycle === 'Active' && (
+            <a className="button button--primary" href={setupHref(navigation, database.id)}>
+              Set up backups
+            </a>
+          )}
+          {canWrite && changeable && (
+            <Button disabled={!ready} onClick={backUpNow}>
+              Back up now
+            </Button>
+          )}
           {actions.length > 0 && (
             <Menu
               label="More actions"
@@ -116,55 +187,110 @@ function DatabaseBackups({
                   More actions <ChevronIcon />
                 </>
               }
-              groups={[
-                {
-                  items: actions.map((action) => ({
-                    ...action,
-                    onSelect: () => action.id === 'stop' && setStopping(true),
-                  })),
-                },
-              ]}
+              disabled={!ready}
+              groups={[{ items: actions }]}
             />
           )}
         </>
       }
-      notices={<ProtectionNotices database={database} />}
+      notices={
+        <>
+          {read.failure && (
+            <Notice tone="error">
+              {read.failure} The last known state is shown.{' '}
+              <Button onClick={() => void read.refresh()}>Try again</Button>
+            </Notice>
+          )}
+          {operations.failure && (
+            <Notice tone="error">
+              The history could not be {operations.resource ? 'refreshed' : 'loaded'}, so a copy
+              that failed may be missing here.{' '}
+              <Button onClick={() => void operations.refresh()}>Try again</Button>
+            </Notice>
+          )}
+          {writes.error && !stopping && <Notice tone="error">{writes.error}</Notice>}
+          <ProtectionNotices database={database} />
+        </>
+      }
       section={section}
-      sections={databaseSections.filter(
-        (item) =>
-          (item.id !== 'restore' || restorable) && (item.id !== 'configuration' || Boolean(policy)),
-      )}
+      sections={databaseSections
+        .filter(
+          (item) =>
+            (item.id !== 'restore' || restorable) &&
+            (item.id !== 'configuration' || Boolean(policy) || configurationDirty),
+        )
+        .map((item) => ({
+          ...item,
+          dirty:
+            (item.id === 'configuration' && configurationDirty) ||
+            (item.id === 'restore' && restoreDirty),
+        }))}
     >
-      {section === 'overview' && <DatabaseOverview database={database} pageId={pageId} />}
-      {section === 'restore' &&
-        (restorable ? (
-          <RestoreForm database={database} />
-        ) : (
-          <EmptyState
-            title={
-              canRestore
-                ? 'There are no copies to restore from.'
-                : 'Your access does not let you restore this database.'
-            }
-          />
-        ))}
-      {section === 'configuration' &&
-        (canChange ? (
-          <BackupForm database={database} />
-        ) : (
-          <EmptyState title="The configuration of these backups is read-only." />
-        ))}
+      {section === 'overview' && (
+        <DatabaseOverview database={database} archives={archives} pageId={pageId} />
+      )}
+      {/* The two forms stay mounted, so a draft survives a look at another section. */}
+      {visited.includes('restore') && (
+        <div hidden={section !== 'restore'}>
+          {restorable ? (
+            <RestoreForm
+              database={database}
+              archives={archives}
+              active={section === 'restore'}
+              pageId={pageId}
+              onDirtyChange={setRestoreDirty}
+            />
+          ) : (
+            <EmptyState
+              title={
+                canRestore
+                  ? 'There are no copies to restore from.'
+                  : 'Your access does not let you restore this database.'
+              }
+            />
+          )}
+        </div>
+      )}
+      {visited.includes('configuration') && (
+        <div hidden={section !== 'configuration'}>
+          {canChange || (canWrite && configurationDirty) ? (
+            <BackupChangeForm
+              database={database}
+              locked={!canChange}
+              onDirtyChange={setConfigurationDirty}
+            />
+          ) : (
+            <EmptyState title="The configuration of these backups is read-only." />
+          )}
+        </div>
+      )}
       {section === 'history' && <DatabaseHistory database={database} />}
-      {stopping && canStop && (
-        <ConfirmationDialog
+      {stopping && (
+        <BackupConfirmation
           title={`Stop backups of ${name}?`}
           confirmLabel="Stop backups"
-          onCancel={() => setStopping(false)}
-          onConfirm={() => setStopping(false)}
+          writes={writes}
+          unchanged={stillHolds(
+            policies,
+            (item) =>
+              item.id === stopping.id &&
+              item.revision === stopping.revision &&
+              !item.deleting &&
+              !item.gitOps,
+          )}
+          onCancel={() => setStopping(undefined)}
+          onConfirm={() =>
+            writes.run((signal) => client.deletePolicy(stopping, signal), {
+              message: `vPole is stopping the backups of ${name}.`,
+              accepted: () => setStopping(undefined),
+            })
+          }
         >
-          vPole makes no new copies of {name}, and the changes made from now on cannot be restored.
-          The copies that exist stay in the storage and can still be restored.
-        </ConfirmationDialog>
+          <p>
+            vPole makes no new copies of {name}, and the changes made from now on cannot be
+            restored. The copies that exist stay in the storage and can still be restored.
+          </p>
+        </BackupConfirmation>
       )}
     </ResourcePage>
   )

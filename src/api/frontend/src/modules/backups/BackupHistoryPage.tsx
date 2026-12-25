@@ -37,7 +37,7 @@ export function BackupHistoryPage() {
   const laterPage = cursors.length > 0
   const nextCursor = operations.resource?.nextCursor
   const state = listState(operations, operations.resource?.items.length ?? 0, { laterPage })
-  const columns = useOperationColumns(protection.databases ?? [])
+  const columns = useOperationColumns(protection.databases)
   return (
     <div className="page">
       <BackupListHeader>Copies and restores of all databases, newest first.</BackupListHeader>

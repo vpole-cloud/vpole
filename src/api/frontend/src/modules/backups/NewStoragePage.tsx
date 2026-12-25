@@ -9,7 +9,9 @@ import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { CreatePage } from '../../ui/ResourcePage'
 import { secretPermissions } from '../secrets/permissions'
 import { fetchBackupCredentialChoices } from './api'
+import { storageType } from './pages'
 import { backupPermissions } from './permissions'
+import { useBackupWrites } from './useBackupWrites'
 import { useBackupClient } from './useProtection'
 
 export function NewStoragePage() {
@@ -28,7 +30,9 @@ export function NewStoragePage() {
 
 function NewStorageForm() {
   const { tenant, navigation } = useAppServices()
-  const { api, origin, scope } = useBackupClient()
+  const { api, origin, scope, client } = useBackupClient()
+  const writes = useBackupWrites()
+  const [saved, setSaved] = useState(false)
   const [name, setName] = useState('')
   const [endpoint, setEndpoint] = useState('')
   const [bucket, setBucket] = useState('')
@@ -36,7 +40,10 @@ function NewStorageForm() {
   const [secretId, setSecretId] = useState('')
   const [accessKey, setAccessKey] = useState('')
   const [secretKey, setSecretKey] = useState('')
-  useUnsavedChanges(Boolean(name || endpoint || bucket || prefix || secretId), 'Backup storage')
+  useUnsavedChanges(
+    !saved && Boolean(name || endpoint || bucket || prefix || secretId),
+    'Connect storage',
+  )
   const secrets = useScopedQuery({
     scope,
     key: ['backups', 'credential-choices'],
@@ -50,7 +57,8 @@ function NewStorageForm() {
       // vPole binds the secret to the storage, which changes the secret.
       tenant.can(secretPermissions.write, { resourceGroupId: item.resourceGroupId }),
   )
-  const keys = choices.find((item) => item.id === secretId)?.keyNames ?? []
+  const secret = choices.find((item) => item.id === secretId)
+  const keys = secret?.keyNames ?? []
   const text = (
     label: string,
     value: string,
@@ -84,8 +92,41 @@ function NewStorageForm() {
     </Field>
   )
   return (
-    <form className="create-layout" onSubmit={(event) => event.preventDefault()}>
-      <div className="create-layout__fields">
+    <form
+      className="create-layout"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (writes.busy || !secret) return
+        writes.run(
+          (signal) =>
+            client.saveDestination(
+              {
+                name: name.trim(),
+                resourceGroupId: secret.resourceGroupId,
+                isolationScopeId: secret.isolationScopeId,
+                endpoint: endpoint.trim(),
+                bucket: bucket.trim(),
+                prefix: prefix.trim(),
+                credentialSecretId: secret.id,
+                accessKeyIdKey: accessKey,
+                secretAccessKeyKey: secretKey,
+              },
+              signal,
+            ),
+          {
+            message: `${name.trim()} is connected.`,
+            accepted: (created) => {
+              setSaved(true)
+              navigation.openResource(
+                { resourceTypeId: storageType, resourceId: created.id },
+                { replace: true },
+              )
+            },
+          },
+        )
+      }}
+    >
+      <fieldset className="create-layout__fields" disabled={writes.busy}>
         <section className="panel" aria-label="Bucket">
           <h2 className="panel__title">Bucket</h2>
           <RequiredFieldsNote />
@@ -106,22 +147,39 @@ function NewStorageForm() {
         </section>
         <section className="panel" aria-label="Credentials">
           <h2 className="panel__title">Credentials</h2>
-          {secrets.error && <Notice tone="error">{secrets.error}</Notice>}
+          {secrets.failure && (
+            <Notice tone="error">
+              {secrets.failure} <Button onClick={() => void secrets.refresh()}>Try again</Button>
+            </Notice>
+          )}
           <Field
             label="Secret"
             hint="The storage gets the resource group and the isolation scope of this secret, and serves the databases there."
+            note={
+              secrets.resource &&
+              !choices.length && (
+                <span className="field-missing">
+                  There is no secret that you can use here.{' '}
+                  <a href={navigation.href('secrets', 'create')}>New secret</a>
+                </span>
+              )
+            }
           >
             <select
               className="field__control"
               required
               value={secretId}
               onChange={(event) => {
+                const names = choices.find((item) => item.id === event.target.value)?.keyNames ?? []
+                const usual = (key: string) => (names.includes(key) ? key : '')
                 setSecretId(event.target.value)
-                setAccessKey('')
-                setSecretKey('')
+                setAccessKey(usual('ACCESS_KEY_ID'))
+                setSecretKey(usual('ACCESS_SECRET_KEY'))
               }}
             >
-              <option value="">Select a secret</option>
+              <option value="">
+                {secrets.resource || secrets.failure ? 'Select a secret' : 'Loading…'}
+              </option>
               {choices.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -134,7 +192,7 @@ function NewStorageForm() {
             {keyChoice('Key with the secret access key', secretKey, setSecretKey)}
           </div>
         </section>
-      </div>
+      </fieldset>
       <section className="panel create-layout__summary" aria-label="What will be connected">
         <h2 className="panel__title">What will be connected</h2>
         <dl className="create-summary">
@@ -147,9 +205,10 @@ function NewStorageForm() {
             <dd>{bucket ? `${endpoint}/${bucket}/${prefix}` : 'No bucket yet'}</dd>
           </div>
         </dl>
+        {writes.error && <Notice tone="error">{writes.error}</Notice>}
         <div className="create-layout__actions">
-          <Button variant="primary" type="submit">
-            Connect storage
+          <Button variant="primary" type="submit" disabled={writes.busy}>
+            {writes.busy ? 'Connecting…' : 'Connect storage'}
           </Button>
           <a className="button" href={navigation.href('backup-storage')}>
             Cancel

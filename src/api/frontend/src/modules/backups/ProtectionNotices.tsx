@@ -18,7 +18,11 @@ export function ProtectionNotices({ database }: { database: ProtectedDatabase })
   )
 }
 
-function Problem({ database: { state, policy, lastCopy, name } }: { database: ProtectedDatabase }) {
+function Problem({
+  database: { state, policy, lastCopy, missedAt, name },
+}: {
+  database: ProtectedDatabase
+}) {
   const { navigation } = useAppServices()
   const next = policy?.nextScheduledAt && formatMoment(policy.nextScheduledAt)
   const nextAttempt = next
@@ -79,6 +83,22 @@ function Problem({ database: { state, policy, lastCopy, name } }: { database: Pr
           </p>
         </Notice>
       )
+    case 'overdue':
+      return (
+        <Notice tone="error">
+          <p>
+            <strong>
+              No copy has succeeded since {formatMoment(new Date(missedAt!).toISOString())}.
+            </strong>{' '}
+            You can still restore the copy of {formatMoment(policy!.lastSuccessfulBackupAt!)}.{' '}
+            {next
+              ? `The next copy is planned for ${next}. Choose “Back up now” to have it earlier.`
+              : 'Choose “Back up now” to make one.'}
+          </p>
+        </Notice>
+      )
+    case 'stopping':
+      return <Notice>vPole is stopping these backups. The copies that exist are kept.</Notice>
     case 'paused':
       return (
         <Notice>
@@ -88,9 +108,9 @@ function Problem({ database: { state, policy, lastCopy, name } }: { database: Pr
       )
     case 'first-copy':
     case 'protected':
-    case 'stopping':
     case 'stopped':
     case 'unprotected':
+    case 'unknown':
       return null
   }
 }

@@ -27,7 +27,7 @@ const storages = {
 export function StorageListPage() {
   const { tenant, navigation } = useAppServices()
   const destinations = useDestinations()
-  const { databases } = useProtection()
+  const { databases, read } = useProtection()
   const state = listState(destinations, destinations.resource?.length ?? 0)
   const createHref = navigation.href('backup-storage', 'create')
   return (
@@ -74,7 +74,13 @@ export function StorageListPage() {
               id: 'users',
               label: 'Keeps copies of',
               render: (item) =>
-                databases ? <StorageUsers storageId={item.id} databases={databases} /> : 'Loading…',
+                databases ? (
+                  <StorageUsers storageId={item.id} databases={databases} />
+                ) : read.failure ? (
+                  'Not known'
+                ) : (
+                  'Loading…'
+                ),
             },
           ],
         }}

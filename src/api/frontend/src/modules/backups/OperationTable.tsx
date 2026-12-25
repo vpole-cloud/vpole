@@ -16,10 +16,14 @@ const states: Record<BackupOperation['state'], { label: string; tone: StatusTone
 }
 
 /** The columns of a history; the page of one database leaves its name out. */
-export function useOperationColumns(databases: readonly ProtectedDatabase[], withDatabase = true) {
+export function useOperationColumns(
+  /** Null while they are not known. */
+  databases: readonly ProtectedDatabase[] | null,
+  withDatabase = true,
+) {
   const { navigation } = useAppServices()
   const sourceOf = (operation: BackupOperation) =>
-    databases.find((item) =>
+    databases?.find((item) =>
       [item.current, ...item.retired].some((archive) => archive?.id === operation.archiveId),
     )
   return [
@@ -32,8 +36,10 @@ export function useOperationColumns(databases: readonly ProtectedDatabase[], wit
               const source = sourceOf(operation)
               return source ? (
                 <a href={navigation.href('backups', source.id)}>{source.name}</a>
-              ) : (
+              ) : databases ? (
                 'Copies removed from vPole'
+              ) : (
+                '—'
               )
             },
           },

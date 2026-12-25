@@ -9,6 +9,7 @@ import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/li
 import { RelativeTime } from '../../ui/RelativeTime'
 import { ResourceList } from '../../ui/ResourceList'
 import { BackupListHeader } from './BackupListHeader'
+import { setupHref } from './pages'
 import { postgresPermissions } from '../postgres/permissions'
 import { backupPermissions } from './permissions'
 import { protectionWords, type ProtectedDatabase } from './protection'
@@ -72,13 +73,15 @@ export function ProtectionListPage() {
       </BackupListHeader>
       {state === 'rows' && protection.operations.failure && (
         <Notice tone="error">
-          The history could not be loaded, so a copy that failed is not shown here.{' '}
+          The history could not be {protection.operations.resource ? 'refreshed' : 'loaded'}, so a
+          copy that failed may be missing here.{' '}
           <Button onClick={() => void protection.operations.refresh()}>Try again</Button>
         </Notice>
       )}
       {state === 'rows' && protection.clusters.failure && (
         <Notice tone="error">
-          The databases could not be loaded, so those without backups are not shown here.{' '}
+          The databases could not be {protection.clusters.resource ? 'refreshed' : 'loaded'}, so
+          those without backups may be missing here.{' '}
           <Button onClick={() => void protection.clusters.refresh()}>Try again</Button>
         </Notice>
       )}
@@ -121,9 +124,7 @@ export function ProtectionListPage() {
                   formatMoment(item.policy.nextScheduledAt)
                 ) : item.state === 'unprotected' &&
                   tenant.can(backupPermissions.write, { resourceGroupId: item.resourceGroupId }) ? (
-                  <a href={`${createHref}?database=${encodeURIComponent(item.id)}`}>
-                    Set up backups
-                  </a>
+                  <a href={setupHref(navigation, item.id)}>Set up backups</a>
                 ) : (
                   '—'
                 ),
@@ -151,8 +152,12 @@ export function ProtectionListPage() {
   )
 }
 
-function LastCopy({ item: { policy, retired, state } }: { item: ProtectedDatabase }) {
-  if (policy?.lastSuccessfulBackupAt) return <RelativeTime at={policy.lastSuccessfulBackupAt} />
-  if (state === 'stopped' && retired.length) return 'Earlier copies are kept'
-  return state === 'unprotected' ? '—' : 'None'
+function LastCopy({ item: { policy, state } }: { item: ProtectedDatabase }) {
+  if (policy)
+    return policy.lastSuccessfulBackupAt ? (
+      <RelativeTime at={policy.lastSuccessfulBackupAt} />
+    ) : (
+      'None'
+    )
+  return state === 'stopped' ? 'Earlier copies are kept' : '—'
 }

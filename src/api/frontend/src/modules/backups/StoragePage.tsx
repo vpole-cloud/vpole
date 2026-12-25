@@ -4,23 +4,31 @@
 import { useState } from 'react'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, ConfirmationDialog, EmptyState, Notice } from '../../ui/components'
+import { catalogId } from '../../shell/workspaceState'
+import { Button, EmptyState, Notice } from '../../ui/components'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { PageHeader, ResourceNotFound } from '../../ui/ResourcePage'
 import { secretType } from '../secrets/pages'
+import { BackupConfirmation } from './BackupConfirmation'
+import { stillHolds } from './confirmations'
+import { storageType } from './pages'
 import { backupPermissions } from './permissions'
 import { databasesIn } from './protection'
 import { StorageUsers } from './StorageUsers'
-import { useDestinations, useProtection } from './useProtection'
+import type { BackupDestination } from './types'
+import { useBackupWrites } from './useBackupWrites'
+import { useBackupClient, useDestinations, useProtection } from './useProtection'
 
 export function StoragePage({ id }: { id: string }) {
   const { tenant, navigation } = useAppServices()
   const destinations = useDestinations()
-  const { databases } = useProtection()
-  const [disconnecting, setDisconnecting] = useState(false)
+  const { databases, read } = useProtection()
+  const { client } = useBackupClient()
+  const [disconnecting, setDisconnecting] = useState<BackupDestination>()
   const parent = { label: 'Backup storage', href: navigation.href('backup-storage') }
   const storage = destinations.resource?.find((item) => item.id === id)
-  if (!storage && destinations.resource && destinations.isCurrent)
+  const writes = useBackupWrites(storage?.resourceGroupId)
+  if (!storage && destinations.resource && destinations.isCurrent && !destinations.isUnconfirmed)
     return <ResourceNotFound kind="storage" parent={parent} />
   if (!storage)
     return (
@@ -37,26 +45,44 @@ export function StoragePage({ id }: { id: string }) {
       </div>
     )
   const users = databases && databasesIn(databases, id)
-  const canDisconnect = canEditDesiredConfiguration(
-    tenant.can(backupPermissions.delete, { resourceGroupId: storage.resourceGroupId }),
-    storage.gitOps,
-  )
+  const mayDelete = tenant.can(backupPermissions.delete, {
+    resourceGroupId: storage.resourceGroupId,
+  })
+  if (disconnecting && !mayDelete) setDisconnecting(undefined)
+  const canDisconnect = canEditDesiredConfiguration(mayDelete, storage.gitOps)
   return (
     <div className="page">
       <PageHeader
         parent={parent}
         title={storage.name}
         actions={
-          canDisconnect && <Button onClick={() => setDisconnecting(true)}>Disconnect</Button>
+          canDisconnect && <Button onClick={() => setDisconnecting(storage)}>Disconnect</Button>
         }
       >
         S3 storage for backups
       </PageHeader>
       <GitOwnershipNotice status={storage.gitOps} />
+      {destinations.failure && (
+        <Notice tone="error">
+          {destinations.failure} The last known data is shown.{' '}
+          <Button onClick={() => void destinations.refresh()}>Try again</Button>
+        </Notice>
+      )}
       <div className="page-columns">
         <section className="panel" aria-label="Keeps copies of">
           <h2 className="panel__title">Keeps copies of</h2>
-          <p>{databases ? <StorageUsers storageId={id} databases={databases} /> : 'Loading…'}</p>
+          {databases ? (
+            <p>
+              <StorageUsers storageId={id} databases={databases} />
+            </p>
+          ) : read.failure ? (
+            <Notice tone="error">
+              The databases that keep copies here could not be loaded.{' '}
+              <Button onClick={() => void read.refresh()}>Try again</Button>
+            </Notice>
+          ) : (
+            <p>Loading…</p>
+          )}
           <p className="field__hint">
             Copies also stay here after a database is deleted or its backups move to another
             storage.
@@ -94,12 +120,31 @@ export function StoragePage({ id }: { id: string }) {
         </section>
       </div>
       {disconnecting && (
-        <ConfirmationDialog
+        <BackupConfirmation
           title={`Disconnect ${storage.name}?`}
           confirmLabel="Disconnect storage"
-          confirmDisabled={!users || users.length > 0}
-          onCancel={() => setDisconnecting(false)}
-          onConfirm={() => setDisconnecting(false)}
+          writes={writes}
+          unchanged={stillHolds(
+            destinations,
+            (item) =>
+              item.id === disconnecting.id &&
+              item.revision === disconnecting.revision &&
+              !item.gitOps,
+          )}
+          refused={Boolean(users?.length)}
+          onCancel={() => setDisconnecting(undefined)}
+          onConfirm={() =>
+            writes.run((signal) => client.deleteDestination(disconnecting, signal), {
+              message: `${disconnecting.name} was disconnected.`,
+              accepted: () => {
+                setDisconnecting(undefined)
+                navigation.openResource(
+                  { resourceTypeId: storageType, resourceId: catalogId },
+                  { replace: true },
+                )
+              },
+            })
+          }
         >
           {users?.length ? (
             <Notice tone="error">
@@ -107,9 +152,12 @@ export function StoragePage({ id }: { id: string }) {
               backups and remove their copies from vPole first.
             </Notice>
           ) : (
-            'vPole forgets this storage and stops using its secret. The bucket, its files and the secret stay.'
+            <p>
+              vPole forgets this storage and stops using its secret. The bucket, its files and the
+              secret stay.
+            </p>
           )}
-        </ConfirmationDialog>
+        </BackupConfirmation>
       )}
     </div>
   )

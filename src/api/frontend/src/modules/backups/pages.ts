@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { AppServices } from '../../shell/contracts'
+
 export const policyType = 'pole/backup-policy'
 export const storageType = 'pole/backup-destination'
 
@@ -18,3 +20,7 @@ export const databaseSections = [
   { id: 'configuration', label: 'Configuration' },
   { id: 'history', label: 'History' },
 ] as const
+
+/** The creation page with a database already selected. */
+export const setupHref = (navigation: Pick<AppServices['navigation'], 'href'>, database: string) =>
+  `${navigation.href('backups', 'create')}?${new URLSearchParams({ database })}`

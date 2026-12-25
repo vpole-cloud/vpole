@@ -1,18 +1,23 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { useNow } from '../../hooks/useNow'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { ChoiceCards } from '../../ui/ChoiceCards'
-import { Button, ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { Disclosure } from '../../ui/Disclosure'
+import { BackupConfirmation } from './BackupConfirmation'
+import { sameArchive, stillHolds } from './confirmations'
+import { policyType } from './pages'
 import type { ProtectedDatabase } from './protection'
 import { RestoreProfileField } from './RestoreProfileField'
 import { formatMoment } from './texts'
-import type { BackupArchive } from './types'
-import { useCopies, useDestinations } from './useProtection'
+import type { BackupArchive, BackupRestoreInput } from './types'
+import { useBackupWrites } from './useBackupWrites'
+import { useBackupClient, useCopies, useDestinations, type Protection } from './useProtection'
 import { useRestoreProfiles } from './useRestoreProfiles'
 
 /** The offset of the reader's clock, such as "GMT+2"; it can change with the date. */
@@ -26,79 +31,164 @@ const localInput = (at: number) => {
   return new Date(at - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 
-export function RestoreForm({ database }: { database: ProtectedDatabase }) {
+const originalProfiles = { computeProfileId: '', storageProfileId: '' }
+
+/** What the open confirmation asks about, exactly as it is sent. */
+interface PendingRestore {
+  archive: BackupArchive
+  command: BackupRestoreInput
+  /** The moment of the restored state. */
+  at: string
+  compute: string
+  storage: string
+}
+
+/** A new database from a copy, or from the state at a chosen time. */
+export function RestoreForm({
+  database,
+  archives: archiveQuery,
+  active,
+  pageId,
+  onDirtyChange,
+}: {
+  database: ProtectedDatabase
+  archives: Protection['archives']
+  /** The section is shown; it stays mounted to keep a draft. */
+  active: boolean
+  pageId: string
+  onDirtyChange: (dirty: boolean) => void
+}) {
   const { navigation } = useAppServices()
-  const params = new URLSearchParams(navigation.search)
+  const { client } = useBackupClient()
+  const now = useNow()
+  const destinations = useDestinations()
   const archives = [database.current, ...database.retired].filter(
     (item): item is BackupArchive => item !== undefined,
   )
-  const [archiveId, setArchiveId] = useState(params.get('from') ?? '')
-  const archive = archives.find((item) => item.id === archiveId) ?? archives[0]
-  return (
-    <RestoreFromArchive
-      key={archive.id}
-      database={database}
-      archive={archive}
-      archives={archives}
-      onArchive={setArchiveId}
-      preselected={params.get('copy') ?? ''}
-    />
-  )
-}
-
-function RestoreFromArchive({
-  database,
-  archive,
-  archives,
-  onArchive,
-  preselected,
-}: {
-  database: ProtectedDatabase
-  archive: BackupArchive
-  archives: BackupArchive[]
-  onArchive: (id: string) => void
-  preselected: string
-}) {
-  const { catalog, copies } = useCopies(archive)
-  const now = useNow()
-  const destinations = useDestinations()
+  const [archiveId, setArchiveId] = useState('')
   const [mode, setMode] = useState<'copy' | 'time'>('copy')
-  const [copyId, setCopyId] = useState(preselected)
+  const [copyId, setCopyId] = useState('')
   const [time, setTime] = useState('')
   const [name, setName] = useState('')
   const [size, setSize] = useState('')
-  const [selection, setSelection] = useState({ computeProfileId: '', storageProfileId: '' })
-  const profiles = useRestoreProfiles(archive, selection)
+  const [selection, setSelection] = useState(originalProfiles)
   const [moreOpen, setMoreOpen] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [pending, setPending] = useState<PendingRestore>()
+  const chooseArchive = (id: string) => {
+    setArchiveId(id)
+    setCopyId('')
+    setSize('')
+    setSelection(originalProfiles)
+  }
+  const archive = archives.find((item) => item.id === archiveId) ?? archives[0]
+  // "Restore" beside a copy names the copy in the address, also when this form is already open behind
+  // another section.
+  const [followed, setFollowed] = useState('')
+  const link = active ? navigation.search : ''
+  if (followed !== link) {
+    setFollowed(link)
+    const params = new URLSearchParams(link)
+    const copy = params.get('copy')
+    if (copy) {
+      const from = params.get('from') ?? ''
+      if (from !== archive.id) chooseArchive(from)
+      setCopyId(copy)
+      setMode('copy')
+    }
+  }
+  const { catalog, copies } = useCopies(archive)
+  const profiles = useRestoreProfiles(archive, selection)
+  const writes = useBackupWrites(archive.resourceGroupId)
+  // The same key goes with every attempt of one restore, so a retry cannot create a second database.
+  const commandKeys = useRef(new Map<string, string>())
   const unavailable = profiles.compute.originalUnavailable || profiles.storage.originalUnavailable
-  useUnsavedChanges(Boolean(name || time || size), 'Restore')
-  const copy = copies?.find((item) => item.backupId === copyId) ?? copies?.[0]
+  const byTime = mode === 'time' && archive.supportsPointInTimeRecovery
+  const dirty = Boolean(name || time || size)
+  useUnsavedChanges(dirty, `Restore of ${database.name}`)
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
+  const listed = copies?.find((item) => item.backupId === copyId)
+  // A copy that was chosen and is gone is not replaced by another one behind the user's back.
+  const copy = copyId ? listed : copies?.[0]
   const oldest = copies?.at(-1)
-  const target = mode === 'time' ? time && new Date(time).toISOString() : copy?.completedAt
+  const target = byTime ? time && new Date(time).toISOString() : copy?.completedAt
   const base =
-    mode === 'time' && target
+    byTime && target
       ? copies?.find((item) => Date.parse(item.completedAt) <= Date.parse(target))
       : copy
+  const sizeAccepted =
+    !size || (Number.isInteger(Number(size)) && Number(size) >= archive.storageGiB)
   const storageName = (item: BackupArchive) =>
     destinations.resource?.find((entry) => entry.id === item.destinationId)?.name ?? item.serverName
   const from = !target
     ? 'Select a time'
-    : mode === 'time'
+    : byTime
       ? `The state of ${formatMoment(target)}`
       : `The copy of ${formatMoment(target)}`
   const ready =
-    Boolean(name.trim() && target && base) && profiles.compute.ready && profiles.storage.ready
+    Boolean(name.trim() && target && base) &&
+    sizeAccepted &&
+    profiles.compute.ready &&
+    profiles.storage.ready &&
+    hasHealthyCurrentQueryData(catalog)
   const alive = database.cluster !== null
+  const review = () => {
+    if (!ready || !target || !base) return
+    const choice = {
+      ...(byTime ? { targetTime: target } : { backupId: base.backupId }),
+      name: name.trim(),
+      confirmed: true,
+      ...(size && { storageGiB: Number(size) }),
+      ...(profiles.compute.requestedId && { computeProfileId: profiles.compute.requestedId }),
+      ...(profiles.storage.requestedId && { storageProfileId: profiles.storage.requestedId }),
+    }
+    const identity = JSON.stringify([archive.id, choice])
+    const idempotencyKey = commandKeys.current.get(identity) ?? crypto.randomUUID()
+    commandKeys.current.set(identity, idempotencyKey)
+    writes.clearError()
+    setPending({
+      archive,
+      command: { ...choice, idempotencyKey } as BackupRestoreInput,
+      at: target,
+      compute: profiles.compute.selected,
+      storage: profiles.storage.selected,
+    })
+  }
+  const restore = ({ archive, command }: PendingRestore) =>
+    writes.run((signal) => client.restore(archive.id, command, signal), {
+      message: `vPole is restoring ${database.name} to ${command.name}.`,
+      accepted: () => {
+        commandKeys.current.clear()
+        setPending(undefined)
+        setName('')
+        setTime('')
+        setSize('')
+        // The history shows the progress and then the link to the new database.
+        navigation.openResource({
+          resourceTypeId: policyType,
+          resourceId: pageId,
+          section: 'history',
+        })
+      },
+    })
+  const unchanged = (selected: PendingRestore) =>
+    stillHolds(archiveQuery, (item) => sameArchive(item, selected.archive)) &&
+    stillHolds(catalog, (item) =>
+      selected.command.backupId !== undefined
+        ? item.backupId === selected.command.backupId && item.completedAt === selected.at
+        : Date.parse(item.completedAt) <= Date.parse(selected.at),
+    )
   return (
     <form
       className="create-layout"
       onSubmit={(event) => {
         event.preventDefault()
-        if (ready) setConfirming(true)
+        review()
       }}
     >
-      <div className="create-layout__fields">
+      <fieldset className="create-layout__fields" disabled={writes.busy}>
         <section className="panel" aria-label="What to restore">
           <h2 className="panel__title">What to restore</h2>
           {catalog.failure && (
@@ -112,7 +202,7 @@ function RestoreFromArchive({
               <select
                 className="field__control"
                 value={archive.id}
-                onChange={(event) => onArchive(event.target.value)}
+                onChange={(event) => chooseArchive(event.target.value)}
               >
                 {archives.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -143,15 +233,34 @@ function RestoreFromArchive({
               ]}
             />
           )}
-          {mode === 'copy' ? (
-            <Field label="Copy">
+          {!byTime ? (
+            <Field
+              label="Copy"
+              note={
+                copyId &&
+                copies &&
+                !listed && (
+                  <span className="field-error">
+                    This copy is no longer in the storage. Select another one.
+                  </span>
+                )
+              }
+            >
               <select
                 className="field__control"
                 required
                 value={copy?.backupId ?? ''}
                 onChange={(event) => setCopyId(event.target.value)}
               >
-                {!copy && <option value="">{copies ? 'No copies' : 'Loading…'}</option>}
+                {!copy && (
+                  <option value="">
+                    {copies?.length
+                      ? 'Select a copy'
+                      : copies || catalog.failure
+                        ? 'No copies'
+                        : 'Loading…'}
+                  </option>
+                )}
                 {copies?.map((item, index) => (
                   <option key={item.backupId} value={item.backupId}>
                     {formatMoment(item.completedAt)}
@@ -178,6 +287,7 @@ function RestoreFromArchive({
                 step="1"
                 required
                 min={oldest && localInput(Math.ceil(Date.parse(oldest.completedAt) / 1000) * 1000)}
+                max={localInput(now)}
                 value={time}
                 onChange={(event) => setTime(event.target.value)}
               />
@@ -203,10 +313,21 @@ function RestoreFromArchive({
             />
           </Field>
         </section>
-        <Disclosure title="More settings" open={moreOpen || unavailable} onToggle={setMoreOpen}>
+        <Disclosure
+          title="More settings"
+          open={moreOpen || unavailable || !sizeAccepted}
+          onToggle={setMoreOpen}
+        >
           <div className="field-pair">
             <Field
               label="Storage per instance (GiB)"
+              note={
+                !sizeAccepted && (
+                  <span className="field-error">
+                    Enter a whole number, at least {archive.storageGiB}.
+                  </span>
+                )
+              }
               hint={`Optional. Without it, ${archive.storageGiB} GiB as in the original, which is also the least.`}
             >
               <input
@@ -238,7 +359,7 @@ function RestoreFromArchive({
             {profiles.compute.selected}, {profiles.storage.selected}.
           </p>
         )}
-      </div>
+      </fieldset>
       <section className="panel create-layout__summary" aria-label="What will be created">
         <h2 className="panel__title">What will be created</h2>
         <dl className="create-summary">
@@ -264,29 +385,34 @@ function RestoreFromArchive({
           )}
         </dl>
         <div className="create-layout__actions">
-          <Button variant="primary" type="submit" disabled={!ready && Boolean(name.trim())}>
+          <Button
+            variant="primary"
+            type="submit"
+            disabled={writes.busy || (!ready && Boolean(name.trim()))}
+          >
             Restore to a new database
           </Button>
         </div>
       </section>
-      {confirming && target && (
-        <ConfirmationDialog
-          title={`Restore to ${name.trim()}?`}
+      {pending && (
+        <BackupConfirmation
+          title={`Restore to ${pending.command.name}?`}
           confirmLabel="Create and restore"
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => setConfirming(false)}
+          writes={writes}
+          unchanged={unchanged(pending)}
+          onCancel={() => setPending(undefined)}
+          onConfirm={() => restore(pending)}
         >
           <p>
-            vPole creates the new database {name.trim()} with{' '}
-            {mode === 'time' ? 'the state' : 'the copy'} of {database.name} from{' '}
-            {formatMoment(target)}
-            {alive && `. ${database.name} is not changed`}.
+            vPole creates the new database {pending.command.name} with{' '}
+            {pending.command.backupId !== undefined ? 'the copy' : 'the state'} of {database.name}{' '}
+            from {formatMoment(pending.at)}.{alive && ` ${database.name} is not changed.`}
           </p>
           <p>
-            Compute profile: {profiles.compute.selected}. Storage profile:{' '}
-            {profiles.storage.selected}. It counts towards the quota of the tenant.
+            Compute profile: {pending.compute}. Storage profile: {pending.storage}. It counts
+            towards the quota of the tenant.
           </p>
-        </ConfirmationDialog>
+        </BackupConfirmation>
       )}
     </form>
   )

@@ -25,7 +25,7 @@ export const backupPolicy = (id: string, changes = {}) => ({
   id,
   name: id,
   resourceGroupId: 'group-orders',
-  resourceType: 'pole/postgres',
+  resourceType: 'pole/postgresql',
   resourceId: 'pg-orders',
   destinationId: 'dest-s3',
   schedule: '0 3 * * *',
@@ -62,7 +62,7 @@ export const backupOperation = (id: string, changes = {}) => ({
 export const backupArchive = (id: string, changes = {}) => ({
   id,
   resourceGroupId: 'group-orders',
-  resourceType: 'pole/postgres',
+  resourceType: 'pole/postgresql',
   resourceId: 'pg-orders',
   resourceName: 'orders',
   destinationId: 'dest-s3',

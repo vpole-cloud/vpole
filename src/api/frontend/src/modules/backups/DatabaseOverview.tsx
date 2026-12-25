@@ -1,41 +1,67 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, ConfirmationDialog, EmptyState } from '../../ui/components'
+import { Button, EmptyState } from '../../ui/components'
 import { Disclosure } from '../../ui/Disclosure'
 import { RelativeTime } from '../../ui/RelativeTime'
+import { BackupConfirmation } from './BackupConfirmation'
+import { sameArchive, stillHolds } from './confirmations'
 import { CopiesTable } from './CopiesTable'
+import { setupHref } from './pages'
 import { backupPermissions } from './permissions'
 import type { ProtectedDatabase } from './protection'
 import { describeSchedule, formatMoment } from './texts'
 import type { BackupArchive } from './types'
-import { useCopies, useDestinations } from './useProtection'
+import { useBackupWrites } from './useBackupWrites'
+import { useBackupClient, useCopies, useDestinations, type Protection } from './useProtection'
 
 export function DatabaseOverview({
   database,
+  archives,
   pageId,
 }: {
   database: ProtectedDatabase
+  archives: Protection['archives']
   pageId: string
 }) {
   const { tenant, navigation } = useAppServices()
   const { policy, current, retired, name } = database
   const destinations = useDestinations()
-  const { copies } = useCopies(current)
+  const { catalog, copies } = useCopies(current)
+  const readCopies = catalog.refresh
+  // The list of copies has no regular read, so the page asks for it when the policy has a newer one.
+  const lastCopyAt = policy?.lastSuccessfulBackupAt
+  const listedFor = useRef(lastCopyAt)
+  useEffect(() => {
+    if (listedFor.current === lastCopyAt) return
+    listedFor.current = lastCopyAt
+    void readCopies()
+  }, [lastCopyAt, readCopies])
   const [detailsOpen, setDetailsOpen] = useState(false)
   const storage = destinations.resource?.find((item) => item.id === policy?.destinationId)
   const oldest = copies?.at(-1)
+  const canWrite = tenant.can(backupPermissions.write, {
+    resourceGroupId: database.resourceGroupId,
+  })
+  if (!policy && database.state === 'unknown')
+    return (
+      <EmptyState
+        title={
+          tenant.accessUnknown
+            ? 'Checking your access…'
+            : 'Your access does not show the backups of this database.'
+        }
+      />
+    )
   if (!policy && !retired.length)
     return (
       <EmptyState title={`${name} has no backups`}>
         <p>If the database or its data is lost, nothing can bring it back.</p>
-        {tenant.can(backupPermissions.write, { resourceGroupId: database.resourceGroupId }) && (
-          <a
-            className="button button--primary"
-            href={`${navigation.href('backups', 'create')}?database=${encodeURIComponent(database.id)}`}
-          >
+        {canWrite && (
+          <a className="button button--primary" href={setupHref(navigation, database.id)}>
             Set up backups
           </a>
         )}
@@ -97,15 +123,22 @@ export function DatabaseOverview({
           </section>
           <div className="page-columns">
             <section className="panel" aria-label="Copies">
-              <h2 className="panel__title">
-                Copies{copies && copies.length > 0 && ` (${copies.length})`}
-              </h2>
+              <div className="panel__header">
+                <h2 className="panel__title">
+                  Copies{copies && copies.length > 0 && ` (${copies.length})`}
+                </h2>
+                <Button aria-label="Refresh copies" onClick={() => void readCopies()}>
+                  Refresh
+                </Button>
+              </div>
               <CopiesTable archive={current} databaseId={pageId} />
             </section>
             <section className="panel" aria-label="How they are kept">
               <div className="panel__header">
                 <h2 className="panel__title">How they are kept</h2>
-                <a href={navigation.href('backups', pageId, 'configuration')}>Change</a>
+                {canEditDesiredConfiguration(canWrite && !policy.deleting, policy.gitOps) && (
+                  <a href={navigation.href('backups', pageId, 'configuration')}>Change</a>
+                )}
               </div>
               <dl className="create-summary">
                 <div>
@@ -138,6 +171,7 @@ export function DatabaseOverview({
         <RetiredCopies
           key={archive.id}
           archive={archive}
+          archives={archives}
           pageId={pageId}
           // Without a policy these copies are what the page is about.
           initiallyOpen={!policy && index === 0}
@@ -150,6 +184,11 @@ export function DatabaseOverview({
             ['Policy', policy && `${policy.name} (${policy.id})`],
             ['Policy revision', policy && `${policy.revision}, applied ${policy.appliedRevision}`],
             ['Schedule', policy?.schedule],
+            // Two runs in the repeated hour of a clock change look the same in local time.
+            [
+              'Next copy (UTC)',
+              policy?.nextScheduledAt && new Date(policy.nextScheduledAt).toISOString(),
+            ],
             ['WAL archiving', policy && (policy.walArchivingStatus ?? 'Unknown')],
             ['Archive', current?.id],
             ['Server name in the storage', current?.serverName],
@@ -170,21 +209,26 @@ export function DatabaseOverview({
 /** Copies that no policy adds to any more, after a change of the storage or the end of the backups. */
 function RetiredCopies({
   archive,
+  archives,
   pageId,
   initiallyOpen,
   storage,
 }: {
   archive: BackupArchive
+  archives: Protection['archives']
   pageId: string
   initiallyOpen: boolean
   storage?: string
 }) {
   const { tenant } = useAppServices()
   const [open, setOpen] = useState(initiallyOpen)
-  const [removing, setRemoving] = useState(false)
+  const [removing, setRemoving] = useState<BackupArchive>()
+  const { client } = useBackupClient()
+  const writes = useBackupWrites(archive.resourceGroupId)
   const canRemove = tenant.can(backupPermissions.archivesForget, {
     resourceGroupId: archive.resourceGroupId,
   })
+  if (removing && !canRemove) setRemoving(undefined)
   return (
     <Disclosure
       title={`Earlier copies in ${storage ?? 'another storage'}`}
@@ -196,18 +240,29 @@ function RetiredCopies({
         them from vPole.
       </p>
       <CopiesTable archive={archive} databaseId={pageId} />
-      {canRemove && <Button onClick={() => setRemoving(true)}>Remove from vPole</Button>}
+      {canRemove && <Button onClick={() => setRemoving(archive)}>Remove from vPole</Button>}
       {removing && (
-        <ConfirmationDialog
+        <BackupConfirmation
           title={`Remove the earlier copies of ${archive.resourceName}?`}
           confirmLabel="Remove from vPole"
-          onCancel={() => setRemoving(false)}
-          onConfirm={() => setRemoving(false)}
+          writes={writes}
+          unchanged={
+            !removing.active && stillHolds(archives, (item) => sameArchive(item, removing))
+          }
+          onCancel={() => setRemoving(undefined)}
+          onConfirm={() =>
+            writes.run((signal) => client.forgetArchive(removing.id, signal), {
+              message: `The earlier copies of ${removing.resourceName} were removed from vPole.`,
+              accepted: () => setRemoving(undefined),
+            })
+          }
         >
-          vPole forgets where these copies are and can never restore them again. The files stay in
-          {storage ? ` ${storage}` : ' the storage'}; delete them there yourself if you do not need
-          them.
-        </ConfirmationDialog>
+          <p>
+            vPole forgets where these copies are and can never restore them again. The files stay in
+            {storage ? ` ${storage}` : ' the storage'}; delete them there yourself if you do not
+            need them.
+          </p>
+        </BackupConfirmation>
       )}
     </Disclosure>
   )

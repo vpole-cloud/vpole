@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useAppServices } from '../../shell/AppContext'
+import { EmptyState } from '../../ui/components'
 import { listState, type ListKind } from '../../ui/listState'
 import { ResourceList } from '../../ui/ResourceList'
 import { useOperationColumns } from './OperationTable'
@@ -23,22 +24,28 @@ export function DatabaseHistory({ database }: { database: ProtectedDatabase }) {
   )
   const items = (operations.resource?.items ?? []).filter((item) => archives.has(item.archiveId))
   const columns = useOperationColumns([database], false)
+  const state = listState(operations, items.length)
+  const older = Boolean(operations.resource?.nextCursor)
   return (
     <>
-      <ResourceList
-        kind={history}
-        state={listState(operations, items.length)}
-        read={operations}
-        items={items}
-        plain
-        table={{
-          label: `Backup history of ${database.name}`,
-          itemKey: (operation) => operation.id,
-          rowTestId: (operation) => `backup-operation-${operation.id}`,
-          columns,
-        }}
-      />
-      {operations.resource?.nextCursor && (
+      {state === 'nothing' && older ? (
+        <EmptyState title={`None of the newest records is about ${database.name}.`} />
+      ) : (
+        <ResourceList
+          kind={history}
+          state={state}
+          read={operations}
+          items={items}
+          plain
+          table={{
+            label: `Backup history of ${database.name}`,
+            itemKey: (operation) => operation.id,
+            rowTestId: (operation) => `backup-operation-${operation.id}`,
+            columns,
+          }}
+        />
+      )}
+      {older && (
         <p className="field__hint">
           Only the newest records of the tenant are searched here.{' '}
           <a href={navigation.href('backup-history')}>Open the whole history</a>

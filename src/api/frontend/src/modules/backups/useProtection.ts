@@ -1,30 +1,16 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useMemo } from 'react'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { useNow } from '../../hooks/useNow'
 import { useAppServices } from '../../shell/AppContext'
 import type { ListRead } from '../../ui/listState'
 import { backupApi, fetchBackupClusterChoices } from './api'
+import { postgresPermissions } from '../postgres/permissions'
+import { backupPermissions } from './permissions'
 import { protectedDatabases } from './protection'
 import type { BackupArchive } from './types'
-
-type Read = ListRead & { resource: unknown }
-
-/** Several reads that a list needs together: it has rows only when all of them answered. */
-const together = (...reads: Read[]): ListRead => ({
-  resource: reads.every((read) => read.resource !== null) || null,
-  isCurrent: reads.every((read) => read.isCurrent),
-  isUnconfirmed: reads.some((read) => read.isUnconfirmed),
-  status: reads.some((read) => read.status === 'error')
-    ? 'error'
-    : reads.every((read) => read.status === 'success')
-      ? 'success'
-      : 'loading',
-  failure: reads.find((read) => read.failure)?.failure ?? '',
-  refresh: () => Promise.all(reads.map((read) => read.refresh())),
-})
 
 /** The requests of the module in the scope of the signed-in user and the active tenant. */
 export function useBackupClient() {
@@ -48,9 +34,14 @@ export function useDestinations() {
   })
 }
 
-/** Every database of the tenant with its policy and copies, newest operations included. */
+const answered = (read: { resource: unknown; failure: string }) =>
+  read.resource !== null || Boolean(read.failure)
+
+/** Every database of the tenant with its policy, its copies and its one status. */
 export function useProtection() {
+  const { tenant } = useAppServices()
   const { api, origin, client, scope } = useBackupClient()
+  const now = useNow()
   const policies = useScopedQuery({
     scope,
     key: ['backups', 'policies'],
@@ -76,25 +67,37 @@ export function useProtection() {
     load: (signal) =>
       fetchBackupClusterChoices(api.baseUrl, origin.credential, api.tenantId, signal),
   })
-  const databases = useMemo(
-    () =>
-      policies.resource && archives.resource
-        ? protectedDatabases({
-            policies: policies.resource,
-            archives: archives.resource,
-            clusters: clusters.resource,
-            operations: operations.resource?.items ?? [],
-          })
-        : null,
-    [policies.resource, archives.resource, clusters.resource, operations.resource],
-  )
-  return {
-    databases,
-    read: together(policies, archives),
-    clusters,
-    operations,
+  // Without policies and archives there is nothing to say. The other two reads only have to end: a status
+  // that needs a failed one says that it is not known.
+  const databases =
+    policies.resource && archives.resource && answered(operations) && answered(clusters)
+      ? protectedDatabases({
+          policies: policies.resource,
+          archives: archives.resource,
+          clusters: clusters.resource,
+          operations: operations.resource?.items ?? null,
+          seesDatabases: (resourceGroupId) =>
+            tenant.can(postgresPermissions.read, { resourceGroupId }),
+          seesBackups: (resourceGroupId) => tenant.can(backupPermissions.read, { resourceGroupId }),
+          now,
+        })
+      : null
+  const needed = [policies, archives]
+  const failure =
+    needed.find((read) => read.failure)?.failure ||
+    // Without a single row, databases that could not be read may still exist.
+    (databases?.length === 0 ? clusters.failure : '')
+  const read: ListRead = {
+    resource: databases,
+    isCurrent: needed.every((read) => read.isCurrent),
+    isUnconfirmed: [...needed, clusters].some((read) => read.isUnconfirmed),
+    status: failure ? 'error' : databases ? 'success' : 'loading',
+    failure,
+    refresh: () => Promise.all([...needed, clusters].map((read) => read.refresh())),
   }
+  return { databases, read, policies, archives, clusters, operations }
 }
+export type Protection = ReturnType<typeof useProtection>
 
 /**
  * The completed copies of one archive, newest first. Every read asks the storage itself, so there is no

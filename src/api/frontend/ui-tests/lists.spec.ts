@@ -124,10 +124,24 @@ const lists: {
   },
   {
     path: '/backups',
-    title: 'No policies yet',
-    purpose: 'A policy copies databases on a schedule to a place that you choose.',
+    title: 'No databases yet',
+    purpose: 'A backup keeps copies of a database in an S3 storage, so you can get its data back.',
+    create: 'New database',
+    opens: '/postgres/new',
+    refused: 'databases, but not create them.',
+  },
+  {
+    path: '/backups/storage',
+    title: 'No storages yet',
+    purpose: 'Backups go to an S3 bucket that you choose, outside the cluster.',
     create: 'Connect storage',
-    refused: 'policies, but not create them.',
+    opens: '/backups/storage/new',
+    refused: 'storages, but not connect them.',
+  },
+  {
+    path: '/backups/history',
+    title: 'No records yet',
+    purpose: 'Every copy and every restore appears here when it starts.',
   },
   {
     path: '/integrations',
@@ -398,7 +412,7 @@ for (const theme of ['light', 'dark'] as const)
       ['/redis?search=orders', 'No Redis service matches “orders”'],
       ['/seaweedfs', 'SeaweedFS instances could not be loaded'],
       ['/integrations', 'No GitHub accounts yet'],
-      ['/backups', 'No policies yet'],
+      ['/backups', 'No databases yet'],
     ]) {
       await page.goto(path)
       await expect(page.getByText(text, { exact: true })).toBeVisible()
