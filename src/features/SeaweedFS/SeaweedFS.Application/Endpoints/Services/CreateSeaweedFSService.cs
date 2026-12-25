@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -59,7 +60,8 @@ public sealed record CreateSeaweedFSServiceRequest(
 public sealed record CreateSeaweedFSServiceRequestBody(
     string Name,
     string ResourceGroup,
-    SeaweedFSMode Mode,
+    // The mode is fixed after creation, so a body without it must not get the first one.
+    [property: JsonRequired] SeaweedFSMode Mode,
     SeaweedFSStorageSpec Storage,
     ImmutableHashSet<string> Tags,
     SeaweedFSPlacementSpec? Placement = null,

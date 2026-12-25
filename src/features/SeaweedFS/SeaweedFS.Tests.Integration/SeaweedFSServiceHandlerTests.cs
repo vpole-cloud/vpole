@@ -7,12 +7,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Contracts;
-using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
@@ -93,26 +91,40 @@ public sealed class SeaweedFSServiceHandlerTests(
         await AssertNothingCreatedAsync();
     }
 
-    /// <summary>A body with the IDs of the former contract is not a creation by names.</summary>
     [Fact]
-    public async Task Create_rejects_an_unknown_group_and_a_body_with_IDs()
+    public async Task Create_rejects_an_unknown_group()
     {
         await AssertCreateRefusedAsync(
             Case.CreateBody() with { ResourceGroup = "missing" },
             HttpStatusCode.NotFound,
             "resource-groups.not-found");
+        await AssertNothingCreatedAsync();
+    }
+
+    /// <summary>The mode is fixed after creation, so a body that keeps it in the former <c>spec</c> is refused.</summary>
+    [Fact]
+    public async Task Create_rejects_a_body_without_a_mode_or_with_the_former_IDs()
+    {
         using var client = Case.CreateClient();
-        using var withIds = await client.PostAsJsonAsync(
-            SeaweedFSTestCase.Route,
-            new
-            {
-                name = "media",
-                resourceGroupId = Case.Group.Id,
-                spec = new { mode = "SingleNode", storage = new { sizeGb = 5, storageProfileId = Id() } },
-                tags = Array.Empty<string>(),
-            },
-            SeaweedFSTestCase.Json);
-        Assert.Equal(HttpStatusCode.BadRequest, withIds.StatusCode);
+        var storage = new { sizeGb = 5, profile = SeaweedFSTestData.StorageProfileName };
+        var tags = Array.Empty<string>();
+        foreach (var body in new object[]
+                 {
+                     new { name = "media", resourceGroup = Case.Group.Name, storage, tags },
+                     new { name = "media", resourceGroup = Case.Group.Name, spec = new { mode = "Replicated" }, storage, tags },
+                     new
+                     {
+                         name = "media", resourceGroupId = Case.Group.Id,
+                         spec = new { mode = "SingleNode", storage = new { sizeGb = 5, storageProfileId = Id() } }, tags,
+                     },
+                 })
+        {
+            using var response = await client.PostAsJsonAsync(SeaweedFSTestCase.Route, body, SeaweedFSTestCase.Json);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.BadRequest,
+                $"{response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+
         await AssertNothingCreatedAsync();
     }
 

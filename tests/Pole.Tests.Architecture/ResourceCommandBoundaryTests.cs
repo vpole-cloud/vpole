@@ -101,6 +101,7 @@ public sealed class ResourceCommandBoundaryTests
     [Theory]
     [InlineData("[FromServices] PersistItem persist", true)]
     [InlineData("PersistItem persist", true)]
+    [InlineData("[Description(\"Saves\")] PersistItem persist", true)]
     [InlineData("[FromServices] IMediator mediator", false)]
     [InlineData("IMediator mediator", false)]
     [InlineData("[AsParameters] ItemRequest request", false)]
@@ -123,6 +124,22 @@ public sealed class ResourceCommandBoundaryTests
                   """));
 
         Assert.Equal(rejected, Violations(source, DeclaredTypes([source])).Any());
+    }
+
+    /// <summary>A marked service counts wherever a route may take it from.</summary>
+    [Theory]
+    [InlineData("static Task Create([FromServices] PersistItem persist) => Task.CompletedTask;")]
+    [InlineData("static void Map() { Task Create([FromServices] PersistItem persist) => Task.CompletedTask; }")]
+    [InlineData("static void Map() { var create = async ([FromServices] PersistItem persist) => await persist(); }")]
+    [InlineData("sealed record ItemRequest([FromServices] PersistItem Persist);")]
+    [InlineData("static Task Create([FromKeyedServices(\"items\")] PersistItem persist) => Task.CompletedTask;")]
+    public void Guard_recognizes_a_marked_service_outside_a_route_lambda(string member)
+    {
+        var source = new ArchitectureSource(
+            "src/features/Sample/Sample.Application/Endpoints/Entry.cs",
+            CSharpSyntaxTree.ParseText($"internal static class Entry {{ {member} }}"));
+
+        Assert.NotEmpty(Violations(source, DeclaredTypes([source])));
     }
 
     private static bool IsUserOnly(string path) =>
@@ -150,12 +167,20 @@ public sealed class ResourceCommandBoundaryTests
             .Select(node => ArchitectureSources.Describe(source, node, $"'{node}' may change a resource without a command"));
     }
 
-    /// <summary>A constructor parameter of a class, or a parameter of a route that is not a part of the request.</summary>
-    private static bool IsInjected(ParameterSyntax parameter) =>
-        parameter.Parent?.Parent is ClassDeclarationSyntax or ConstructorDeclarationSyntax ||
-        (IsOfRoute(parameter) && parameter.Type?.ToString() != "CancellationToken" &&
-            parameter.AttributeLists.SelectMany(list => list.Attributes)
-                .All(attribute => attribute.Name.ToString() is "FromServices" or "FromKeyedServices"));
+    /// <summary>
+    ///     A constructor parameter of a class, a parameter marked as a service wherever it stands, or a parameter of a
+    ///     route lambda that is not a part of the request.
+    /// </summary>
+    private static bool IsInjected(ParameterSyntax parameter)
+    {
+        var attributes = parameter.AttributeLists.SelectMany(list => list.Attributes)
+            .Select(attribute => attribute.Name.ToString())
+            .ToArray();
+        return parameter.Parent?.Parent is ClassDeclarationSyntax or ConstructorDeclarationSyntax ||
+            attributes.Any(name => name is "FromServices" or "FromKeyedServices") ||
+            (IsOfRoute(parameter) && parameter.Type?.ToString() != "CancellationToken" &&
+                !attributes.Any(name => name is "AsParameters" || name.StartsWith("From", StringComparison.Ordinal)));
+    }
 
     private static bool IsOfRoute(ParameterSyntax parameter) =>
         parameter.Parent?.Parent is ParenthesizedLambdaExpressionSyntax
