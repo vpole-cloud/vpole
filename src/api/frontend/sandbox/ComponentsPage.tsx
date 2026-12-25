@@ -9,10 +9,10 @@ import { useState, type ReactNode } from 'react'
 import type { Requirement } from '../src/data/requirements'
 import { appRegistry } from '../src/modules'
 import { useObservedPods } from '../src/modules/operations/useObservedPods'
-import { postgresPermissions } from '../src/modules/postgres/permissions'
 import { AppContext } from '../src/shell/AppContext'
 import type { AppServices, Theme } from '../src/shell/contracts'
 import type { ResourcePlacement } from '../src/types'
+import { postgresPermissions } from '../src/modules/postgres/permissions'
 import {
   Button,
   ConfirmationDialog,
@@ -31,6 +31,7 @@ import { GitOwnershipNotice } from '../src/ui/GitOwnershipNotice'
 import { GroupOptions } from '../src/ui/GroupOptions'
 import { InventorySearch, Pagination } from '../src/ui/InventoryControls'
 import { Menu } from '../src/ui/Menu'
+import type { ListKind, ListRead, ListState } from '../src/ui/listState'
 import { PlacementSummary, ResourceStatus } from '../src/ui/PlacementSummary'
 import { RequirementMessage } from '../src/ui/Requirement'
 import { PageHeader } from '../src/ui/ResourcePage'
@@ -38,6 +39,7 @@ import { ResourceEndpoints } from '../src/ui/ResourceEndpoints'
 import { ResourceHealth } from '../src/ui/ResourceHealth'
 import { ResourceLink } from '../src/ui/ResourceLink'
 import { ResourceOperations } from '../src/ui/ResourceOperations'
+import { ResourceList } from '../src/ui/ResourceList'
 import { RunningInstances } from '../src/ui/RunningInstances'
 import { ResourceWorkspace } from '../src/ui/ResourceWorkspace'
 import { TabPanel, Tabs } from '../src/ui/Tabs'
@@ -124,6 +126,37 @@ const groups = [
   { id: 'group-apps', name: 'Applications' },
   { id: 'group-data', name: 'Customer data' },
 ]
+const databases: ListKind = {
+  one: 'database',
+  many: 'databases',
+  purpose: 'PostgreSQL stores the data of your applications.',
+  next: 'Create a database, then connect a service to it.',
+  create: { label: 'New database', permission: postgresPermissions.write },
+}
+const answered: ListRead = {
+  resource: [],
+  isCurrent: true,
+  isUnconfirmed: false,
+  status: 'success',
+  failure: '',
+  refresh: ignore,
+}
+const down = { status: 'error', failure: 'The server did not answer in time.' } as const
+const listStates: {
+  name: string
+  state: ListState
+  read?: Partial<ListRead>
+  can?: boolean
+  filter?: string
+}[] = [
+  { name: 'nothing exists', state: 'nothing' },
+  { name: 'may not create', state: 'nothing', can: false },
+  { name: 'nothing matches', state: 'no-match', filter: 'bil' },
+  { name: 'could not be loaded', state: 'failed', read: down },
+  { name: 'loading', state: 'loading' },
+  { name: 'past the last page', state: 'empty-page' },
+  { name: 'rows after a failed refresh', state: 'rows', read: down },
+]
 const longText = 'payments-gateway-for-the-europe-west-region-'.repeat(4)
 
 /** One frame of the component page. */
@@ -182,6 +215,34 @@ export function Components({ theme }: { theme: Theme }) {
         <EmptyState title="Unable to load web services." error>
           The API is unavailable.
         </EmptyState>
+      </Group>
+      <Group title="List">
+        {listStates.map(({ name, state, read, can = true, ...list }) => (
+          <State key={name} name={name}>
+            {within(
+              {},
+              <ResourceList
+                kind={databases}
+                state={state}
+                read={{ ...answered, ...read }}
+                items={state === 'rows' ? groups : []}
+                create={{ href: '#' }}
+                onClearFilters={ignore}
+                onFirstPage={ignore}
+                table={{
+                  label: name,
+                  itemKey: (item) => item.id,
+                  columns: [
+                    { id: 'name', label: 'Name', render: (item) => item.name },
+                    { id: 'id', label: 'Group', render: (item) => item.id },
+                  ],
+                }}
+                {...list}
+              />,
+              can,
+            )}
+          </State>
+        ))}
       </Group>
       <Group title="Field">
         <RequiredFieldsNote />

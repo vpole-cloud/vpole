@@ -57,7 +57,7 @@ function SecretCreateForm({ actions }: { actions: WorkspaceActions<SecretSection
   const dirty =
     !submitted && Boolean(name || purpose || values.rows.some((row) => row.key || row.value))
   const onDirty = actions.dirty
-  useUnsavedChanges(dirty, 'New Secret')
+  useUnsavedChanges(dirty, 'New secret')
   useEffect(() => {
     onDirty('create', dirty)
     return () => onDirty('create', false)

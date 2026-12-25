@@ -10,12 +10,22 @@ import { resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { inAnyGroup } from '../../shell/permissions'
 import { readListQuery } from '../../shell/workspaceState'
-import { Button, DataTable, EmptyState, Notice } from '../../ui/components'
 import { Pagination } from '../../ui/InventoryControls'
+import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
 import { ResourceStatus } from '../../ui/PlacementSummary'
+import { ResourceList } from '../../ui/ResourceList'
 import { PageHeader } from '../../ui/ResourcePage'
 import { postgresPermissions } from './permissions'
 import { postgresType } from './pages'
+
+const databases = {
+  one: 'database',
+  many: 'databases',
+  purpose: 'PostgreSQL stores the data of your applications.',
+  next: 'Create a database, then connect a service to it.',
+  read: postgresPermissions.read,
+  create: { label: 'New database', permission: postgresPermissions.write, context: inAnyGroup },
+} satisfies ListKind
 
 export function PostgresListPage() {
   const { api, tenant, navigation } = useAppServices()
@@ -64,9 +74,14 @@ export function PostgresListPage() {
     params.set('pageSize', String(pageSize))
     navigation.setSearch(params)
   }
-  const create = tenant.can(postgresPermissions.write, inAnyGroup) && (
-    <a className="button button--primary" href={navigation.href('postgres', 'create')}>
-      New database
+  const state = listState(query, inventory.items.length, {
+    laterPage: route.pageNumber > 1,
+    total: inventory.page?.totalCount,
+  })
+  const createHref = navigation.href('postgres', 'create')
+  const create = showsListTools(state, query) && mayCreate(tenant, databases) && (
+    <a className="button button--primary" href={createHref}>
+      {databases.create.label}
     </a>
   )
   return (
@@ -74,37 +89,18 @@ export function PostgresListPage() {
       <PageHeader title="PostgreSQL databases" actions={create}>
         Each database is one CloudNativePG cluster on one deployment target.
       </PageHeader>
-      {inventory.error && inventory.items.length > 0 && (
-        <Notice tone="error">
-          {inventory.error} Previously fetched rows remain visible.{' '}
-          <Button onClick={() => void inventory.refresh()}>Try again</Button>
-        </Notice>
-      )}
-      {!inventory.items.length ? (
-        inventory.error ? (
-          <EmptyState title="Unable to load databases." error>
-            <p>{inventory.error}</p>
-            <Button onClick={() => void inventory.refresh()}>Try again</Button>
-          </EmptyState>
-        ) : inventory.isInitialLoading ? (
-          <EmptyState title="Loading databases…" />
-        ) : (
-          <EmptyState title="No PostgreSQL databases yet.">
-            <p>
-              {create
-                ? 'Create a database, then connect a web service to it.'
-                : 'Your access lets you view databases, but not create them.'}
-            </p>
-            {create}
-          </EmptyState>
-        )
-      ) : (
-        <DataTable
-          label="PostgreSQL databases"
-          items={inventory.items}
-          itemKey={(cluster) => cluster.id}
-          rowTestId={(cluster) => `resource-row-${cluster.id}`}
-          columns={[
+      <ResourceList
+        kind={databases}
+        state={state}
+        read={query}
+        items={inventory.items}
+        create={{ href: createHref }}
+        onFirstPage={() => page(1)}
+        table={{
+          label: 'PostgreSQL databases',
+          itemKey: (cluster) => cluster.id,
+          rowTestId: (cluster) => `resource-row-${cluster.id}`,
+          columns: [
             {
               id: 'name',
               label: 'Database',
@@ -154,9 +150,9 @@ export function PostgresListPage() {
                   ? `1 instance · ${cluster.spec.storage} GiB`
                   : `${cluster.spec.instances} instances · ${cluster.spec.storage} GiB each`,
             },
-          ]}
-        />
-      )}
+          ],
+        }}
+      />
       {(inventory.page?.totalCount ?? 0) > 0 && (
         <Pagination
           label="PostgreSQL"

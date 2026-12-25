@@ -95,6 +95,15 @@ export function WebServicesView() {
     void services.refresh()
   }
 
+  const read = {
+    resource: services.page,
+    isCurrent: services.isCurrentPage,
+    status: services.status,
+    error: services.error,
+    failure: services.failure,
+    isUnconfirmed: services.isUnconfirmed,
+    refresh: services.refresh,
+  }
   const { activeId } = workspace
   return (
     <div className="web-service-workspace" id={workspaceId}>
@@ -127,13 +136,8 @@ export function WebServicesView() {
         <WebServicesPage
           items={services.items}
           resourceGroups={groups.items}
-          status={usableStatus({
-            resource: services.page,
-            isCurrent: services.isCurrentPage,
-            status: services.status,
-            error: services.error,
-          })}
-          error={services.error}
+          status={usableStatus(read)}
+          read={read}
           resourceHref={(id) =>
             navigation.resourceHref({
               resourceTypeId: 'pole/web-service',
@@ -150,7 +154,6 @@ export function WebServicesView() {
           onSearch={(search) => setInventory({ search, pageNumber: 1 })}
           deletingId={services.deletingId}
           deleteError={services.submitError}
-          canCreate={tenant.can(webServicePermissions.write, inAnyGroup)}
           canWrite={({ resourceGroupId }) =>
             tenant.can(webServicePermissions.write, { resourceGroupId })
           }

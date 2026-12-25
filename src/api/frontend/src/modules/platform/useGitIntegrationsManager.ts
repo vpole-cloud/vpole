@@ -307,10 +307,12 @@ export function useGitIntegrationsManager({
       repositories: repositoryPage,
       branches: page,
     })
-  const error = connections.error || sources.error || repositoryQuery.error || branchQuery.error
+  // The list of accounts shows its own failure.
+  const error = sources.error || repositoryQuery.error || branchQuery.error
   const actionError = analysisMutation.error ?? mutation.error
   return {
     connections: connections.resource ?? [],
+    connectionsRead: connections,
     sourceRepositories: sources.resource ?? [],
     repositories: repositoryQuery.resource?.items ?? [],
     branches: branchQuery.resource?.items ?? [],

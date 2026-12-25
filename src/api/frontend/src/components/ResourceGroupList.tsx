@@ -1,15 +1,19 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { LoadStatus, ResourceGroup } from '../types'
+import { resourceGroupList } from '../modules/resource-groups/listKind'
+import { useAppServices } from '../shell/AppContext'
+import type { ResourceGroup } from '../types'
+import { listState, type ListRead } from '../ui/listState'
+import { ResourceList } from '../ui/ResourceList'
 
 interface ResourceGroupListProps {
   items: ResourceGroup[]
-  status: LoadStatus
-  error?: string
+  read: ListRead
 }
 
-export function ResourceGroupList({ items, status, error }: ResourceGroupListProps) {
+export function ResourceGroupList({ items, read }: ResourceGroupListProps) {
+  const { navigation } = useAppServices()
   return (
     <section className="panel">
       <div className="panel__header">
@@ -20,21 +24,17 @@ export function ResourceGroupList({ items, status, error }: ResourceGroupListPro
         <span className="panel__meta">{items.length} visible</span>
       </div>
 
-      {status === 'loading' && <div className="empty-state">Loading resource groups...</div>}
-
-      {status === 'error' && (
-        <div className="empty-state empty-state--error">
-          {error || 'Unable to load resource groups.'}
-        </div>
-      )}
-
-      {status === 'success' && items.length === 0 && (
-        <div className="empty-state">
-          No resource groups yet. This section is ready for your first environment boundary.
-        </div>
-      )}
-
-      {status === 'success' && items.length > 0 && (
+      <ResourceList
+        kind={resourceGroupList}
+        state={listState(read, items.length)}
+        read={read}
+        create={{
+          href: navigation.resourceHref({
+            resourceTypeId: 'pole/resource-group',
+            resourceId: 'create',
+          }),
+        }}
+      >
         <div className="list">
           {items.map((item) => (
             <article className="list-row" key={item.id}>
@@ -51,7 +51,7 @@ export function ResourceGroupList({ items, status, error }: ResourceGroupListPro
             </article>
           ))}
         </div>
-      )}
+      </ResourceList>
     </section>
   )
 }

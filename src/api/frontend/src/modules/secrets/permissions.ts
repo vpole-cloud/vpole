@@ -5,6 +5,7 @@ import { groupPermission } from '../../shell/permissions'
 
 // Mirrors the backend SecretsPermissions IDs; see shell/permissions.ts.
 export const secretPermissions = {
+  read: groupPermission('pole/secrets.read'),
   write: groupPermission('pole/secrets.write'),
   delete: groupPermission('pole/secrets.delete'),
   managedBindingsWrite: groupPermission('pole/secrets.managed-bindings.write'),

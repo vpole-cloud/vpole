@@ -45,6 +45,8 @@ export function useWebServiceInventory({
     page: query.resource,
     status: query.status,
     error: query.error,
+    failure: query.failure,
+    isUnconfirmed: query.isUnconfirmed,
     refresh: query.refresh,
     isCurrentPage: query.isCurrent,
     removeItem: (id: string) =>

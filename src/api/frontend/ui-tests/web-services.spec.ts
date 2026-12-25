@@ -62,7 +62,7 @@ test('a viewer cannot create or delete services', async ({ page, api }) => {
   await page.goto(catalog)
 
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New service' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Delete checkout' })).toBeDisabled()
 })
 
@@ -72,8 +72,13 @@ test('an empty tenant is invited to create its first service', async ({ page, ap
 
   await page.goto(catalog)
 
-  await expect(page.getByText('No web services yet.')).toBeVisible()
-  await expect(page.getByText('Create your first service using a container image.')).toBeVisible()
+  await expect(page.getByText('No web services yet')).toBeVisible()
+  await expect(
+    page.getByText(
+      'A web service runs your code or a container image and can have a public address.',
+    ),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New service' })).toBeEnabled()
 })
 
 test('a search sends the term and reports no matches', async ({ page, api }) => {
@@ -89,7 +94,7 @@ test('a search sends the term and reports no matches', async ({ page, api }) => 
   await page.getByRole('textbox', { name: 'Search' }).fill('  billing  ')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
 
-  await expect(page.getByText('No matching services.')).toBeVisible()
+  await expect(page.getByText('No web service matches “billing”')).toBeVisible()
   const searched = api.requestsTo('GET', services).at(-1)!
   expect(searched.query.get('search')).toBe('billing')
   expect(searched.query.get('pageNumber')).toBe('1')
@@ -101,11 +106,11 @@ test('a failed inventory can be retried', async ({ page, api }) => {
   api.problem('GET', services, 503, { detail: 'Inventory is unavailable.' }, 1)
 
   await page.goto(catalog)
-  await expect(page.getByText('Unable to load web services.')).toBeVisible()
-  await page.getByRole('button', { name: 'Retry inventory' }).click()
+  await expect(page.getByText('Web services could not be loaded')).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
 
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
-  await expect(page.getByText('Unable to load web services.')).toHaveCount(0)
+  await expect(page.getByText('Web services could not be loaded')).toHaveCount(0)
 })
 
 test('paging requests the next page of services', async ({ page, api }) => {
@@ -134,7 +139,7 @@ test('deleting a service asks for confirmation and removes it', async ({ page, a
     .getByRole('button', { name: 'Delete service' })
     .click()
 
-  await expect(page.getByText('No web services yet.')).toBeVisible()
+  await expect(page.getByText('No web services yet')).toBeVisible()
   expect(api.requestsTo('DELETE', `${services}/${checkout.id}`)).toHaveLength(1)
 })
 

@@ -407,7 +407,7 @@ it('offers row actions from the role in the row resource group', async () => {
   expect(labels()).toContain('Forget retired archive')
   expect(app.container.textContent).toContain('Restore to chosen time')
   // Creating is offered too: the form lists only the resources of groups that grant it.
-  expect(labels()).toContain('Add policy')
+  expect(labels()).toContain('New policy')
 })
 
 it('shows a catalog access failure and disables restoring a previously loaded copy', async () => {
@@ -464,7 +464,7 @@ it('guards switching away from a dirty policy and preserves its draft when disca
   await click('Cancel')
   expect(app.container.querySelector('input[value="0 3 * * *"]')).not.toBeNull()
   expect(app.container.textContent).not.toContain('Storage credentials')
-  await click('Add policy')
+  await click('New policy')
   await click('Discard changes')
   expect(app.container.querySelector('input[value="0 3 * * *"]')).toBeNull()
   expect(app.container.textContent).toContain('Create policy')

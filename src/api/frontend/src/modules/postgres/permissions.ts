@@ -5,6 +5,7 @@ import { groupPermission } from '../../shell/permissions'
 
 // Mirrors the backend PostgresPermissions IDs; see shell/permissions.ts.
 export const postgresPermissions = {
+  read: groupPermission('pole/postgres.read'),
   write: groupPermission('pole/postgres.write'),
   delete: groupPermission('pole/postgres.delete'),
   credentialsRead: groupPermission('pole/postgres.credentials.read'),

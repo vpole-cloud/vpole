@@ -8,9 +8,11 @@ import { resourceInterests } from '../../realtime/resourceInterests'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
 import { readResourceRoute } from '../../shell/workspaceState'
-import { Button, DataTable, EmptyState, Notice } from '../../ui/components'
+import { Button } from '../../ui/components'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
+import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
 import { ResourceStatus } from '../../ui/PlacementSummary'
+import { ResourceList } from '../../ui/ResourceList'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewSeaweedFSView } from './SeaweedFSForm'
 import { SeaweedFSResourceView } from './SeaweedFSResourceView'
@@ -19,12 +21,20 @@ import { seaweedFSPermissions } from './permissions'
 const seaweedFSSections = ['overview', 'activity'] as const
 export type SeaweedFSSection = (typeof seaweedFSSections)[number]
 
+const instances = {
+  one: 'SeaweedFS instance',
+  many: 'SeaweedFS instances',
+  purpose: 'SeaweedFS stores files that applications read over the S3 protocol.',
+  read: seaweedFSPermissions.read,
+  create: { label: 'New storage', permission: seaweedFSPermissions.write, context: inAnyGroup },
+} satisfies ListKind
+
 export function SeaweedFSView() {
   return (
     <ResourceWorkspace
       id="seaweedfs"
       label="SeaweedFS instances"
-      newLabel="New SeaweedFS instance"
+      newLabel={instances.create.label}
       sections={seaweedFSSections}
       defaultSection="overview"
       Catalog={SeaweedFSCatalog}
@@ -82,6 +92,19 @@ function SeaweedFSCatalog({
     params.set('pageSize', String(pageSize))
     navigation.setSearch(params)
   }
+  const find = (text: string) => {
+    const params = new URLSearchParams(navigation.search)
+    if (text) params.set('search', text)
+    else params.delete('search')
+    params.set('page', '1')
+    navigation.setSearch(params)
+  }
+  const state = listState(query, inventory.items.length, {
+    filtered: Boolean(search),
+    laterPage: route.pageNumber > 1,
+    total: inventory.page?.totalCount,
+  })
+  const tools = showsListTools(state, query, Boolean(search))
   return (
     <section className="panel">
       <header className="ui-page-header">
@@ -96,45 +119,30 @@ function SeaweedFSCatalog({
           >
             Refresh SeaweedFS instances
           </Button>
-          {tenant.can(seaweedFSPermissions.write, inAnyGroup) && (
+          {tools && mayCreate(tenant, instances) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
-              New SeaweedFS instance
+              {instances.create.label}
             </Button>
           )}
         </div>
       </header>
-      <InventorySearch
-        search={search}
-        placeholder="Search SeaweedFS instances"
-        onSearch={(value) => {
-          const params = new URLSearchParams(navigation.search)
-          params.set('search', value)
-          params.set('page', '1')
-          navigation.setSearch(params)
-        }}
-      />
-      {inventory.error && (
-        <Notice tone="error">{inventory.error} Previously fetched rows remain visible.</Notice>
+      {tools && (
+        <InventorySearch search={search} placeholder="Search SeaweedFS instances" onSearch={find} />
       )}
-      {!inventory.items.length ? (
-        <EmptyState
-          title={
-            inventory.status === 'loading'
-              ? 'Loading SeaweedFS instances…'
-              : inventory.status === 'error'
-                ? 'Unable to load SeaweedFS instances.'
-                : search
-                  ? 'No SeaweedFS instances match this search.'
-                  : 'No SeaweedFS instances yet.'
-          }
-        />
-      ) : (
-        <DataTable
-          label="SeaweedFS instances"
-          items={inventory.items}
-          itemKey={(instance) => instance.id}
-          rowTestId={(instance) => `resource-row-${instance.id}`}
-          columns={[
+      <ResourceList
+        kind={instances}
+        state={state}
+        read={query}
+        items={inventory.items}
+        filter={search}
+        onClearFilters={() => find('')}
+        onFirstPage={() => page(1)}
+        create={{ onClick: () => actions.open('create') }}
+        table={{
+          label: 'SeaweedFS instances',
+          itemKey: (instance) => instance.id,
+          rowTestId: (instance) => `resource-row-${instance.id}`,
+          columns: [
             {
               id: 'name',
               label: 'Service',
@@ -173,17 +181,19 @@ function SeaweedFSCatalog({
                 <ResourceStatus lifecycle={instance.lifecycle} placement={instance.placement} />
               ),
             },
-          ]}
+          ],
+        }}
+      />
+      {(state === 'rows' || route.pageNumber > 1) && (
+        <Pagination
+          label="SeaweedFS"
+          page={inventory.page}
+          pageNumber={route.pageNumber}
+          pageSize={route.pageSize}
+          onPage={page}
+          onPageSize={(size) => page(1, size)}
         />
       )}
-      <Pagination
-        label="SeaweedFS"
-        page={inventory.page}
-        pageNumber={route.pageNumber}
-        pageSize={route.pageSize}
-        onPage={page}
-        onPageSize={(size) => page(1, size)}
-      />
     </section>
   )
 }

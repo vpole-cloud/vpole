@@ -168,7 +168,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                     content.GetByRole(
                         AriaRole.Button,
                         new LocatorGetByRoleOptions { Name = "New service", Exact = true }))
-                .ToBeDisabledAsync();
+                .ToHaveCountAsync(0);
             await Assertions.Expect(
                     content.GetByRole(
                         AriaRole.Button,

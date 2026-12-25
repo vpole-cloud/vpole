@@ -44,7 +44,7 @@ test('an owner sees destinations, policies and operations with their state', asy
   )
   await expect(page.getByTestId(`backup-policy-${nightly.id}`)).toContainText('0 3 * * * · Paused')
   await expect(page.getByTestId('backup-operation-op-1')).toContainText('Running')
-  for (const action of ['Connect storage', 'Add policy'])
+  for (const action of ['Connect storage', 'New policy'])
     await expect(page.getByRole('button', { name: action })).toBeVisible()
 })
 
@@ -55,7 +55,7 @@ test('a viewer cannot change backups', async ({ page, api }) => {
   await page.goto(view)
 
   await expect(page.getByTestId(`backup-destination-${s3.id}`)).toBeVisible()
-  for (const action of ['Connect storage', 'Add policy', 'Disconnect'])
+  for (const action of ['Connect storage', 'New policy', 'Disconnect'])
     await expect(page.getByRole('button', { name: action })).toHaveCount(0)
 })
 

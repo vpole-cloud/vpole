@@ -222,3 +222,38 @@ for (const [name, action] of Object.entries(actions))
 
     await expect.poll(() => api.requestsTo(...action.sends).length).toBe(1)
   })
+
+for (const [name, failing] of [
+  ['an empty list', false],
+  ['a list that could not be loaded', true],
+] as const)
+  test(`the create action of ${name} works when a refresh starts during the click`, async ({
+    page,
+    api,
+    signIn,
+    realtime,
+  }) => {
+    await signIn(ada)
+    await realtime.enable()
+    memberOf(api, alpha)
+    serviceWorkspace(api, group, [])
+    if (failing) api.problem('GET', '/api/v1/web-services', 503, { detail: 'Unavailable.' })
+    await page.goto('/web-services')
+    await expect(
+      page.getByText(failing ? 'Web services could not be loaded' : 'No web services yet'),
+    ).toBeVisible()
+    const button = page.getByRole('main').getByRole('button', { name: 'New service' })
+    await expect(button).toBeVisible()
+    await expect.poll(() => realtime.subscriptions()).not.toEqual([])
+    await page.waitForLoadState('networkidle')
+
+    await button.hover()
+    await page.mouse.down()
+    const reads = api.holdReads()
+    await realtime.reconnect()
+    await expect.poll(reads.count).toBeGreaterThan(0)
+    await page.mouse.up()
+    reads.release()
+
+    await expect(page).toHaveURL('/web-services/new')
+  })

@@ -2,19 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { imageDescription } from '../modules/web-services/imageModel'
-import type { LoadStatus, ResourceGroup, WebService } from '../types'
+import { webServiceList } from '../modules/web-services/listKind'
+import { useAppServices } from '../shell/AppContext'
+import type { ResourceGroup, WebService } from '../types'
+import { listState, type ListRead } from '../ui/listState'
+import { ResourceList } from '../ui/ResourceList'
 
 interface WebServiceListProps {
   items: WebService[]
   groups: ResourceGroup[]
-  status: LoadStatus
-  error?: string
+  read: ListRead
 }
 
 const resolveResourceGroupName = (webService: WebService, groups: ResourceGroup[]) =>
   groups.find((group) => group.id === webService.resourceGroupId)?.name
 
-export function WebServiceList({ items, groups, status, error }: WebServiceListProps) {
+export function WebServiceList({ items, groups, read }: WebServiceListProps) {
+  const { navigation } = useAppServices()
   return (
     <section className="panel">
       <div className="panel__header">
@@ -25,21 +29,17 @@ export function WebServiceList({ items, groups, status, error }: WebServiceListP
         <span className="panel__meta">{items.length} visible</span>
       </div>
 
-      {status === 'loading' && <div className="empty-state">Loading deployed services...</div>}
-
-      {status === 'error' && (
-        <div className="empty-state empty-state--error">
-          {error || 'Unable to load web services.'}
-        </div>
-      )}
-
-      {status === 'success' && items.length === 0 && (
-        <div className="empty-state">
-          No web services yet. The shell is ready for deployments once the API returns them.
-        </div>
-      )}
-
-      {status === 'success' && items.length > 0 && (
+      <ResourceList
+        kind={webServiceList}
+        state={listState(read, items.length)}
+        read={read}
+        create={{
+          href: navigation.resourceHref({
+            resourceTypeId: 'pole/web-service',
+            resourceId: 'create',
+          }),
+        }}
+      >
         <div className="list">
           {items.map((item) => {
             const image = imageDescription(item.spec)
@@ -67,7 +67,7 @@ export function WebServiceList({ items, groups, status, error }: WebServiceListP
             )
           })}
         </div>
-      )}
+      </ResourceList>
     </section>
   )
 }

@@ -67,9 +67,8 @@ export function useWebServicesManager({
   // A permission change in the service's group fences pending writes. The catalog has no one group: its
   // `remove` checks the row's group before it starts.
   const mutation = useScopedMutation(`${scope.identity}:web-service-write:${canWrite}:${canDelete}`)
-  const { items, page, isCurrentPage, status, error, refresh, removeItem } = useWebServiceInventory(
-    { apiBaseUrl, token, tenantId, enabled, pageNumber, pageSize, search },
-  )
+  const { items, page, isCurrentPage, isUnconfirmed, status, error, failure, refresh, removeItem } =
+    useWebServiceInventory({ apiBaseUrl, token, tenantId, enabled, pageNumber, pageSize, search })
   const [submitStatus, setSubmitStatus] = useState<LoadStatus>('idle')
   const [submitError, setSubmitError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -255,6 +254,8 @@ export function useWebServicesManager({
     items,
     page,
     isCurrentPage,
+    isUnconfirmed,
+    failure,
     status,
     error,
     submitStatus: mutation.busy

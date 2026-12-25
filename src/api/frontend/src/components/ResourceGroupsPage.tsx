@@ -3,20 +3,23 @@
 
 import { canEditDesiredConfiguration } from '../data/gitOps'
 import { useState } from 'react'
-import { Button, ConfirmationDialog, DataTable, EmptyState } from '../ui/components'
+import { Button, ConfirmationDialog, EmptyState } from '../ui/components'
 import { InventorySearch, Pagination } from '../ui/InventoryControls'
+import { listState, mayCreate, showsListTools, type ListRead } from '../ui/listState'
 import { ResourceLink } from '../ui/ResourceLink'
+import { ResourceList } from '../ui/ResourceList'
+import { useAppServices } from '../shell/AppContext'
+import { resourceGroupList } from '../modules/resource-groups/listKind'
 import type { LoadStatus, PaginatedResponse, ResourceGroup } from '../types'
 
 export function ResourceGroupsPage({
   items,
   page,
   status,
-  error,
+  read,
   pageNumber,
   pageSize,
   search,
-  canCreate,
   canWrite,
   canDelete,
   deletingId,
@@ -33,11 +36,11 @@ export function ResourceGroupsPage({
   items: ResourceGroup[]
   page: PaginatedResponse<ResourceGroup> | null
   status: LoadStatus
-  error: string
+  /** The read behind `items`. */
+  read: ListRead
   pageNumber: number
   pageSize: number
   search: string
-  canCreate: boolean
   /** Whether the reader may change or delete this one, in its own group. */
   canWrite: (item: ResourceGroup) => boolean
   canDelete: (item: ResourceGroup) => boolean
@@ -53,6 +56,13 @@ export function ResourceGroupsPage({
   onSearch: (search: string) => void
 }) {
   const [deleting, setDeleting] = useState<ResourceGroup | null>(null)
+  const { tenant } = useAppServices()
+  const state = listState(read, items.length, {
+    filtered: Boolean(search),
+    laterPage: pageNumber > 1,
+    total: page?.totalCount,
+  })
+  const tools = showsListTools(state, read, Boolean(search))
   return (
     <div className="resource-group-catalog">
       <header className="ui-page-header">
@@ -65,9 +75,11 @@ export function ResourceGroupsPage({
           <Button aria-label="Refresh resource groups" onClick={onRefresh}>
             Refresh
           </Button>
-          <Button variant="primary" disabled={!canCreate} onClick={onCreate}>
-            New group
-          </Button>
+          {tools && mayCreate(tenant, resourceGroupList) && (
+            <Button variant="primary" onClick={onCreate}>
+              {resourceGroupList.create.label}
+            </Button>
+          )}
         </div>
       </header>
       <section className="panel">
@@ -75,25 +87,23 @@ export function ResourceGroupsPage({
           <h2 className="panel__title">All resource groups</h2>
           <span className="panel__meta">{page?.totalCount ?? 0} groups</span>
         </div>
-        <InventorySearch search={search} placeholder="Find a group by name" onSearch={onSearch} />
-        {status === 'loading' && <p role="status">Loading resource groups…</p>}
-        {error && (
-          <EmptyState title="Unable to load resource groups." error>
-            {error}
-            {page && <p>Showing the last loaded results.</p>}
-            <Button onClick={onRefresh}>Retry inventory</Button>
-          </EmptyState>
+        {tools && (
+          <InventorySearch search={search} placeholder="Find a group by name" onSearch={onSearch} />
         )}
-        {status === 'success' && items.length === 0 && (
-          <EmptyState title={search ? 'No matching groups.' : 'No resource groups yet.'} />
-        )}
-        {items.length > 0 && (
-          <DataTable
-            label="Resource group inventory"
-            items={items}
-            itemKey={(group) => group.id}
-            rowTestId={(group) => `resource-row-${group.id}`}
-            columns={[
+        <ResourceList
+          kind={resourceGroupList}
+          state={state}
+          read={read}
+          items={items}
+          filter={search}
+          onClearFilters={() => onSearch('')}
+          onFirstPage={() => onPage(1)}
+          create={{ onClick: onCreate }}
+          table={{
+            label: 'Resource group inventory',
+            itemKey: (group) => group.id,
+            rowTestId: (group) => `resource-row-${group.id}`,
+            columns: [
               {
                 id: 'name',
                 label: 'Group',
@@ -137,17 +147,19 @@ export function ResourceGroupsPage({
                   </div>
                 ),
               },
-            ]}
+            ],
+          }}
+        />
+        {(state === 'rows' || pageNumber > 1) && (
+          <Pagination
+            label="Groups"
+            page={page}
+            pageNumber={pageNumber}
+            pageSize={pageSize}
+            onPage={onPage}
+            onPageSize={onPageSize}
           />
         )}
-        <Pagination
-          label="Groups"
-          page={page}
-          pageNumber={pageNumber}
-          pageSize={pageSize}
-          onPage={onPage}
-          onPageSize={onPageSize}
-        />
       </section>
       {deleting && (
         <ConfirmationDialog

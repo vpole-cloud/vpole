@@ -77,7 +77,7 @@ test('a Secret can be created only in the groups that allow it', async ({ page, 
   api.json('GET', `/api/v1/resource-groups/${apps.id}/isolation-scopes`, [])
 
   await page.goto('/secrets')
-  await page.getByRole('button', { name: 'New Secret' }).click()
+  await page.getByRole('button', { name: 'New secret' }).click()
 
   const group = page.getByRole('combobox', { name: 'Resource group' })
   await expect(group.getByRole('option', { name: 'Applications' })).toBeAttached()
@@ -93,8 +93,10 @@ test('a reader of every group is not offered creation', async ({ page, api }) =>
 
   await page.goto('/secrets')
 
-  await expect(page.getByRole('button', { name: 'Refresh Secrets' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New Secret' })).toHaveCount(0)
+  await expect(
+    page.getByText('Your access lets you view secrets, but not create them.'),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New secret' })).toHaveCount(0)
 })
 
 test('builds stay available without the repositories of the whole tenant', async ({

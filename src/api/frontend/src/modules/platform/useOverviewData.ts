@@ -37,8 +37,13 @@ export function useOverviewData({ apiBaseUrl, token, tenantId, enabled }: UseOve
     if (!enabled) void client.cancelQueries({ queryKey: JSON.parse(queryKey), exact: true })
   }, [client, enabled, queryKey])
   return {
+    resource: overview.resource,
+    isCurrent: overview.isCurrent,
     status: overview.status,
     error: overview.error,
+    failure: overview.failure,
+    isUnconfirmed: overview.isUnconfirmed,
+    refresh: overview.refresh,
     data: overview.resource ?? emptyOverview,
   }
 }

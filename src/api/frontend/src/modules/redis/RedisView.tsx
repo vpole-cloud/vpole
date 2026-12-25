@@ -8,9 +8,11 @@ import { useApiScope } from '../../data/useApiScope'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { readResourceRoute } from '../../shell/workspaceState'
-import { Button, DataTable, EmptyState, Notice } from '../../ui/components'
+import { Button } from '../../ui/components'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
+import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
 import { ResourceStatus } from '../../ui/PlacementSummary'
+import { ResourceList } from '../../ui/ResourceList'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewRedisView } from './RedisForm'
 import { RedisResourceView } from './RedisResourceView'
@@ -18,12 +20,20 @@ import { redisSections, type RedisSection } from './workspaceState'
 import { inAnyGroup } from '../../shell/permissions'
 import { redisPermissions } from './permissions'
 
+const redisServices = {
+  one: 'Redis service',
+  many: 'Redis services',
+  purpose: 'Redis keeps sessions, caches and other short-lived data.',
+  read: redisPermissions.read,
+  create: { label: 'New Redis', permission: redisPermissions.write, context: inAnyGroup },
+} satisfies ListKind
+
 export function RedisView() {
   return (
     <ResourceWorkspace
       id="redis"
       label="Redis services"
-      newLabel="New Redis"
+      newLabel={redisServices.create.label}
       sections={redisSections}
       defaultSection="overview"
       Catalog={RedisCatalog}
@@ -83,6 +93,19 @@ function RedisCatalog({
     params.set('pageSize', String(pageSize))
     navigation.setSearch(params)
   }
+  const find = (text: string) => {
+    const params = new URLSearchParams(navigation.search)
+    if (text) params.set('search', text)
+    else params.delete('search')
+    params.set('page', '1')
+    navigation.setSearch(params)
+  }
+  const state = listState(query, inventory.items.length, {
+    filtered: Boolean(search),
+    laterPage: route.pageNumber > 1,
+    total: inventory.page?.totalCount,
+  })
+  const tools = showsListTools(state, query, Boolean(search))
   return (
     <section className="panel">
       <header className="ui-page-header">
@@ -98,45 +121,30 @@ function RedisCatalog({
           >
             Refresh Redis services
           </Button>
-          {tenant.can(redisPermissions.write, inAnyGroup) && (
+          {tools && mayCreate(tenant, redisServices) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
-              New Redis
+              {redisServices.create.label}
             </Button>
           )}
         </div>
       </header>
-      <InventorySearch
-        search={search}
-        placeholder="Search Redis services"
-        onSearch={(value) => {
-          const params = new URLSearchParams(navigation.search)
-          params.set('search', value)
-          params.set('page', '1')
-          navigation.setSearch(params)
-        }}
-      />
-      {inventory.error && (
-        <Notice tone="error">{inventory.error} Previously fetched rows remain visible.</Notice>
+      {tools && (
+        <InventorySearch search={search} placeholder="Search Redis services" onSearch={find} />
       )}
-      {!inventory.items.length ? (
-        <EmptyState
-          title={
-            inventory.status === 'loading'
-              ? 'Loading Redis services…'
-              : inventory.status === 'error'
-                ? 'Unable to load Redis services.'
-                : search
-                  ? 'No Redis services match this search.'
-                  : 'No Redis services yet.'
-          }
-        />
-      ) : (
-        <DataTable
-          label="Redis services"
-          items={inventory.items}
-          itemKey={(redis) => redis.id}
-          rowTestId={(redis) => `resource-row-${redis.id}`}
-          columns={[
+      <ResourceList
+        kind={redisServices}
+        state={state}
+        read={query}
+        items={inventory.items}
+        filter={search}
+        onClearFilters={() => find('')}
+        onFirstPage={() => page(1)}
+        create={{ onClick: () => actions.open('create') }}
+        table={{
+          label: 'Redis services',
+          itemKey: (redis) => redis.id,
+          rowTestId: (redis) => `resource-row-${redis.id}`,
+          columns: [
             {
               id: 'name',
               label: 'Service',
@@ -171,17 +179,19 @@ function RedisCatalog({
                 <ResourceStatus lifecycle={redis.lifecycle} placement={redis.placement ?? null} />
               ),
             },
-          ]}
+          ],
+        }}
+      />
+      {(state === 'rows' || route.pageNumber > 1) && (
+        <Pagination
+          label="Redis"
+          page={inventory.page}
+          pageNumber={route.pageNumber}
+          pageSize={route.pageSize}
+          onPage={page}
+          onPageSize={(size) => page(1, size)}
         />
       )}
-      <Pagination
-        label="Redis"
-        page={inventory.page}
-        pageNumber={route.pageNumber}
-        pageSize={route.pageSize}
-        onPage={page}
-        onPageSize={(size) => page(1, size)}
-      />
     </section>
   )
 }

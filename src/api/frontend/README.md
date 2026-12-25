@@ -465,6 +465,32 @@ Its prerequisites and cleanup are documented in
 [Aspire E2E testing](../../../docs/aspire-e2e-testing.md). Publication requires the full
 [local quality gate](../../../docs/agent-delivery.md).
 
+### Lists
+
+`ui/ResourceList.tsx` shows the rows of a list or says why there are none, and `listState` decides which of the
+two applies. A list describes itself with a `ListKind`: its words, one sentence about its purpose, and the
+permissions to read and to create. `/sandbox/components` shows every state.
+
+| State                 | When                                                      | Offers                              |
+| --------------------- | --------------------------------------------------------- | ----------------------------------- |
+| Loading               | no answer yet for this page and filter                    | nothing                             |
+| Failed                | the read failed and there are no rows to keep             | "Try again"                         |
+| This page is empty    | a later page has no rows                                  | "Go to the first page"              |
+| No match              | a filter is set and the list without it may have rows     | "Clear filters"                     |
+| No ... yet            | a current answer without a filter has no rows             | the create action, if access allows |
+| No ... in your groups | the same, for a reader who sees only some resource groups | the create action, if access allows |
+
+- After a failed background read the rows stay, with a notice that they may be out of date.
+- A failure stays until a read succeeds (`failure` of `useScopedQuery`), so a retry does not take the controls away.
+- An empty answer from before the view opened (`isUnconfirmed`) counts as loading until it is read again. A
+  background read of an open list never replaces its message.
+- An empty list has its create action in the message, so `showsListTools` hides the one in the header together
+  with the search. A user who may not create reads that their access does not include it.
+- The create permission is the one that the form needs: `inAnyGroup` for a resource in a group, none for a
+  tenant-wide one.
+- Overview says "Nothing runs here yet" only when a current answer has no resource group and the reader sees
+  every group. Everything that runs belongs to a group, and only an empty group can be deleted.
+
 ### The pages of a resource
 
 The PostgreSQL pages are the example for the other resources, which still have their earlier pages.

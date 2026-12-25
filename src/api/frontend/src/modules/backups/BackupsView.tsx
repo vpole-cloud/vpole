@@ -21,6 +21,8 @@ import {
   ConfirmationDialog,
   RequiredFieldsNote,
 } from '../../ui/components'
+import { listState, showsListTools, type ListKind } from '../../ui/listState'
+import { ResourceList } from '../../ui/ResourceList'
 import { backupApi, fetchBackupCredentialChoices, fetchBackupClusterChoices } from './api'
 import {
   backupPolicyConfiguration,
@@ -38,6 +40,28 @@ import type {
   BackupRestoreInput,
   BackupRestoreSelection,
 } from './types'
+
+const writeInAnyGroup = { permission: backupPermissions.write, context: inAnyGroup }
+const destinationList = {
+  one: 'destination',
+  many: 'destinations',
+  purpose: 'A destination is the S3 storage that keeps the copies.',
+  read: backupPermissions.read,
+  create: { label: 'Connect storage', verb: 'connect', ...writeInAnyGroup },
+} satisfies ListKind
+const policyList = {
+  one: 'policy',
+  many: 'policies',
+  purpose: 'A policy copies databases on a schedule to a place that you choose.',
+  read: backupPermissions.read,
+  create: { label: 'New policy', ...writeInAnyGroup },
+} satisfies ListKind
+const operationList: ListKind = {
+  one: 'operation',
+  many: 'operations',
+  purpose: 'Backups and restores appear here when they start.',
+  read: backupPermissions.read,
+}
 
 const originalProfiles = { computeProfileId: '', storageProfileId: '' }
 
@@ -222,6 +246,19 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
       },
     )
   }
+  const toggleDestination = () =>
+    requestEditor(editor?.kind === 'destination' ? null : { kind: 'destination' })
+  const togglePolicy = () =>
+    requestEditor(
+      editor?.kind === 'policy' && editor.policyId === null
+        ? null
+        : { kind: 'policy', policyId: null },
+    )
+  const destinationsState = listState(destinations, destinations.resource?.length ?? 0)
+  const policiesState = listState(policies, policies.resource?.length ?? 0)
+  const operationsState = listState(operations, operations.resource?.items.length ?? 0, {
+    laterPage: historyCursors.length > 0,
+  })
   const confirmationText = confirmation ? backupConfirmationText(confirmation) : null
 
   return (
@@ -232,23 +269,11 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
         </div>
         <Button onClick={() => void refresh()}>Refresh</Button>
       </header>
-      {[destinations.error, policies.error, archives.error, operations.error]
-        .filter(Boolean)
-        .map((error, index) => (
-          <Notice key={index} tone="error">
-            {error}
-          </Notice>
-        ))}
+      {archives.error && <Notice tone="error">{archives.error}</Notice>}
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
       <h2>Destinations</h2>
-      {can('write') && (
-        <Button
-          onClick={() => {
-            requestEditor(editor?.kind === 'destination' ? null : { kind: 'destination' })
-          }}
-        >
-          Connect storage
-        </Button>
+      {showsListTools(destinationsState, destinations) && can('write') && (
+        <Button onClick={toggleDestination}>{destinationList.create.label}</Button>
       )}
       {editor?.kind === 'destination' && (
         <DestinationForm
@@ -263,57 +288,54 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
           }
         />
       )}
-      <DataTable
-        label="Backup destinations"
-        rowTestId={(item) => `backup-destination-${item.id}`}
+      <ResourceList
+        kind={destinationList}
+        state={destinationsState}
+        read={destinations}
         items={destinations.resource ?? []}
-        itemKey={(item) => item.id}
-        columns={[
-          { id: 'name', label: 'Name', render: (item) => item.name },
-          {
-            id: 'location',
-            label: 'Location',
-            render: (item) => `${item.endpoint} · ${item.bucket}/${item.prefix}`,
-          },
-          {
-            id: 'actions',
-            label: 'Actions',
-            render: (item) =>
-              can('delete', item.resourceGroupId) && (
-                <div className="row-actions">
-                  <Button
-                    disabled={
-                      mutation.busy ||
-                      !hasHealthyCurrentQueryData(destinations) ||
-                      Boolean(item.gitOps)
-                    }
-                    onClick={() =>
-                      setConfirmation({
-                        kind: 'disconnect',
-                        destination: item,
-                      })
-                    }
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              ),
-          },
-        ]}
+        create={{ onClick: toggleDestination }}
+        plain
+        table={{
+          label: 'Backup destinations',
+          rowTestId: (item) => `backup-destination-${item.id}`,
+          itemKey: (item) => item.id,
+          columns: [
+            { id: 'name', label: 'Name', render: (item) => item.name },
+            {
+              id: 'location',
+              label: 'Location',
+              render: (item) => `${item.endpoint} · ${item.bucket}/${item.prefix}`,
+            },
+            {
+              id: 'actions',
+              label: 'Actions',
+              render: (item) =>
+                can('delete', item.resourceGroupId) && (
+                  <div className="row-actions">
+                    <Button
+                      disabled={
+                        mutation.busy ||
+                        !hasHealthyCurrentQueryData(destinations) ||
+                        Boolean(item.gitOps)
+                      }
+                      onClick={() =>
+                        setConfirmation({
+                          kind: 'disconnect',
+                          destination: item,
+                        })
+                      }
+                    >
+                      Disconnect
+                    </Button>
+                  </div>
+                ),
+            },
+          ],
+        }}
       />
       <h2>Policies</h2>
-      {can('write') && (
-        <Button
-          onClick={() => {
-            requestEditor(
-              editor?.kind === 'policy' && editor.policyId === null
-                ? null
-                : { kind: 'policy', policyId: null },
-            )
-          }}
-        >
-          Add policy
-        </Button>
+      {showsListTools(policiesState, policies) && can('write') && (
+        <Button onClick={togglePolicy}>{policyList.create.label}</Button>
       )}
       {editor?.kind === 'policy' && (
         <PolicyForm
@@ -336,81 +358,110 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
           }
         />
       )}
-      <DataTable
-        label="Backup policies"
-        rowTestId={(item) => `backup-policy-${item.id}`}
+      <ResourceList
+        kind={policyList}
+        state={policiesState}
+        read={policies}
         items={policies.resource ?? []}
-        itemKey={(item) => item.id}
-        columns={[
-          { id: 'name', label: 'Policy', render: (item) => item.name },
-          {
-            id: 'schedule',
-            label: 'Schedule (UTC)',
-            render: (item) =>
-              `${item.schedule}${item.deleting ? ' · Stopping' : item.suspended ? ' · Paused' : ''}`,
-          },
-          {
-            id: 'next',
-            label: 'Next backup',
-            render: (item) =>
-              item.nextScheduledAt
-                ? `${new Date(item.nextScheduledAt).toISOString()} · ${new Date(item.nextScheduledAt).toLocaleString()}`
-                : '—',
-          },
-          {
-            id: 'last-base',
-            label: 'Last successful base backup',
-            render: (item) =>
-              item.lastSuccessfulBackupAt
-                ? new Date(item.lastSuccessfulBackupAt).toLocaleString()
-                : '—',
-          },
-          {
-            id: 'health',
-            label: 'Health',
-            render: (item) => item.failureCode ?? item.walArchivingStatus ?? '—',
-          },
-          {
-            id: 'actions',
-            label: 'Actions',
-            render: (item) =>
-              (can('write', item.resourceGroupId) || can('delete', item.resourceGroupId)) && (
-                <div className="row-actions">
-                  {can('write', item.resourceGroupId) && (
-                    <>
-                      <Button
-                        disabled={
-                          mutation.busy ||
-                          !hasHealthyCurrentQueryData(policies) ||
-                          Boolean(item.deleting) ||
-                          Boolean(item.gitOps)
-                        }
-                        onClick={() => {
-                          if (editor?.kind !== 'policy' || editor.policyId !== item.id)
-                            requestEditor({ kind: 'policy', policyId: item.id })
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        disabled={
-                          mutation.busy ||
-                          !hasHealthyCurrentQueryData(policies) ||
-                          Boolean(item.deleting)
-                        }
-                        onClick={() => {
-                          const id = manualKeys.current.get(item.id) ?? crypto.randomUUID()
-                          manualKeys.current.set(item.id, id)
-                          run(
-                            (signal) => client.run(item.id, id, signal),
-                            () => {
-                              manualKeys.current.delete(item.id)
-                            },
-                          )
-                        }}
-                      >
-                        Back up now
-                      </Button>
+        // A policy needs a place to copy to; the button for it is in the list above.
+        create={destinationsState === 'nothing' ? undefined : { onClick: togglePolicy }}
+        hint={destinationsState === 'nothing' ? 'Connect a destination first.' : undefined}
+        table={{
+          label: 'Backup policies',
+          rowTestId: (item) => `backup-policy-${item.id}`,
+          itemKey: (item) => item.id,
+          columns: [
+            { id: 'name', label: 'Policy', render: (item) => item.name },
+            {
+              id: 'schedule',
+              label: 'Schedule (UTC)',
+              render: (item) =>
+                `${item.schedule}${item.deleting ? ' · Stopping' : item.suspended ? ' · Paused' : ''}`,
+            },
+            {
+              id: 'next',
+              label: 'Next backup',
+              render: (item) =>
+                item.nextScheduledAt
+                  ? `${new Date(item.nextScheduledAt).toISOString()} · ${new Date(item.nextScheduledAt).toLocaleString()}`
+                  : '—',
+            },
+            {
+              id: 'last-base',
+              label: 'Last successful base backup',
+              render: (item) =>
+                item.lastSuccessfulBackupAt
+                  ? new Date(item.lastSuccessfulBackupAt).toLocaleString()
+                  : '—',
+            },
+            {
+              id: 'health',
+              label: 'Health',
+              render: (item) => item.failureCode ?? item.walArchivingStatus ?? '—',
+            },
+            {
+              id: 'actions',
+              label: 'Actions',
+              render: (item) =>
+                (can('write', item.resourceGroupId) || can('delete', item.resourceGroupId)) && (
+                  <div className="row-actions">
+                    {can('write', item.resourceGroupId) && (
+                      <>
+                        <Button
+                          disabled={
+                            mutation.busy ||
+                            !hasHealthyCurrentQueryData(policies) ||
+                            Boolean(item.deleting) ||
+                            Boolean(item.gitOps)
+                          }
+                          onClick={() => {
+                            if (editor?.kind !== 'policy' || editor.policyId !== item.id)
+                              requestEditor({ kind: 'policy', policyId: item.id })
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          disabled={
+                            mutation.busy ||
+                            !hasHealthyCurrentQueryData(policies) ||
+                            Boolean(item.deleting)
+                          }
+                          onClick={() => {
+                            const id = manualKeys.current.get(item.id) ?? crypto.randomUUID()
+                            manualKeys.current.set(item.id, id)
+                            run(
+                              (signal) => client.run(item.id, id, signal),
+                              () => {
+                                manualKeys.current.delete(item.id)
+                              },
+                            )
+                          }}
+                        >
+                          Back up now
+                        </Button>
+                        <Button
+                          disabled={
+                            mutation.busy ||
+                            !hasHealthyCurrentQueryData(policies) ||
+                            Boolean(item.deleting) ||
+                            Boolean(item.gitOps)
+                          }
+                          onClick={() =>
+                            run((signal) =>
+                              client.savePolicy(
+                                { ...item, suspended: !item.suspended },
+                                signal,
+                                item,
+                              ),
+                            )
+                          }
+                        >
+                          {item.suspended ? 'Resume scheduled backups' : 'Pause scheduled backups'}
+                        </Button>
+                      </>
+                    )}
+                    {can('delete', item.resourceGroupId) && (
                       <Button
                         disabled={
                           mutation.busy ||
@@ -419,41 +470,20 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
                           Boolean(item.gitOps)
                         }
                         onClick={() =>
-                          run((signal) =>
-                            client.savePolicy(
-                              { ...item, suspended: !item.suspended },
-                              signal,
-                              item,
-                            ),
-                          )
+                          setConfirmation({
+                            kind: 'deletePolicy',
+                            policy: item,
+                          })
                         }
                       >
-                        {item.suspended ? 'Resume scheduled backups' : 'Pause scheduled backups'}
+                        Delete
                       </Button>
-                    </>
-                  )}
-                  {can('delete', item.resourceGroupId) && (
-                    <Button
-                      disabled={
-                        mutation.busy ||
-                        !hasHealthyCurrentQueryData(policies) ||
-                        Boolean(item.deleting) ||
-                        Boolean(item.gitOps)
-                      }
-                      onClick={() =>
-                        setConfirmation({
-                          kind: 'deletePolicy',
-                          policy: item,
-                        })
-                      }
-                    >
-                      Delete
-                    </Button>
-                  )}
-                </div>
-              ),
-          },
-        ]}
+                    )}
+                  </div>
+                ),
+            },
+          ],
+        }}
       />
       <h2>Available backups</h2>
       <Field label="Source archive">
@@ -608,55 +638,64 @@ function BackupWorkspace({ can }: { can: BackupAccess }) {
         </>
       )}
       <h2>Operations</h2>
-      <DataTable
-        label="Backup and restore operations"
-        rowTestId={(item) => `backup-operation-${item.id}`}
+      <ResourceList
+        kind={operationList}
+        state={operationsState}
+        read={operations}
         items={operations.resource?.items ?? []}
-        itemKey={(item) => item.id}
-        columns={[
-          { id: 'kind', label: 'Operation', render: (item) => item.kind },
-          { id: 'state', label: 'State', render: (item) => item.failureCode ?? item.state },
-          {
-            id: 'time',
-            label: 'Started',
-            render: (item) => new Date(item.createdAt).toLocaleString(),
-          },
-          {
-            id: 'resource',
-            label: 'Restored resource',
-            render: (item) => {
-              const source = archives.resource?.find((entry) => entry.id === item.archiveId)
-              return item.state === 'Succeeded' && item.newResourceId && source ? (
-                <a
-                  href={navigation.resourceHref({
-                    resourceTypeId: source.resourceType,
-                    resourceId: item.newResourceId,
-                  })}
-                >
-                  Open resource
-                </a>
-              ) : null
+        onFirstPage={() => setHistoryCursors([])}
+        plain
+        table={{
+          label: 'Backup and restore operations',
+          rowTestId: (item) => `backup-operation-${item.id}`,
+          itemKey: (item) => item.id,
+          columns: [
+            { id: 'kind', label: 'Operation', render: (item) => item.kind },
+            { id: 'state', label: 'State', render: (item) => item.failureCode ?? item.state },
+            {
+              id: 'time',
+              label: 'Started',
+              render: (item) => new Date(item.createdAt).toLocaleString(),
             },
-          },
-        ]}
+            {
+              id: 'resource',
+              label: 'Restored resource',
+              render: (item) => {
+                const source = archives.resource?.find((entry) => entry.id === item.archiveId)
+                return item.state === 'Succeeded' && item.newResourceId && source ? (
+                  <a
+                    href={navigation.resourceHref({
+                      resourceTypeId: source.resourceType,
+                      resourceId: item.newResourceId,
+                    })}
+                  >
+                    Open resource
+                  </a>
+                ) : null
+              },
+            },
+          ],
+        }}
       />
-      <div className="row-actions">
-        <Button
-          disabled={historyCursors.length === 0}
-          onClick={() => setHistoryCursors((current) => current.slice(0, -1))}
-        >
-          Newer operations
-        </Button>
-        <Button
-          disabled={!hasHealthyCurrentQueryData(operations) || !operations.resource.nextCursor}
-          onClick={() => {
-            const next = operations.resource?.nextCursor
-            if (next) setHistoryCursors((current) => [...current, next])
-          }}
-        >
-          Older operations
-        </Button>
-      </div>
+      {(operationsState === 'rows' || historyCursors.length > 0) && (
+        <div className="row-actions">
+          <Button
+            disabled={historyCursors.length === 0}
+            onClick={() => setHistoryCursors((current) => current.slice(0, -1))}
+          >
+            Newer operations
+          </Button>
+          <Button
+            disabled={!hasHealthyCurrentQueryData(operations) || !operations.resource.nextCursor}
+            onClick={() => {
+              const next = operations.resource?.nextCursor
+              if (next) setHistoryCursors((current) => [...current, next])
+            }}
+          >
+            Older operations
+          </Button>
+        </div>
+      )}
       {pendingEditor && (
         <ConfirmationDialog
           title="Discard unsaved changes?"
