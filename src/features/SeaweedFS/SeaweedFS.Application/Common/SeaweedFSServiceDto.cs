@@ -17,14 +17,7 @@ public sealed record SeaweedFSSpecDto(
     SeaweedFSMode Mode,
     SeaweedFSStorageDto Storage,
     string? ExistingPostgresId = null
-)
-{
-    public SeaweedFSSpec ToDomain() => new(
-        Mode,
-        new(Storage.SizeGb, Storage.StorageProfileId),
-        ExistingPostgresId is not null ? new ExistingPostgresSeaweedFSMetadata(ExistingPostgresId) :
-        Mode == SeaweedFSMode.SingleNode ? new EmbeddedSeaweedFSMetadata() : new DedicatedPostgresSeaweedFSMetadata());
-}
+);
 
 public enum SeaweedFSLifecycleState { Prepared, Active, Deleting, Purging, Deleted }
 

@@ -68,15 +68,11 @@ public sealed record UpdateSeaweedFSServiceRequestBody(
     SeaweedFSMode? Mode = null,
     SeaweedFSStorageSpec? Storage = null,
     UpdateSeaweedFSServicePlacement? Placement = null,
-    UpdateSeaweedFSServiceMetadata? Metadata = null
+    SeaweedFSMetadataSpec? Metadata = null
 );
 
 public sealed record UpdateSeaweedFSServicePlacement(
     string? ComputeProfile = null
-);
-
-public sealed record UpdateSeaweedFSServiceMetadata(
-    string? PostgresCluster = null
 );
 
 public sealed record UpdateSeaweedFSServiceResponse(

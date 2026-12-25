@@ -27,14 +27,15 @@ Replicated mode defaults to a dedicated CNPG cluster. Choose an existing, eligib
 
 | Command              | Sent by                                            | Result                                                                      |
 | -------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
-| `CreateSeaweedFS`    | No endpoint yet                                    | An active instance. It takes both steps below in one transaction.           |
+| `CreateSeaweedFS`    | `POST /seaweedfs`                                  | An active instance. It takes both steps below in one transaction.           |
 | `PrepareSeaweedFS`   | GitOps, `Prepare` phase                            | The instance, its registration, administrator key and an inactive placement |
 | `ConfigureSeaweedFS` | `PUT /seaweedfs/{name}`; GitOps, `Configure` phase | Tags applied, metadata database claimed, placement active                   |
 | `DeleteSeaweedFS`    | `DELETE /seaweedfs/{name}`; GitOps removal         | The instance is deleted but retained, its connections are removed           |
 | `RestoreSeaweedFS`   | `POST /seaweedfs/{name}/restore`                   | A deleted instance is active again, without its former connections          |
 
-Creation by REST still uses its own handler and IDs. It moves to the command with #311. Buckets and credentials belong to
-a user only and keep the ID.
+The body of `POST /seaweedfs` has the shape of a `SeaweedFSService` declaration: the resource group, the placement, the
+storage profile and an existing metadata cluster are names. Buckets and credentials belong to a user only and keep the ID;
+`ResourceCommandBoundaryTests` lists their endpoints as its exception.
 
 It differs from Redis in these points:
 
@@ -86,7 +87,7 @@ SeaweedFS follows the [resource-group read scope](../../../docs/multitenancy.md#
 
 - `GET /` declares `ITenantReadScopedOperation`. `SeaweedFSQueries.PageAsync` takes `ReadScopeFor(request)`, narrowed by the optional `resourceGroupId`, and items and `TotalCount` use one `ForReadScope` filter ordered by the tenant-unique name. `GET /capacity` also declares the read scope; any group with `pole/seaweedfs.read` suffices.
 - Changes, deletions, the list of connections before a deletion and restores declare `ITenantResourceByNameOperation<SeaweedFSService>`. Instance reads and the administrator credential declare `ITenantResourceByIdOperation<SeaweedFSService>`, and so do the nested bucket routes (list, create, delete, restore, credentials and rotation), which target the parent instance. `SeaweedFSGroupLocator` answers 404 `seaweedfs.not-found` with `seaweedFSId`, or `resourceName` for a name, outside the scope, before any bucket lookup; a role without the permission in the instance's group gets the standard 403.
-- Creation declares `ITenantResourceGroupTarget`. With existing metadata PostgreSQL it also declares the cluster as an additional target (`pole/postgresql`, write), because the claim adds a database and login to that cluster: a hidden cluster is `postgres.not-found` and a missing `pole/postgres.write` is 403.
+- Creation declares `ITenantResourceGroupByNameTarget`. With existing metadata PostgreSQL it also declares the cluster, by its name, as an additional target (`pole/postgresql`, write), because the claim adds a database and login to that cluster: a hidden cluster is `postgres.not-found` and a missing `pole/postgres.write` is 403.
 - `AddSeaweedFSAuthorization` registers the permission set and the locator, also under the resource type `pole/seaweedfs`, so a Secret binding can target an instance as its consumer. The locator finds an instance by ID and by name; a deleted instance keeps its name until its purge has finished. Reconciliation, GitOps, retention and search paths stay tenant-scoped. The `seaweedfs` realtime topic is group-scoped: subscribers need the read permission in the instance's group, and hints carry it.
 
 The list uses the partial index `UX_SeaweedFS_Tenant_Name` and no group index was added. Measured with 20 tenants of 1,000 instances in 20 groups (page skip 20, limit 20): an all-groups page reads 40 keys and 20 documents and its count is a covered count scan (1,001 keys, no documents). A selected scope of three groups reads 261 keys and documents for the page and 1,000 for the count; one group 781 and 1,000; an empty scope 1,000 and 1,000. The previous `Name`, `_id` order needed an in-memory sort of all 1,000 documents even for all groups; listed instances reserve their name, so `Name` alone is unique and the index orders the page. Members of selected resource groups use such a scope; a partial `TenantId`/`ResourceGroupId`/`Name` index would reduce three groups to 42 keys and 20 documents per page and 151 keys for the count. `SeaweedFSReadScopeContractTests` applies the shared API contract, and `SeaweedFSRoleMatrixTests` uses seeded instances and buckets.

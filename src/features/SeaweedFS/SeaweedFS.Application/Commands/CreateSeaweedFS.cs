@@ -50,6 +50,7 @@ public sealed class CreateSeaweedFSValidator : AbstractValidator<CreateSeaweedFS
         RuleFor(command => command.Mode).IsInEnum();
         RuleFor(command => command.MetadataPostgres)
             .Must((command, name) => name is null || command.Mode == SeaweedFSMode.Replicated)
+            .OverridePropertyName("Metadata.PostgresCluster")
             .WithMessage("Existing Postgres metadata requires Replicated mode.");
         RuleFor(command => command.Storage).NotNull();
         When(

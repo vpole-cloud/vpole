@@ -175,12 +175,12 @@ public sealed class SeaweedFSHostTests(
         Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         using var closed = await client.GetAsync(instance);
         var deleting = await ReadInstanceAsync(closed);
-        Assert.Equal((SeaweedFSLifecycleState.Deleting, 6L), (deleting.Lifecycle, deleting.Revision));
+        Assert.Equal((SeaweedFSLifecycleState.Deleting, 7L), (deleting.Lifecycle, deleting.Revision));
         using var restored = await SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main");
         Assert.Equal(HttpStatusCode.Accepted, restored.StatusCode);
         using var read = await client.GetAsync(instance);
         var current = await ReadInstanceAsync(read);
-        Assert.Equal((SeaweedFSLifecycleState.Active, 7L), (current.Lifecycle, current.Revision));
+        Assert.Equal((SeaweedFSLifecycleState.Active, 8L), (current.Lifecycle, current.Revision));
         Assert.Equal(["blue"], current.Tags);
         using var list = await client.GetAsync(Route + "?search=seaweed&pageSize=5");
         Assert.Single((await SeaweedFSTestCase.ReadAsync<ListSeaweedFSOutcome>(list, HttpStatusCode.OK)).Items);
@@ -234,7 +234,7 @@ public sealed class SeaweedFSHostTests(
         using var unauthenticated = await anonymous.SendAsync(Request(method, target));
         Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
 
-        Assert.Equal(2, (await Case.LoadInstanceAsync(instance.Id)).Revision);
+        Assert.Equal(3, (await Case.LoadInstanceAsync(instance.Id)).Revision);
         Assert.Equal(bucket, await Case.LoadBucketAsync(bucket.Id));
         Assert.Equal(recorded, (await Case.AuditRecordsAsync()).Count);
     }

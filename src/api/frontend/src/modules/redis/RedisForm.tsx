@@ -3,6 +3,12 @@
 
 import { useEffect, useState } from 'react'
 import { createRedisService, validationMessage } from '../../api'
+import {
+  isResourceName,
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -17,15 +23,7 @@ import {
   type RequirementName,
 } from '../../ui/Requirement'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
-import {
-  isRedisName,
-  parseRedisTags,
-  redisNameMaximumLength,
-  redisNamePattern,
-  redisNameRule,
-  redisType,
-  type RedisSection,
-} from './workspaceState'
+import { parseRedisTags, redisType, type RedisSection } from './workspaceState'
 import { redisPermissions } from './permissions'
 
 export function NewRedisView({
@@ -119,13 +117,13 @@ export function NewRedisView({
           if (mutation.busy) return
           if (
             !allowed ||
-            !isRedisName(name.trim()) ||
+            !isResourceName(name.trim()) ||
             !Number.isInteger(size) ||
             size < 1 ||
             size > 1000
           ) {
             setValidation(
-              `Name: ${redisNameRule} Use 1–1000 GiB of storage and select available placement and profiles.`,
+              `Name: ${resourceNameRule} Use 1–1000 GiB of storage and select available placement and profiles.`,
             )
             return
           }
@@ -171,12 +169,12 @@ export function NewRedisView({
         <RequiredFieldsNote />
         <fieldset disabled={mutation.busy}>
           <div className="form-grid">
-            <Field label="Name" hint={redisNameRule}>
+            <Field label="Name" hint={resourceNameRule}>
               <input
                 className="field__control"
                 required
-                maxLength={redisNameMaximumLength}
-                pattern={redisNamePattern}
+                maxLength={resourceNameMaximumLength}
+                pattern={resourceNamePattern}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />

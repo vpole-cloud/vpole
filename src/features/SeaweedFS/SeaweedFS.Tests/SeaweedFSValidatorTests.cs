@@ -21,57 +21,41 @@ public sealed class SeaweedFSValidatorTests
     private static readonly CurrentUser TestUser = new("user", null);
 
     [Fact]
-    public void Create_instance()
-    {
-        var body = new CreateSeaweedFSServiceRequestBody(
+    public void Create_instance() => Check(
+        new CreateSeaweedFSValidator(),
+        new CreateSeaweedFS(
+            Id,
             "media-1",
-            Id,
-            new(SeaweedFSMode.Replicated, new(1, Id), Id),
+            "apps",
+            SeaweedFSMode.Replicated,
+            new SeaweedFSStorageSpec(1, "standard"),
             ["blue"],
-            Id,
-            new PlacementRequest(Id, Id));
-
-        Check(
-            new CreateSeaweedFSServiceRequestValidator(),
-            body,
-            value => new CreateSeaweedFSServiceRequest(value, Id, TestUser),
-            [
-                value => value with { ComputeProfileId = null, Placement = null },
-                value => value with { Placement = new PlacementRequest(null, null) },
-                value => value with { Name = new string('a', 30) },
-                value => value with
-                {
-                    Spec = value.Spec with { Storage = new(SeaweedFSStorage.MaximumSizeGb, Id) }
-                },
-            ],
-            [
-                value => value with { Name = "" },
-                value => value with { Name = new string('a', 31) },
-                value => value with { Name = "Upper" },
-                value => value with { Name = "under_score" },
-                value => value with { ResourceGroupId = "" },
-                value => value with { ResourceGroupId = "invalid" },
-                value => value with { Spec = null! },
-                value => value with { Spec = value.Spec with { Mode = (SeaweedFSMode)9 } },
-                value => value with { Spec = value.Spec with { Mode = SeaweedFSMode.SingleNode } },
-                value => value with { Spec = value.Spec with { ExistingPostgresId = "invalid" } },
-                value => value with { Spec = value.Spec with { Storage = null! } },
-                value => value with { Spec = value.Spec with { Storage = new(0, Id) } },
-                value => value with
-                {
-                    Spec = value.Spec with { Storage = new(SeaweedFSStorage.MaximumSizeGb + 1, Id) }
-                },
-                value => value with { Spec = value.Spec with { Storage = new(1, "invalid") } },
-                value => value with { Tags = null! },
-                value => value with { Tags = [""] },
-                value => value with { Tags = [new string('t', 31)] },
-                value => value with { ComputeProfileId = "invalid" },
-                value => value with { Placement = new PlacementRequest("invalid", null) },
-                value => value with { Placement = new PlacementRequest(null, "invalid") },
-            ]);
-        Assert.False(
-            new CreateSeaweedFSServiceRequestValidator().Validate(new CreateSeaweedFSServiceRequest(null!, Id, TestUser)).IsValid);
-    }
+            new SeaweedFSPlacementSpec("lab", "small", "default"),
+            "shared-ha"),
+        [
+            value => value with { Placement = null, MetadataPostgres = null },
+            value => value with { Placement = new SeaweedFSPlacementSpec() },
+            value => value with { Name = new string('a', 30) },
+            value => value with { Storage = new(SeaweedFSStorage.MaximumSizeGb, "standard") },
+            value => value with { Mode = SeaweedFSMode.SingleNode, MetadataPostgres = null },
+        ],
+        [
+            value => value with { Name = "" },
+            value => value with { Name = new string('a', 31) },
+            value => value with { Name = "Upper" },
+            value => value with { Name = "under_score" },
+            value => value with { ResourceGroup = "" },
+            value => value with { ResourceGroup = null! },
+            value => value with { Mode = (SeaweedFSMode)9 },
+            value => value with { Mode = SeaweedFSMode.SingleNode },
+            value => value with { Storage = null! },
+            value => value with { Storage = new(0, "standard") },
+            value => value with { Storage = new(SeaweedFSStorage.MaximumSizeGb + 1, "standard") },
+            value => value with { Storage = new(1, "") },
+            value => value with { Tags = null! },
+            value => value with { Tags = [""] },
+            value => value with { Tags = [new string('t', 31)] },
+        ]);
 
     [Fact]
     public void Configure_instance() => Check(

@@ -15,7 +15,8 @@ namespace Pole.Features.ResourceGroups.Testing;
 
 public sealed record TestResourceGroup(
     string Id,
-    string DefaultIsolationScopeId
+    string DefaultIsolationScopeId,
+    string Name
 );
 
 public sealed class ResourceGroupTestData(
@@ -43,7 +44,7 @@ public sealed class ResourceGroupTestData(
                 .InsertOneAsync(transaction, scope, cancellationToken: ct);
             return true;
         });
-        return new TestResourceGroup(group.Id, group.DefaultIsolationScopeId);
+        return new TestResourceGroup(group.Id, group.DefaultIsolationScopeId, group.Name);
     }
 
     public async Task AssertRegisteredAsync(

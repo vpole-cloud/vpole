@@ -11,6 +11,7 @@ import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webService } from '../../test/fixtures'
+import { resourceNameRule } from '../../data/resourceName'
 import { seaweedFSModule } from './SeaweedFSModule'
 import { SeaweedFSView } from './SeaweedFSView'
 
@@ -278,6 +279,27 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
   )
   expect(button('Create SeaweedFS')?.disabled).toBe(true)
 })
+
+it.each(['1media', '-media', 'media-', 'Media', 'a'.repeat(31)])(
+  'explains the name rule instead of sending the name %s',
+  async (name) => {
+    window.history.replaceState({}, '', '/seaweedfs/new')
+    await render('Owner')
+    const input = container.querySelector<HTMLInputElement>('.database-form input')!
+    expect(input.closest('label')?.textContent).toContain(resourceNameRule)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () =>
+      input
+        .closest('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    )
+    expect(container.querySelector('[role=alert]')?.textContent).toContain(resourceNameRule)
+    expect(requests.fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  },
+)
 
 it('keeps a Git-owned instance read-only while bucket operations stay available', async () => {
   ownedBy = {

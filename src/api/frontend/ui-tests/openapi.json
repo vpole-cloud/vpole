@@ -12762,17 +12762,20 @@
         }
       },
       "CreateSeaweedFSServiceRequestBody": {
-        "required": ["name", "resourceGroupId", "spec", "tags"],
+        "required": ["name", "resourceGroup", "mode", "storage", "tags"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": "string"
           },
-          "spec": {
-            "$ref": "#/components/schemas/SeaweedFSSpecDto"
+          "mode": {
+            "$ref": "#/components/schemas/SeaweedFSMode"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/SeaweedFSStorageSpec"
           },
           "tags": {
             "type": "array",
@@ -12780,16 +12783,23 @@
               "type": "string"
             }
           },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          },
           "placement": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/PlacementRequest"
+                "$ref": "#/components/schemas/SeaweedFSPlacementSpec"
+              }
+            ]
+          },
+          "metadata": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SeaweedFSMetadataSpec"
               }
             ]
           }
@@ -16615,18 +16625,6 @@
           }
         }
       },
-      "PlacementRequest": {
-        "required": ["isolationScopeId", "deploymentTargetId"],
-        "type": "object",
-        "properties": {
-          "isolationScopeId": {
-            "type": ["null", "string"]
-          },
-          "deploymentTargetId": {
-            "type": ["null", "string"]
-          }
-        }
-      },
       "PlacementSummaryDto": {
         "required": [
           "deploymentId",
@@ -19326,8 +19324,30 @@
       "SeaweedFSLifecycleState": {
         "enum": ["Prepared", "Active", "Deleting", "Purging", "Deleted"]
       },
+      "SeaweedFSMetadataSpec": {
+        "type": "object",
+        "properties": {
+          "postgresCluster": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "SeaweedFSMode": {
         "enum": ["SingleNode", "Replicated"]
+      },
+      "SeaweedFSPlacementSpec": {
+        "type": "object",
+        "properties": {
+          "deploymentTarget": {
+            "type": ["null", "string"]
+          },
+          "computeProfile": {
+            "type": ["null", "string"]
+          },
+          "isolationScope": {
+            "type": ["null", "string"]
+          }
+        }
       },
       "SeaweedFSServiceDto": {
         "required": [
@@ -21367,14 +21387,6 @@
           }
         }
       },
-      "UpdateSeaweedFSServiceMetadata": {
-        "type": "object",
-        "properties": {
-          "postgresCluster": {
-            "type": ["null", "string"]
-          }
-        }
-      },
       "UpdateSeaweedFSServicePlacement": {
         "type": "object",
         "properties": {
@@ -21429,7 +21441,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/UpdateSeaweedFSServiceMetadata"
+                "$ref": "#/components/schemas/SeaweedFSMetadataSpec"
               }
             ]
           }

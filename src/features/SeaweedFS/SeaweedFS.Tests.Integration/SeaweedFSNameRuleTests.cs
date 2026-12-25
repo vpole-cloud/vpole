@@ -6,6 +6,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.SeaweedFS.Application.Declarations;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
@@ -58,17 +59,17 @@ public sealed class SeaweedFSNameRuleTests(
     [Fact]
     public void Rest_follows_the_name_rule()
     {
-        var validator = new CreateSeaweedFSServiceRequestValidator();
+        var validator = new CreateSeaweedFSValidator();
 
         foreach (var (name, valid) in Names)
         {
             var result = validator.Validate(
-                new CreateSeaweedFSServiceRequest(Case.CreateBody(name), Case.TenantId, Case.User));
+                new CreateSeaweedFSServiceRequest(Case.CreateBody(name), Case.TenantId).ToCommand());
 
             if (valid)
                 Assert.True(result.IsValid);
             else
-                Assert.Equal("Body.Name", Assert.Single(result.Errors).PropertyName);
+                Assert.Equal("Name", Assert.Single(result.Errors).PropertyName);
         }
     }
 

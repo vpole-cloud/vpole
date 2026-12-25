@@ -317,7 +317,7 @@ public sealed class SeaweedFSCommandTests(
         var result = await SendAsync(Creation(metadata: Metadata));
 
         var invalid = Assert.IsType<RequestValidationRejected>(Assert.IsType<PipelineRejected>(result.Value).Reason);
-        Assert.Contains(nameof(CreateSeaweedFS.MetadataPostgres), invalid.Errors.Keys);
+        Assert.Contains("Metadata.PostgresCluster", invalid.Errors.Keys);
         await AssertNoInstanceAsync();
     }
 

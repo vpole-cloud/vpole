@@ -25,13 +25,14 @@ public sealed class SeaweedFSReadScopeContractTests(
 {
     private const string Route = "/api/v1/seaweedfs";
     private const string StaleRevision = "99";
-    private static readonly string StorageProfileId = ObjectId.GenerateNewId().ToString();
     private readonly Dictionary<string, string> bucketOf = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> nameOf = new(StringComparer.Ordinal);
 
     protected override string CollectionRoute => Route;
 
     protected override string ResourceNotFoundCode => "seaweedfs.not-found";
+
+    protected override bool CreatesByGroupName => true;
 
     protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
     {
@@ -179,7 +180,7 @@ public sealed class SeaweedFSReadScopeContractTests(
         var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(Data.TenantId, Hidden.Id, "hidden-metadata");
         var before = await CountResourcesAsync(Data.TenantId);
 
-        var create = CreateWith(VisibleA.Id, cluster.Id);
+        var create = CreateWith(VisibleA.Id, cluster.Name);
         var body = await AssertNotFoundAsync(HttpMethod.Post, create.Route, create.Body);
 
         Assert.Contains("postgres.not-found", body);
@@ -195,7 +196,7 @@ public sealed class SeaweedFSReadScopeContractTests(
         var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(Data.TenantId, VisibleC.Id, "viewer-metadata");
         var before = await CountResourcesAsync(Data.TenantId);
 
-        await AssertForbiddenAsync(CreateWith(VisibleA.Id, cluster.Id) with { Permission = PostgresPermissions.Write });
+        await AssertForbiddenAsync(CreateWith(VisibleA.Id, cluster.Name) with { Permission = PostgresPermissions.Write });
 
         Assert.Equal(before, await CountResourcesAsync(Data.TenantId));
     }
@@ -207,7 +208,7 @@ public sealed class SeaweedFSReadScopeContractTests(
             Data.TenantId,
             new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Member });
         var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(Data.TenantId, VisibleC.Id, "member-metadata");
-        var create = CreateWith(VisibleA.Id, cluster.Id);
+        var create = CreateWith(VisibleA.Id, cluster.Name);
 
         using var response = await SendAsync(HttpMethod.Post, create.Route, create.Body);
         var body = await response.Content.ReadAsStringAsync();
@@ -245,7 +246,7 @@ public sealed class SeaweedFSReadScopeContractTests(
         Assert.DoesNotContain(Hidden.Id, body);
     }
 
-    private static GuardedAction CreateWith(string resourceGroupId, string? existingPostgresId) => new(
+    private GuardedAction CreateWith(string resourceGroupId, string? metadataPostgres) => new(
         "create",
         "POST",
         Route,
@@ -254,14 +255,10 @@ public sealed class SeaweedFSReadScopeContractTests(
         new
         {
             name = "scoped-create",
-            resourceGroupId,
-            spec = new
-            {
-                mode = existingPostgresId is null ? nameof(SeaweedFSMode.SingleNode) : nameof(SeaweedFSMode.Replicated),
-                storage = new { sizeGb = 10, storageProfileId = StorageProfileId },
-                existingPostgresId,
-            },
+            resourceGroup = new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
+            mode = metadataPostgres is null ? nameof(SeaweedFSMode.SingleNode) : nameof(SeaweedFSMode.Replicated),
+            storage = new { sizeGb = 10, profile = "standard" },
             tags = Array.Empty<string>(),
-            placement = new { deploymentTargetId = TestData.DefaultDeploymentTargetId },
+            metadata = new { postgresCluster = metadataPostgres },
         });
 }

@@ -25,7 +25,6 @@ public sealed class SeaweedFSBucketHandlerTests(
     SeaweedFSHostFixture fixture
 ) : SeaweedFSHostTestBase(fixture)
 {
-    private const string ChangedEvent = "pole.seaweedfs/v1/seaweedfs-service-changed";
     private const string CredentialsRead = "pole/seaweedfs-bucket.credentials-read";
 
     private static string Id() => ObjectId.GenerateNewId().ToString();
@@ -75,8 +74,8 @@ public sealed class SeaweedFSBucketHandlerTests(
         var created = Assert.IsType<SeaweedFSBucketDto>((await CreateAsync(instance.Id)).Value);
 
         Assert.Equal((1L, SeaweedFSLifecycleState.Active), (created.Revision, created.Lifecycle));
-        Assert.Equal(2, (await Case.LoadInstanceAsync(instance.Id)).Revision);
-        Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(instance.Revision + 1, (await Case.LoadInstanceAsync(instance.Id)).Revision);
+        Assert.Equal(1, await Case.CountChangesAsync());
         var secret = await ReadSecretAsync(instance.Id, created.Id);
         Assert.Equal((created.SecretId, 1L), (secret.SecretId, secret.Version));
     }
@@ -88,7 +87,7 @@ public sealed class SeaweedFSBucketHandlerTests(
         await Case.SeedBucketAsync(instance.Id);
         Assert.Equal(SeaweedFSConflict.BucketNameTaken, (await CreateAsync(instance.Id)).Value);
         Assert.Equal(1, await CountBucketsAsync(instance.Id));
-        Assert.Equal(2, (await Case.LoadInstanceAsync(instance.Id)).Revision);
+        Assert.Equal(instance.Revision + 1, (await Case.LoadInstanceAsync(instance.Id)).Revision);
 
         var other = await Case.SeedInstanceAsync("other");
         Assert.IsType<SeaweedFSBucketDto>((await CreateAsync(other.Id)).Value);
@@ -153,8 +152,8 @@ public sealed class SeaweedFSBucketHandlerTests(
         var restored = Assert.IsType<SeaweedFSBucketDto>((await RestoreAsync(bucket, 2)).Value);
         Assert.Equal((SeaweedFSLifecycleState.Active, 3L), (restored.Lifecycle, restored.Revision));
         Assert.Null(restored.DeletionDeadlineUtc);
-        Assert.Equal(4, (await Case.LoadInstanceAsync(instance.Id)).Revision);
-        Assert.Equal(3, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(instance.Revision + 3, (await Case.LoadInstanceAsync(instance.Id)).Revision);
+        Assert.Equal(3, await Case.CountChangesAsync());
     }
 
     [Fact]
@@ -178,7 +177,7 @@ public sealed class SeaweedFSBucketHandlerTests(
         var rotated = Assert.IsType<SeaweedFSBucketDto>((await RotateAsync(bucket)).Value);
 
         Assert.Equal(2, rotated.Revision);
-        Assert.Equal(3, (await Case.LoadInstanceAsync(bucket.SeaweedFSId)).Revision);
+        Assert.Equal(4, (await Case.LoadInstanceAsync(bucket.SeaweedFSId)).Revision);
         var after = await ReadSecretAsync(bucket.SeaweedFSId, bucket.Id);
         Assert.Equal((before.SecretId, 2L), (after.SecretId, after.Version));
         Assert.NotEqual(
@@ -418,15 +417,15 @@ public sealed class SeaweedFSBucketHandlerTests(
     {
         Assert.Equal(0, await CountBucketsAsync(instance.Id));
         Assert.Equal(instance.Revision, (await Case.LoadInstanceAsync(instance.Id)).Revision);
-        Assert.Equal(0, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(0, await Case.CountChangesAsync());
     }
 
     private async Task AssertUnchangedAsync(SeaweedFSBucket expected)
     {
         Assert.Equal(expected, await Case.LoadBucketAsync(expected.Id));
         // Creating the bucket produced the only instance revision, event and credential version.
-        Assert.Equal(2, (await Case.LoadInstanceAsync(expected.SeaweedFSId)).Revision);
-        Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
+        Assert.Equal(3, (await Case.LoadInstanceAsync(expected.SeaweedFSId)).Revision);
+        Assert.Equal(1, await Case.CountChangesAsync());
         Assert.Equal(1, (await ReadSecretAsync(expected.SeaweedFSId, expected.Id)).Version);
     }
 }

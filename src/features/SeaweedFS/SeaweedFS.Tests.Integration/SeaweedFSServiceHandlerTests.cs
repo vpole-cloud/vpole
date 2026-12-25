@@ -3,14 +3,14 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Contracts;
-using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
@@ -46,10 +46,10 @@ public sealed class SeaweedFSServiceHandlerTests(
     [InlineData(SeaweedFSMode.Replicated, 3)]
     public async Task Create_persists_the_topology_and_its_fixed_replicas(SeaweedFSMode mode, int replicas)
     {
-        var body = Case.CreateBody();
-        var outcome = await CreateAsync(body with { Spec = body.Spec with { Mode = mode } });
+        using var client = Case.CreateClient();
 
-        var response = Assert.IsType<CreateSeaweedFSServiceResponse>(outcome.Value);
+        var response = await Case.CreateInstanceAsync(client, Case.CreateBody() with { Mode = mode });
+
         var instance = await Case.LoadInstanceAsync(response.SeaweedFSId);
         Assert.Equal(mode, instance.Spec.Mode);
         Assert.IsType<ActiveSeaweedFSLifecycle>(instance.Lifecycle);
@@ -64,109 +64,122 @@ public sealed class SeaweedFSServiceHandlerTests(
         await Case.SeedInstanceAsync();
         var before = await Case.CountCreatedDocumentsAsync();
 
-        Assert.IsType<SeaweedFSServiceNameAlreadyExists>((await CreateAsync(Case.CreateBody())).Value);
+        await AssertCreateRefusedAsync(Case.CreateBody(), HttpStatusCode.Conflict, "seaweedfs.name-conflict");
 
         Assert.Equal(before, await Case.CountCreatedDocumentsAsync());
     }
 
     [Fact]
-    public async Task Create_rejects_an_unknown_target()
-    {
-        var body = Case.CreateBody() with { Placement = new PlacementRequest(null, Id()) };
-        Assert.IsType<DeploymentTargetNewWorkloadAdmissionError>((await CreateAsync(body)).Value);
-        await AssertNothingCreatedAsync();
-    }
-
-    [Fact]
-    public async Task Create_rejects_an_unknown_compute_profile()
-    {
-        var outcome = await CreateAsync(Case.CreateBody() with { ComputeProfileId = Id() });
-        Assert.IsType<ComputeProfileResolutionError>(outcome.Value);
-        await AssertNothingCreatedAsync();
-    }
-
-    [Fact]
-    public async Task Create_rejects_a_runtime_class()
-    {
-        var resolve = Case.Service<ResolveComputeProfile>();
-        ResolveComputeProfile withRuntimeClass = async (request, ct) =>
-            Assert.IsType<ResolvedComputeProfile>((await resolve(request, ct)).Value) with { RuntimeClassName = "kata" };
-
-        var outcome = await CreateAsync(Case.CreateBody(), withRuntimeClass);
-
-        Assert.IsType<SeaweedFSRuntimeClassUnsupported>(outcome.Value);
-        await AssertNothingCreatedAsync();
-    }
-
-    [Fact]
-    public async Task Create_rejects_an_unknown_storage_profile()
+    public async Task Create_names_the_field_of_an_unknown_reference()
     {
         var body = Case.CreateBody();
-        body = body with { Spec = body.Spec with { Storage = body.Spec.Storage with { StorageProfileId = Id() } } };
-        Assert.IsType<StorageProfileResolutionError>((await CreateAsync(body)).Value);
+        foreach (var (field, changed) in new[]
+                 {
+                     ("placement.deploymentTarget", body with { Placement = new(DeploymentTarget: "missing") }),
+                     ("placement.computeProfile", body with { Placement = new(ComputeProfile: "missing") }),
+                     ("placement.isolationScope", body with { Placement = new(IsolationScope: "missing") }),
+                     ("storage.profile", body with { Storage = body.Storage with { Profile = "missing" } }),
+                 })
+        {
+            var problem = await AssertCreateRefusedAsync(
+                changed,
+                HttpStatusCode.UnprocessableEntity,
+                "seaweedfs.reference-unavailable");
+            Assert.Equal((field, "missing"), (problem.GetProperty("field").GetString(), problem.GetProperty("name").GetString()));
+        }
+
         await AssertNothingCreatedAsync();
     }
 
     [Fact]
-    public async Task Create_rejects_an_unknown_resource_group()
+    public async Task Create_rejects_an_unknown_group()
     {
-        var outcome = await CreateAsync(Case.CreateBody() with { ResourceGroupId = Id() });
-        Assert.IsType<ResourceRegistrationMutationError>(outcome.Value);
+        await AssertCreateRefusedAsync(
+            Case.CreateBody() with { ResourceGroup = "missing" },
+            HttpStatusCode.NotFound,
+            "resource-groups.not-found");
+        await AssertNothingCreatedAsync();
+    }
+
+    /// <summary>The mode is fixed after creation, so a body that keeps it in the former <c>spec</c> is refused.</summary>
+    [Fact]
+    public async Task Create_rejects_a_body_without_a_mode_or_with_the_former_IDs()
+    {
+        using var client = Case.CreateClient();
+        var storage = new { sizeGb = 5, profile = SeaweedFSTestData.StorageProfileName };
+        var tags = Array.Empty<string>();
+        foreach (var body in new object[]
+                 {
+                     new { name = "media", resourceGroup = Case.Group.Name, storage, tags },
+                     new { name = "media", resourceGroup = Case.Group.Name, spec = new { mode = "Replicated" }, storage, tags },
+                     new
+                     {
+                         name = "media", resourceGroupId = Case.Group.Id,
+                         spec = new { mode = "SingleNode", storage = new { sizeGb = 5, storageProfileId = Id() } }, tags,
+                     },
+                 })
+        {
+            using var response = await client.PostAsJsonAsync(SeaweedFSTestCase.Route, body, SeaweedFSTestCase.Json);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.BadRequest,
+                $"{response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+
         await AssertNothingCreatedAsync();
     }
 
     [Fact]
-    public async Task Create_rolls_back_when_the_deployment_is_rejected()
+    public async Task Create_rolls_back_when_the_placement_is_rejected()
     {
-        CreateResourceDeployment reject = (
+        Case.Fakes.CreatePlacement = (
             request, _,
             _) => Task.FromResult<CreateResourceDeploymentOutcome>(
             new CreateResourceDeploymentError(new ResourcePlacementUnavailable(request.ResourceGroupId)));
-        Assert.IsType<CreateResourceDeploymentError>((await CreateAsync(Case.CreateBody(), reject)).Value);
-        await AssertNothingCreatedAsync();
-    }
 
-    [Fact]
-    public async Task Create_returns_the_quota_rejection()
-    {
-        var outcome = await CreateAsync(Case.CreateBody(), new RejectingQuota());
-        Assert.IsType<QuotaExecutionError>(outcome.Value);
+        await AssertCreateRefusedAsync(
+            Case.CreateBody(),
+            HttpStatusCode.Conflict,
+            "resource-deployments.placement-unavailable");
         await AssertNothingCreatedAsync();
     }
 
     [Fact]
     public async Task Create_stops_before_writes_when_encryption_is_unavailable()
     {
-        Assert.IsType<ManagedSecretEncryptionUnavailable>(
-            (await CreateAsync(Case.CreateBody(), EncryptionUnavailable())).Value);
+        Case.Fakes.PrepareSecret = EncryptionUnavailable();
+
+        await AssertCreateRefusedAsync(
+            Case.CreateBody(),
+            HttpStatusCode.ServiceUnavailable,
+            "seaweedfs.encryption-unavailable");
         await AssertNothingCreatedAsync();
     }
 
     [Theory]
-    [InlineData(typeof(ManagedSecretEncryptionUnavailable))]
-    [InlineData(typeof(ManagedSecretReferenceRejected))]
-    [InlineData(typeof(ManagedSecretChanged))]
-    [InlineData(typeof(ManagedSecretUnavailable))]
-    public async Task Create_rolls_back_every_credential_rejection(Type rejection)
+    [InlineData(typeof(ManagedSecretEncryptionUnavailable), 503, "encryption-unavailable")]
+    [InlineData(typeof(ManagedSecretReferenceRejected), 409, "secret-reference-rejected")]
+    [InlineData(typeof(ManagedSecretChanged), 409, "secret-changed")]
+    [InlineData(typeof(ManagedSecretUnavailable), 409, "secret-unavailable")]
+    public async Task Create_rolls_back_every_credential_rejection(Type rejection, int status, string code)
     {
         Case.Fakes.CreateSecret = (
             _, _,
             _) => Task.FromResult(SecretFailure(rejection));
-        Assert.IsType(rejection, (await CreateAsync(Case.CreateBody())).Value);
+
+        await AssertCreateRefusedAsync(Case.CreateBody(), (HttpStatusCode)status, "seaweedfs." + code);
         await AssertNothingCreatedAsync();
     }
 
     [Theory]
-    [InlineData(typeof(PostgresManagedDatabaseUnavailable), typeof(PostgresManagedDatabaseUnavailable))]
-    [InlineData(typeof(PostgresManagedDatabaseIneligible), typeof(PostgresManagedDatabaseIneligible))]
-    [InlineData(typeof(PostgresManagedDatabaseChanged), typeof(PostgresManagedDatabaseChanged))]
-    [InlineData(
-        typeof(PostgresManagedDatabaseProtectionUnavailable),
-        typeof(PostgresManagedDatabaseProtectionUnavailable))]
-    [InlineData(typeof(PostgresManagedDatabaseReference), typeof(PostgresManagedDatabaseChanged))]
+    [InlineData(typeof(PostgresManagedDatabaseUnavailable), 422, "metadata-postgres-unavailable")]
+    [InlineData(typeof(PostgresManagedDatabaseIneligible), 422, "metadata-postgres-ineligible")]
+    [InlineData(typeof(PostgresManagedDatabaseChanged), 409, "metadata-postgres-changed")]
+    [InlineData(typeof(PostgresManagedDatabaseProtectionUnavailable), 503, "metadata-protection-unavailable")]
+    [InlineData(typeof(PostgresManagedDatabaseReference), 409, "metadata-postgres-changed")]
     public async Task Create_rolls_back_every_metadata_rejection_and_a_claim_on_another_cluster(
         Type claimed,
-        Type expected)
+        int status,
+        string code)
     {
         Case.Fakes.ClaimMetadata = (
             _, _,
@@ -178,13 +191,12 @@ public sealed class SeaweedFSServiceHandlerTests(
             claimed == typeof(PostgresManagedDatabaseProtectionUnavailable)
                 ? new PostgresManagedDatabaseProtectionUnavailable()
                 : new PostgresManagedDatabaseReference(Id(), Id(), "metadata", "login"));
-        var body = Case.CreateBody();
-        body = body with
+        var body = Case.CreateBody() with
         {
-            Spec = body.Spec with { Mode = SeaweedFSMode.Replicated, ExistingPostgresId = Id() }
+            Mode = SeaweedFSMode.Replicated, Metadata = new SeaweedFSMetadataSpec("shared-ha"),
         };
 
-        Assert.IsType(expected, (await CreateAsync(body)).Value);
+        await AssertCreateRefusedAsync(body, (HttpStatusCode)status, "seaweedfs." + code);
         await AssertNothingCreatedAsync();
     }
 
@@ -345,10 +357,17 @@ public sealed class SeaweedFSServiceHandlerTests(
         type == typeof(ManagedSecretReferenceRejected) ? new ManagedSecretReferenceRejected() :
         type == typeof(ManagedSecretChanged) ? new ManagedSecretChanged() : new ManagedSecretUnavailable();
 
-    private Task<CreateSeaweedFSServiceOutcome> CreateAsync(
+    private async Task<JsonElement> AssertCreateRefusedAsync(
         CreateSeaweedFSServiceRequestBody body,
-        params object[] replacements) => Case.Create<CreateSeaweedFSServiceHandler>(replacements)
-        .HandleAsync(new CreateSeaweedFSServiceRequest(body, Case.TenantId, Case.User));
+        HttpStatusCode status,
+        string code)
+    {
+        using var client = Case.CreateClient();
+        using var response = await client.PostAsJsonAsync(SeaweedFSTestCase.Route, body, SeaweedFSTestCase.Json);
+        var problem = await SeaweedFSTestCase.ReadAsync<JsonElement>(response, status);
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        return problem;
+    }
 
     private Task<GetSeaweedFSServiceOutcome> GetAsync(string tenantId, string id) =>
         Case.Create<GetSeaweedFSServiceHandler>().HandleAsync(new GetSeaweedFSServiceRequest(id, tenantId));
@@ -370,15 +389,4 @@ public sealed class SeaweedFSServiceHandlerTests(
 
     private async Task AssertNothingCreatedAsync() =>
         Assert.All(await Case.CountCreatedDocumentsAsync(), item => Assert.Equal(0, item.Count));
-
-    private sealed class RejectingQuota : IQuotaAdmissionExecutor
-    {
-        public Task<TOutcome> ExecuteOutcomeAsync<TSpec, TOutcome>(
-            ExecuteQuotaAdmissionRequest<TSpec, TOutcome> request,
-            CancellationToken cancellationToken = default)
-            where TOutcome : notnull => Task.FromResult(
-            request.QuotaError(
-                new QuotaExecutionError(
-                    new QuotaReservationError(new QuotaExceeded(SeaweedFSServiceCountQuota.QuotaKey, 1, 1, 1)))));
-    }
 }

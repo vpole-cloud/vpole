@@ -15,7 +15,7 @@ import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { redisModule } from './RedisModule'
 import { overviewModule } from '../platform/PlatformModules'
 import { RedisView } from './RedisView'
-import { isRedisName, redisNamePattern } from './workspaceState'
+import { isResourceName, resourceNamePattern } from '../../data/resourceName'
 import { OverviewView } from '../platform/PlatformViews'
 
 const registry = createAppRegistry([
@@ -409,12 +409,12 @@ it.each(['1cache', '-cache', 'cache-', 'Cache', 'cache_1', 'a'.repeat(31)])(
 )
 
 it('uses the Redis name rule as a pattern that browsers accept', () => {
-  const pattern = new RegExp(`^(?:${redisNamePattern})$`, 'v')
+  const pattern = new RegExp(`^(?:${resourceNamePattern})$`, 'v')
   for (const name of ['a', 'cache', 'orders-cache-2', 'a'.repeat(30)]) {
     expect(pattern.test(name)).toBe(true)
-    expect(isRedisName(name)).toBe(true)
+    expect(isResourceName(name)).toBe(true)
   }
-  expect(isRedisName('a'.repeat(31))).toBe(false)
+  expect(isResourceName('a'.repeat(31))).toBe(false)
 })
 
 it('preserves drafts and typed errors, keeps compute snapshot on update and confirms dirty close', async () => {
