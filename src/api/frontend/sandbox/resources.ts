@@ -318,6 +318,32 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       name: 'backup-storage',
       keyNames: ['accessKeyId', 'secretAccessKey'],
     }),
+    tenantSecret('secret-stripe', applications, {
+      name: 'stripe-keys',
+      purpose: 'Payments of the shop',
+      keyNames: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
+      currentVersion: 0,
+      missingValueKeys: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
+      gitOps: {
+        sourceId: source.id,
+        sourceUrl: source.repository.displayUrl,
+        blocker: null,
+        pendingRemoval: false,
+        configurationApplied: true,
+      },
+    }),
+    tenantSecret('secret-orders', data, {
+      name: 'orders-credentials',
+      purpose: 'Administrator of the database',
+      keyNames: ['password', 'username'],
+      managedBy: {
+        resourceType: 'pole/postgresql',
+        resourceId: postgres[0].id,
+        bindingId: 'binding-owner',
+        purpose: 'credentials',
+        sharingPolicy: 'Shareable',
+      },
+    }),
     ...more(count(60), (number) =>
       tenantSecret(`secret-api-${number}`, applications, { name: `api-key-${number}` }),
     ),

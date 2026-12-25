@@ -823,7 +823,7 @@ function DependencySecretAccess({
             href={navigation.resourceHref({
               resourceTypeId: 'pole/secret',
               resourceId: secret.id,
-              section: 'bindings',
+              section: 'used-by',
             })}
           >
             Open Secret bindings

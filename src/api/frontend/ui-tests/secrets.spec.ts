@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page } from '@playwright/test'
+import type { FakePoleApi } from './support/fakePoleApi'
 import { expect, test } from './support/fixtures'
 import {
   desktop,
@@ -49,19 +50,23 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
     { url: string; heading: string; ready?: string; open?: (page: Page) => Promise<void> }
   > = {
     'secret catalog': { url: '/secrets', heading: 'Secrets' },
-    'secret create': { url: '/secrets/new', heading: 'Create Secret' },
+    'secret create': { url: '/secrets/new', heading: 'New secret' },
     'secret overview': { url: workspace('secrets', secret.id, 'overview'), heading: secret.name },
-    'secret bindings': {
-      url: workspace('secrets', secret.id, 'bindings'),
+    'secret values': {
+      url: workspace('secrets', secret.id, 'values'),
+      heading: 'Replace all values',
+    },
+    'secret users': {
+      url: workspace('secrets', secret.id, 'used-by'),
       heading: secret.name,
       ready: 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION',
     },
-    'secret projections': {
-      url: workspace('secrets', secret.id, 'projections'),
+    'secret deliveries': {
+      url: workspace('secrets', secret.id),
       heading: secret.name,
       ready: 'ProjectionRejectedBecauseTheTargetNamespaceIsTerminating',
+      open: (page) => page.getByText('Deployment details').click(),
     },
-    'secret rotation': { url: workspace('secrets', secret.id, 'rotate'), heading: secret.name },
     'secret activity': {
       url: workspace('secrets', secret.id, 'activity'),
       heading: 'Activity',
@@ -137,4 +142,222 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
           if (namesSection(screen.url)) await expectSelectedSectionVisible(page)
         }
       })
+})
+
+const apps = resourceGroup('group-apps', { name: 'Applications' })
+const checkout = webService('svc-checkout', apps, { name: 'checkout' })
+const root = '/api/v1/secrets/secret-db'
+
+/** A tenant with one Secret that checkout uses; `become` changes what the API answers from then on. */
+const world = (api: FakePoleApi, changes: Record<string, unknown> = {}) => {
+  let secret = tenantSecret('secret-db', apps, { name: 'database', ...changes })
+  let projection: Record<string, unknown> = {}
+  let usage = [secretUsage(checkout)]
+  memberOf(api, alpha)
+  serviceWorkspace(api, apps, [checkout])
+  api.on('GET', '/api/v1/secrets', () => ({ body: { items: [secret], nextCursor: null } }))
+  api.on('GET', root, () => ({ body: secret }))
+  api.on('GET', `${root}/usage`, () => ({ body: usage }))
+  api.on('GET', `${root}/projections`, () => ({
+    body: usage.length
+      ? [
+          secretProjection(checkout.deployments[0], {
+            desiredVersion: secret.currentVersion,
+            appliedVersion: secret.currentVersion,
+            ...projection,
+          }),
+        ]
+      : [],
+  }))
+  api.json('GET', '/api/v1/audit-records/resource', { items: [], nextCursor: null })
+  api.on('POST', '/api/v1/secrets', () => ({ status: 201, body: secret }))
+  api.on('POST', `${root}/versions`, () => {
+    secret = { ...secret, currentVersion: secret.currentVersion + 1, missingValueKeys: [] }
+    return { body: secret }
+  })
+  api.on('DELETE', `${root}/bindings/binding-1`, () => {
+    usage = []
+    return { body: secret }
+  })
+  return {
+    deliver: (changes: Record<string, unknown>) => (projection = changes),
+    become: (changes: Record<string, unknown>) => (secret = { ...secret, ...changes }),
+  }
+}
+/** Everything that could keep a value after its form is gone. */
+const kept = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.outerHTML +
+      [...document.querySelectorAll('input')].map((input) => input.value).join() +
+      JSON.stringify({ ...localStorage, ...sessionStorage }) +
+      location,
+  )
+
+test('the keyboard is enough to create a secret, and Back leaves its page', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  const main = page.getByRole('main')
+  await page.goto('/secrets')
+  await main.getByRole('link', { name: 'New secret' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(main.getByText('Defaults: default scope.')).toBeVisible()
+  await main.getByLabel('Name', { exact: true }).focus()
+  await page.keyboard.type('database')
+  await main.getByRole('textbox', { name: 'Key 1' }).focus()
+  await page.keyboard.type('DATABASE_PASSWORD')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('not-a-real-value')
+  await page.keyboard.press('Enter')
+
+  await expect(page).toHaveURL('/secrets/secret-db')
+  await expect(main.getByRole('heading', { name: 'database', exact: true })).toBeVisible()
+  const [{ body }] = api.requestsTo('POST', '/api/v1/secrets')
+  expect(body).toMatchObject({
+    name: 'database',
+    values: { DATABASE_PASSWORD: 'not-a-real-value' },
+  })
+  expect(await kept(page)).not.toContain('not-a-real-value')
+  await page.goBack()
+  await expect(page).toHaveURL('/secrets')
+})
+
+test('the status follows a delivery and does not change its word during another attempt', async ({
+  page,
+  api,
+}) => {
+  const { deliver } = world(api, { currentVersion: 2 })
+  deliver({ health: 'Failed', appliedVersion: 1, failureCode: 'TransportUnavailable' })
+  const main = page.getByRole('main')
+  const status = main.getByTestId('secret-status')
+  await page.goto('/secrets/secret-db')
+  await expect(status).toHaveText('Retrying')
+  await expect(main.getByText('checkout did not get version 2.')).toBeVisible()
+
+  deliver({ health: 'Pending', appliedVersion: 1 })
+  const reads = () => api.requestsTo('GET', `${root}/projections`).length
+  const before = reads()
+  await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before + 1)
+  await expect(status).toHaveText('Retrying')
+
+  deliver({ health: 'Failed', appliedVersion: 1, failureCode: 'TargetDisabled' })
+  await expect(status).toHaveText('Delivery failed')
+  deliver({ health: 'Ready', appliedVersion: 2 })
+  await expect(status).toHaveText('Delivered')
+  await expect(main.getByText('did not get version')).toHaveCount(0)
+})
+
+test('entered values are confirmed before leaving and gone after another section', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  const main = page.getByRole('main')
+  const value = main.getByLabel('Value 1', { exact: true })
+  await page.goto('/secrets/secret-db/values')
+  await value.fill('not-a-real-value')
+  await main.getByRole('link', { name: 'Secrets', exact: true }).click()
+  const question = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL('/secrets/secret-db/values')
+  await expect(value).toHaveValue('not-a-real-value')
+
+  const sections = main.getByTestId('section-links')
+  await sections.getByRole('link', { name: 'Used by' }).click()
+  await expect(page).toHaveURL('/secrets/secret-db/used-by')
+  expect(await kept(page)).not.toContain('not-a-real-value')
+  await page.goBack()
+  await expect(value).toHaveValue('')
+  await expect(main.getByText('The values were cleared because you left the form.')).toBeVisible()
+  await page.reload()
+  await expect(value).toHaveValue('')
+  await expect(sections.getByRole('link', { name: 'Values' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+})
+
+test('values replaced by somebody else must be checked before they are replaced again', async ({
+  page,
+  api,
+}) => {
+  const { become } = world(api)
+  api.problem('POST', `${root}/versions`, 409, {
+    code: 'secrets.version-conflict',
+    detail: 'The version changed.',
+  })
+  const main = page.getByRole('main')
+  await page.goto('/secrets/secret-db/values')
+  await main.getByLabel('Value 1', { exact: true }).fill('not-a-real-value')
+  await main.getByRole('button', { name: 'Replace values' }).click()
+  become({ currentVersion: 5 })
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
+  await expect(main.getByText('The secret was changed after you opened this form.')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Replace values' })).toBeDisabled()
+
+  api.on('POST', `${root}/versions`, () => ({
+    body: tenantSecret('secret-db', apps, { name: 'database', currentVersion: 6 }),
+  }))
+  await main.getByRole('button', { name: 'Load the current version' }).click()
+  await expect(main.getByText('This is version 5 now')).toBeVisible()
+  await main.getByRole('button', { name: 'Replace values' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
+  await expect(page.getByText('Version 6 was saved.')).toBeVisible()
+  expect(
+    api
+      .requestsTo('POST', `${root}/versions`)
+      .map(({ body }) => (body as { expectedVersion: number }).expectedVersion),
+  ).toEqual([1, 5])
+})
+
+test('a secret from Git asks only for the values of its declared keys', async ({ page, api }) => {
+  world(api, {
+    currentVersion: 0,
+    missingValueKeys: ['DATABASE_PASSWORD'],
+    gitOps: {
+      sourceId: 'source',
+      sourceUrl: 'https://example.com/platform',
+      blocker: null,
+      pendingRemoval: false,
+      configurationApplied: true,
+    },
+  })
+  const main = page.getByRole('main')
+  await page.goto('/secrets/secret-db')
+  await expect(main.getByTestId('secret-status')).toHaveText('Values missing')
+  await main.getByRole('link', { name: 'Supply values' }).first().click()
+  await expect(main.getByRole('button', { name: /Add key|Remove/ })).toHaveCount(0)
+  await main.getByLabel('DATABASE_PASSWORD', { exact: true }).fill('not-a-real-value')
+  await main.getByRole('button', { name: 'Supply values' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
+  await expect(page.getByText('Version 1 was saved.')).toBeVisible()
+  await expect(main.getByTestId('secret-status')).toHaveText('Delivered')
+})
+
+test('access is removed with the keyboard on a phone, and then the secret can be deleted', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  api.on('DELETE', root, () => ({ status: 204 }))
+  await page.setViewportSize(mobile)
+  const main = page.getByRole('main')
+  await page.goto('/secrets/secret-db/used-by')
+  const remove = main.getByRole('button', { name: 'Remove access of checkout' })
+  await expect(remove).toBeInViewport({ ratio: 1 })
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  const question = page.getByRole('dialog', { name: 'Remove access of checkout?' })
+  await question.getByRole('button', { name: 'Remove access' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(main.getByText('No resource uses this secret yet.')).toBeVisible()
+  await expect(main.getByTestId('secret-status')).toHaveText('Not used')
+
+  await main.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete secret' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete secret' }).click()
+  await expect(page).toHaveURL('/secrets')
+  await expect(page.getByText('database was deleted.')).toBeVisible()
 })

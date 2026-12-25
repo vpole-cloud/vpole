@@ -123,6 +123,24 @@ const deletionConnections = (
     }
   })
 
+/** What reached the cluster of a resource that uses a Secret. */
+const deliveryOf = (deployments: SandboxState['deployments'], version: number) => {
+  const before = version > 1 ? version - 1 : null
+  switch (deployments) {
+    case 'creating':
+      return { health: 'Pending', appliedVersion: null }
+    case 'progressing':
+      return { health: 'Pending', appliedVersion: before }
+    case 'retrying':
+    case 'retrying-long':
+      return { health: 'Failed', appliedVersion: before, failureCode: 'TransportUnavailable' }
+    case 'failed':
+      return { health: 'Failed', appliedVersion: before, failureCode: 'TargetDisabled' }
+    default:
+      return { health: 'Ready', appliedVersion: version }
+  }
+}
+
 /** Beta has no resources, but the sandbox's owner is a Viewer there, so somebody else owns it. */
 const betaMembers = [
   { ...member('m-beta-owner', 'katherine@example.com', 'Owner'), tenantId: beta.id },
@@ -450,27 +468,42 @@ export const tenantReads = (
   // Secrets and domains
   api.on('GET', `${v1}/secrets`, (request) => ({ body: cursorListing(request, listed.secrets) }))
   byId(api, `${v1}/secrets`, known.secrets)
-  const used = (id: string) => id === known.secrets[0].id
-  byId(
-    api,
-    `${v1}/secrets`,
-    known.secrets,
-    (secret) => (used(secret.id) ? [secretUsage(checkout, 'ORDERS_PASSWORD')] : []),
-    '/usage',
-  )
+  const [database, , unsupplied, managed] = known.secrets
+  // Each delivery follows the selected state of the deployments.
+  const usedBy = (id: string) =>
+    id === database.id
+      ? [secretUsage(checkout, 'ORDERS_PASSWORD')]
+      : id === unsupplied.id
+        ? [secretUsage(checkout)]
+        : id === managed.id
+          ? [
+              secretUsage(
+                { id: known.postgres[0].id, deployments: [known.postgres[0].placement] },
+                undefined,
+                { id: 'binding-owner', consumerType: 'pole/postgresql' },
+              ),
+            ]
+          : []
+  byId(api, `${v1}/secrets`, known.secrets, (secret) => usedBy(secret.id), '/usage')
   byId(
     api,
     `${v1}/secrets`,
     known.secrets,
     (secret) =>
-      used(secret.id)
-        ? [
-            secretProjection(checkout.deployments[0], {
-              desiredVersion: secret.currentVersion,
-              appliedVersion: secret.currentVersion,
-            }),
-          ]
-        : [],
+      usedBy(secret.id).map(({ binding }) =>
+        secretProjection(
+          binding.consumerId === checkout.id
+            ? checkout.deployments[0]
+            : known.postgres[0].placement,
+          {
+            bindingId: binding.id,
+            ...(secret.currentVersion
+              ? deliveryOf(state.deployments, secret.currentVersion)
+              : { health: 'Failed', failureCode: 'SecretValuesMissing', appliedVersion: null }),
+            desiredVersion: secret.currentVersion,
+          },
+        ),
+      ),
     '/projections',
   )
   api.json('GET', `${v1}/domain-zones`, listed.zones)

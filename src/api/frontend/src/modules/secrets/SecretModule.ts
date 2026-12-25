@@ -4,11 +4,17 @@
 import { KeyIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
-import { secretType } from './workspaceState'
+import { secretSections, secretType } from './pages'
 import { inAnyGroup } from '../../shell/permissions'
 import { secretPermissions } from './permissions'
-const SecretsView = lazy(() =>
-  import('./SecretsView').then((module) => ({ default: module.SecretsView })),
+const SecretListPage = lazy(() =>
+  import('./SecretListPage').then((module) => ({ default: module.SecretListPage })),
+)
+const NewSecretPage = lazy(() =>
+  import('./NewSecretPage').then((module) => ({ default: module.NewSecretPage })),
+)
+const SecretPage = lazy(() =>
+  import('./SecretPage').then((module) => ({ default: module.SecretPage })),
 )
 
 export const secretModule: AppModule = {
@@ -19,8 +25,11 @@ export const secretModule: AppModule = {
       label: 'Secrets',
       path: '/secrets',
       navigation: { group: 'Applications', icon: KeyIcon },
-      component: SecretsView,
-      workspace: { defaultSection: 'overview' },
+      component: SecretListPage,
+      pages: {
+        new: NewSecretPage,
+        resource: { component: SecretPage, sections: secretSections },
+      },
       access: 'tenant',
     },
   ],
@@ -28,7 +37,7 @@ export const secretModule: AppModule = {
   commands: [
     {
       id: 'secrets.create',
-      label: 'Create Secret',
+      label: 'Create secret',
       viewId: 'secrets',
       surface: 'palette',
       available: ({ tenant }) => tenant.can(secretPermissions.write, inAnyGroup),

@@ -11,20 +11,22 @@ import type {
 } from './types'
 
 const secretProblems: Record<string, string> = {
-  'secrets.managed-by-provider': 'Change this managed credential through its owning resource.',
-  'secrets.not-found': 'Secret not found in this tenant.',
-  'secrets.name-already-exists': 'This Secret name already exists in the tenant.',
+  'secrets.managed-by-provider':
+    'Another resource manages this secret. Change it on the page of that resource.',
+  'secrets.git-owned': 'Git manages this. Change it in its Git source.',
+  'secrets.not-found': 'This secret was not found in the tenant.',
+  'secrets.name-already-exists': 'Another secret in this tenant already has this name.',
   'secrets.reference-rejected':
-    'The selected resource or deployment is unavailable in this group and isolation scope. Refresh the choices.',
-  'secrets.encryption-unavailable': 'Secret encryption is temporarily unavailable.',
-  'secrets.version-conflict':
-    'The Secret version changed. Refresh metadata and review the complete replacement before rotating again.',
+    'The selected resource, group or isolation scope is no longer available. Select another one.',
+  'secrets.encryption-unavailable':
+    'vPole cannot encrypt values at the moment. Nothing was saved. Try again later.',
+  'secrets.version-conflict': 'The secret was changed after you opened this form.',
   'secrets.mapped-keys-required':
-    'Keep every source key used by an existing binding in the replacement.',
-  'secrets.binding-limit-reached': 'This Secret has reached its binding limit.',
-  'secrets.consumer-already-bound': 'This resource already has a binding to the Secret.',
-  'secrets.unknown-keys': 'A mapping uses an unknown Secret key.',
-  'secrets.bindings-remain': 'Detach all bindings before deleting this Secret.',
+    'Keep every key that a resource uses. When Git declares the keys, also add no others.',
+  'secrets.binding-limit-reached': 'No more resources can use this secret.',
+  'secrets.consumer-already-bound': 'This resource already uses the secret.',
+  'secrets.unknown-keys': 'The secret no longer has one of the selected keys.',
+  'secrets.bindings-remain': 'A resource still uses this secret. Remove its access first.',
 }
 
 export class SecretApiError extends ApiError {
@@ -33,10 +35,10 @@ export class SecretApiError extends ApiError {
     super(
       secretProblems[code] ??
         (status === 403
-          ? 'You do not have permission to change this Secret.'
+          ? 'Your access does not allow this action.'
           : status === 400
-            ? 'Check the metadata and complete key/value map.'
-            : 'The Secret request failed. Refresh metadata before retrying.'),
+            ? 'Some entries were refused. Check the names, the keys and the values.'
+            : 'The request failed. Check the current state before you try again.'),
       status,
     )
     this.name = 'SecretApiError'

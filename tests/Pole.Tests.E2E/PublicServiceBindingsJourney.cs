@@ -115,7 +115,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Secrets", Exact = true })
                 .WaitForAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "Secrets");
-            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New secret", Exact = true })
+            await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "New secret", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
@@ -124,10 +124,10 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             await content.GetByLabel("Key 1", new LocatorGetByLabelOptions { Exact = true }).FillAsync("password");
             var create = content.GetByRole(
                 AriaRole.Button,
-                new LocatorGetByRoleOptions { Name = "Create Secret", Exact = true });
+                new LocatorGetByRoleOptions { Name = "Create secret", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create Secret");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New secret");
             var initialValue = $"test-{Guid.NewGuid():N}";
             await content.GetByLabel("Value 1").FillAsync(initialValue);
             var accepted = await page.RunAndWaitForResponseAsync(
@@ -147,9 +147,10 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 .WaitForAsync();
             await AssertPageExcludesCredentialsAsync(page, secret, [initialValue, browserToken], token);
             await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Bindings", Exact = true })
+            await content.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Used by", Exact = true })
                 .ClickAsync();
-            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add binding", Exact = true })
+            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add resource", Exact = true })
                 .ClickAsync();
             var groupInventory = await SendAsync(
                 HttpMethod.Get,
@@ -161,38 +162,38 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 .Single(item =>
                     item.GetProperty("resourceId").GetString() == consumer &&
                     item.GetProperty("resourceTypeId").GetString() == "pole/web-service");
-            await content.GetByLabel("Consuming resource")
+            await content.GetByLabel("Resource", new LocatorGetByLabelOptions { Exact = true })
                 .SelectOptionAsync(consumerRegistration.GetProperty("registrationId").GetString()!);
             var bind = content.GetByRole(
                 AriaRole.Button,
-                new LocatorGetByRoleOptions { Name = "Create binding", Exact = true });
+                new LocatorGetByRoleOptions { Name = "Give access", Exact = true });
             await Assertions.Expect(bind)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
             await bind.ClickAsync();
             var deployment = await WaitForProjectionAsync(secret, 1, "Ready", token);
             Assert.True(await fixture.KubernetesSecretExistsAsync(group, $"pole-secret-{secret}-{deployment}", token));
             await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Projections", Exact = true })
-                .ClickAsync();
-            await Assertions
-                .Expect(content.GetByText("Projected to target", new LocatorGetByTextOptions { Exact = true }))
-                .ToBeVisibleAsync();
+            await Assertions.Expect(content.GetByTestId("secret-status"))
+                .ToHaveTextAsync("Delivered", new LocatorAssertionsToHaveTextOptions { Timeout = 20_000 });
             await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Rotate values", Exact = true })
+            await content.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Values", Exact = true })
                 .ClickAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             var replacementValue = $"test-{Guid.NewGuid():N}";
             await content.GetByLabel("Value 1").FillAsync(replacementValue);
             await content.GetByRole(
                     AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Review replacement", Exact = true })
+                    new LocatorGetByRoleOptions { Name = "Replace values", Exact = true })
                 .ClickAsync();
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Rotate Secret", Exact = true })
+            await page.GetByRole(AriaRole.Dialog)
+                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Replace values", Exact = true })
                 .ClickAsync();
             await WaitForProjectionAsync(secret, 2, "Ready", token);
             await page.ReloadAsync();
             await Assertions.Expect(content.GetByLabel("Value 1")).ToHaveValueAsync("");
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Bindings", Exact = true })
+            await content.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Used by", Exact = true })
                 .ClickAsync();
             await AssertPageExcludesCredentialsAsync(
                 page,
@@ -201,19 +202,23 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                 token);
             await content.GetByRole(
                     AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Detach binding", Exact = true })
+                    new LocatorGetByRoleOptions { Name = $"Remove access of {consumerName}", Exact = true })
                 .ClickAsync();
             await page.GetByRole(AriaRole.Dialog)
-                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Detach binding", Exact = true })
+                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove access", Exact = true })
                 .ClickAsync();
             await WaitForProjectionAsync(secret, 2, "Deleted", token);
             Assert.False(await fixture.KubernetesSecretExistsAsync(group, $"pole-secret-{secret}-{deployment}", token));
             await content.GetByRole(
                     AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Delete Secret", Exact = true })
+                    new LocatorGetByRoleOptions { Name = "More actions", Exact = true })
+                .ClickAsync();
+            await page.GetByRole(
+                    AriaRole.Menuitem,
+                    new PageGetByRoleOptions { Name = "Delete secret", Exact = true })
                 .ClickAsync();
             await page.GetByRole(AriaRole.Dialog)
-                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete Secret", Exact = true })
+                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete secret", Exact = true })
                 .ClickAsync();
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Secrets", Exact = true })
                 .WaitForAsync();

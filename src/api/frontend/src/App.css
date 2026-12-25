@@ -971,12 +971,81 @@
   gap: var(--space-4);
   align-items: start;
 }
-.secret-value-row .field > .button {
+.secret-value-row .field > .button,
+.secret-values__add {
   justify-self: start;
 }
+.secret-users,
+.secret-keys,
+.delivery-problems {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.secret-users > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-2) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.secret-users--managed > li {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 9rem);
+}
+.secret-users--managed {
+  margin-top: var(--space-5);
+}
+.secret-users > li + li {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.secret-users p {
+  margin: 2px 0 0;
+}
+.secret-keys {
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.secret-keys > li,
+.name-with-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  overflow-wrap: anywhere;
+}
+.delivery-problems {
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+.plain-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.plain-fieldset > legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+.plain-fieldset + .row-actions {
+  margin-top: var(--space-4);
+}
+.plain-disclosure > summary {
+  cursor: pointer;
+}
+.plain-disclosure[open] > summary {
+  margin-bottom: var(--space-4);
+}
 @media (max-width: 640px) {
+  .secret-users > li,
   .secret-value-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* "Remove" stands below its fields here, so it needs no space for a label. */
+  .secret-value-row > .field > .field__heading[aria-hidden] {
+    display: none;
   }
 }
 
