@@ -17,7 +17,7 @@ namespace Pole.Features.ResourceConnections.Application.References;
 internal sealed class ResourceConnectionReferenceProvider(
     IMongoCollection<ResourceConnection> connections,
     ResourceConnectionEndpointCatalog endpoints,
-    LoadResourceDeploymentConnectionPlacements loadPlacements,
+    ResourceConnectionPlacements placements,
     LoadExactResourceDeploymentRuntimePlacement loadPlacement
 )
 {
@@ -41,14 +41,11 @@ internal sealed class ResourceConnectionReferenceProvider(
             throw new InvalidOperationException("Connection reference admission requires a transaction.");
         if (request.References.Count == 0)
             return new ResourceConnectionReferencesAdmitted();
-        var placements = (await loadPlacements(
-                new LoadResourceDeploymentConnectionPlacementsRequest(
-                    TenantId: request.TenantId,
-                    ResourceType: request.SourceType,
-                    ResourceId: request.SourceId),
-                session: session,
-                cancellationToken: ct)).Where(item => !item.DeletionRequested)
-            .ToArray();
+        var placement = await placements.LoadCurrentAsync(
+            request.TenantId,
+            (request.SourceType, request.SourceId),
+            session,
+            ct);
         foreach (var group in request.References.GroupBy(reference => reference.ConnectionId, StringComparer.Ordinal))
         {
             var current = await connections.Find(
@@ -59,8 +56,12 @@ internal sealed class ResourceConnectionReferenceProvider(
                 current.SourceResourceId != request.SourceId ||
                 current.Lifecycle is not ActiveResourceConnection active)
                 return Unavailable(group.Key, "ConnectionUnavailable");
-            if (placements.Length == 0 ||
-                placements.Any(placement => !active.Targets.Any(target => Covers(target.Snapshot, placement))))
+            var snapshot = active.Target.Snapshot;
+            if (placement is null || snapshot.TargetId != placement.DeploymentTargetId || snapshot.Source !=
+                new ConnectionSourcePlacement(
+                    placement.DeploymentId,
+                    placement.RuntimeCellId,
+                    placement.KubernetesNamespace))
                 return Unavailable(group.Key, "DeploymentCoverageUnavailable");
             var endpoint = await endpoints.ResolveAsync(
                 request.TenantId,
@@ -72,10 +73,9 @@ internal sealed class ResourceConnectionReferenceProvider(
             if (endpoint is not ResolvedConnectionEndpoint resolved ||
                 group.Any(reference => !ValidField(reference, resolved.Configuration)))
                 return Unavailable(group.Key, "EndpointFieldUnavailable");
-            if (active.Targets.Any(target =>
-                    target.Snapshot.DestinationServiceName != resolved.ServiceName ||
-                    target.Snapshot.DestinationServicePort != resolved.ServicePort.Value ||
-                    target.Snapshot.DestinationPort != resolved.TargetPort.Value))
+            if (snapshot.DestinationServiceName != resolved.ServiceName ||
+                snapshot.DestinationServicePort != resolved.ServicePort.Value ||
+                snapshot.DestinationPort != resolved.TargetPort.Value)
                 return Unavailable(group.Key, "EndpointChanged");
             if (access == ReferenceAccessMode.AcquireFence)
                 await connections.UpdateOneAsync(
@@ -114,16 +114,13 @@ internal sealed class ResourceConnectionReferenceProvider(
                 current.SourceResourceId != request.SourceId ||
                 current.Lifecycle is not ActiveResourceConnection active)
                 return Unavailable(group.Key, "ConnectionUnavailable");
-            var matches = active.Targets
-                .Where(target => target.Snapshot.TargetId == placement.DeploymentTargetId &&
-                    target.Snapshot.Sources.Any(source =>
-                        source.ResourceDeploymentId == request.DeploymentId &&
-                        source.RuntimeCellId == placement.RuntimeCellId &&
-                        source.Namespace == placement.KubernetesNamespace))
-                .ToArray();
-            if (matches.Length != 1)
+            var snapshot = active.Target.Snapshot;
+            if (snapshot.TargetId != placement.DeploymentTargetId || snapshot.Source !=
+                new ConnectionSourcePlacement(
+                    request.DeploymentId,
+                    placement.RuntimeCellId,
+                    placement.KubernetesNamespace))
                 return Unavailable(group.Key, "DeploymentCoverageUnavailable");
-            var snapshot = matches[0].Snapshot;
             var published = await endpoints.LoadAvailableAsync(
                 request.TenantId,
                 ResourceTypeId.Create(current.DestinationResourceTypeId),
@@ -160,11 +157,6 @@ internal sealed class ResourceConnectionReferenceProvider(
 
         return new ResolvedResourceConnectionValues(values.ToImmutable());
     }
-
-    private static bool Covers(ConnectionTargetSnapshot target, ResourceDeploymentConnectionPlacement placement) =>
-        target.TargetId == placement.DeploymentTargetId && target.Sources.Any(source =>
-            source.ResourceDeploymentId == placement.DeploymentId && source.RuntimeCellId == placement.RuntimeCellId &&
-            source.Namespace == placement.KubernetesNamespace);
 
     private static bool ValidField(
         ResourceConnectionValueReference reference,

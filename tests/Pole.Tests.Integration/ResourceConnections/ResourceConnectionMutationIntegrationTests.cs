@@ -36,7 +36,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
 
     [Fact]
     public async Task
-        Logical_connection_fields_resolve_exact_target_host_and_service_port_and_reject_revoked_or_foreign_source()
+        Logical_connection_fields_follow_a_moved_destination_and_reject_revoked_or_foreign_source()
     {
         var connection = await CreateWebConnectionAsync();
         var source = await DbContext.ResourceDeployments
@@ -45,10 +45,15 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
         var destination = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == connection.DestinationResourceId)
             .SingleAsync();
-        var secondTarget = ObjectId.GenerateNewId().ToString();
-        var secondSource = OnSecondTarget(source, secondTarget, "caller");
-        var secondDestination = OnSecondTarget(destination, secondTarget, "receiver");
-        await DbContext.ResourceDeployments.InsertManyAsync([secondSource, secondDestination]);
+        ResourceConnectionValueReference[] references = [new(connection.Id, "Host"), new(connection.Id, "Port")];
+        var resolver = Services.GetRequiredService<ResolveResourceConnectionReferences>();
+        var first = Assert.IsType<ResolvedResourceConnectionValues>((await ResolveAsync()).Value);
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == destination.Id,
+            destination with
+            {
+                ResolvedPlacement = destination.ResolvedPlacement with { KubernetesNamespace = "moved-namespace" },
+            });
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         Assert.IsType<ResourceConnectionTopologyValid>(
@@ -58,7 +63,6 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                     ResourceType: WebServiceResourceDeployment.ResourceType,
                     ResourceId: connection.SourceResourceId),
                 session: session)).Value);
-        ResourceConnectionValueReference[] references = [new(connection.Id, "Host"), new(connection.Id, "Port")];
         Assert.IsType<ResourceConnectionReferencesAdmitted>(
             (await Services.GetRequiredService<AdmitResourceConnectionReferences>()(
                 new AdmitResourceConnectionReferencesRequest(
@@ -70,25 +74,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                 ct: default)).Value);
         await session.CommitTransactionAsync();
         var refreshed = await LoadConnectionAsync(connection.Id);
-        var resolver = Services.GetRequiredService<ResolveResourceConnectionReferences>();
-        var first = Assert.IsType<ResolvedResourceConnectionValues>(
-            (await resolver(
-                new ResolveResourceConnectionReferencesRequest(
-                    TenantId: Data.TenantId,
-                    SourceType: WebServiceResourceDeployment.ResourceType,
-                    SourceId: connection.SourceResourceId,
-                    DeploymentId: source.Id,
-                    References: references),
-                ct: default)).Value);
-        var second = Assert.IsType<ResolvedResourceConnectionValues>(
-            (await resolver(
-                new ResolveResourceConnectionReferencesRequest(
-                    TenantId: Data.TenantId,
-                    SourceType: WebServiceResourceDeployment.ResourceType,
-                    SourceId: connection.SourceResourceId,
-                    DeploymentId: secondSource.Id,
-                    References: references),
-                ct: default)).Value);
+        var second = Assert.IsType<ResolvedResourceConnectionValues>((await ResolveAsync()).Value);
         Assert.NotEqual(
             first.Values.Single(item => item.Reference.ValueKind == "Host").Value,
             second.Values.Single(item => item.Reference.ValueKind == "Host").Value);
@@ -148,6 +134,15 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                     DeploymentId: source.Id,
                     References: references),
                 ct: default)).Value);
+
+        Task<ResolveResourceConnectionReferencesOutcome> ResolveAsync() => resolver(
+            new ResolveResourceConnectionReferencesRequest(
+                TenantId: Data.TenantId,
+                SourceType: WebServiceResourceDeployment.ResourceType,
+                SourceId: connection.SourceResourceId,
+                DeploymentId: source.Id,
+                References: references),
+            ct: default);
     }
 
     [Fact]
@@ -301,74 +296,115 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
         Assert.Equal(connection.Generation, (await LoadConnectionAsync(connection.Id)).Generation);
     }
 
+    // Such a deployment must not get the address before the connection opens access for it.
     [Fact]
-    public async Task SourceTargetRemoval_PreservesRemainingPairAndRetiresRemovedPolicyLocation()
+    public async Task Logical_connection_fields_are_refused_to_a_deployment_that_is_not_the_source_of_the_connection()
     {
         var connection = await CreateWebConnectionAsync();
         var source = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == connection.SourceResourceId)
             .SingleAsync();
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == source.Id,
+            source with
+            {
+                ResolvedPlacement = source.ResolvedPlacement with { KubernetesNamespace = "moved-namespace" },
+            });
+        ResourceConnectionValueReference[] references = [new(connection.Id, "Host")];
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+
+        var admitted = await Services.GetRequiredService<AdmitResourceConnectionReferences>()(
+            new AdmitResourceConnectionReferencesRequest(
+                Data.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                connection.SourceResourceId,
+                references),
+            session,
+            default);
+        await session.AbortTransactionAsync();
+        var resolved = await Services.GetRequiredService<ResolveResourceConnectionReferences>()(
+            new ResolveResourceConnectionReferencesRequest(
+                Data.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                connection.SourceResourceId,
+                source.Id,
+                references),
+            default);
+
+        Assert.Equal(
+            "DeploymentCoverageUnavailable",
+            Assert.IsType<ResourceConnectionReferencesUnavailable>(admitted.Value).ReasonCode);
+        Assert.Equal(
+            "DeploymentCoverageUnavailable",
+            Assert.IsType<ResourceConnectionReferencesUnavailable>(resolved.Value).ReasonCode);
+    }
+
+    [Fact]
+    public async Task ChangedPlacement_RefreshesTheConnectionOnceAndRetiresTheOldPolicyLocation()
+    {
+        var connection = await CreateWebConnectionAsync();
+        var original = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle).Target.Snapshot;
         var destination = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == connection.DestinationResourceId)
             .SingleAsync();
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        var secondSource = OnSecondTarget(source, secondTargetId, "source-second-cell");
-        var secondDestination = OnSecondTarget(destination, secondTargetId, "destination-second-cell");
-        await DbContext.ResourceDeployments.InsertManyAsync([secondSource, secondDestination]);
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == destination.Id,
+            destination with
+            {
+                ResolvedPlacement = destination.ResolvedPlacement with
+                {
+                    RuntimeCellId = ObjectId.GenerateNewId().ToString(),
+                    KubernetesNamespace = "moved-namespace",
+                },
+            });
 
+        Assert.Equal(1, await ReconcileAsync(connection.DestinationResourceId));
+        var refreshed = await LoadConnectionAsync(connection.Id);
+        // The generation is the ETag of the connection, so an unchanged topology must not raise it.
+        Assert.Equal(0, await ReconcileAsync(connection.DestinationResourceId));
+        Assert.Equal(0, await ReconcileAsync(connection.SourceResourceId));
+
+        Assert.Equal(connection.Generation + 1, refreshed.Generation);
+        Assert.Equal(refreshed.Generation, (await LoadConnectionAsync(connection.Id)).Generation);
+        var active = Assert.IsType<ActiveResourceConnection>(refreshed.Lifecycle);
+        Assert.Equal("moved-namespace", active.Target.Snapshot.DestinationNamespace);
+        Assert.Equal(original.Source, active.Target.Snapshot.Source);
+        Assert.IsType<PendingConnectionApply>(active.Target.Status);
+        var retired = Assert.Single(active.RetiringTargets);
+        Assert.Equal(original, retired.Snapshot);
+        Assert.IsType<PendingConnectionCleanup>(retired.Status);
+        Assert.Equal(
+            1,
+            await DbContext.CountOutboxMessagesAsync(
+                Data.TenantId,
+                "pole.resource-connections/v1/resource-connection-reconciliation-requested"));
+    }
+
+    [Fact]
+    public async Task RemovalOfTheOnlySourcePlacement_IsRefusedWhileTheConnectionExists()
+    {
+        var connection = await CreateWebConnectionAsync();
+        var source = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == connection.SourceResourceId)
+            .SingleAsync();
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        var fence = Services.GetRequiredService<FenceRegisteredResource>();
-        Assert.NotNull(
-            await fence(
-                new FenceRegisteredResourceRequest(
-                    TenantId: Data.TenantId,
-                    ResourceTypeId: WebServiceResourceDeployment.ResourceType,
-                    ResourceId: source.ResourceId),
-                session: session));
-        var seeded = await Services.GetRequiredService<ReconcileConnectionsForResource>()(
-            new ReconcileConnectionsForResourceRequest(
-                TenantId: Data.TenantId,
-                ResourceType: WebServiceResourceDeployment.ResourceType,
-                ResourceId: source.ResourceId),
-            session: session);
-        Assert.Equal(1, Assert.IsType<ResourceConnectionTopologyValid>(seeded.Value).RefreshedCount);
-        await session.CommitTransactionAsync();
 
-        var before = await LoadConnectionAsync(connection.Id);
-        Assert.Equal(2, Assert.IsType<ActiveResourceConnection>(before.Lifecycle).Targets.Count);
-        session.StartTransaction();
         var removal = await Services.GetRequiredService<RequestExactResourceDeploymentDeletion>()(
             new ResourceDeploymentExactMutationRequest(
                 Data.TenantId,
                 WebServiceResourceDeployment.ResourceType,
                 source.ResourceId,
-                secondSource.Id,
-                secondSource.Revision,
-                new ComputeProfileReference(secondSource.ResolvedPlacement.Compute.ComputeProfileId)),
+                source.Id,
+                source.Revision,
+                new ComputeProfileReference(source.ResolvedPlacement.Compute.ComputeProfileId)),
             session);
-        Assert.IsType<PlacementSummaryDto>(removal.Value);
-        await session.CommitTransactionAsync();
 
-        var refreshed = await LoadConnectionAsync(connection.Id);
-        Assert.Equal(before.Generation + 1, refreshed.Generation);
-        var active = Assert.IsType<ActiveResourceConnection>(refreshed.Lifecycle);
-        Assert.Single(active.Targets);
-        Assert.Equal(source.ResolvedPlacement.DeploymentTargetId, active.Targets[0].Snapshot.TargetId);
-        var retired = Assert.Single(active.RetiringTargets);
-        Assert.Equal(secondTargetId, retired.Snapshot.TargetId);
-        Assert.Equal(secondSource.Id, Assert.Single(retired.Snapshot.Sources).ResourceDeploymentId);
-        Assert.Equal(secondDestination.Id, retired.Snapshot.DestinationResourceDeploymentId);
-        Assert.IsType<PendingConnectionCleanup>(retired.Status);
-        var removedDeployment = await DbContext.ResourceDeployments
-            .Find(item => item.Id == secondSource.Id)
-            .SingleAsync();
-        Assert.Equal(ResourceDeploymentOperation.Delete, removedDeployment.DesiredOperation);
-        Assert.Equal(
-            2,
-            await DbContext.CountOutboxMessagesAsync(
-                Data.TenantId,
-                "pole.resource-connections/v1/resource-connection-reconciliation-requested"));
+        var error = Assert.IsType<ResourceDeploymentMutationError>(removal.Value);
+        Assert.Equal(connection.Id, Assert.IsType<ResourceDeploymentConnectionConflict>(error.Value).ConnectionId);
+        await session.AbortTransactionAsync();
+        Assert.Equal(connection.Generation, (await LoadConnectionAsync(connection.Id)).Generation);
     }
 
     [Fact]
@@ -410,7 +446,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
 
         var refreshed = await LoadConnectionAsync(connection.Id);
         Assert.Equal(connection.Generation + 1, refreshed.Generation);
-        var target = Assert.Single(Assert.IsType<ActiveResourceConnection>(refreshed.Lifecycle).Targets);
+        var target = Assert.IsType<ActiveResourceConnection>(refreshed.Lifecycle).Target;
         Assert.Equal(81, target.Snapshot.DestinationServicePort);
         Assert.Equal(9090, target.Snapshot.DestinationPort);
         Assert.IsType<PendingConnectionApply>(target.Status);
@@ -428,7 +464,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
     public async Task WholeResourceDeletion_CascadesConnection_WithRetainedCleanupSnapshot()
     {
         var connection = await CreateWebConnectionAsync();
-        var original = Assert.Single(Assert.IsType<ActiveResourceConnection>(connection.Lifecycle).Targets).Snapshot;
+        var original = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle).Target.Snapshot;
 
         var result = await Mediator.Send(new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User));
 
@@ -436,7 +472,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
         var deleting = await LoadConnectionAsync(connection.Id);
         Assert.Equal(connection.Generation + 1, deleting.Generation);
         var cleanup = Assert.Single(Assert.IsType<DeletingResourceConnection>(deleting.Lifecycle).Targets);
-        Assert.True(original.HasSameResolvedValues(cleanup.Snapshot));
+        Assert.Equal(original, cleanup.Snapshot);
         Assert.Equal(
             1,
             await DbContext.CountOutboxMessagesAsync(
@@ -465,34 +501,19 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
     private Task<ResourceConnection> LoadConnectionAsync(string id) =>
         Connections.Find(item => item.Id == id).SingleAsync();
 
-    private static ResourceDeployment OnSecondTarget(
-        ResourceDeployment original,
-        string deploymentTargetId,
-        string namespacePrefix)
+    /// <summary>Compares every connection of the resource with the current placements, as a changed placement does.</summary>
+    private async Task<int> ReconcileAsync(string resourceId)
     {
-        var runtimeCellId = ObjectId.GenerateNewId().ToString();
-        var placement = original.ResolvedPlacement with
-        {
-            RuntimeCellId = runtimeCellId,
-            DeploymentTargetId = deploymentTargetId,
-            KubernetesNamespace = $"{namespacePrefix}-{runtimeCellId[..8]}",
-        };
-        return ResourceDeploymentFactory.Create(
-            original.TenantId,
-            WebServiceResourceDeployment.ResourceType,
-            original.ResourceId,
-            original.ResourceGroupId,
-            original.IsolationScopeId,
-            placement,
-            ResourcePlacementCapability.MultiTarget,
-            runtimeCellReady: true,
-            ResourceDeploymentFactory.DefaultOptions with
-            {
-                Id = ObjectId.GenerateNewId().ToString(),
-                CreatedAtUtc = original.CreatedAtUtc,
-                ResourceRevision = original.ResourceRevision,
-                FixedReplicas = original.FixedReplicas,
-            });
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        var outcome = await Services.GetRequiredService<ReconcileConnectionsForResource>()(
+            new ReconcileConnectionsForResourceRequest(
+                Data.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                resourceId),
+            session);
+        await session.CommitTransactionAsync();
+        return Assert.IsType<ResourceConnectionTopologyValid>(outcome.Value).RefreshedCount;
     }
 
     private static WebServiceUpdatedEvent UpdatedEvent(WebService service)

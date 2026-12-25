@@ -55,8 +55,7 @@ public sealed class ResourceConnectionNameRuleTests
             "destination",
             "destination-group",
             "redis",
-            [
-                ConnectionTargetSnapshot.Create(
+            ConnectionTargetSnapshot.Create(
                     "target",
                     "deployment",
                     "cell",
@@ -64,8 +63,7 @@ public sealed class ResourceConnectionNameRuleTests
                     "service",
                     6379,
                     6379,
-                    [new ConnectionSourcePlacement("source-deployment", "cell", "namespace")]),
-            ]));
+                    new ConnectionSourcePlacement("source-deployment", "cell", "namespace"))));
 
         if (valid)
             Assert.Null(failure);

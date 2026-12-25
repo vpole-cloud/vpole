@@ -47,8 +47,7 @@ export function ResourceEndpoints({
     DestinationUnsupported: 'This resource does not publish connection endpoints.',
     SourceHasNoPlacements: 'The source has no current deployment.',
     DestinationTargetMissing:
-      'The destination is missing on at least one source deployment target. Cross-target transport is unavailable.',
-    DestinationTargetAmbiguous: 'More than one destination deployment exists on a source target.',
+      'The destination has no deployment on the target of the source. Cross-target transport is unavailable.',
   }
   return (
     <section className="panel">

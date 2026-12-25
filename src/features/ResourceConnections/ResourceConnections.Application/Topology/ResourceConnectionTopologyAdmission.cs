@@ -4,12 +4,11 @@
 using MongoDB.Driver;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
-using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.ResourceConnections.Application.Topology;
 
 internal sealed record ResolvedResourceConnectionTopology(
-    IReadOnlyList<ConnectionTargetSnapshot> Targets
+    ConnectionTargetSnapshot Target
 );
 
 internal union ReadResourceConnectionTopologyOutcome(
@@ -18,11 +17,10 @@ internal union ReadResourceConnectionTopologyOutcome(
     ConnectionEndpointUnsupported,
     ConnectionSourceHasNoPlacements,
     ConnectionPlacementDeleting,
-    ConnectionDestinationTargetMissing,
-    ConnectionDestinationTargetAmbiguous);
+    ConnectionDestinationTargetMissing);
 
 internal sealed class ResourceConnectionTopologyAdmission(
-    LoadResourceDeploymentConnectionPlacements loadPlacements,
+    ResourceConnectionPlacements placements,
     ResourceConnectionEndpointCatalog endpoints
 )
 {
@@ -40,63 +38,24 @@ internal sealed class ResourceConnectionTopologyAdmission(
             cancellationToken);
         return published switch
         {
-            ResolvedConnectionEndpoint endpoint => await ResolveTargetsAsync(endpoint),
+            ResolvedConnectionEndpoint endpoint => await ResolveTargetAsync(endpoint),
             ConnectionEndpointMissing => new ConnectionResourceMissing(),
             ConnectionDestinationDeleting => new ConnectionPlacementDeleting(),
             ConnectionEndpointUnsupportedByProvider => new ConnectionEndpointUnsupported(),
         };
 
-        async Task<ReadResourceConnectionTopologyOutcome> ResolveTargetsAsync(ResolvedConnectionEndpoint endpoint)
-        {
-            var sources = (await loadPlacements(
-                    new LoadResourceDeploymentConnectionPlacementsRequest(
-                        definition.TenantId,
-                        definition.SourceResourceType,
-                        definition.SourceResourceId),
+        async Task<ReadResourceConnectionTopologyOutcome> ResolveTargetAsync(ResolvedConnectionEndpoint endpoint) =>
+            await placements.ResolveAsync(
+                    definition.TenantId,
+                    (definition.SourceResourceType, definition.SourceResourceId),
+                    (definition.DestinationResourceType, definition.DestinationResourceId),
+                    endpoint,
                     session,
-                    cancellationToken)).Where(item => !item.DeletionRequested)
-                .ToArray();
-            var destinations = (await loadPlacements(
-                    new LoadResourceDeploymentConnectionPlacementsRequest(
-                        definition.TenantId,
-                        definition.DestinationResourceType,
-                        definition.DestinationResourceId),
-                    session,
-                    cancellationToken)).Where(item => !item.DeletionRequested)
-                .ToArray();
-            var topology = ResourceConnectionTopology.Evaluate(
-                sources.Select(item => item.DeploymentTargetId),
-                destinations.Select(item => item.DeploymentTargetId));
-            switch (topology.Kind)
-            {
-                case ConnectionTopologyKind.SourceHasNoPlacements:
-                    return new ConnectionSourceHasNoPlacements();
-                case ConnectionTopologyKind.DestinationTargetMissing:
-                    return new ConnectionDestinationTargetMissing(topology.TargetId!);
-                case ConnectionTopologyKind.DestinationTargetAmbiguous:
-                    return new ConnectionDestinationTargetAmbiguous(topology.TargetId!);
-            }
-
-            var targets = sources.GroupBy(item => item.DeploymentTargetId, StringComparer.Ordinal)
-                .Select(group =>
+                    cancellationToken) switch
                 {
-                    var destination = destinations.Single(item => item.DeploymentTargetId == group.Key);
-                    return ConnectionTargetSnapshot.Create(
-                        group.Key,
-                        destination.DeploymentId,
-                        destination.RuntimeCellId,
-                        destination.KubernetesNamespace,
-                        endpoint.ServiceName,
-                        endpoint.ServicePort.Value,
-                        endpoint.TargetPort.Value,
-                        group.Select(item => new ConnectionSourcePlacement(
-                            item.DeploymentId,
-                            item.RuntimeCellId,
-                            item.KubernetesNamespace)));
-                })
-                .OrderBy(item => item.TargetId, StringComparer.Ordinal)
-                .ToArray();
-            return new ResolvedResourceConnectionTopology(targets);
-        }
+                    ConnectionTargetSnapshot target => new ResolvedResourceConnectionTopology(target),
+                    ConnectionSourceHasNoPlacements error => error,
+                    ConnectionDestinationTargetMissing error => error,
+                };
     }
 }

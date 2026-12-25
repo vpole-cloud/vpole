@@ -61,10 +61,6 @@ public static class ResourceConnectionHttpProblemMappings
             422,
             "resource-connections.destination-target-missing",
             "Destination target is missing"),
-        ConnectionDestinationTargetAmbiguous => Problem(
-            422,
-            "resource-connections.destination-target-ambiguous",
-            "Destination target is ambiguous"),
         ResourceConnectionVersionChanged => Problem(
             412,
             "resource-connections.version-changed",

@@ -46,9 +46,6 @@ internal sealed class ResourceDeploymentConnectionGuard(
             ResourceConnectionDestinationTargetMissing error => new ResourceDeploymentConnectionConflict(
                 resourceId,
                 error.ConnectionId),
-            ResourceConnectionDestinationTargetAmbiguous error => new ResourceDeploymentConnectionConflict(
-                resourceId,
-                error.ConnectionId),
             ResourceConnectionEndpointMissing error => new ResourceDeploymentConnectionConflict(
                 resourceId,
                 error.ConnectionId),

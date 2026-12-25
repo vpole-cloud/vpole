@@ -137,22 +137,14 @@ public sealed class ResourceConnectionCapabilityTests
     }
 
     [Theory]
-    [InlineData("", "a", "SourceHasNoPlacements")]
+    [InlineData(null, "a", "SourceHasNoPlacements")]
     [InlineData("a", "a", "Eligible")]
-    [InlineData("a,a", "a", "Eligible")]
-    [InlineData("a,b", "a", "DestinationTargetMissing")]
     [InlineData("a", "b", "DestinationTargetMissing")]
-    [InlineData("a", "a,a", "DestinationTargetAmbiguous")]
-    public void SharedTopology_RequiresExactlyOneDestinationOnEachSourceTarget(
-        string source,
-        string destination,
-        string kind) => Assert.Equal(
-        kind,
-        ResourceConnectionTopology.Evaluate(
-                source.Split(',', StringSplitOptions.RemoveEmptyEntries),
-                destination.Split(',', StringSplitOptions.RemoveEmptyEntries))
-            .Kind
-            .ToString());
+    [InlineData("a", null, "DestinationTargetMissing")]
+    public void SharedTopology_RequiresTheDestinationOnTheTargetOfTheSource(
+        string? source,
+        string? destination,
+        string kind) => Assert.Equal(kind, ResourceConnectionTopology.Evaluate(source, destination).ToString());
 
     [Fact]
     public async Task NoProviders_AllowsHostStartup()

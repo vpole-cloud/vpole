@@ -70,9 +70,9 @@ public sealed class ResourceConnectionCreateApiTests(
         Assert.Equal("Pending", accepted.Status);
         var connection = await Connections.Find(item => item.Id == accepted.Id).SingleAsync();
         var active = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle);
-        var snapshot = Assert.Single(active.Targets).Snapshot;
-        Assert.Equal(sourceDeployment.Id, Assert.Single(snapshot.Sources).ResourceDeploymentId);
-        Assert.Equal("source-namespace", snapshot.Sources[0].Namespace);
+        var snapshot = active.Target.Snapshot;
+        Assert.Equal(sourceDeployment.Id, snapshot.Source.ResourceDeploymentId);
+        Assert.Equal("source-namespace", snapshot.Source.Namespace);
         Assert.Equal(destinationDeployment.Id, snapshot.DestinationResourceDeploymentId);
         Assert.Equal("destination-namespace", snapshot.DestinationNamespace);
         Assert.Equal(6379, snapshot.DestinationPort);
@@ -130,45 +130,22 @@ public sealed class ResourceConnectionCreateApiTests(
     }
 
     [Fact]
-    public async Task Create_ResolvesEverySourceTargetIntoOnePendingPolicyTarget()
+    public async Task Create_RejectsADestinationWithoutAPlacementWithoutWrites()
     {
         var sourceId = Id();
-        var destinationId = Id();
-        var firstTarget = Id();
-        var secondTarget = Id();
         var sourceGroup = await SeedReferenceAsync(SourceType, sourceId, "source-group");
-        var destinationGroup = await SeedReferenceAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            "destination-group");
-        await SeedDeploymentAsync(SourceType, sourceId, sourceGroup, firstTarget, "source-first");
-        await SeedDeploymentAsync(SourceType, sourceId, sourceGroup, secondTarget, "source-second");
-        await SeedDeploymentAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            destinationGroup,
-            firstTarget,
-            "destination-first");
-        await SeedDeploymentAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            destinationGroup,
-            secondTarget,
-            "destination-second");
+        await SeedReferenceAsync(RedisConnectionEndpoints.ResourceType, Id(), "destination-group");
+        await SeedDeploymentAsync(SourceType, sourceId, sourceGroup, Id(), "source-namespace");
 
-        using var response = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body());
+        using var response = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        var connection = await Connections.Find(item => item.Name == "orders-cache").SingleAsync();
-        var active = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle);
-        Assert.Equal(2, active.Targets.Count);
-        Assert.Equal(
-            new[] { firstTarget, secondTarget }.OrderBy(id => id),
-            active.Targets.Select(target => target.Snapshot.TargetId).OrderBy(id => id));
-        Assert.All(active.Targets, target => Assert.IsType<PendingConnectionApply>(target.Status));
-        Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains(
+            "resource-connections.destination-target-missing",
+            await response.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+        Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        Assert.Equal(0, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
     }
 
     [Fact]
@@ -210,38 +187,29 @@ public sealed class ResourceConnectionCreateApiTests(
         Assert.Equal(0, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
     }
 
+    // A connection resolves exactly one placement of each end and relies on this.
     [Fact]
-    public async Task Create_RejectsAmbiguousDestinationOnOneSourceTargetWithoutWrites()
+    public async Task Storage_RefusesASecondPlacementOfAConnectedResource()
     {
-        var sourceId = Id();
-        var destinationId = Id();
-        var targetId = Id();
-        var sourceGroup = await SeedReferenceAsync(SourceType, sourceId, "source-group");
-        var destinationGroup = await SeedReferenceAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            "destination-group");
-        await SeedDeploymentAsync(SourceType, sourceId, sourceGroup, targetId, "source-namespace");
-        await SeedDeploymentAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            destinationGroup,
-            targetId,
-            "destination-namespace-one");
-        await SeedDeploymentAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            destinationGroup,
-            targetId,
-            "destination-namespace-two");
+        await SeedConnectableAsync();
+        var placed = await Fixture.DbContext.ResourceDeployments
+            .Find(item => item.TenantId == Data.TenantId)
+            .ToListAsync();
+        Assert.Equal(2, placed.Count);
 
-        using var response = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body());
-
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
-        Assert.Equal(0, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
+        foreach (var deployment in placed)
+        {
+            var group = await Fixture.DbContext.ResourceGroups
+                .Find(item => item.Id == deployment.ResourceGroupId)
+                .SingleAsync();
+            var exception = await Assert.ThrowsAsync<MongoWriteException>(() => SeedDeploymentAsync(
+                ResourceTypeId.Create(deployment.ResourceType),
+                deployment.ResourceId,
+                group,
+                Id(),
+                "second-namespace"));
+            Assert.Equal(ServerErrorCategory.DuplicateKey, exception.WriteError.Category);
+        }
     }
 
     [Fact]
@@ -377,7 +345,7 @@ public sealed class ResourceConnectionCreateApiTests(
         Assert.Equal(HttpStatusCode.Accepted, deletion.StatusCode);
         var persisted = await Connections.Find(item => item.Id == accepted.Id).SingleAsync();
         var cleanup = Assert.IsType<DeletingResourceConnection>(persisted.Lifecycle);
-        Assert.Equal("source-namespace", Assert.Single(cleanup.Targets).Snapshot.Sources[0].Namespace);
+        Assert.Equal("source-namespace", Assert.Single(cleanup.Targets).Snapshot.Source.Namespace);
         Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEventType));
 
         using var repeated = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Name}");
@@ -470,7 +438,7 @@ public sealed class ResourceConnectionCreateApiTests(
             "cache-svc",
             6379,
             6379,
-            [new ConnectionSourcePlacement(Id(), Id(), "source-namespace")]);
+            new ConnectionSourcePlacement(Id(), Id(), "source-namespace"));
         var connection = ResourceConnectionFactory.Create(
                 Id(),
                 Data.TenantId,
@@ -482,15 +450,13 @@ public sealed class ResourceConnectionCreateApiTests(
                 Id(),
                 "destination-group",
                 "redis",
-                [original])
-            .RefreshResolvedTargets(
-            [
+                original)
+            .RefreshResolvedTarget(
                 original with
                 {
                     DestinationRuntimeCellId = Id(),
                     DestinationNamespace = "new-namespace",
-                },
-            ]);
+                });
         var failed = Assert.IsType<ConnectionCleanupRecorded>(
                 connection.RecordCleanupFailure(
                         original.PolicyLocation,
@@ -618,7 +584,7 @@ public sealed class ResourceConnectionCreateApiTests(
             group.Id,
             group.DefaultIsolationScopeId,
             placement,
-            ResourcePlacementCapability.MultiTarget,
+            ResourcePlacementCapability.SingleTarget,
             runtimeCellReady: true,
             ResourceDeploymentFactory.DefaultOptions with
             {

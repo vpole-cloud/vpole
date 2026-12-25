@@ -290,7 +290,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
         // Only a creation has these answers.
         ConnectionNameAlreadyExists or ConnectionSourceUnsupported or ConnectionEndpointUnsupported or
             ConnectionResourceMissing or ConnectionSourceHasNoPlacements or ConnectionPlacementDeleting or
-            ConnectionDestinationTargetMissing or ConnectionDestinationTargetAmbiguous =>
+            ConnectionDestinationTargetMissing =>
             new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
     };
 
@@ -420,7 +420,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
         ConnectionEndpointUnsupported or ConnectionSourceUnsupported => new GitOperationResult(
             operation.ResourceId,
             new ConnectionDeclarationEndpointUnavailable()),
-        ConnectionSourceHasNoPlacements or ConnectionDestinationTargetMissing or ConnectionDestinationTargetAmbiguous =>
+        ConnectionSourceHasNoPlacements or ConnectionDestinationTargetMissing =>
             new GitOperationResult(operation.ResourceId, new ConnectionDeclarationTopologyUnavailable()),
         // Only a removal has the answers after these two.
         ConnectionResourceMissing or ConnectionPlacementDeleting or ResourceConnectionNameNotFound or
@@ -620,8 +620,6 @@ internal sealed class DeclarativeResourceConnectionProvider(
             ConnectionSourceHasNoPlacements => new DeclarationReadBlocked(
                 new ConnectionDeclarationTopologyUnavailable()),
             ConnectionDestinationTargetMissing => new DeclarationReadBlocked(
-                new ConnectionDeclarationTopologyUnavailable()),
-            ConnectionDestinationTargetAmbiguous => new DeclarationReadBlocked(
                 new ConnectionDeclarationTopologyUnavailable()),
         };
     }

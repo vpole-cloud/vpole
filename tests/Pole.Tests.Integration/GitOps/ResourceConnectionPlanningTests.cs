@@ -101,9 +101,8 @@ public sealed class ResourceConnectionPlanningTests(
         var original = await Connections
             .Find(Builders<ResourceConnection>.Filter.Eq(item => item.TenantId, Data.TenantId))
             .SingleAsync();
-        var target = Assert.IsType<ActiveResourceConnection>(original.Lifecycle).Targets.Single();
         var recorded = Assert.IsType<ConnectionApplyRecorded>(
-                original.RecordApplied(target.Snapshot.TargetId, original.Generation, DateTime.UtcNow).Value)
+                original.RecordApplied(original.Generation, DateTime.UtcNow).Value)
             .Connection;
         await Connections.ReplaceOneAsync(item => item.Id == original.Id, recorded);
         var events = await BusinessEvents();
@@ -112,7 +111,7 @@ public sealed class ResourceConnectionPlanningTests(
         Assert.Equal(recorded.Revision, current.Revision);
         Assert.Equal(recorded.Generation, current.Generation);
         Assert.IsType<AppliedConnectionApply>(
-            Assert.IsType<ActiveResourceConnection>(current.Lifecycle).Targets.Single().Status);
+            Assert.IsType<ActiveResourceConnection>(current.Lifecycle).Target.Status);
         Assert.Equal(events, await BusinessEvents());
     }
 

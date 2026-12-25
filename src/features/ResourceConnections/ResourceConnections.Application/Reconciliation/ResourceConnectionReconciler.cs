@@ -35,12 +35,11 @@ public sealed class ResourceConnectionReconciler(
                     target.Snapshot,
                     target.Status is CompletedConnectionCleanup,
                     cancellationToken);
-            foreach (var target in active.Targets)
-                await ApplyAsync(
-                    connection,
-                    target.Snapshot,
-                    target.Status is AppliedConnectionApply,
-                    cancellationToken);
+            await ApplyAsync(
+                connection,
+                active.Target.Snapshot,
+                active.Target.Status is AppliedConnectionApply,
+                cancellationToken);
         }
         else if (connection.Lifecycle is DeletingResourceConnection deleting)
         {
@@ -68,7 +67,6 @@ public sealed class ResourceConnectionReconciler(
             await recordApply(
                 connection.TenantId,
                 connection.Id,
-                snapshot.TargetId,
                 connection.Generation,
                 failureReason: null,
                 cancellationToken);
@@ -76,7 +74,6 @@ public sealed class ResourceConnectionReconciler(
             await recordReverificationFailure(
                 connection.TenantId,
                 connection.Id,
-                snapshot.TargetId,
                 connection.Generation,
                 connection.Revision,
                 failureCode,
@@ -85,7 +82,6 @@ public sealed class ResourceConnectionReconciler(
             await recordApply(
                 connection.TenantId,
                 connection.Id,
-                snapshot.TargetId,
                 connection.Generation,
                 failureCode,
                 cancellationToken);

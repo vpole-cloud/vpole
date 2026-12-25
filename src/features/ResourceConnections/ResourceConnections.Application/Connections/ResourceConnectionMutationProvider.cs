@@ -9,21 +9,15 @@ using Pole.Features.ResourceConnections.Application.Topology;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceConnections.Events;
-using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Connections;
 
-internal sealed record ConnectionResolvedSnapshots(
-    IReadOnlyList<ConnectionTargetSnapshot> Snapshots
-);
-
-internal union ResolveConnectionSnapshotsOutcome(
-    ConnectionResolvedSnapshots,
+internal union ResolveConnectionSnapshotOutcome(
+    ConnectionTargetSnapshot,
     ResourceConnectionSourceHasNoPlacements,
     ResourceConnectionDestinationTargetMissing,
-    ResourceConnectionDestinationTargetAmbiguous,
     ResourceConnectionEndpointMissing,
     ResourceConnectionDestinationDeletingConflict);
 
@@ -31,7 +25,7 @@ internal union RefreshConnectionOutcome(ResourceConnectionTopologyValid, Resourc
 
 internal sealed class MongoResourceConnectionMutationProvider(
     IMongoCollection<ResourceConnection> connections,
-    LoadResourceDeploymentConnectionPlacements loadPlacements,
+    ResourceConnectionPlacements placements,
     ResourceConnectionEndpointCatalog endpointCatalog,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     FenceResourceRegistrationPlanningSnapshot fenceRegistration,
@@ -56,13 +50,13 @@ internal sealed class MongoResourceConnectionMutationProvider(
         {
             if (current.Lifecycle is not ActiveResourceConnection active)
                 continue;
-            var resolved = await ResolveSnapshotsAsync(current, session, cancellationToken);
+            var resolved = await ResolveSnapshotAsync(current, session, cancellationToken);
             ReconcileConnectionsForResourceOutcome resolution = resolved switch
             {
-                ConnectionResolvedSnapshots found => await RefreshAsync(
+                ConnectionTargetSnapshot snapshot => await RefreshAsync(
                         current,
                         active,
-                        found.Snapshots,
+                        snapshot,
                         session,
                         outbox,
                         cancellationToken) switch
@@ -72,7 +66,6 @@ internal sealed class MongoResourceConnectionMutationProvider(
                     },
                 ResourceConnectionSourceHasNoPlacements error => error,
                 ResourceConnectionDestinationTargetMissing error => error,
-                ResourceConnectionDestinationTargetAmbiguous error => error,
                 ResourceConnectionEndpointMissing error => error,
                 ResourceConnectionDestinationDeletingConflict error => error,
             };
@@ -93,18 +86,16 @@ internal sealed class MongoResourceConnectionMutationProvider(
     private async Task<RefreshConnectionOutcome> RefreshAsync(
         ResourceConnection current,
         ActiveResourceConnection active,
-        IReadOnlyList<ConnectionTargetSnapshot> snapshots,
+        ConnectionTargetSnapshot snapshot,
         IClientSessionHandle session,
         List<OutboxWrite> outbox,
         CancellationToken cancellationToken)
     {
-        if (active.Targets.Count == snapshots.Count && active.Targets
-                .Select(item => item.Snapshot)
-                .Zip(snapshots)
-                .All(pair => pair.First.HasSameResolvedValues(pair.Second)))
+        // A refresh raises the generation, which is the ETag of the connection.
+        if (active.Target.Snapshot == snapshot)
             return new ResourceConnectionTopologyValid(0);
 
-        var updated = current.RefreshResolvedTargets(snapshots);
+        var updated = current.RefreshResolvedTarget(snapshot);
         var result = await connections.ReplaceOneAsync(
             session,
             ResourceConnectionFilters.AtRevision(current.TenantId, current.Id, current.Revision),
@@ -230,12 +221,11 @@ internal sealed class MongoResourceConnectionMutationProvider(
         return new ResourceConnectionsCascaded(cascaded);
     }
 
-    private async Task<ResolveConnectionSnapshotsOutcome> ResolveSnapshotsAsync(
+    private async Task<ResolveConnectionSnapshotOutcome> ResolveSnapshotAsync(
         ResourceConnection connection,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var sourceType = ResourceTypeId.Create(connection.SourceResourceTypeId);
         var destinationType = ResourceTypeId.Create(connection.DestinationResourceTypeId);
         var endpointResult = await endpointCatalog.ResolveAsync(
             connection.TenantId,
@@ -248,7 +238,7 @@ internal sealed class MongoResourceConnectionMutationProvider(
         {
             ResolvedConnectionEndpoint endpoint => await ResolvePlacementsAsync(
                 connection,
-                sourceType,
+                ResourceTypeId.Create(connection.SourceResourceTypeId),
                 destinationType,
                 endpoint,
                 session,
@@ -259,7 +249,7 @@ internal sealed class MongoResourceConnectionMutationProvider(
         };
     }
 
-    private async Task<ResolveConnectionSnapshotsOutcome> ResolvePlacementsAsync(
+    private async Task<ResolveConnectionSnapshotOutcome> ResolvePlacementsAsync(
         ResourceConnection connection,
         ResourceTypeId sourceType,
         ResourceTypeId destinationType,
@@ -267,59 +257,18 @@ internal sealed class MongoResourceConnectionMutationProvider(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var sourcePlacements = (await loadPlacements(
-                new LoadResourceDeploymentConnectionPlacementsRequest(
-                    TenantId: connection.TenantId,
-                    ResourceType: sourceType,
-                    ResourceId: connection.SourceResourceId),
-                session: session,
-                cancellationToken: cancellationToken)).Where(item => !item.DeletionRequested)
-            .ToArray();
-        var destinationPlacements = (await loadPlacements(
-                new LoadResourceDeploymentConnectionPlacementsRequest(
-                    TenantId: connection.TenantId,
-                    ResourceType: destinationType,
-                    ResourceId: connection.DestinationResourceId),
-                session: session,
-                cancellationToken: cancellationToken)).Where(item => !item.DeletionRequested)
-            .ToArray();
-
-        var topology = ResourceConnectionTopology.Evaluate(
-            sourcePlacements.Select(item => item.DeploymentTargetId),
-            destinationPlacements.Select(item => item.DeploymentTargetId));
-        switch (topology.Kind)
-        {
-            case ConnectionTopologyKind.SourceHasNoPlacements:
-                return new ResourceConnectionSourceHasNoPlacements(connection.Id);
-            case ConnectionTopologyKind.DestinationTargetMissing:
-                return new ResourceConnectionDestinationTargetMissing(connection.Id);
-            case ConnectionTopologyKind.DestinationTargetAmbiguous:
-                return new ResourceConnectionDestinationTargetAmbiguous(connection.Id);
-        }
-
-        var snapshots = new List<ConnectionTargetSnapshot>();
-        foreach (var sourcesOnTarget in sourcePlacements.GroupBy(
-                     item => item.DeploymentTargetId,
-                     StringComparer.Ordinal))
-        {
-            var destination = destinationPlacements.Single(item => item.DeploymentTargetId == sourcesOnTarget.Key);
-            snapshots.Add(
-                ConnectionTargetSnapshot.Create(
-                    sourcesOnTarget.Key,
-                    destination.DeploymentId,
-                    destination.RuntimeCellId,
-                    destination.KubernetesNamespace,
-                    endpoint.ServiceName,
-                    endpoint.ServicePort.Value,
-                    endpoint.TargetPort.Value,
-                    sourcesOnTarget.Select(source => new ConnectionSourcePlacement(
-                        source.DeploymentId,
-                        source.RuntimeCellId,
-                        source.KubernetesNamespace))));
-        }
-
-        return new ConnectionResolvedSnapshots(
-            snapshots.OrderBy(snapshot => snapshot.TargetId, StringComparer.Ordinal).ToArray());
+        return await placements.ResolveAsync(
+                connection.TenantId,
+                (sourceType, connection.SourceResourceId),
+                (destinationType, connection.DestinationResourceId),
+                endpoint,
+                session,
+                cancellationToken) switch
+            {
+                ConnectionTargetSnapshot snapshot => snapshot,
+                ConnectionSourceHasNoPlacements => new ResourceConnectionSourceHasNoPlacements(connection.Id),
+                ConnectionDestinationTargetMissing => new ResourceConnectionDestinationTargetMissing(connection.Id),
+            };
     }
 
     private static void RequireTransaction(IClientSessionHandle session)

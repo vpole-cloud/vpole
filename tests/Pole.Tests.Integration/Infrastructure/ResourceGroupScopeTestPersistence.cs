@@ -316,8 +316,7 @@ public static class ResourceGroupScopeTestPersistence
             destinationId,
             destinationGroupId,
             "redis",
-            [
-                ConnectionTargetSnapshot.Create(
+            ConnectionTargetSnapshot.Create(
                     "target",
                     ObjectId.GenerateNewId().ToString(),
                     "cell",
@@ -325,8 +324,7 @@ public static class ResourceGroupScopeTestPersistence
                     "service",
                     6379,
                     6379,
-                    [new ConnectionSourcePlacement(ObjectId.GenerateNewId().ToString(), "cell", "namespace")]),
-            ]);
+                    new ConnectionSourcePlacement(ObjectId.GenerateNewId().ToString(), "cell", "namespace")));
         await database.ResourceConnections().InsertOneAsync(connection);
         return connection;
     }

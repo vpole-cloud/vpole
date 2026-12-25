@@ -99,28 +99,20 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
 
             var client = await clients.GetAsync(snapshot.TargetId, cancellationToken);
             // Ingress opens last, so a connection is usable only when both ends are in place.
-            var opened = ImmutableList<ConnectionSourcePlacement>.Empty;
+            var egressOpen = false;
             if (failure is null)
-                foreach (var source in snapshot.Sources)
-                {
-                    var egress = await TryApplyAsync(() => WriteEgressAsync(
-                        client,
-                        connection,
-                        snapshot,
-                        source,
-                        cancellationToken));
-                    if (egress is null)
-                        opened = opened.Add(source);
-                    else if (egress.Value.Value is ResourceConnectionPolicyDesiredStateChanged)
-                        return egress.Value;
-                    failure ??= egress;
-                }
+            {
+                failure = await TryApplyAsync(() => WriteEgressAsync(client, connection, snapshot, cancellationToken));
+                if (failure?.Value is ResourceConnectionPolicyDesiredStateChanged)
+                    return failure.Value;
+                egressOpen = failure is null;
+            }
 
             var ingress = await TryApplyAsync(() => WriteIngressAsync(
                 client,
                 connection,
                 snapshot,
-                opened,
+                egressOpen,
                 cancellationToken));
             if (ingress?.Value is ResourceConnectionPolicyDesiredStateChanged)
                 return ingress.Value;
@@ -130,7 +122,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
                 client,
                 connection,
                 snapshot,
-                opened,
+                egressOpen,
                 cancellationToken));
             if (stale?.Value is ResourceConnectionPolicyDesiredStateChanged)
                 return stale.Value;
@@ -284,10 +276,9 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         IKubernetes client,
         ResourceConnection connection,
         ConnectionTargetSnapshot snapshot,
-        ConnectionSourcePlacement source,
         CancellationToken cancellationToken)
     {
-        var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot, source);
+        var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot);
         var existing = await ReadAsync(
             client,
             desired.Metadata.Name,
@@ -305,14 +296,14 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
     }
 
     /// <summary>
-    ///     Allows the sources whose egress is open. Another current source keeps what the existing policy already gives it
-    ///     on the same port, but is never added.
+    ///     Allows the source when its egress is open. Otherwise it keeps what the existing policy already gives it on the
+    ///     same port, but is never added.
     /// </summary>
     private async Task<ResourceConnectionPolicyApplyOutcome?> WriteIngressAsync(
         IKubernetes client,
         ResourceConnection connection,
         ConnectionTargetSnapshot snapshot,
-        ImmutableList<ConnectionSourcePlacement> opened,
+        bool egressOpen,
         CancellationToken cancellationToken)
     {
         var existing = await ReadAsync(
@@ -327,15 +318,13 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
                 snapshot.PolicyLocation))
             return new ResourceConnectionPolicyOwnershipConflict();
 
-        var allowed = snapshot.Sources.FindAll(source => opened.Contains(source) || (existing is not null &&
-            ResourceConnectionPolicyManifestBuilder.AlreadyAllows(
-                existing,
-                ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot with { Sources = [source] }))));
-        if (!allowed.IsEmpty)
+        var desired = ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot);
+        if (egressOpen || (existing is not null &&
+                ResourceConnectionPolicyManifestBuilder.AlreadyAllows(existing, desired)))
             return await WriteAsync(
                 client,
                 existing,
-                ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot with { Sources = allowed }),
+                desired,
                 ct => IsCurrentApplyAsync(connection, snapshot, ct),
                 cancellationToken);
         if (existing is null)
@@ -347,14 +336,14 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
     }
 
     /// <summary>
-    ///     Deletes the egress policies of removed sources, and those that still open an old port or destination because
-    ///     their new version could not be written.
+    ///     Deletes the egress policies of earlier sources, and the current one when it still opens an old port or
+    ///     destination because its new version could not be written.
     /// </summary>
     private async Task<ResourceConnectionPolicyApplyOutcome?> DeleteStaleEgressAsync(
         IKubernetes client,
         ResourceConnection connection,
         ConnectionTargetSnapshot snapshot,
-        ImmutableList<ConnectionSourcePlacement> opened,
+        bool egressOpen,
         CancellationToken cancellationToken)
     {
         var existing = await ListEgressAsync(
@@ -363,13 +352,10 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
             connection.Id,
             snapshot.PolicyLocation,
             cancellationToken);
-        var stale = existing.RemoveAll(policy => snapshot.Sources.Any(source =>
-        {
-            var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot, source);
-            return policy.Metadata.Name == desired.Metadata.Name &&
-                policy.Metadata.NamespaceProperty == desired.Metadata.NamespaceProperty &&
-                (opened.Contains(source) || ResourceConnectionPolicyManifestBuilder.AlreadyAllows(policy, desired));
-        }));
+        var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot);
+        var stale = existing.RemoveAll(policy => policy.Metadata.Name == desired.Metadata.Name &&
+            policy.Metadata.NamespaceProperty == desired.Metadata.NamespaceProperty &&
+            (egressOpen || ResourceConnectionPolicyManifestBuilder.AlreadyAllows(policy, desired)));
 
         ResourceConnectionPolicyApplyOutcome? failure = null;
         foreach (var policy in stale)
@@ -484,7 +470,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
     {
         var current = await loadConnection(expected.TenantId, expected.Id, cancellationToken);
         return current?.Generation == expected.Generation && current.Lifecycle is ActiveResourceConnection active &&
-            active.Targets.Any(target => target.Snapshot.HasSameResolvedValues(snapshot));
+            active.Target.Snapshot == snapshot;
     }
 
     private async Task<bool> IsCurrentCleanupAsync(
@@ -497,8 +483,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
             return false;
         return current.Lifecycle switch
         {
-            ActiveResourceConnection active => !active.Targets.Any(target =>
-                    target.Snapshot.PolicyLocation == snapshot.PolicyLocation) &&
+            ActiveResourceConnection active => active.Target.Snapshot.PolicyLocation != snapshot.PolicyLocation &&
                 active.RetiringTargets.Any(target => target.Snapshot.PolicyLocation == snapshot.PolicyLocation),
             DeletingResourceConnection deleting => deleting.Targets.Any(target =>
                 target.Snapshot.PolicyLocation == snapshot.PolicyLocation),
@@ -512,7 +497,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
     {
         var current = await loadTombstone(expected.TenantId, expected.Id, cancellationToken);
         return current?.Generation == expected.Generation &&
-            current.Targets.Any(target => target.HasSameResolvedValues(snapshot));
+            current.Targets.Contains(snapshot);
     }
 
     private static async Task<V1NetworkPolicy?> ReadAsync(

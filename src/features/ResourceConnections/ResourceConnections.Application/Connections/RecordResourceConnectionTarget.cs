@@ -16,7 +16,6 @@ namespace Pole.Features.ResourceConnections.Application.Connections;
 public delegate Task RecordResourceConnectionApply(
     string tenantId,
     string connectionId,
-    string targetId,
     long expectedGeneration,
     string? failureReason,
     CancellationToken cancellationToken = default);
@@ -32,7 +31,6 @@ public delegate Task RecordResourceConnectionCleanup(
 public delegate Task RecordResourceConnectionReverificationFailure(
     string tenantId,
     string connectionId,
-    string targetId,
     long expectedGeneration,
     long expectedRevision,
     string reason,
@@ -63,7 +61,6 @@ internal sealed class MongoRecordResourceConnectionTarget(
     public async Task RecordReverificationFailureAsync(
         string tenantId,
         string connectionId,
-        string targetId,
         long expectedGeneration,
         long expectedRevision,
         string reason,
@@ -75,7 +72,6 @@ internal sealed class MongoRecordResourceConnectionTarget(
             expectedRevision,
             current => ApplyChange(
                 current.RecordVerificationFailure(
-                    targetId,
                     expectedGeneration,
                     reason,
                     timeProvider.GetUtcNow().UtcDateTime)),
@@ -107,7 +103,6 @@ internal sealed class MongoRecordResourceConnectionTarget(
     public Task RecordApplyAsync(
         string tenantId,
         string connectionId,
-        string targetId,
         long expectedGeneration,
         string? failureReason,
         CancellationToken cancellationToken = default) => RecordAsync(
@@ -115,9 +110,8 @@ internal sealed class MongoRecordResourceConnectionTarget(
         connectionId,
         current => ApplyChange(
             failureReason is null
-                ? current.RecordApplied(targetId, expectedGeneration, timeProvider.GetUtcNow().UtcDateTime)
+                ? current.RecordApplied(expectedGeneration, timeProvider.GetUtcNow().UtcDateTime)
                 : current.RecordApplyFailure(
-                    targetId,
                     expectedGeneration,
                     failureReason,
                     timeProvider.GetUtcNow().UtcDateTime)),
@@ -148,7 +142,6 @@ internal sealed class MongoRecordResourceConnectionTarget(
         StaleConnectionApply => null,
         ConnectionNoLongerActive => null,
         ConnectionApplyAlreadyApplied => null,
-        UnknownConnectionApplyTarget => null,
     };
 
     private static ResourceConnection? CleanupChange(ConnectionCleanupOutcome outcome) => outcome switch

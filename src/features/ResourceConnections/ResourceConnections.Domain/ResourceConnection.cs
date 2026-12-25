@@ -47,9 +47,9 @@ public sealed record ResourceConnection(
             return this;
 
         var active = (ActiveResourceConnection)Lifecycle;
-        var cleanupTargets = active.Targets
-            .Select(target => new CleanupConnectionTarget(target.Snapshot, new PendingConnectionCleanup()))
-            .Concat(active.RetiringTargets.Select(target => target with { Status = new PendingConnectionCleanup() }))
+        var cleanupTargets = active.RetiringTargets
+            .Select(target => target with { Status = new PendingConnectionCleanup() })
+            .Prepend(new CleanupConnectionTarget(active.Target.Snapshot, new PendingConnectionCleanup()))
             .ToImmutableList();
         return this with
         {
@@ -61,29 +61,25 @@ public sealed record ResourceConnection(
         };
     }
 
-    // A provider may change a port while retaining the same endpoint ID. Every
-    // target receives a new desired generation; older acknowledgements cannot win.
-    public ResourceConnection RefreshResolvedTargets(IEnumerable<ConnectionTargetSnapshot> resolvedTargets)
+    // A provider may change a port while retaining the same endpoint ID. The connection
+    // receives a new desired generation; older acknowledgements cannot win.
+    public ResourceConnection RefreshResolvedTarget(ConnectionTargetSnapshot resolvedTarget)
     {
+        ArgumentNullException.ThrowIfNull(resolvedTarget);
         if (Lifecycle is not ActiveResourceConnection active)
             throw new InvalidOperationException("A deleting connection cannot be reactivated.");
 
-        var copied = ResourceConnectionFactory.CopyTargets(resolvedTargets);
-        var currentLocations = copied.Select(snapshot => snapshot.PolicyLocation).ToHashSet();
+        var copied = resolvedTarget.Copy();
         var retiring = active.RetiringTargets
-            .Where(target => !currentLocations.Contains(target.Snapshot.PolicyLocation))
             .Select(target => target with { Status = new PendingConnectionCleanup() })
-            .Concat(
-                active.Targets
-                    .Where(target => !currentLocations.Contains(target.Snapshot.PolicyLocation))
-                    .Select(target => new CleanupConnectionTarget(target.Snapshot, new PendingConnectionCleanup())))
+            .Append(new CleanupConnectionTarget(active.Target.Snapshot, new PendingConnectionCleanup()))
+            .Where(target => target.Snapshot.PolicyLocation != copied.PolicyLocation)
             .ToImmutableList();
 
         return this with
         {
             Lifecycle = new ActiveResourceConnection(
-                copied.Select(snapshot => new ApplyConnectionTarget(snapshot, new PendingConnectionApply()))
-                    .ToImmutableList(),
+                new ApplyConnectionTarget(copied, new PendingConnectionApply()),
                 retiring),
             Revision = checked(Revision + 1),
             Generation = checked(Generation + 1),
@@ -91,30 +87,24 @@ public sealed record ResourceConnection(
     }
 
     public ConnectionApplyOutcome RecordApplied(
-        string targetId,
         long expectedGeneration,
         DateTime appliedAtUtc) => ChangeApplyStatus(
-        targetId,
         expectedGeneration,
         new AppliedConnectionApply(RequireUtc(appliedAtUtc, nameof(appliedAtUtc))));
 
     public ConnectionApplyOutcome RecordApplyFailure(
-        string targetId,
         long expectedGeneration,
         string reason,
         DateTime failedAtUtc) => ChangeApplyStatus(
-        targetId,
         expectedGeneration,
         new FailedConnectionApply(RequireValue(reason, nameof(reason)), RequireUtc(failedAtUtc, nameof(failedAtUtc))));
 
     // A fresh policy read may reveal drift after an earlier successful apply.
     // Persistence must fence this transition by the exact observed revision.
     public ConnectionApplyOutcome RecordVerificationFailure(
-        string targetId,
         long expectedGeneration,
         string reason,
         DateTime failedAtUtc) => ChangeApplyStatus(
-        targetId,
         expectedGeneration,
         new FailedConnectionApply(RequireValue(reason, nameof(reason)), RequireUtc(failedAtUtc, nameof(failedAtUtc))),
         allowAppliedDowngrade: true);
@@ -151,7 +141,6 @@ public sealed record ResourceConnection(
         allowCompletedDowngrade: true);
 
     private ConnectionApplyOutcome ChangeApplyStatus(
-        string targetId,
         long expectedGeneration,
         ConnectionApplyStatus status,
         bool allowAppliedDowngrade = false)
@@ -160,23 +149,13 @@ public sealed record ResourceConnection(
             return new StaleConnectionApply();
         if (Lifecycle is not ActiveResourceConnection active)
             return new ConnectionNoLongerActive();
-        var existing = active.Targets.FirstOrDefault(target => target.Snapshot.TargetId == targetId);
-        if (existing is null)
-            return new UnknownConnectionApplyTarget(targetId);
-        if (existing.Status is AppliedConnectionApply && !allowAppliedDowngrade)
+        if (active.Target.Status is AppliedConnectionApply && !allowAppliedDowngrade)
             return new ConnectionApplyAlreadyApplied();
 
         return new ConnectionApplyRecorded(
             this with
             {
-                Lifecycle = active with
-                {
-                    Targets = active.Targets
-                        .Select(target => target.Snapshot.TargetId == targetId
-                            ? target with { Status = status }
-                            : target)
-                        .ToImmutableList(),
-                },
+                Lifecycle = active with { Target = active.Target with { Status = status } },
                 Revision = checked(Revision + 1),
             });
     }
@@ -189,8 +168,7 @@ public sealed record ResourceConnection(
     {
         if (expectedGeneration != Generation)
             return new StaleConnectionCleanup();
-        if (Lifecycle is ActiveResourceConnection active &&
-            active.Targets.Any(target => target.Snapshot.PolicyLocation == location))
+        if (Lifecycle is ActiveResourceConnection active && active.Target.Snapshot.PolicyLocation == location)
             return new CurrentConnectionPolicyLocation(location);
 
         var targets = Lifecycle switch
@@ -265,18 +243,11 @@ public sealed record ConnectionTargetSnapshot(
     string DestinationServiceName,
     int DestinationServicePort,
     int DestinationPort,
-    ImmutableList<ConnectionSourcePlacement> Sources
+    ConnectionSourcePlacement Source
 )
 {
     [BsonIgnore]
     public ConnectionPolicyLocation PolicyLocation => new(TargetId, DestinationRuntimeCellId, DestinationNamespace);
-
-    public bool HasSameResolvedValues(ConnectionTargetSnapshot other) => TargetId == other.TargetId &&
-        DestinationResourceDeploymentId == other.DestinationResourceDeploymentId &&
-        DestinationRuntimeCellId == other.DestinationRuntimeCellId &&
-        DestinationNamespace == other.DestinationNamespace && DestinationServiceName == other.DestinationServiceName &&
-        DestinationServicePort == other.DestinationServicePort && DestinationPort == other.DestinationPort &&
-        Sources.SequenceEqual(other.Sources);
 
     public static ConnectionTargetSnapshot Create(
         string targetId,
@@ -286,30 +257,11 @@ public sealed record ConnectionTargetSnapshot(
         string destinationServiceName,
         int destinationServicePort,
         int destinationPort,
-        IEnumerable<ConnectionSourcePlacement> sources)
+        ConnectionSourcePlacement source)
     {
-        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(source);
         _ = NetworkPort.Create(destinationServicePort);
         _ = NetworkPort.Create(destinationPort);
-
-        var copiedSources = sources.ToImmutableList();
-        if (copiedSources.Count == 0 ||
-            copiedSources.Any(source => source is null ||
-                string.IsNullOrWhiteSpace(source.ResourceDeploymentId) ||
-                string.IsNullOrWhiteSpace(source.RuntimeCellId) || string.IsNullOrWhiteSpace(source.Namespace)) ||
-            copiedSources.Select(source => source.ResourceDeploymentId.Trim())
-                .Distinct(StringComparer.Ordinal)
-                .Count() != copiedSources.Count)
-            throw new ArgumentException(
-                "A target requires distinct, fully resolved source deployments.",
-                nameof(sources));
-
-        var normalizedSources = copiedSources.Select(source => new ConnectionSourcePlacement(
-                ResourceConnection.RequireValue(source.ResourceDeploymentId, nameof(sources)),
-                ResourceConnection.RequireValue(source.RuntimeCellId, nameof(sources)),
-                ResourceConnection.RequireValue(source.Namespace, nameof(sources))))
-            .OrderBy(source => source.ResourceDeploymentId, StringComparer.Ordinal)
-            .ToImmutableList();
 
         return new ConnectionTargetSnapshot(
             ResourceConnection.RequireValue(targetId, nameof(targetId)),
@@ -319,16 +271,34 @@ public sealed record ConnectionTargetSnapshot(
             ResourceConnection.RequireValue(destinationServiceName, nameof(destinationServiceName)),
             destinationServicePort,
             destinationPort,
-            normalizedSources);
+            new ConnectionSourcePlacement(
+                ResourceConnection.RequireValue(source.ResourceDeploymentId, nameof(source)),
+                ResourceConnection.RequireValue(source.RuntimeCellId, nameof(source)),
+                ResourceConnection.RequireValue(source.Namespace, nameof(source))));
     }
+
+    /// <summary>Checks the values again, because a snapshot can also be built without <see cref="Create" />.</summary>
+    internal ConnectionTargetSnapshot Copy() => Create(
+        TargetId,
+        DestinationResourceDeploymentId,
+        DestinationRuntimeCellId,
+        DestinationNamespace,
+        DestinationServiceName,
+        DestinationServicePort,
+        DestinationPort,
+        Source);
 }
 
 [BsonDiscriminator(RootClass = true)]
 [BsonKnownTypes(typeof(ActiveResourceConnection), typeof(DeletingResourceConnection))]
 public closed record ResourceConnectionLifecycle;
 
+/// <summary>
+///     <paramref name="RetiringTargets" /> are earlier policy locations, not placements: they stay the authority to remove
+///     what was written there.
+/// </summary>
 public sealed record ActiveResourceConnection(
-    ImmutableList<ApplyConnectionTarget> Targets,
+    ApplyConnectionTarget Target,
     ImmutableList<CleanupConnectionTarget> RetiringTargets
 ) : ResourceConnectionLifecycle;
 
@@ -387,16 +357,11 @@ public sealed record ConnectionNoLongerActive;
 
 public sealed record ConnectionApplyAlreadyApplied;
 
-public sealed record UnknownConnectionApplyTarget(
-    string TargetId
-);
-
 public union ConnectionApplyOutcome(
     ConnectionApplyRecorded,
     StaleConnectionApply,
     ConnectionNoLongerActive,
-    ConnectionApplyAlreadyApplied,
-    UnknownConnectionApplyTarget);
+    ConnectionApplyAlreadyApplied);
 
 public sealed record ConnectionCleanupRecorded(
     ResourceConnection Connection
@@ -434,8 +399,9 @@ public static class ResourceConnectionFactory
         string destinationResourceId,
         string destinationResourceGroupId,
         string endpointId,
-        IEnumerable<ConnectionTargetSnapshot> resolvedTargets)
+        ConnectionTargetSnapshot resolvedTarget)
     {
+        ArgumentNullException.ThrowIfNull(resolvedTarget);
         if (!ObjectId.TryParse(id, out _))
             throw new ArgumentException("Connection ID must be a Mongo ObjectId.", nameof(id));
 
@@ -453,41 +419,7 @@ public static class ResourceConnectionFactory
             Revision: 1,
             Generation: 1,
             Lifecycle: new ActiveResourceConnection(
-                CopyTargets(resolvedTargets)
-                    .Select(snapshot => new ApplyConnectionTarget(snapshot, new PendingConnectionApply()))
-                    .ToImmutableList(),
+                new ApplyConnectionTarget(resolvedTarget.Copy(), new PendingConnectionApply()),
                 ImmutableList<CleanupConnectionTarget>.Empty));
-    }
-
-    internal static ImmutableList<ConnectionTargetSnapshot> CopyTargets(
-        IEnumerable<ConnectionTargetSnapshot> resolvedTargets)
-    {
-        ArgumentNullException.ThrowIfNull(resolvedTargets);
-        var supplied = resolvedTargets.ToImmutableList();
-        if (supplied.Count == 0 || supplied.Any(target => target is null))
-            throw new ArgumentException("A connection requires resolved targets.", nameof(resolvedTargets));
-
-        var copied = supplied.Select(target => ConnectionTargetSnapshot.Create(
-                target.TargetId,
-                target.DestinationResourceDeploymentId,
-                target.DestinationRuntimeCellId,
-                target.DestinationNamespace,
-                target.DestinationServiceName,
-                target.DestinationServicePort,
-                target.DestinationPort,
-                target.Sources))
-            .OrderBy(target => target.TargetId, StringComparer.Ordinal)
-            .ToImmutableList();
-        if (copied.Select(target => target.TargetId).Distinct(StringComparer.Ordinal).Count() != copied.Count ||
-            copied.Select(target => target.PolicyLocation).Distinct().Count() != copied.Count ||
-            copied.SelectMany(target => target.Sources)
-                .Select(source => source.ResourceDeploymentId)
-                .Distinct(StringComparer.Ordinal)
-                .Count() != copied.Sum(target => target.Sources.Count))
-            throw new ArgumentException(
-                "A connection requires unique, fully resolved target placements.",
-                nameof(resolvedTargets));
-
-        return copied;
     }
 }

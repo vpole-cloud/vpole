@@ -63,9 +63,7 @@ const sourceType = 'pole/web-service'
 const discoveryReasons: Record<string, string> = {
   SourceHasNoPlacements: 'Deploy this application before creating network access.',
   DestinationTargetMissing:
-    'The destination must have a deployment on every application target. Cross-target transport is unavailable.',
-  DestinationTargetAmbiguous:
-    'More than one destination deployment exists on an application target.',
+    'The destination has no deployment on the target of this application. Cross-target transport is unavailable.',
   SourceUnsupported: 'This resource cannot initiate connections.',
   DestinationUnsupported: 'This resource does not publish connection endpoints.',
 }
@@ -444,8 +442,8 @@ export function WebServiceDependencies({
         )}
         <p className="field__hint">
           Applied confirms the network policy. Verify PostgreSQL SQL or Redis operations from your
-          application to prove connectivity. Failed targets are recovered independently; refresh to
-          see the latest attempt.
+          application to prove connectivity. A failed attempt is repeated automatically; refresh to
+          see the latest one.
         </p>
         {can.connect && (
           <form
@@ -930,7 +928,7 @@ function DependencySecretAccess({
             />
           )}
           {binding && !selectedProjections.length && (
-            <Notice>Waiting for authorized projections. Refresh to inspect each target.</Notice>
+            <Notice>Waiting for authorized projections. Refresh to see the latest state.</Notice>
           )}
           <div className="row-actions">
             <Button
@@ -1181,8 +1179,9 @@ function DependencyConfiguration({
     <section className="panel">
       <h2>3. Application configuration</h2>
       <p>
-        Choose the environment names your application expects. Connection fields resolve
-        independently on each target. Secret values enter the workload through key references.
+        Choose the environment names your application expects. Connection fields get their values
+        from the current address of the destination. Secret values enter the workload through key
+        references.
       </p>
       {!rows.length && <EmptyState title="No dependency references configured." />}
       {!canWrite ? (

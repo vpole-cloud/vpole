@@ -42,10 +42,6 @@ public sealed record ConnectionDestinationTargetMissing(
     string TargetId
 );
 
-public sealed record ConnectionDestinationTargetAmbiguous(
-    string TargetId
-);
-
 public sealed record ConnectionNameAlreadyExists(
     string Name
 );
@@ -57,7 +53,6 @@ public union CreateResourceConnectionPersistenceOutcome(
     ConnectionSourceHasNoPlacements,
     ConnectionPlacementDeleting,
     ConnectionDestinationTargetMissing,
-    ConnectionDestinationTargetAmbiguous,
     ConnectionNameAlreadyExists);
 
 internal sealed class MongoCreateResourceConnection(
@@ -107,7 +102,6 @@ internal sealed class MongoCreateResourceConnection(
             ConnectionSourceHasNoPlacements error => error,
             ConnectionPlacementDeleting error => error,
             ConnectionDestinationTargetMissing error => error,
-            ConnectionDestinationTargetAmbiguous error => error,
         };
 
         async Task<CreateResourceConnectionPersistenceOutcome> PersistAsync(ResolvedResourceConnectionTopology topology)
@@ -125,7 +119,7 @@ internal sealed class MongoCreateResourceConnection(
                 definition.DestinationResourceId,
                 GroupOf(definition.DestinationResourceType, definition.DestinationResourceId),
                 definition.EndpointId,
-                topology.Targets);
+                topology.Target);
             try
             {
                 await connections.InsertOneAsync(session, connection, cancellationToken: cancellationToken);
