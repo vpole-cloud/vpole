@@ -4,7 +4,6 @@
 using MongoDB.Driver;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
-using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.ResourceConnections.Application.Topology;
 

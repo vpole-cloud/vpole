@@ -296,6 +296,50 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
         Assert.Equal(connection.Generation, (await LoadConnectionAsync(connection.Id)).Generation);
     }
 
+    // Such a deployment must not get the address before the connection opens access for it.
+    [Fact]
+    public async Task Logical_connection_fields_are_refused_to_a_deployment_that_is_not_the_source_of_the_connection()
+    {
+        var connection = await CreateWebConnectionAsync();
+        var source = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == connection.SourceResourceId)
+            .SingleAsync();
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == source.Id,
+            source with
+            {
+                ResolvedPlacement = source.ResolvedPlacement with { KubernetesNamespace = "moved-namespace" },
+            });
+        ResourceConnectionValueReference[] references = [new(connection.Id, "Host")];
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+
+        var admitted = await Services.GetRequiredService<AdmitResourceConnectionReferences>()(
+            new AdmitResourceConnectionReferencesRequest(
+                Data.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                connection.SourceResourceId,
+                references),
+            session,
+            default);
+        await session.AbortTransactionAsync();
+        var resolved = await Services.GetRequiredService<ResolveResourceConnectionReferences>()(
+            new ResolveResourceConnectionReferencesRequest(
+                Data.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                connection.SourceResourceId,
+                source.Id,
+                references),
+            default);
+
+        Assert.Equal(
+            "DeploymentCoverageUnavailable",
+            Assert.IsType<ResourceConnectionReferencesUnavailable>(admitted.Value).ReasonCode);
+        Assert.Equal(
+            "DeploymentCoverageUnavailable",
+            Assert.IsType<ResourceConnectionReferencesUnavailable>(resolved.Value).ReasonCode);
+    }
+
     [Fact]
     public async Task ChangedPlacement_RefreshesTheConnectionOnceAndRetiresTheOldPolicyLocation()
     {

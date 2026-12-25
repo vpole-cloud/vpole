@@ -176,8 +176,8 @@ location are independent; there is no atomic operation across clusters.
 Closing access does not depend on opening other access. Egress policies are written first and the ingress policy last.
 When the baseline is not ready or Kubernetes refuses a write, the attempt opens nothing more, but still:
 
-- deletes an ingress policy that allows an earlier source or an old port. One that already allows the current source on
-  the current port stays;
+- deletes an ingress policy that allows an earlier source or an old port, or selects an earlier destination. One that
+  already gives the current source access to the current destination and port stays;
 - deletes the egress policies of earlier sources, and the current one when it still opens an old port or destination.
 
 The first failure is reported and retried. A changed desired state stops the whole attempt. So does a transport error or
