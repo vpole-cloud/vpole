@@ -42,11 +42,12 @@ export function SecretDeletionDialog({
             (signal) =>
               deleteSecret(api.baseUrl, secret.id, origin.credential(), api.tenantId, signal),
             async () => {
-              notifications.publish(`${secret.name} was deleted.`)
               navigation.openResource(
                 { resourceTypeId: secretType, resourceId: catalogId },
                 { replace: true },
               )
+              // Opening a page removes an earlier message.
+              notifications.publish(`${secret.name} was deleted.`)
               await origin.invalidate([
                 ['secrets'],
                 ['resource-groups'],

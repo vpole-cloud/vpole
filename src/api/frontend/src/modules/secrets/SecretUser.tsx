@@ -68,7 +68,8 @@ export function SecretUserDelivery({
           deliveries.find((item) => item.state === state)!,
           currentVersion,
         )}
-        {count > 1 && ` ${done} of ${count} deployments have version ${currentVersion}.`}
+        {count > 1 &&
+          ` ${done} of ${count} deployments ${done === 1 ? 'has' : 'have'} version ${currentVersion}.`}
       </p>
     </>
   )

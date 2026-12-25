@@ -134,23 +134,24 @@ const actions: Record<
       await page.getByRole('textbox', { name: 'Key 1' }).fill('PASSWORD')
       await page.getByLabel('Value 1', { exact: true }).fill('not-a-real-value')
     },
-    button: (page) => page.getByRole('button', { name: 'Create Secret' }),
+    button: (page) => page.getByRole('button', { name: 'Create secret' }),
     sends: ['POST', '/api/v1/secrets'],
   },
   'binding a Secret': {
-    url: workspace('secrets', secret.id, 'bindings'),
+    url: workspace('secrets', secret.id, 'used-by'),
     world: (api) => {
       serviceWorkspace(api, group, [service])
       api.json('GET', `/api/v1/secrets/${secret.id}`, secret)
       api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [])
+      api.json('GET', `/api/v1/secrets/${secret.id}/projections`, [])
       api.json('GET', '/api/v1/resource-deployments', service.deployments)
       api.json('POST', `/api/v1/secrets/${secret.id}/bindings`, secret)
     },
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'Add binding' }).click()
-      await page.getByLabel('Consuming resource').selectOption(`registration-${service.id}`)
+      await page.getByRole('button', { name: 'Add resource' }).click()
+      await page.getByLabel('Resource', { exact: true }).selectOption(`registration-${service.id}`)
     },
-    button: (page) => page.getByRole('button', { name: 'Create binding' }),
+    button: (page) => page.getByRole('button', { name: 'Give access' }),
     sends: ['POST', `/api/v1/secrets/${secret.id}/bindings`],
   },
   // This form also needs a current storage inventory, so it waits for the refresh before sending.

@@ -503,7 +503,7 @@ it('preserves a successful delivery beside a failed one and does not promise tha
   await open('Used by')
   expect(text()).toContain('Delivery failed')
   expect(text()).toContain('ProjectionUnavailable')
-  expect(text()).toContain('1 of 2 deployments have version 1')
+  expect(text()).toContain('1 of 2 deployments has version 1')
   expect(text()).toContain('other resources may need a restart')
 })
 

@@ -374,11 +374,13 @@ test('a later page that became empty leads back to the first one', async ({ page
   }))
 
   await page.goto('/secrets')
-  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(page).toHaveURL('/secrets?after=next')
   await expect(page.getByText('This page is empty')).toBeVisible()
   await page.getByRole('button', { name: 'Go to the first page' }).click()
 
   await expect(page.getByText('database-credentials')).toBeVisible()
+  await expect(page).toHaveURL('/secrets')
 })
 
 for (const theme of ['light', 'dark'] as const)

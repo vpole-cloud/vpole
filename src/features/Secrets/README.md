@@ -5,20 +5,35 @@ its projection into Kubernetes.
 
 ## Control-plane workspace
 
-The Secrets workspace provides cursor-paged metadata, write-only creation and complete-map
-rotation, resource bindings and per-deployment projection state. Values stay in the active
-form's memory and are cleared on window blur/visibility changes, section changes, tab close,
-tenant/role changes and successful writes. They are never stored in workspace preferences.
-After a version conflict, refresh and explicitly review the current version before resubmitting.
-The API client displays fixed problem-code messages without echoing arbitrary response bodies.
+The console has a cursor-paged list of metadata, a creation page and one page for each Secret with the
+sections Overview, Values, Used by and Activity. Values are write-only: creation and replacement send the
+complete map. Entered values stay in the memory of the open form and are cleared on window blur and
+visibility changes, section changes, tenant/role changes and successful writes. They are never stored in
+the browser. After a version conflict, load the current version and check every key before sending again.
+When Git declares the keys, the form offers only their values. The API client displays fixed problem-code
+messages without echoing arbitrary response bodies.
 
-Binding choices use the group's generic resource inventory and tenant-scoped
-`GET /api/v1/resource-deployments/?resourceType=...&resourceId=...`; the authoritative write
-still checks tenant/group/scope and live placements transactionally. Provider-managed Secrets
-link to their owner, protect its binding and restrict generic rotation while permitting
-additional sharing bindings. A successful projection means Kubernetes accepted that version;
-it does not configure or restart the consuming application. A consumer that uses the
-[configuration hash](#configuration-hash) restarts itself.
+"Used by" joins the bindings with their projections. The status of the page is the worst one among them:
+
+| Status          | Meaning                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| Values missing  | A key has no value yet                                                                   |
+| Delivery failed | A failure that needs somebody's attention, or an unknown failure code                    |
+| Retrying        | The cluster or the namespace cannot be reached yet; the next check can succeed by itself |
+| Delivering      | A deployment does not have the current version yet                                       |
+| Delivered       | Kubernetes accepted the current version for every deployment                             |
+| In use          | Resources may read it, but nothing is delivered to a cluster                             |
+| Not used        | No resource may read it                                                                  |
+
+The server checks every projection again each minute, also after a failure. "Delivered" does not say that
+the application read the value; a consumer that uses the [configuration hash](#configuration-hash)
+restarts itself.
+
+"Add resource" offers the generic resource inventory of the group and reads the placements from the
+tenant-scoped `GET /api/v1/resource-deployments/?resourceType=...&resourceId=...`; the authoritative write
+still checks tenant/group/scope and live placements transactionally. Provider-managed Secrets link to
+their owner, protect its binding and restrict generic rotation while permitting additional sharing
+bindings. A resource that the reader may not see appears without its name.
 
 Secrets are logical tenant-owned resources with encrypted, immutable value versions and explicit
 workload bindings. Multiple workloads can share one Secret within the same tenant, resource group,

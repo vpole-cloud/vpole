@@ -173,7 +173,7 @@ at the same place.
   to the console image, and `/invitations`, `/signed-out`, `/sandbox` and `/unavailable-resource` to
   pages outside the views. Extend it when the ingress or the image takes another path.
 
-**Build the pages** from `ui/ResourcePage.tsx`, as `modules/postgres` does:
+**Build the pages** from `ui/ResourcePage.tsx`, as `modules/postgres` and `modules/secrets` do:
 
 - `PageHeader` is the heading of every page, with its actions. A list keeps its page number and filters
   in the query through `readListQuery` and `navigation.setSearch`.
@@ -291,6 +291,12 @@ rotation passwords clear on section/resource, tenant/permission changes or brows
 credentials permission and
 wait for the current deployment generation to be applied. Values never enter URLs or storage.
 The screenshot suite captures credential sections before any value is entered or revealed.
+
+Secrets contribute the same pages (`pole/secret`) with the sections Overview, Values, Used by and Activity.
+`modules/secrets/delivery.ts` holds every word for a delivery: it joins the resources that may read a Secret with
+what reached their clusters, and keeps a known failure while the server tries the same version again. A resource
+that the reader may not see is counted but not named. `useClearOnLeave` is the one rule for forgetting entered
+values: another section, tab or window clears them, and only the names of the keys stay.
 
 WebService has an independent catalog, one creation tab and multiple open resource tabs. Each
 resource offers Overview, Configuration, Dependencies, Deployments, Domains, Builds, Releases
@@ -497,7 +503,8 @@ permissions to read and to create. `/sandbox/components` shows every state.
 
 ### The pages of a resource
 
-The PostgreSQL pages are the example for the other resources, which still have their earlier pages.
+The PostgreSQL pages are the example for the other resources. Secrets follow it; the rest still have their
+earlier pages.
 
 - **One status, beside the name.** `ResourceStatus` with the `current` observation of `useObservedPods` says
   "Ready", "Starting" or "Not ready"; without a fresh observation it stays at "Deployed". `PlacementFailure`
