@@ -35,10 +35,10 @@ public sealed class KubernetesTargetPassTests
     {
         Item[] items = [new("slow", "removal", true), new("slow", "other")];
 
-        for (var pass = 0; pass < 4; pass++)
-            await RunAsync(items, KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
-
-        Assert.Equal(["removal", "other", "removal", "other"], _started);
+        Assert.Equal(["removal"], await FullPassAsync(items));
+        Assert.Equal(["other", "removal"], await FullPassAsync(items));
+        Assert.Equal(["other"], await FullPassAsync(items));
+        Assert.Equal(["removal", "other"], await FullPassAsync(items));
     }
 
     [Fact]
@@ -48,38 +48,57 @@ public sealed class KubernetesTargetPassTests
 
         for (var round = 0; round < 3; round++)
         {
-            _started.Clear();
+            var started = new HashSet<string>(StringComparer.Ordinal);
             for (var pass = 0; pass < items.Length; pass++)
-                await RunAsync(items, KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
-            Assert.Equal(items.Select(item => item.Key), _started.Order(StringComparer.Ordinal));
+                started.UnionWith(await FullPassAsync(items));
+            Assert.Equal(items.Length, started.Count);
         }
     }
 
     [Fact]
-    public async Task New_removal_goes_first()
+    public async Task New_removals_that_fill_every_pass_do_not_extend_the_wait_of_older_items()
+    {
+        Item first = new("slow", "first"), second = new("slow", "second");
+        // The first item is new in the second pass, so it starts before the other one.
+        await RunAsync([second], TimeSpan.Zero);
+        await RunAsync([first, second], TimeSpan.Zero);
+
+        Assert.Equal(["removal-1"], await FullPassAsync(first, second, Removal(1)));
+        Assert.Equal(["first", "removal-2"], await FullPassAsync(first, second, Removal(2)));
+        Assert.Equal(["second", "removal-3"], await FullPassAsync(first, second, Removal(3)));
+        Assert.Equal(["first", "removal-4"], await FullPassAsync(first, second, Removal(4)));
+    }
+
+    [Fact]
+    public async Task New_removals_that_fill_every_pass_do_not_extend_the_wait_of_an_item_that_never_started()
+    {
+        Item waiting = new("slow", "waiting");
+
+        Assert.Equal(["removal-1"], await FullPassAsync(waiting, Removal(1)));
+        Assert.Equal(["waiting", "removal-2"], await FullPassAsync(waiting, Removal(2)));
+    }
+
+    [Fact]
+    public async Task New_removal_goes_first_when_nothing_was_left_out()
     {
         Item[] known = [new("slow", "a"), new("slow", "b")];
         await RunAsync(known, TimeSpan.Zero);
-        _started.Clear();
 
-        await RunAsync(
-            [.. known, new("slow", "removal", true)],
-            KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
-
-        Assert.Equal(["removal"], _started);
+        Assert.Equal(["removal-1"], await FullPassAsync([.. known, Removal(1)]));
     }
 
     [Fact]
     public async Task Item_that_was_gone_is_new_again()
     {
-        var limit = KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit;
-        Item a = new("slow", "a"), b = new("slow", "b"), c = new("slow", "c");
+        Item other = new("slow", "other"), waiting = new("slow", "waiting");
+        await FullPassAsync(Removal(1));
+        await FullPassAsync(other);
 
-        // Each pass has time for one item. In the last one, b has waited longest, but a was gone in between.
-        foreach (var items in new Item[][] { [b], [a, b], [c, b], [a, b] })
-            await RunAsync(items, limit);
-
-        Assert.Equal(["b", "a", "c", "a"], _started);
+        // The removal started before and was gone, so it goes before the other new item.
+        Assert.Equal(["removal-1"], await FullPassAsync(waiting, Removal(1)));
+        await FullPassAsync(other);
+        // The waiting item was left out and then gone, so it has no reserved turn.
+        Assert.Equal(["removal-2"], await FullPassAsync(waiting, Removal(2)));
     }
 
     [Fact]
@@ -119,6 +138,16 @@ public sealed class KubernetesTargetPassTests
             [new("any", "a")],
             _ => throw new InvalidOperationException("The pass was cancelled before it started."),
             new CancellationToken(true)));
+    }
+
+    private static Item Removal(int number) => new("slow", $"removal-{number}", true);
+
+    /// <summary>Returns what one pass starts when every item takes the whole time.</summary>
+    private async Task<IReadOnlyList<string>> FullPassAsync(params Item[] items)
+    {
+        _started.Clear();
+        await RunAsync(items, KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
+        return [.. _started];
     }
 
     /// <summary>Records the order of one target, where every item takes the same time.</summary>
