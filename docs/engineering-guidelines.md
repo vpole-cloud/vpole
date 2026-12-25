@@ -108,6 +108,8 @@ integration events and external protocols retain their own serialization configu
 A polymorphic request object declares its types with `[JsonPolymorphic]` and `[JsonDerivedType]` on an abstract
 base type. The same HTTP configuration then answers a missing discriminator with 400, like other unreadable JSON.
 `PolymorphicRequestBodyTests` checks the body of every mapped endpoint.
+Git declarations follow the same rule through `DeclarationJson.Options`, which report a missing discriminator as an
+invalid manifest. `ManifestSchemaTests` damages every value of the GitOps examples, so a new kind needs an example.
 
 Request validation checks the request itself. This includes required values, formats, ranges, lengths, and relationships between fields that can be evaluated without reading external state.
 

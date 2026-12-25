@@ -295,11 +295,11 @@ internal sealed class DeclarativeResourceConnectionProvider(
     {
         var declaration = DeclarationJson.Read<ResourceConnectionDeclaration>(spec);
         DeclarationJson.Require(
-            declaration.Source is not null && DeclarationNames.Valid(declaration.Source.Name) &&
+            declaration.Source is { Kind: not null } && DeclarationNames.Valid(declaration.Source.Name) &&
             kinds.TryGetValue(declaration.Source.Kind, out var source) && endpoints.SupportsSource(source),
             SourceField);
         DeclarationJson.Require(
-            declaration.Destination is not null && DeclarationNames.Valid(declaration.Destination.Name) &&
+            declaration.Destination is { Kind: not null } && DeclarationNames.Valid(declaration.Destination.Name) &&
             kinds.TryGetValue(declaration.Destination.Kind, out var destination) &&
             endpoints.SupportsDestination(destination),
             DestinationField);

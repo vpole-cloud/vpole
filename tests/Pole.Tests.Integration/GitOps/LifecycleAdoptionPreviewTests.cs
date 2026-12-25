@@ -55,6 +55,33 @@ public sealed class LifecycleAdoptionPreviewTests(
     }
 
     [Theory]
+    [InlineData("type: Nope")]
+    [InlineData("methods: [GET]")]
+    public async Task Preview_reports_an_invalid_function_trigger_type_as_an_invalid_snapshot(string type)
+    {
+        var files = FunctionSnapshot();
+        var content = files[1]
+            .Content
+            .Replace(
+                "methods: [GET], exposure: Internal, type: http",
+                $"exposure: Internal, {type}",
+                StringComparison.Ordinal);
+        Assert.NotEqual(files[1].Content, content);
+        files[1] = files[1] with { Content = content };
+        var adopter = await AdoptionSourceAsync(files);
+
+        var outcome = await Services.GetRequiredService<GitLifecyclePreviews>()
+            .CreateAsync(
+                new CreateLifecyclePreview(
+                    new GitSourceIdentity(adopter.TenantId, adopter.Id),
+                    adopter.Revision,
+                    new GitPreviewAdoption([new GitResourceIdentity("FunctionApp", "function-worker", Id())])),
+                default);
+
+        Assert.Equal("SnapshotInvalid", Assert.IsType<GitPreviewReadFailed>(outcome.Value).Code);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Unnamed_manual_binding_adoption_uses_fresh_own_reads_and_rejects_external_changes(bool external)
