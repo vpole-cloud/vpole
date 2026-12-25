@@ -9271,6 +9271,7 @@
     "/api/v1/seaweedfs/{Id}": {
       "get": {
         "tags": ["SeaweedFS"],
+        "description": "Gets a SeaweedFS instance by its ID. The ETag is its version, for If-Match in a change.",
         "operationId": "GetSeaweedFSService",
         "parameters": [
           {
@@ -9290,50 +9291,6 @@
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": ["SeaweedFS"],
-        "operationId": "UpdateSeaweedFSService",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateSeaweedFSServiceBody"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "description": "OK",
@@ -9446,13 +9403,14 @@
         }
       }
     },
-    "/api/v1/seaweedfs/{Id}/restore": {
-      "post": {
+    "/api/v1/seaweedfs/{Name}": {
+      "put": {
         "tags": ["SeaweedFS"],
-        "operationId": "RestoreSeaweedFSService",
+        "description": "Changes the tags of a SeaweedFS instance by its name. Every other field is fixed after creation: it may be left out, and another value is a 422. An instance that is only prepared, because its repository source was detached early, is started; with an existing metadata PostgreSQL it must name that cluster. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
+        "operationId": "UpdateSeaweedFSService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -9466,25 +9424,76 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RestoreSeaweedFSServiceBody"
+                "$ref": "#/components/schemas/UpdateSeaweedFSServiceRequestBody"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
+                  "$ref": "#/components/schemas/UpdateSeaweedFSServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Name}/restore": {
+      "post": {
+        "tags": ["SeaweedFS"],
+        "description": "Restores a deleted SeaweedFS instance by its name, until its deletion deadline. With If-Match, only the version that a read returned as its ETag is restored; otherwise the answer is 412.",
+        "operationId": "RestoreSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreSeaweedFSServiceResponse"
                 }
               }
             }
@@ -18870,14 +18879,15 @@
           }
         }
       },
-      "RestoreSeaweedFSServiceBody": {
-        "required": ["expectedRevision"],
+      "RestoreSeaweedFSServiceResponse": {
+        "required": ["id", "placement"],
         "type": "object",
         "properties": {
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
+          "id": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -19356,6 +19366,20 @@
             "format": "int32"
           },
           "storageProfileId": {
+            "type": "string"
+          }
+        }
+      },
+      "SeaweedFSStorageSpec": {
+        "required": ["sizeGb", "profile"],
+        "type": "object",
+        "properties": {
+          "sizeGb": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "profile": {
             "type": "string"
           }
         }
@@ -21289,20 +21313,83 @@
           }
         }
       },
-      "UpdateSeaweedFSServiceBody": {
-        "required": ["expectedRevision", "tags"],
+      "UpdateSeaweedFSServiceMetadata": {
         "type": "object",
         "properties": {
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
+          "postgresCluster": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "UpdateSeaweedFSServicePlacement": {
+        "type": "object",
+        "properties": {
+          "computeProfile": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "UpdateSeaweedFSServiceRequestBody": {
+        "required": ["tags"],
+        "type": "object",
+        "properties": {
           "tags": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SeaweedFSMode"
+              }
+            ]
+          },
+          "storage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SeaweedFSStorageSpec"
+              }
+            ]
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateSeaweedFSServicePlacement"
+              }
+            ]
+          },
+          "metadata": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateSeaweedFSServiceMetadata"
+              }
+            ]
+          }
+        }
+      },
+      "UpdateSeaweedFSServiceResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },

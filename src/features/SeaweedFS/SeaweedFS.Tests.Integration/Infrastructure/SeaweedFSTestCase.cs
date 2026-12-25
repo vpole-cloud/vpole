@@ -77,6 +77,30 @@ public sealed class SeaweedFSTestCase(
         return await ReadAsync<CreateSeaweedFSServiceResponse>(created, HttpStatusCode.Accepted);
     }
 
+    /// <summary>Changes an instance by its name, with the version that the client read, if any.</summary>
+    public static async Task<HttpResponseMessage> ChangeAsync(
+        HttpClient client,
+        string name,
+        object body,
+        string? ifMatch = null) => await SendAsync(client, HttpMethod.Put, name, ifMatch, JsonContent.Create(body, options: Json));
+
+    public static Task<HttpResponseMessage> RestoreAsync(HttpClient client, string name, string? ifMatch = null) =>
+        SendAsync(client, HttpMethod.Post, name + "/restore", ifMatch);
+
+    private static async Task<HttpResponseMessage> SendAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        string? ifMatch,
+        HttpContent? content = null)
+    {
+        using var request = new HttpRequestMessage(method, Route + path);
+        request.Content = content;
+        if (ifMatch is not null)
+            Assert.True(request.Headers.TryAddWithoutValidation("If-Match", ifMatch));
+        return await client.SendAsync(request);
+    }
+
     /// <summary>Creates an active instance through its real handler, without HTTP.</summary>
     public async Task<SeaweedFSService> SeedInstanceAsync(string name = "seaweedfs-main")
     {

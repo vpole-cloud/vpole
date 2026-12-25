@@ -63,6 +63,7 @@ internal sealed class ConfigureRedisHandler(
     IActorContext actors,
     LoadRedisByName loadRedis,
     ReloadRedis reloadRedis,
+    LoadResourceDeployment loadPlacement,
     LoadSinglePlacement loadSinglePlacement,
     RedisReferenceResolver references,
     RedisProvisioning provisioning,
@@ -80,7 +81,8 @@ internal sealed class ConfigureRedisHandler(
 
     private async Task<RedisCommandOutcome> AttemptAsync(ConfigureRedis command, CancellationToken cancellationToken)
     {
-        var expectedId = authorizedNames.IdOf(command, actors.Current) ?? command.Accepted?.RedisId ??
+        var authorizedId = authorizedNames.IdOf(command, actors.Current);
+        var expectedId = authorizedId ?? command.Accepted?.RedisId ??
             throw new InvalidOperationException("An automation actor configures only a service that it accepted.");
         var redis = await loadRedis(command.TenantId, command.Name, cancellationToken);
         if (redis is null || redis.Id != expectedId)
@@ -110,6 +112,15 @@ internal sealed class ConfigureRedisHandler(
             return unavailable;
         var compute = (ResourceDeploymentComputeConfiguration)selection.Value;
 
+        // A user who saves the same values changes nothing. A Git run sends the command only when its plan found a
+        // difference, which can also be in the placement, so it always writes.
+        var kept = authorizedId is not null && redis.Lifecycle is ActiveRedisLifecycle &&
+            redis.Tags.SetEquals(command.Tags) && compute.ComputeProfileId == placement.Compute.ComputeProfileId
+                ? await loadPlacement(
+                    new LoadResourceDeploymentRequest(redis.TenantId, RedisResourceDeployment.ResourceType, redis.Id),
+                    cancellationToken: cancellationToken)
+                : null;
+
         return await transaction.RunAsync(
             new RedisUsageChange(
                 redis,
@@ -122,6 +133,9 @@ internal sealed class ConfigureRedisHandler(
                     return command.ExpectedVersions is null
                         ? new RedisCommandError(new RedisUpdateConflict(redis.Id))
                         : new RedisCommandError(new RedisRevisionChanged(redis.Id));
+
+                if (kept is not null)
+                    return await provisioning.KeepAsync(current, kept, session, token);
 
                 var activated = await provisioning.ActivateAsync(
                     new RedisActivation(

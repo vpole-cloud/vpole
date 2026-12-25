@@ -66,10 +66,11 @@ public static class GetSeaweedFSServiceEndpoint
                     IMediator mediator, [AsParameters] GetSeaweedFSServiceRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    SeaweedFSServiceDto dto => Results.Ok(dto),
+                    SeaweedFSServiceDto dto => Results.Ok(dto).WithETag(new ResourceVersion(dto.Id, dto.Revision)),
                     SeaweedFSNotFound => SeaweedFSHttpMappings.Problem(404, "not-found", "SeaweedFS resource not found")
                 }))
             .WithName("GetSeaweedFSService")
+            .WithDescription("Gets a SeaweedFS instance by its ID. The ETag is its version, for If-Match in a change.")
             .Produces<SeaweedFSServiceDto>();
         return app;
     }

@@ -137,7 +137,7 @@ public sealed class SeaweedFSCommandTests(
         Assert.Equal(
             expected,
             Refused(await SendAsync(Configuration(new(prepare.Accepted.SeaweedFSId)), new Automation())));
-        Assert.IsType<SeaweedFSMetadataChangeNotAllowed>(
+        Assert.IsType<SeaweedFSFixedFieldChanged>(
             Refused(await SendAsync(Configuration(new(prepare.Accepted.SeaweedFSId, Id())), new Automation())));
 
         Assert.Equal(before, await CountsAsync());
@@ -172,7 +172,7 @@ public sealed class SeaweedFSCommandTests(
         var cluster = await SeedMetadataClusterAsync(Metadata);
         Saved(await SendAsync(await PreparationAsync(cluster.Id)));
 
-        Assert.IsType<SeaweedFSMetadataChangeNotAllowed>(
+        Assert.IsType<SeaweedFSFixedFieldChanged>(
             Refused(await SendAsync(new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"]))));
         Assert.IsType<PreparedSeaweedFSLifecycle>((await InstanceAsync(Requested)).Lifecycle);
         Assert.Empty(await ClaimedClustersAsync());
@@ -241,12 +241,14 @@ public sealed class SeaweedFSCommandTests(
     }
 
     /// <summary>Another instance takes the name between the check of the role and the handler.</summary>
-    [Fact]
-    public async Task A_change_does_not_reach_the_instance_that_took_the_name()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_command_does_not_reach_the_instance_that_took_the_name(bool restore)
     {
         await ApplyGroupsAsync();
         Saved(await SendAsync(Creation()));
-        var original = await InstanceAsync(Requested);
+        var original = restore ? await DeletingAsync() : await InstanceAsync(Requested);
         var successor = original with { Id = Id() };
         _interruption.AfterAuthorization = async _ =>
         {
@@ -258,10 +260,11 @@ public sealed class SeaweedFSCommandTests(
         };
 
         Assert.IsType<SeaweedFSNameNotFound>(
-            Refused(await SendAsync(new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"]))));
+            Refused(await (restore ? RestoreAsync() : SendAsync(new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"])))));
 
         var current = await InstanceAsync(Requested);
         Assert.Equal((successor.Id, original.Revision), (current.Id, current.Revision));
+        Assert.Equal(original.Lifecycle.GetType(), current.Lifecycle.GetType());
         Assert.DoesNotContain("changed", current.Tags);
     }
 
@@ -363,6 +366,100 @@ public sealed class SeaweedFSCommandTests(
     }
 
     [Fact]
+    public async Task A_restore_accepts_a_placement_that_the_reconciler_moved_after_its_read()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var deleting = await DeletingAsync();
+        var before = await CountsAsync();
+        _interruption.AfterPlacementRead = read => read == 1 ? AdvancePlacementAsync() : Task.CompletedTask;
+
+        Saved(await RestoreAsync(deleting));
+
+        Assert.Equal(2, _reads);
+        var restored = await InstanceAsync(Requested);
+        Assert.IsType<ActiveSeaweedFSLifecycle>(restored.Lifecycle);
+        Assert.Equal(deleting.Revision + 1, restored.Revision);
+        // One event and one audit record.
+        before[2]++;
+        before[3]++;
+        Assert.Equal(before, await CountsAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_restore_that_keeps_losing_the_race_writes_nothing(bool changedByUser)
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var deleting = await DeletingAsync();
+        var before = await CountsAsync();
+        _interruption.AfterPlacementRead = read => changedByUser && read == 2
+            // Somebody else changes the instance during the second attempt.
+            ? SeaweedFSInstances.UpdateOneAsync(
+                item => item.Id == deleting.Id,
+                Builders<SeaweedFSService>.Update.Inc(item => item.Revision, 1))
+            : AdvancePlacementAsync();
+
+        var refused = Refused(await RestoreAsync(deleting));
+
+        if (changedByUser)
+            Assert.IsType<SeaweedFSRevisionChanged>(refused);
+        else
+            Assert.IsType<ResourceDeploymentChanged>(Assert.IsType<ResourceDeploymentMutationError>(refused).Value);
+        Assert.Equal(changedByUser ? 2 : 3, _reads);
+        Assert.IsType<DeletingSeaweedFSLifecycle>((await InstanceAsync(Requested)).Lifecycle);
+        Assert.Equal(before, await CountsAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_command_needs_the_placement_of_the_instance(bool restore)
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var original = restore ? await DeletingAsync() : await InstanceAsync(Requested);
+        await DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == original.Id);
+        var before = await CountsAsync();
+
+        var refused = Refused(
+            await (restore ? RestoreAsync() : SendAsync(new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"]))));
+
+        Assert.IsType<ResourceDeploymentPlacementUnavailable>(
+            Assert.IsType<ResourceDeploymentMutationError>(refused).Value);
+        Assert.Equal(original.Revision, (await InstanceAsync(Requested)).Revision);
+        Assert.Equal(before, await CountsAsync());
+    }
+
+    [Fact]
+    public async Task Only_a_user_restores_and_only_an_instance_that_Git_does_not_own()
+    {
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(Declaration())).Status);
+        var owned = await DeletingAsync(Declared);
+        var before = await CountsAsync();
+        var command = new RestoreSeaweedFS(Data.TenantId, Declared);
+
+        Assert.IsType<SeaweedFSGitOwnedConfiguration>(Refused(await SendAsync(command)));
+        Assert.IsType<UserActorRequired>(
+            Assert.IsType<PipelineRejected>((await SendAsync(command, new Automation())).Value).Reason);
+
+        Assert.Equal(owned.Revision, (await InstanceAsync(Declared)).Revision);
+        Assert.Equal(before, await CountsAsync());
+    }
+
+    [Fact]
+    public async Task Saving_the_same_tags_is_refused_for_a_Git_owned_instance_as_every_other_change()
+    {
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(Declaration())).Status);
+        var owned = await InstanceAsync(Declared);
+
+        Assert.IsType<SeaweedFSGitOwnedConfiguration>(
+            Refused(await SendAsync(new ConfigureSeaweedFS(Data.TenantId, Declared, owned.Tags))));
+    }
+
+    [Fact]
     public async Task A_change_stops_after_its_last_attempt_and_writes_nothing()
     {
         await ApplyGroupsAsync();
@@ -454,6 +551,20 @@ public sealed class SeaweedFSCommandTests(
 
     private ConfigureSeaweedFS Configuration(AcceptedSeaweedFSConfiguration? accepted = null) =>
         new(Data.TenantId, Requested, ["production"], Metadata, Accepted: accepted);
+
+    private Task<MediatorResult<SeaweedFSCommandOutcome>> RestoreAsync(SeaweedFSService? expected = null) => SendAsync(
+        new RestoreSeaweedFS(
+            Data.TenantId,
+            Requested,
+            expected is null ? null : [new ResourceVersion(expected.Id, expected.Revision)]));
+
+    private async Task<SeaweedFSService> DeletingAsync(string name = Requested)
+    {
+        var instance = await InstanceAsync(name);
+        var deleting = instance.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(1));
+        await SeaweedFSInstances.ReplaceOneAsync(item => item.Id == instance.Id, deleting);
+        return deleting;
+    }
 
     /// <summary>The reconciler advances the revision of a placement on its own.</summary>
     private Task AdvancePlacementAsync() => DbContext.ResourceDeployments.UpdateManyAsync(

@@ -255,116 +255,70 @@ public sealed class SeaweedFSServiceHandlerTests(
         Assert.Equal(new GetSeaweedFSCapacityOutcome(storageGb, instances), outcome);
     }
 
-    // Update
+    // Delete
 
     [Fact]
-    public async Task Update_changes_tags_once_and_repeats_without_a_revision_or_event()
+    public async Task Delete_retains_the_instance_until_its_deadline()
     {
         var instance = await Case.SeedInstanceAsync();
 
-        var updated = Assert.IsType<SeaweedFSServiceDto>((await UpdateAsync(instance.Id, 1, "blue")).Value);
-        Assert.Equal(2, updated.Revision);
-        Assert.Equal(["blue"], updated.Tags);
-        Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
+        var deleted = Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
 
-        var repeated = Assert.IsType<SeaweedFSServiceDto>((await UpdateAsync(instance.Id, 2, "blue")).Value);
-        Assert.Equal(2, repeated.Revision);
+        Assert.Equal(SeaweedFSLifecycleState.Deleting, deleted.Lifecycle);
+        // BSON dates keep milliseconds, while the response keeps the clock's full precision.
+        Assert.Equal(Clock.Now.UtcDateTime.AddSeconds(1), deleted.DeletionDeadlineUtc);
         Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
     }
 
     [Fact]
-    public async Task Update_rolls_back_when_the_deployment_changed()
+    public async Task Delete_rolls_back_when_the_deployment_changed()
     {
         var instance = await Case.SeedInstanceAsync();
         var mutations = Case.Create<SeaweedFSServiceMutations>(Case.Create<SeaweedFSInstanceChanges>(ApplyRejected()));
 
-        var outcome = await Case.Create<UpdateSeaweedFSServiceHandler>(mutations)
-            .HandleAsync(new UpdateSeaweedFSServiceRequest(instance.Id, new(1, ["blue"]), Case.TenantId, Case.User));
+        var outcome = await Case.Create<DeleteSeaweedFSServiceHandler>(mutations)
+            .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, 1, Case.TenantId, Case.User));
 
         Assert.Equal(SeaweedFSConflict.DeploymentChanged, outcome.Value);
         await AssertUnchangedAsync(instance);
     }
 
-    // Delete and restore
-
     [Fact]
-    public async Task Delete_retains_the_instance_and_restore_reactivates_it_before_the_deadline()
+    public async Task Delete_hides_missing_and_foreign_instances()
     {
         var instance = await Case.SeedInstanceAsync();
-
-        var deleted = Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
-        Assert.Equal(SeaweedFSLifecycleState.Deleting, deleted.Lifecycle);
-        // BSON dates keep milliseconds, while the response keeps the clock's full precision.
-        Assert.Equal(Clock.Now.UtcDateTime.AddSeconds(1), deleted.DeletionDeadlineUtc);
-
-        var restored = Assert.IsType<SeaweedFSServiceDto>((await RestoreAsync(instance.Id, 2)).Value);
-        Assert.Equal((SeaweedFSLifecycleState.Active, 3L), (restored.Lifecycle, restored.Revision));
-        Assert.Null(restored.DeletionDeadlineUtc);
-        Assert.Equal(2, await Case.CountEventsAsync(ChangedEvent));
-    }
-
-    [Fact]
-    public async Task Restore_is_rejected_while_active_and_from_the_deadline()
-    {
-        var instance = await Case.SeedInstanceAsync();
-        Assert.Equal(SeaweedFSConflict.RestoreUnavailable, (await RestoreAsync(instance.Id, 1)).Value);
-        Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
-        Clock.Now = Clock.Now.AddSeconds(1);
-        Assert.Equal(SeaweedFSConflict.RestoreUnavailable, (await RestoreAsync(instance.Id, 2)).Value);
-    }
-
-    // Rules shared by every instance mutation
-
-    [Theory]
-    [InlineData("update")]
-    [InlineData("delete")]
-    [InlineData("restore")]
-    public async Task Mutations_hide_missing_and_foreign_instances(string operation)
-    {
-        var instance = await Case.SeedInstanceAsync();
-        Assert.IsType<SeaweedFSNotFound>(await MutateAsync(operation, Case.TenantId, Id(), 1));
-        Assert.IsType<SeaweedFSNotFound>(await MutateAsync(operation, Id(), instance.Id, 1));
+        Assert.IsType<SeaweedFSNotFound>((await DeleteAsync(Id(), 1)).Value);
+        Assert.IsType<SeaweedFSNotFound>((await DeleteAsync(instance.Id, 1, Id())).Value);
         await AssertUnchangedAsync(instance);
     }
 
-    [Theory]
-    [InlineData("update")]
-    [InlineData("delete")]
-    [InlineData("restore")]
-    public async Task Mutations_reject_a_stale_revision(string operation)
+    [Fact]
+    public async Task Delete_rejects_a_stale_revision_and_an_instance_that_is_already_being_deleted()
     {
         var instance = await Case.SeedInstanceAsync();
-        Assert.Equal(SeaweedFSConflict.Revision, await MutateAsync(operation, Case.TenantId, instance.Id, 2));
+        Assert.Equal(SeaweedFSConflict.Revision, (await DeleteAsync(instance.Id, 2)).Value);
         await AssertUnchangedAsync(instance);
-    }
-
-    [Theory]
-    [InlineData("update")]
-    [InlineData("delete")]
-    public async Task Mutations_reject_an_instance_that_is_already_being_deleted(string operation)
-    {
-        var instance = await Case.SeedInstanceAsync();
         Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
-        Assert.Equal(SeaweedFSConflict.Lifecycle, await MutateAsync(operation, Case.TenantId, instance.Id, 2));
+        Assert.Equal(SeaweedFSConflict.Lifecycle, (await DeleteAsync(instance.Id, 2)).Value);
     }
 
     [Fact]
-    public async Task Mutations_require_a_placement()
+    public async Task Delete_requires_a_placement()
     {
         var instance = await Case.SeedInstanceAsync();
         await Case.Collection<ResourceDeployment>("ResourceDeployments")
             .DeleteOneAsync(item => item.ResourceId == instance.Id);
-        Assert.Equal(SeaweedFSConflict.PlacementUnavailable, (await UpdateAsync(instance.Id, 1, "blue")).Value);
+        Assert.Equal(SeaweedFSConflict.PlacementUnavailable, (await DeleteAsync(instance.Id, 1)).Value);
         await AssertUnchangedAsync(instance);
     }
 
     [Fact]
-    public async Task Mutations_require_a_registration()
+    public async Task Delete_requires_a_registration()
     {
         var instance = await Case.SeedInstanceAsync();
         await Case.Collection<ResourceRegistration>("ResourceRegistrations")
             .DeleteOneAsync(item => item.ResourceId == instance.Id);
-        Assert.Equal(SeaweedFSConflict.RegistrationUnavailable, (await UpdateAsync(instance.Id, 1, "blue")).Value);
+        Assert.Equal(SeaweedFSConflict.RegistrationUnavailable, (await DeleteAsync(instance.Id, 1)).Value);
         await AssertUnchangedAsync(instance);
     }
 
@@ -414,13 +368,15 @@ public sealed class SeaweedFSServiceHandlerTests(
     public async Task Administrator_credential_is_withheld_when_the_instance_changes_during_the_reveal()
     {
         var instance = await Case.SeedInstanceAsync();
+        using var client = Case.CreateClient();
         var read = Case.Service<ReadManagedSecret>();
         ReadManagedSecret racing = async (
             tenant, owner,
             ct) =>
         {
             var values = await read(tenant, owner, ct);
-            Assert.IsType<SeaweedFSServiceDto>((await UpdateAsync(instance.Id, 1, "raced")).Value);
+            using var raced = await SeaweedFSTestCase.ChangeAsync(client, instance.Name, new { tags = new[] { "raced" } });
+            Assert.Equal(HttpStatusCode.Accepted, raced.StatusCode);
             return values;
         };
 
@@ -472,34 +428,9 @@ public sealed class SeaweedFSServiceHandlerTests(
         return Case.Create<ListSeaweedFSHandler>().HandleAsync(request);
     }
 
-    private Task<UpdateSeaweedFSServiceOutcome> UpdateAsync(
-        string id,
-        long revision,
-        string tag) => Case.Create<UpdateSeaweedFSServiceHandler>()
-        .HandleAsync(new UpdateSeaweedFSServiceRequest(id, new(revision, [tag]), Case.TenantId, Case.User));
-
-    private Task<DeleteSeaweedFSServiceOutcome> DeleteAsync(string id, long revision) =>
+    private Task<DeleteSeaweedFSServiceOutcome> DeleteAsync(string id, long revision, string? tenantId = null) =>
         Case.Create<DeleteSeaweedFSServiceHandler>()
-            .HandleAsync(new DeleteSeaweedFSServiceRequest(id, revision, Case.TenantId, Case.User));
-
-    private Task<RestoreSeaweedFSServiceOutcome> RestoreAsync(string id, long revision) =>
-        Case.Create<RestoreSeaweedFSServiceHandler>()
-            .HandleAsync(new RestoreSeaweedFSServiceRequest(id, new(revision), Case.TenantId, Case.User));
-
-    private async Task<object?> MutateAsync(
-        string operation,
-        string tenantId,
-        string id,
-        long revision) => operation switch
-    {
-        "update" => (await Case.Create<UpdateSeaweedFSServiceHandler>()
-            .HandleAsync(new UpdateSeaweedFSServiceRequest(id, new(revision, ["changed"]), tenantId, Case.User))).Value,
-        "delete" => (await Case.Create<DeleteSeaweedFSServiceHandler>()
-            .HandleAsync(new DeleteSeaweedFSServiceRequest(id, revision, tenantId, Case.User))).Value,
-        "restore" => (await Case.Create<RestoreSeaweedFSServiceHandler>()
-            .HandleAsync(new RestoreSeaweedFSServiceRequest(id, new(revision), tenantId, Case.User))).Value,
-        _ => throw new ArgumentOutOfRangeException(nameof(operation))
-    };
+            .HandleAsync(new DeleteSeaweedFSServiceRequest(id, revision, tenantId ?? Case.TenantId, Case.User));
 
     private Task<GetSeaweedFSCredentialsOutcome> CredentialsAsync(string id, params object[] replacements) =>
         Case.Create<GetSeaweedFSCredentialsHandler>(replacements)

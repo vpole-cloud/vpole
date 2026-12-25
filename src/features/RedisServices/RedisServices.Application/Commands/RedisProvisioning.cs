@@ -4,7 +4,9 @@
 using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Declarations;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -16,7 +18,8 @@ namespace Pole.Features.RedisServices.Application.Commands;
 internal sealed record PlacedRedis(
     Redis Redis,
     PlacementSummaryDto Placement,
-    ActorAuditEntry? AuditEntry = null
+    ActorAuditEntry? AuditEntry = null,
+    bool Changed = true
 );
 
 internal union RedisStepOutcome(PlacedRedis, RedisCommandError);
@@ -40,7 +43,8 @@ internal sealed class RedisProvisioning(
     PersistUpdatedRedis persistUpdated,
     IResourceRegistrar registrar,
     CreateResourceDeployment createPlacement,
-    RequestResourceDeploymentSetApply applyPlacements
+    RequestResourceDeploymentSetApply applyPlacements,
+    IGitOwnership git
 )
 {
     public Redis New(
@@ -158,4 +162,16 @@ internal sealed class RedisProvisioning(
             RedisGitOwnedConfiguration owned => new RedisCommandError(owned),
         };
     }
+
+    /// <summary>The service already is what the command asks for. Only the owner may say so of a service of Git.</summary>
+    public async Task<RedisStepOutcome> KeepAsync(
+        Redis current,
+        PlacementSummaryDto placement,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => await git.AllowsApplyAsync(
+            new GitOwnedResourceRequest(current.TenantId, DeclarativeRedisProvider.ResourceKind, current.Id),
+            session,
+            cancellationToken)
+            ? new PlacedRedis(current, placement, Changed: false)
+            : new RedisCommandError(new RedisGitOwnedConfiguration(current.Id));
 }

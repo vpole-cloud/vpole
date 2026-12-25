@@ -20,6 +20,8 @@ public static class SeaweedFSTestData
     public const string DefaultDeploymentTargetId = "507f1f77bcf86cd799439098";
     public const string DefaultStorageProfileId = "507f1f77bcf86cd799439099";
     public const string DefaultComputeProfileId = "507f1f77bcf86cd799439097";
+    public const string StorageProfileName = "storage-" + DefaultStorageProfileId;
+    public const string ComputeProfileName = "profile-" + DefaultComputeProfileId;
 
     public static CreateSeaweedFSServiceRequestBody CreateBody(string resourceGroupId, string name) => new(
         name,
@@ -36,7 +38,7 @@ public static class SeaweedFSTestData
         string storageClassName = "standard",
         bool isEnabled = true,
         bool isDefault = true) => StorageProfileFactory.Create(
-        technicalName: "storage-" + ObjectId.GenerateNewId(),
+        technicalName: StorageProfileName,
         "Standard",
         "Default test storage",
         StorageMediaType.SSD,
@@ -56,7 +58,7 @@ public static class SeaweedFSTestData
         long limitCpuMillis = 1000,
         long limitMemoryMi = 1024,
         bool isDefault = true) => ComputeProfileFactory.Create(
-        "profile-" + id,
+        ComputeProfileName,
         "Default",
         "Default test compute profile",
         ComputeProfileResourceRequirements.Create(

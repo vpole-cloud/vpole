@@ -56,7 +56,7 @@ internal sealed class SeaweedFSCommandTransaction(
                 new SeaweedFSSaved(placed.Instance.Id, placed.Placement),
                 placed.AuditEntry is { } entry
                     ? new ActorMutation(instance.TenantId, [entry])
-                    : new ActorMutation(instance.TenantId, [], ChangedWithoutEntry: true)),
+                    : new ActorMutation(instance.TenantId, [], ChangedWithoutEntry: placed.Changed)),
             SeaweedFSCommandError error => new ActorCommandRefused<SeaweedFSCommandOutcome>(error),
         },
         declined => new SeaweedFSCommandError(declined),

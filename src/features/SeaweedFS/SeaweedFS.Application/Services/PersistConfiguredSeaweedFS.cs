@@ -13,7 +13,8 @@ namespace Pole.Features.SeaweedFS.Application.Services;
 
 public sealed record SeaweedFSConfiguration(
     SeaweedFSService Current,
-    SeaweedFSService Replacement
+    SeaweedFSService Replacement,
+    string Operation
 );
 
 public sealed record SeaweedFSConfigured;
@@ -23,7 +24,7 @@ public union PersistConfiguredSeaweedFSOutcome(
     SeaweedFSUpdateConflict,
     SeaweedFSGitOwnedConfiguration);
 
-/// <summary>Stores an activated or changed instance with its event, unless Git owns it and the actor is not that source.</summary>
+/// <summary>Stores an activated, changed or restored instance with its event, unless Git owns it and the actor is not that source.</summary>
 public delegate Task<PersistConfiguredSeaweedFSOutcome> PersistConfiguredSeaweedFS(
     SeaweedFSConfiguration request,
     IClientSessionHandle session,
@@ -40,7 +41,7 @@ internal sealed class MongoPersistConfiguredSeaweedFS(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var (current, replacement) = request;
+        var (current, replacement, operation) = request;
         if (!session.IsInTransaction)
             throw new InvalidOperationException("A SeaweedFS change requires a transaction.");
 
@@ -57,10 +58,7 @@ internal sealed class MongoPersistConfiguredSeaweedFS(
         await storeOutboxWrites(
             session,
             [
-                SeaweedFSInstanceChanges.Changed(
-                    replacement,
-                    current.IsActive ? SeaweedFSChangeOperations.Updated : SeaweedFSChangeOperations.Activated,
-                    null),
+                SeaweedFSInstanceChanges.Changed(replacement, operation, null),
             ],
             cancellationToken);
         return new SeaweedFSConfigured();

@@ -107,8 +107,8 @@ internal sealed class SeaweedFSDeclarationExecution(
             new GitDeclarationOwnershipConflict()),
         SeaweedFSServiceNameAlreadyExists => Rejected(operation, SeaweedFSDeclarationError.ExplicitAdoptionRequired),
         SeaweedFSUpdateUnavailable => Rejected(operation, SeaweedFSDeclarationError.ResourceDeleting),
-        // The plan compares the metadata cluster and replaces the instance when it differs.
-        SeaweedFSMetadataChangeNotAllowed => Rejected(operation, SeaweedFSDeclarationError.UnexpectedOperation),
+        // The plan compares the fixed fields and replaces the instance when one differs. Git never restores.
+        SeaweedFSFixedFieldChanged or SeaweedFSRestoreUnavailable => Rejected(operation, SeaweedFSDeclarationError.UnexpectedOperation),
         SeaweedFSReferenceUnavailable unavailable => Rejected(operation, Unavailable(unavailable.Reference)),
         SeaweedFSRuntimeClassUnsupported => Rejected(operation, SeaweedFSDeclarationError.RuntimeClassUnsupported),
         DeploymentTargetNewWorkloadAdmissionError => Rejected(

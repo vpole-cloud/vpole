@@ -52,7 +52,7 @@ internal sealed class RedisCommandTransaction(
                     placed,
                     placed.AuditEntry is { } entry
                         ? new ActorMutation(change.Redis.TenantId, [entry])
-                        : new ActorMutation(change.Redis.TenantId, [], ChangedWithoutEntry: true));
+                        : new ActorMutation(change.Redis.TenantId, [], ChangedWithoutEntry: placed.Changed));
             },
             declined => new RedisCommandError(declined),
             cancellationToken);

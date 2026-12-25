@@ -5,6 +5,7 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.StorageProfiles.Contracts;
 
 namespace Pole.Features.SeaweedFS.Application.Commands;
@@ -25,6 +26,13 @@ internal sealed record SelectedSeaweedFSReferences(
     int StorageSizeGb
 );
 
+/// <summary>What a command says about the fixed fields of an instance. Null means that it says nothing.</summary>
+internal sealed record GivenSeaweedFSFixedFields(
+    SeaweedFSMode? Mode,
+    SeaweedFSStorageSpec? Storage,
+    string? ComputeProfile
+);
+
 internal union ResolveSeaweedFSReferencesOutcome(SelectedSeaweedFSReferences, SeaweedFSCommandError);
 
 /// <summary>Turns the names of a user, or the IDs that Git accepted, into what a new instance is built from.</summary>
@@ -33,9 +41,38 @@ internal sealed class SeaweedFSReferenceResolver(
     ResolveNamedDeploymentTarget resolveTarget,
     AdmitDeploymentTargetForNewWorkload admitTarget,
     ChooseComputeProfile chooseCompute,
-    ChooseStorageProfile chooseStorage
+    ChooseStorageProfile chooseStorage,
+    FindComputeProfileId findCompute,
+    FindStorageProfileId findStorage
 )
 {
+    /// <summary>
+    ///     The first given field that the instance does not have, or null when it has all of them. A profile name that is
+    ///     unknown gets the answer of any other profile, so it reveals nothing.
+    /// </summary>
+    public async Task<SeaweedFSFixedField?> FindFixedChangeAsync(
+        SeaweedFSService instance,
+        string computeProfileId,
+        GivenSeaweedFSFixedFields given,
+        CancellationToken cancellationToken)
+    {
+        if (given.Mode is { } mode && mode != instance.Spec.Mode)
+            return SeaweedFSFixedField.Mode;
+        if (given.Storage is { } storage)
+        {
+            if (storage.SizeGb != instance.Spec.Storage.SizeGb)
+                return SeaweedFSFixedField.StorageSize;
+            if (!ResourceTechnicalName.IsValid(storage.Profile) ||
+                await findStorage(storage.Profile, cancellationToken) != instance.Spec.Storage.StorageProfileId)
+                return SeaweedFSFixedField.StorageProfile;
+        }
+
+        return given.ComputeProfile is { } compute && (!ResourceTechnicalName.IsValid(compute) ||
+            await findCompute(compute, cancellationToken) != computeProfileId)
+                ? SeaweedFSFixedField.ComputeProfile
+                : null;
+    }
+
     public async Task<ResolveSeaweedFSReferencesOutcome> ResolveAsync(
         NamedSeaweedFSReferences names,
         CancellationToken cancellationToken)

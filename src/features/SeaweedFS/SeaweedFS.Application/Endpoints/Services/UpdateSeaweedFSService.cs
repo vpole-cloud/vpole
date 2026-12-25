@@ -2,102 +2,84 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
-using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
-using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Mediator;
-using Pole.Validation;
 
 namespace Pole.Features.SeaweedFS.Application.Endpoints.Services;
 
-public sealed record UpdateSeaweedFSServiceBody(
-    long ExpectedRevision,
-    ImmutableHashSet<string> Tags
-);
-
-public union UpdateSeaweedFSServiceOutcome(
-    SeaweedFSServiceDto,
-    SeaweedFSNotFound,
-    SeaweedFSConflict);
-
-[RequiresTenantPermission(SeaweedFSPermissions.Write)]
-public sealed record UpdateSeaweedFSServiceRequest(
-    [FromRoute] string Id,
-    [FromBody] UpdateSeaweedFSServiceBody Body,
-    [FromTenantHeader] string TenantId,
-    CurrentUser User
-) : IMediatorRequest<UpdateSeaweedFSServiceOutcome>, ITenantResourceByIdOperation<SeaweedFSService>;
-
-public sealed class UpdateSeaweedFSServiceValidator : AbstractValidator<UpdateSeaweedFSServiceRequest>
-{
-    public UpdateSeaweedFSServiceValidator()
-    {
-        RuleFor(x => x.Id).MongoObjectId("SeaweedFS ID");
-        RuleFor(x => x.Body)
-            .NotNull()
-            .DependentRules(() =>
-            {
-                RuleFor(x => x.Body.ExpectedRevision).GreaterThan(0);
-                RuleFor(x => x.Body.Tags).NotNull();
-                RuleForEach(x => x.Body.Tags).NotEmpty().MaximumLength(30);
-            });
-    }
-}
-
-public sealed class UpdateSeaweedFSServiceHandler(
-    SeaweedFSServiceMutations mutations
-) : IMediatorOutcomeHandler<UpdateSeaweedFSServiceRequest, UpdateSeaweedFSServiceOutcome>
-{
-    public async Task<UpdateSeaweedFSServiceOutcome> HandleAsync(
-        UpdateSeaweedFSServiceRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var result = await mutations.UpdateTagsAsync(
-            request.TenantId,
-            request.Id,
-            request.Body.ExpectedRevision,
-            request.Body.Tags,
-            SeaweedFSAudit.User(request.User),
-            cancellationToken);
-        return result switch
-        {
-            SeaweedFSServiceDto value => value,
-            SeaweedFSNotFound value => value,
-            SeaweedFSConflict value => value,
-        };
-    }
-}
-
+/// <summary>The body has the shape of a <c>SeaweedFSService</c> declaration, without its group and target.</summary>
 public static class UpdateSeaweedFSServiceEndpoint
 {
     public static IEndpointRouteBuilder MapUpdateSeaweedFSServiceEndpoint(this IEndpointRouteBuilder app)
     {
         app.MapPut(
-                "/{Id}",
+                "/{Name}",
                 async (
-                    IMediator mediator, [AsParameters] UpdateSeaweedFSServiceRequest request,
-                    CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
-                {
-                    SeaweedFSServiceDto value => Results.Ok(value),
-                    SeaweedFSNotFound => SeaweedFSHttpMappings.Problem(
-                        404,
-                        "not-found",
-                        "SeaweedFS resource not found"),
-                    SeaweedFSConflict error => SeaweedFSHttpMappings.Problem(
-                        409,
-                        error.Code,
-                        "SeaweedFS resource changed or operation unavailable")
-                }))
+                        [FromServices] IMediator mediator, [AsParameters] UpdateSeaweedFSServiceRequest request,
+                        CancellationToken cancellationToken) =>
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
+                        outcome switch
+                        {
+                            SeaweedFSSaved saved => Results.Accepted(
+                                value: new UpdateSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
+                            SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
+                        }))
             .WithName("UpdateSeaweedFSService")
+            .WithDescription(
+                "Changes the tags of a SeaweedFS instance by its name. Every other field is fixed after creation: it may " +
+                "be left out, and another value is a 422. An instance that is only prepared, because its repository " +
+                "source was detached early, is started; with an existing metadata PostgreSQL it must name that cluster. " +
+                "With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.")
+            .Sends<ConfigureSeaweedFS>()
             .WithAuditActions(SeaweedFSAudit.Updated)
-            .Produces<SeaweedFSServiceDto>();
+            .Produces<UpdateSeaweedFSServiceResponse>(StatusCodes.Status202Accepted);
         return app;
     }
 }
+
+public sealed record UpdateSeaweedFSServiceRequest(
+    [FromRoute] string Name,
+    [FromBody] UpdateSeaweedFSServiceRequestBody Body,
+    [FromTenantHeader] string TenantId,
+    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+)
+{
+    public ConfigureSeaweedFS ToCommand() => new(
+        TenantId,
+        Name,
+        Body.Tags,
+        Body.Metadata?.PostgresCluster,
+        Body.Mode,
+        Body.Storage,
+        Body.Placement?.ComputeProfile,
+        ResourceETag.ParseIfMatch(IfMatch));
+}
+
+public sealed record UpdateSeaweedFSServiceRequestBody(
+    ImmutableHashSet<string> Tags,
+    SeaweedFSMode? Mode = null,
+    SeaweedFSStorageSpec? Storage = null,
+    UpdateSeaweedFSServicePlacement? Placement = null,
+    UpdateSeaweedFSServiceMetadata? Metadata = null
+);
+
+public sealed record UpdateSeaweedFSServicePlacement(
+    string? ComputeProfile = null
+);
+
+public sealed record UpdateSeaweedFSServiceMetadata(
+    string? PostgresCluster = null
+);
+
+public sealed record UpdateSeaweedFSServiceResponse(
+    string Id,
+    PlacementSummaryDto Placement
+);

@@ -20,8 +20,9 @@ public sealed record AcceptedSeaweedFSConfiguration(
 );
 
 /// <summary>
-///     Changes the tags of an instance, and activates it when it was only prepared. Everything else is fixed at creation.
-///     An activation claims the metadata database, so it must name the cluster in <see cref="MetadataPostgres" />.
+///     Changes the tags of an instance, and activates it when it was only prepared. Everything else is fixed at creation:
+///     when the command gives it, it must be the current value. With expected versions, the instance changes only while it
+///     has one of them. An activation claims the metadata database, so it must name the cluster in <see cref="MetadataPostgres" />.
 /// </summary>
 [RequiresTenantPermission(SeaweedFSPermissions.Write)]
 public sealed record ConfigureSeaweedFS(
@@ -29,6 +30,9 @@ public sealed record ConfigureSeaweedFS(
     string Name,
     ImmutableHashSet<string> Tags,
     string? MetadataPostgres = null,
+    SeaweedFSMode? Mode = null,
+    SeaweedFSStorageSpec? Storage = null,
+    string? ComputeProfile = null,
     ImmutableHashSet<ResourceVersion>? ExpectedVersions = null,
     AcceptedSeaweedFSConfiguration? Accepted = null
 ) : IMediatorRequest<SeaweedFSCommandOutcome>, ITenantResourceCommand,
@@ -45,7 +49,11 @@ public sealed record ConfigureSeaweedFS(
 
 public sealed class ConfigureSeaweedFSValidator : AbstractValidator<ConfigureSeaweedFS>
 {
-    public ConfigureSeaweedFSValidator() => RuleFor(command => command.Tags).SeaweedFSTags();
+    public ConfigureSeaweedFSValidator()
+    {
+        RuleFor(command => command.Tags).SeaweedFSTags();
+        RuleFor(command => command.Storage!.Profile).NotEmpty().When(command => command.Storage is not null);
+    }
 }
 
 internal sealed class ConfigureSeaweedFSHandler(
@@ -53,7 +61,9 @@ internal sealed class ConfigureSeaweedFSHandler(
     IActorContext actors,
     LoadSeaweedFSByName loadInstance,
     ReloadSeaweedFS reloadInstance,
+    LoadResourceDeployment loadPlacement,
     LoadSinglePlacement loadSinglePlacement,
+    SeaweedFSReferenceResolver references,
     SeaweedFSProvisioning provisioning,
     SeaweedFSCommandTransaction transaction
 ) : IMediatorOutcomeHandler<ConfigureSeaweedFS, SeaweedFSCommandOutcome>
@@ -72,7 +82,8 @@ internal sealed class ConfigureSeaweedFSHandler(
         ConfigureSeaweedFS command,
         CancellationToken cancellationToken)
     {
-        var expectedId = authorizedNames.IdOf(command, actors.Current) ?? command.Accepted?.SeaweedFSId ??
+        var authorizedId = authorizedNames.IdOf(command, actors.Current);
+        var expectedId = authorizedId ?? command.Accepted?.SeaweedFSId ??
             throw new InvalidOperationException("An automation actor configures only an instance that it accepted.");
         var instance = await loadInstance(command.TenantId, command.Name, cancellationToken);
         if (instance is null || instance.Id != expectedId)
@@ -90,7 +101,8 @@ internal sealed class ConfigureSeaweedFSHandler(
             return new SeaweedFSCommandError(noPostgres);
         var postgresId = (metadata.Value as AuthorizedMetadataPostgres)?.Id;
         if (!KeepsMetadata(instance, postgresId))
-            return new SeaweedFSCommandError(new SeaweedFSMetadataChangeNotAllowed(instance.Id));
+            return new SeaweedFSCommandError(
+                new SeaweedFSFixedFieldChanged(instance.Id, SeaweedFSFixedField.MetadataPostgres));
 
         if (await loadSinglePlacement(
                 new ResourceDeploymentPlanningRequest(
@@ -101,6 +113,24 @@ internal sealed class ConfigureSeaweedFSHandler(
             return new SeaweedFSCommandError(
                 new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(instance.Id)));
 
+        if (await references.FindFixedChangeAsync(
+                instance,
+                placement.Compute.ComputeProfileId,
+                new GivenSeaweedFSFixedFields(command.Mode, command.Storage, command.ComputeProfile),
+                cancellationToken) is { } changed)
+            return new SeaweedFSCommandError(new SeaweedFSFixedFieldChanged(instance.Id, changed));
+
+        // A user who saves the same tags changes nothing. A Git run sends the command only when its plan found a
+        // difference, which can also be in the placement or the claimed database, so it always writes.
+        var kept = authorizedId is not null && instance.IsActive && instance.Tags.SetEquals(command.Tags)
+            ? await loadPlacement(
+                new LoadResourceDeploymentRequest(
+                    instance.TenantId,
+                    SeaweedFSResourceDeployment.ResourceType,
+                    instance.Id),
+                cancellationToken: cancellationToken)
+            : null;
+
         return await transaction.RunAsync(
             instance,
             async (session, token) =>
@@ -110,14 +140,11 @@ internal sealed class ConfigureSeaweedFSHandler(
                         ? new SeaweedFSCommandError(new SeaweedFSUpdateConflict(instance.Id))
                         : new SeaweedFSCommandError(new SeaweedFSRevisionChanged(instance.Id));
 
+                if (kept is not null)
+                    return await provisioning.KeepAsync(current, kept, session, token);
+
                 var activated = await provisioning.ActivateAsync(
-                    new SeaweedFSActivation(
-                        current,
-                        command.Tags,
-                        placement.DeploymentId,
-                        placement.Revision,
-                        placement.Compute.ComputeProfileId,
-                        postgresId),
+                    new SeaweedFSActivation(current, command.Tags, SeaweedFSApplyTarget.Of(placement), postgresId),
                     session,
                     token);
                 if (activated is not PlacedSeaweedFS active)

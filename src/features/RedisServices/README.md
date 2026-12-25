@@ -52,6 +52,8 @@ closed to the tenant. Names can be guessed, so these cases share one answer.
 
 `PUT` takes `tags`, an optional `placement.computeProfile` and an optional `storage`; what is left out stays as it is.
 Storage is fixed after creation, so any other size or profile gets 422. GitOps plans a replacement for that change instead.
+Saving the values that the service already has changes nothing: no revision, event or audit record. A GitOps run sends the
+command only for a difference that its plan found, so it always writes.
 
 `GET /redis-services/{id}` returns the ID and revision as `ETag`. `PUT` accepts it in `If-Match` and answers 412
 `redis-services.revision-changed` when the service has another revision by then, or was replaced by another one with its

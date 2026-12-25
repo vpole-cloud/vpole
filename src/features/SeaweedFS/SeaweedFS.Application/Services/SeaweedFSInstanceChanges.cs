@@ -22,7 +22,18 @@ public sealed record SeaweedFSApplyTarget(
     string DeploymentId,
     long DeploymentRevision,
     ComputeProfileReference Compute
-);
+)
+{
+    public static SeaweedFSApplyTarget Of(ResourceDeploymentPlanningItem placement) => new(
+        placement.DeploymentId,
+        placement.Revision,
+        new ComputeProfileReference(placement.Compute.ComputeProfileId));
+
+    public static SeaweedFSApplyTarget Of(PlacementSummaryDto placement) => new(
+        placement.DeploymentId,
+        placement.DeploymentRevision,
+        placement.Compute.Profile);
+}
 
 public union SeaweedFSInstanceCommit(
     PlacementSummaryDto,
@@ -79,7 +90,7 @@ public sealed class SeaweedFSInstanceChanges(
         session,
         current,
         replacement,
-        new SeaweedFSApplyTarget(placement.DeploymentId, placement.DeploymentRevision, placement.Compute.Profile),
+        SeaweedFSApplyTarget.Of(placement),
         operation,
         bucketId,
         ct);

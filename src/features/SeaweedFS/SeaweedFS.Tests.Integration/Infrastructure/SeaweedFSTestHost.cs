@@ -202,13 +202,19 @@ internal sealed record MetadataPostgres(
         ]);
 }
 
-/// <summary>Places every cluster in one group of the caller's tenant.</summary>
-internal sealed class MetadataPostgresLocator : IResourceGroupLocator<MetadataPostgres>
+/// <summary>Finds every cluster, by ID and by name, in one group of the caller's tenant.</summary>
+internal sealed class MetadataPostgresLocator : IResourceNameLocator<MetadataPostgres>
 {
     private static readonly string Group = ObjectId.GenerateNewId().ToString();
+    private static readonly string Named = ObjectId.GenerateNewId().ToString();
 
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
         CancellationToken cancellationToken) => Task.FromResult<string?>(Group);
+
+    public Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => Task.FromResult<LocatedResource?>(new LocatedResource(Named, Group));
 }

@@ -39,7 +39,9 @@ public interface IGitOperationCommands
 {
     /// <summary>
     ///     Sends the command and returns its result. A failure is also stored as the operation's diagnostic, in a new
-    ///     transaction, because the command aborted its own.
+    ///     transaction, because the command aborted its own. That transaction repeats the checks of Git, and their
+    ///     answer replaces the failure: a stale run, changed preconditions, another owner, or an earlier commit of the
+    ///     same operation, which counts as applied.
     /// </summary>
     Task<GitOperationResult> RunAsync(
         GitOperation operation,

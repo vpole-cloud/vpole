@@ -7,6 +7,7 @@ using MongoDB.Bson;
 using Pole.Actors;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Mediator;
 
@@ -121,9 +122,7 @@ internal sealed class CreateSeaweedFSHandler(
                     new SeaweedFSActivation(
                         draft.Instance,
                         command.Tags,
-                        placement.Placement.DeploymentId,
-                        placement.Placement.DeploymentRevision,
-                        selected.Compute.ComputeProfileId,
+                        SeaweedFSApplyTarget.Of(placement.Placement),
                         postgresId),
                     session,
                     token);

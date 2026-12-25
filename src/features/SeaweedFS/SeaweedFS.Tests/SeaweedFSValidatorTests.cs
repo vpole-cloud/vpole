@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using FluentValidation;
 using Pole.ASP.Helpers;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Buckets;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -73,17 +74,19 @@ public sealed class SeaweedFSValidatorTests
     }
 
     [Fact]
-    public void Update_instance() => Check(
-        new UpdateSeaweedFSServiceValidator(),
-        new UpdateSeaweedFSServiceRequest(Id, new(1, ["blue"]), Id, TestUser),
-        [value => value with { Body = new(1, ImmutableHashSet<string>.Empty) }],
+    public void Configure_instance() => Check(
+        new ConfigureSeaweedFSValidator(),
+        new ConfigureSeaweedFS(Id, "media", ["blue"]),
         [
-            value => value with { Id = "invalid" },
-            value => value with { Body = null! },
-            value => value with { Body = new(0, ["blue"]) },
-            value => value with { Body = new(1, null!) },
-            value => value with { Body = new(1, [""]) },
-            value => value with { Body = new(1, [new string('t', 31)]) },
+            value => value with { Tags = ImmutableHashSet<string>.Empty },
+            // Another size is refused by the handler, as every other change of a fixed field.
+            value => value with { Storage = new SeaweedFSStorageSpec(0, "standard") },
+        ],
+        [
+            value => value with { Tags = null! },
+            value => value with { Tags = [""] },
+            value => value with { Tags = [new string('t', 31)] },
+            value => value with { Storage = new SeaweedFSStorageSpec(10, "") },
         ]);
 
     [Fact]
@@ -99,16 +102,6 @@ public sealed class SeaweedFSValidatorTests
         new DeleteSeaweedFSServiceRequest(Id, 1, Id, TestUser),
         [],
         [value => value with { Id = "invalid" }, value => value with { ExpectedRevision = 0 }]);
-
-    [Fact]
-    public void Restore_instance() => Check(
-        new RestoreSeaweedFSServiceValidator(),
-        new RestoreSeaweedFSServiceRequest(Id, new(1), Id, TestUser),
-        [],
-        [
-            value => value with { Id = "invalid" }, value => value with { Body = null! },
-            value => value with { Body = new(0) },
-        ]);
 
     [Fact]
     public void Reveal_administrator_credential() => Check(
