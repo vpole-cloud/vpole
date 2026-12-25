@@ -233,8 +233,10 @@ replacement that moves it.
   `pole/web-services.read`), narrowed by the optional
   `resourceGroupId` filter. Items and `TotalCount` use the same `ForReadScope` filter, backed by
   `IX_WebServices_Tenant_Group_Name` on `TenantId`, `ResourceGroupId`, `Name` and `_id`.
-- Every request on an existing service, including its releases, deployments, hostnames and
-  deployment tokens, declares `ITenantResourceByIdOperation<WebService>` with the service `Id`. The Mediator finds the
+- Every request on an existing service, including its releases, the list of its hostnames and its
+  deployment tokens, declares `ITenantResourceByIdOperation<WebService>` with the service `Id`. Adding
+  and removing a hostname declare `ITenantResourceByNameOperation<WebService>` with the service name;
+  their handlers use the ID that was authorized, not the name. The Mediator finds the
   service's group with `WebServiceGroupLocator`: a service outside the scope returns 404
   `web-services.not-found`, and a role without the permission in that group returns the standard
   403 permission problem. Handlers load by tenant and ID with `LoadWebServiceById`.
