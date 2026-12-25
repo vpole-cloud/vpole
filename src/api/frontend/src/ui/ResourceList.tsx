@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useRef, type ComponentProps, type ReactNode } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useAppServices } from '../shell/AppContext'
 import { Button, DataTable, Notice } from './components'
 import {
@@ -54,20 +54,32 @@ export function ResourceList<T>({
 } & Content<T>) {
   const { tenant } = useAppServices()
   const container = useRef<HTMLDivElement>(null)
-  /** The button that is used here disappears with its message, so focus stays in the list. */
+  /** The button that is used here can disappear with its message, so focus stays in the list. */
   const from = (action: () => unknown) => () => {
     container.current?.focus()
     void action()
   }
-  const retry = <Button onClick={from(read.refresh)}>Try again</Button>
+  // The failure stays in place during the next read, so the button says that it was used.
+  const [retrying, setRetrying] = useState(false)
+  const retry = (
+    <Button
+      onClick={from(async () => {
+        setRetrying(true)
+        await read.refresh()
+        setRetrying(false)
+      })}
+    >
+      {retrying ? 'Trying again…' : 'Try again'}
+    </Button>
+  )
   const content = () => {
     switch (state) {
       case 'rows':
         return (
           <>
-            {read.error && (
+            {read.failure && (
               <Notice tone="error">
-                {read.error} The {kind.many} shown may be out of date. {retry}
+                {read.failure} The {kind.many} shown may be out of date. {retry}
               </Notice>
             )}
             {table ? <DataTable {...table} items={items} /> : children}
@@ -85,7 +97,7 @@ export function ResourceList<T>({
       case 'failed':
         return (
           <Message title={`${capitalized(kind.many)} could not be loaded`} role="alert">
-            {read.error && <p>{read.error}</p>}
+            {read.failure && <p>{read.failure}</p>}
             {retry}
           </Message>
         )

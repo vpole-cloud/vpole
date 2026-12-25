@@ -32,8 +32,11 @@ export interface ListKind {
 export interface ListRead {
   resource: unknown
   isCurrent: boolean
+  /** The rows or their absence were cached before this view opened and are being read again. */
+  isUnconfirmed: boolean
   status: LoadStatus
-  error: string
+  /** The last failure, also while the next read runs. */
+  failure: string
   refresh: () => unknown
 }
 
@@ -59,9 +62,9 @@ export function listState(
   } = {},
 ): ListState {
   if (count > 0) return 'rows'
-  if (read.status === 'error' || read.error) return 'failed'
+  if (read.status === 'error' || read.failure) return 'failed'
   // Not `status`, which is "loading" during every background read of an answered list.
-  if (read.resource === null || !read.isCurrent) return 'loading'
+  if (read.resource === null || !read.isCurrent || read.isUnconfirmed) return 'loading'
   if (laterPage) return 'empty-page'
   // The last row of this page was just removed, and the next read brings the others.
   if (total > 0) return 'loading'
@@ -74,10 +77,13 @@ export function listState(
  */
 export function showsListTools(
   state: ListState,
-  read: Pick<ListRead, 'resource'>,
+  read: Pick<ListRead, 'resource' | 'isUnconfirmed'>,
   narrowed = false,
 ) {
-  return state !== 'nothing' && (narrowed || state !== 'loading' || read.resource !== null)
+  return (
+    state !== 'nothing' &&
+    (narrowed || state !== 'loading' || (read.resource !== null && !read.isUnconfirmed))
+  )
 }
 
 /** Whether effective access offers the create action of a list; an unknown answer does not. */

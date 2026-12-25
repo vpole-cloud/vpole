@@ -56,7 +56,11 @@ export function AuditRecordList({
   list?: { kind: ListKind; onClearFilters?: () => void }
 }) {
   const { api } = useAppServices()
-  const [cursors, setCursors] = useState<string[]>([])
+  // The pages of one filter mean nothing for another. The list itself stays, and keeps the focus.
+  const source = JSON.stringify(queryKey)
+  const [paging, setPaging] = useState<{ source: string; cursors: string[] }>()
+  const cursors = paging?.source === source ? paging.cursors : []
+  const setCursors = (next: string[]) => setPaging({ source, cursors: next })
   const cursor = cursors.at(-1)
   const records = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
@@ -122,17 +126,14 @@ export function AuditRecordList({
           )}
       {(cursors.length > 0 || page?.nextCursor) && (
         <div className="row-actions">
-          <Button
-            disabled={cursors.length === 0}
-            onClick={() => setCursors((current) => current.slice(0, -1))}
-          >
+          <Button disabled={cursors.length === 0} onClick={() => setCursors(cursors.slice(0, -1))}>
             Newer activity
           </Button>
           <Button
             disabled={!hasHealthyCurrentQueryData(records) || !page?.nextCursor}
             onClick={() => {
               const next = page?.nextCursor
-              if (next) setCursors((current) => [...current, next])
+              if (next) setCursors([...cursors, next])
             }}
           >
             Older activity

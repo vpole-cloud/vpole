@@ -224,6 +224,27 @@ test('Overview that could not be read does not say that nothing runs', async ({ 
   await expect(page.getByText('Nothing runs here yet.')).toBeVisible()
 })
 
+test('Overview does not repeat an older answer that nothing runs', async ({ page, api }) => {
+  memberOf(api, alpha)
+  newTenant(api)
+
+  await page.goto('/')
+  await expect(page.getByText('Nothing runs here yet.')).toBeVisible()
+  await page.getByRole('link', { name: 'Redis', exact: true }).first().click()
+  await expect(page.getByText('No Redis services yet')).toBeVisible()
+  // Someone else creates the first group meanwhile.
+  serviceWorkspace(api, apps, [])
+  const reads = api.holdReads()
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await expect.poll(reads.count).toBeGreaterThan(0)
+
+  await expect(page.getByRole('heading', { name: 'Control plane' })).toBeVisible()
+  await expect(page.getByText('Nothing runs here yet.')).toHaveCount(0)
+  await expect(page.getByText('No resource groups yet')).toHaveCount(0)
+  reads.release()
+  await expect(page.getByRole('main').getByText('Applications').first()).toBeVisible()
+})
+
 test('a reader of selected groups is not told that the tenant is empty', async ({ page, api }) => {
   groupMemberOf(api, alpha, { [apps.id]: 'Viewer' })
   newTenant(api)
@@ -273,6 +294,8 @@ test('filters of Activity that match nothing can be cleared with the form', asyn
 
   await expect(page.getByText('No changes yet', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Actor type')).toHaveValue('')
+  // The button is gone, so focus stays with the list instead of returning to the top of the page.
+  await expect(page.locator('.resource-list')).toBeFocused()
 })
 
 test('a later page that became empty leads back to the first one', async ({ page, api }) => {

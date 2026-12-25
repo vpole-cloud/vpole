@@ -4,10 +4,9 @@
 import { SummaryPanel } from './SummaryPanel'
 import { ResourceGroupList } from './ResourceGroupList'
 import { WebServiceList } from './WebServiceList'
-import { hasHealthyCurrentQueryData } from '../data/hasHealthyCurrentQueryData'
 import { resourceGroupList } from '../modules/resource-groups/listKind'
 import { useAppServices } from '../shell/AppContext'
-import type { ListRead } from '../ui/listState'
+import { listState, type ListRead } from '../ui/listState'
 import type { OverviewData } from '../types'
 
 interface OverviewPageProps {
@@ -19,15 +18,15 @@ export function OverviewPage({ overview }: OverviewPageProps) {
   // Everything that runs belongs to a group, and only an empty group can be deleted. So no group means
   // that nothing runs, for a reader who sees every group; no web service alone would not mean it.
   const nothingRuns =
-    hasHealthyCurrentQueryData(overview) &&
-    overview.data.resourceGroups.length === 0 &&
+    listState(overview, overview.data.resourceGroups.length) === 'nothing' &&
     tenant.can(resourceGroupList.read)
   const totalResources = overview.data.resourceGroups.reduce(
     (total, group) => total + group.resourceCount,
     0,
   )
 
-  const count = (value: number) => (overview.resource ? String(value) : '—')
+  const count = (value: number) =>
+    ['loading', 'failed'].includes(listState(overview, value)) ? '—' : String(value)
   return (
     <div className="overview-page">
       <section className="hero-panel hero-panel--plain">

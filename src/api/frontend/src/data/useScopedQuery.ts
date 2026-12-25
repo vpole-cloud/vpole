@@ -95,17 +95,37 @@ export function useScopedQuery<T>({
     },
     session.client,
   )
-  // A repeated read of a query without data forgets the failure before it. A page that is decided by the
-  // server's answer, such as "not found", would disappear during every background read.
-  const [refusal, setRefusal] = useState<{ identity: string; status: number }>()
-  const answer =
-    query.error instanceof ApiError
-      ? { identity, status: query.error.status }
-      : query.isSuccess || refusal?.identity !== identity
+  // A repeated read of a query without data forgets the failure before it. A page or list that shows the
+  // failure, such as "not found", would disappear during every background read.
+  const [failure, setFailure] = useState<{ identity: string; status?: number; message: string }>()
+  const known = failure?.identity === identity ? failure : undefined
+  const lastFailure =
+    query.error instanceof Error
+      ? {
+          identity,
+          // A read that got no answer says nothing new about the resource.
+          status: query.error instanceof ApiError ? query.error.status : known?.status,
+          message: query.error.message,
+        }
+      : query.isSuccess
         ? undefined
-        : refusal
-  if (answer?.identity !== refusal?.identity || answer?.status !== refusal?.status)
-    setRefusal(answer)
+        : known
+  if (
+    lastFailure?.identity !== failure?.identity ||
+    lastFailure?.status !== failure?.status ||
+    lastFailure?.message !== failure?.message
+  )
+    setFailure(lastFailure)
+  // Opening a view rereads its data. Until then a cached answer may be older than a change made elsewhere.
+  const opened = enabled && allowed && (!realtime || active) ? identity : undefined
+  const [inherited, setInherited] = useState<{ opened?: string; updatedAt: number }>({
+    updatedAt: 0,
+  })
+  if (inherited.opened !== opened)
+    setInherited({
+      opened,
+      updatedAt: query.data?.identity === identity ? query.dataUpdatedAt : 0,
+    })
   const mounted = useRef(false)
   useLayoutEffect(() => {
     mounted.current = true
@@ -165,12 +185,17 @@ export function useScopedQuery<T>({
     status,
     error: query.error instanceof Error ? query.error.message : '',
     /** The HTTP status with which the server last refused this read. It stays until a read succeeds. */
-    errorStatus: enabled && allowed ? answer?.status : undefined,
+    errorStatus: enabled && allowed ? lastFailure?.status : undefined,
+    /** The message of the last failed read. Unlike `error`, it stays during the next read. */
+    failure: enabled && allowed ? (lastFailure?.message ?? '') : '',
     refresh,
     refreshAfterWrite,
     isInitialLoading: enabled && query.isPending,
     isRefreshing: query.isFetching && !query.isPending,
     isCurrent: query.data?.identity === identity,
+    /** The data was cached before this view opened, and the read that confirms it still runs. */
+    isUnconfirmed:
+      query.isFetching && inherited.updatedAt > 0 && inherited.updatedAt === query.dataUpdatedAt,
     updatedAt: query.dataUpdatedAt,
     queryKey,
   }

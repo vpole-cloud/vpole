@@ -20,7 +20,7 @@ const manager = {
   actionStatus: 'idle',
   actionError: '',
   analysisStale: false,
-  connectionsRead: { resource: [], isCurrent: true, status: 'success', error: '' },
+  connectionsRead: { resource: [], isCurrent: true, status: 'success', failure: '' },
   connections: [
     {
       id: 'connection',

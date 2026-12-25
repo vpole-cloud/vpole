@@ -331,3 +331,40 @@ it('keeps the status of a refused read during the next one, until a read succeed
   await act(async () => root.render(<Probe id="b" />))
   expect(state.errorStatus).toBeUndefined()
 })
+
+it('keeps a failure during the next read and marks cached data until it is read again', async () => {
+  let pending = deferred<string>()
+  let state!: ReturnType<typeof useScopedQuery<string>>
+  function Probe() {
+    const value = useScopedQuery({
+      scope: ['api', 'tenant'],
+      key: ['list'],
+      load: () => pending.promise,
+    })
+    useLayoutEffect(() => {
+      state = value
+    })
+    return null
+  }
+  const answer = async (value: string | Error) => {
+    const current = pending
+    pending = deferred<string>()
+    await act(async () => (value instanceof Error ? current.reject(value) : current.resolve(value)))
+  }
+  await act(async () => root.render(<Probe />))
+  await answer(new Error('Offline'))
+  await act(async () => void state.refresh())
+  expect(state).toMatchObject({ status: 'loading', error: '', failure: 'Offline' })
+  await answer('Empty')
+  expect(state).toMatchObject({ failure: '', isUnconfirmed: false })
+  // A background read of an open view does not question what it shows.
+  await act(async () => void state.refresh())
+  expect(state).toMatchObject({ status: 'loading', isUnconfirmed: false })
+  await answer('Empty')
+
+  await act(async () => root.render(null))
+  await act(async () => root.render(<Probe />))
+  expect(state).toMatchObject({ resource: 'Empty', status: 'loading', isUnconfirmed: true })
+  await answer('Rows')
+  expect(state).toMatchObject({ resource: 'Rows', isUnconfirmed: false })
+})

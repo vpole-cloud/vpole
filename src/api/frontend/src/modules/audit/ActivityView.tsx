@@ -54,7 +54,6 @@ function TenantActivity({ administratorRecords }: { administratorRecords: boolea
       <h1>Activity</h1>
       <ActivityFilters key={resets} onApply={setFilter} subjectTypes={resourceTypes} />
       <AuditRecordList
-        key={JSON.stringify(filter)}
         label="Tenant activity"
         queryKey={['tenant', administratorRecords, filter]}
         load={(after, signal) => client.tenant(filter, after, signal)}

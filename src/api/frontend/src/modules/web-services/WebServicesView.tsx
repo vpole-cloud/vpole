@@ -100,6 +100,8 @@ export function WebServicesView() {
     isCurrent: services.isCurrentPage,
     status: services.status,
     error: services.error,
+    failure: services.failure,
+    isUnconfirmed: services.isUnconfirmed,
     refresh: services.refresh,
   }
   const { activeId } = workspace

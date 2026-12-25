@@ -14,8 +14,9 @@ import { ResourceGroupsPage } from './ResourceGroupsPage'
 const answered = {
   resource: {},
   isCurrent: true,
+  isUnconfirmed: false,
   status: 'success' as const,
-  error: '',
+  failure: '',
   refresh: vi.fn(),
 }
 const inConsole = (page: ReactNode) => (

@@ -41,6 +41,8 @@ export function useOverviewData({ apiBaseUrl, token, tenantId, enabled }: UseOve
     isCurrent: overview.isCurrent,
     status: overview.status,
     error: overview.error,
+    failure: overview.failure,
+    isUnconfirmed: overview.isUnconfirmed,
     refresh: overview.refresh,
     data: overview.resource ?? emptyOverview,
   }

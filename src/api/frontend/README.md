@@ -479,6 +479,9 @@ permissions to read and to create. `/sandbox/components` shows every state.
 | No ... in your groups | the same, for a reader who sees only some resource groups | the create action, if access allows |
 
 - After a failed background read the rows stay, with a notice that they may be out of date.
+- A failure stays until a read succeeds (`failure` of `useScopedQuery`), so a retry does not take the controls away.
+- An empty answer from before the view opened (`isUnconfirmed`) counts as loading until it is read again. A
+  background read of an open list never replaces its message.
 - An empty list has its create action in the message, so `showsListTools` hides the one in the header together
   with the search. A user who may not create reads that their access does not include it.
 - The create permission is the one that the form needs: `inAnyGroup` for a resource in a group, none for a

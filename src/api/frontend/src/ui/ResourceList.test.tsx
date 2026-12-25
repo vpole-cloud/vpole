@@ -16,8 +16,9 @@ import { ResourceList } from './ResourceList'
 const answered: ListRead = {
   resource: [],
   isCurrent: true,
+  isUnconfirmed: false,
   status: 'success',
-  error: '',
+  failure: '',
   refresh: () => {},
 }
 const pending: ListRead = { ...answered, resource: null, isCurrent: false, status: 'loading' }
@@ -27,7 +28,7 @@ describe('listState', () => {
     ['rows of a healthy read', {}, 2, {}, 'rows'],
     [
       'rows that a failed reread could not renew',
-      { status: 'error', error: 'Down.' },
+      { status: 'error', failure: 'Down.' },
       2,
       {},
       'rows',
@@ -35,10 +36,10 @@ describe('listState', () => {
     ['rows of the page before, while the next one loads', { isCurrent: false }, 2, {}, 'rows'],
     ['no answer yet', pending, 0, {}, 'loading'],
     ['a read that is turned off', { ...pending, status: 'idle' }, 0, {}, 'loading'],
-    ['a failed first read', { ...pending, status: 'error', error: 'Down.' }, 0, {}, 'failed'],
+    ['a failed first read', { ...pending, status: 'error', failure: 'Down.' }, 0, {}, 'failed'],
     ['a failure without a message', { ...pending, status: 'error' }, 0, {}, 'failed'],
-    ['a failed reread of an empty list', { status: 'error', error: 'Down.' }, 0, {}, 'failed'],
-    ['a retry after that failure', { status: 'loading', error: 'Down.' }, 0, {}, 'failed'],
+    ['a failed reread of an empty list', { status: 'error', failure: 'Down.' }, 0, {}, 'failed'],
+    ['a retry after that failure', { status: 'loading', failure: 'Down.' }, 0, {}, 'failed'],
     [
       'an empty answer of the filter before',
       { isCurrent: false },
@@ -46,6 +47,15 @@ describe('listState', () => {
       { filtered: true },
       'loading',
     ],
+    ['the retry of a failed first read', { ...pending, failure: 'Down.' }, 0, {}, 'failed'],
+    [
+      'an empty answer from before the view opened',
+      { status: 'loading', isUnconfirmed: true },
+      0,
+      {},
+      'loading',
+    ],
+    ['rows from before the view opened', { isUnconfirmed: true }, 2, {}, 'rows'],
     ['a background reread of an empty list', { status: 'loading' }, 0, {}, 'nothing'],
     ['an empty later page', {}, 0, { laterPage: true }, 'empty-page'],
     ['an empty later page of a filter', {}, 0, { laterPage: true, filtered: true }, 'empty-page'],
@@ -59,6 +69,7 @@ describe('listState', () => {
   it('hides the tools of a list that is empty or was never answered', () => {
     expect(showsListTools('nothing', answered)).toBe(false)
     expect(showsListTools('loading', pending)).toBe(false)
+    expect(showsListTools('loading', { ...answered, isUnconfirmed: true })).toBe(false)
     // A filter or a later page stays reachable while its first answer is on its way.
     expect(showsListTools('loading', pending, true)).toBe(true)
     for (const state of ['rows', 'failed', 'no-match', 'empty-page'] as const)
@@ -154,7 +165,7 @@ describe('ResourceList', () => {
     const refresh = vi.fn()
     const list = await show(accessFor('tenant-a', 'Owner'), {
       state: 'failed',
-      read: { ...pending, status: 'error', error: 'The server did not answer in time.', refresh },
+      read: { ...pending, status: 'error', failure: 'The server did not answer in time.', refresh },
     })
     expect(list.querySelector('[role=alert]')?.textContent).toContain(
       'Databases could not be loadedThe server did not answer in time.',

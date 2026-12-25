@@ -136,11 +136,12 @@ const databases: ListKind = {
 const answered: ListRead = {
   resource: [],
   isCurrent: true,
+  isUnconfirmed: false,
   status: 'success',
-  error: '',
+  failure: '',
   refresh: ignore,
 }
-const down = { status: 'error', error: 'The server did not answer in time.' } as const
+const down = { status: 'error', failure: 'The server did not answer in time.' } as const
 const listStates: {
   name: string
   state: ListState
