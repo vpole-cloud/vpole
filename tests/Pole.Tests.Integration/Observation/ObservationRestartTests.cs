@@ -51,6 +51,7 @@ public sealed class ObservationRestartTests
         world.Context = 2;
         await server.EndedAsync(2);
         world.Context = 3;
+        await server.ClaimedAsync(3);
         await server.ScanAsync(2);
         Assert.Equal(["key 1", "key 2", "key 3"], world.Claims);
         Assert.Equal(0, server.Waiting);
@@ -61,8 +62,7 @@ public sealed class ObservationRestartTests
     {
         var world = new World { End = _ => "source ends" };
         await using var server = await world.StartServerAsync();
-        await server.EndedAsync(1);
-        await server.ScanAsync(1);
+        await server.WaitingAsync(1);
         world.Context = null;
         await server.ScanAsync(1);
         world.Context = 1;
@@ -87,7 +87,7 @@ public sealed class ObservationRestartTests
         await server.ScanAsync(1);
         world.Clock.Advance(ObservationPolicy.RestartInterval);
         world.EndNow();
-        await server.EndedAsync(1);
+        await server.ClaimedAsync(2);
         await server.ScanAsync(2);
         Assert.Equal(["key 1", "key 1"], world.Claims);
     }
@@ -97,7 +97,7 @@ public sealed class ObservationRestartTests
     {
         var world = new World { Keys = ["ends", "stays"], End = _ => "by key" };
         await using var server = await world.StartServerAsync(maximumSources: 1);
-        await server.EndedAsync(1);
+        await server.ClaimedAsync(2);
         await server.ScanAsync(3);
         Assert.Equal(["ends 1", "stays 1"], world.Claims);
         Assert.Equal(1, server.Waiting);
@@ -108,9 +108,7 @@ public sealed class ObservationRestartTests
     {
         var world = new World { Keys = ["a", "b", "c"], End = _ => "source ends" };
         await using var server = await world.StartServerAsync();
-        await server.EndedAsync(3);
-        await server.ScanAsync(1);
-        Assert.Equal(3, server.Waiting);
+        await server.WaitingAsync(3);
         world.Keys = [];
         world.Clock.Advance(ObservationPolicy.RestartInterval);
         await server.ScanAsync(1);
@@ -209,6 +207,9 @@ public sealed class ObservationRestartTests
                 if (world.ReadIsDue)
                     world.Clock.Advance(TimeSpan.FromMilliseconds(10));
             });
+
+        public Task ClaimedAsync(int count) => UntilAsync(() => world.Claims.Count >= count, wakeup.Notify);
+        public Task WaitingAsync(int count) => UntilAsync(() => WaitingCount == count, wakeup.Notify);
 
         /// <summary>Runs whole scans without moving the clock. The first may already have begun before the call.</summary>
         public async Task ScanAsync(int count)

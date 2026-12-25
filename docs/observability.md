@@ -131,9 +131,12 @@ renews it, about every five minutes.
 
 ### End of an observation
 
-One server watches a workload or the storage of a target while somebody looks at it. The console calls this coverage;
-without it, the console polls. These ends are normal and are not logged. From that moment the server gives out no result
-of the old observation, and its watches close within about a second, or within 10 s when only the viewer is gone:
+One server watches a workload or the storage of a target while somebody looks at it. The console calls this coverage.
+Without it, the console reads a workload every 20 s. The storage page has no such interval: it reads again when its
+observation is back, when the page becomes visible again, or on a manual refresh.
+
+These ends are normal and are not logged. From that moment the server gives out no result of the old observation, and
+its watches close within about a second, or within 10 s when only the viewer is gone:
 
 - nobody looks any more, or the interest of the viewer expired;
 - the deployment has a new generation, resource revision or placement, or is deleted;
@@ -165,8 +168,10 @@ is such a case.
 - A new generation, resource revision, placement or connection of the target ends the wait: the observation starts within
   about a second. So a prepared cluster gets its live observation about a second after its configuration, without a
   reload of the page.
-- During the wait the page has no live updates, and the console reads the state every 20 s. The log has nothing about a
-  source that ended normally, and at most one warning in 30 s from each server for a failure that repeats.
+- During the wait the page has no live updates. The page of a workload still reads its state every 20 s; the storage
+  page can keep its last answer or an error until the next attempt.
+- The log has nothing about a source that ended normally, and at most one warning in 30 s from each server for a failure
+  that repeats.
 
 ### Delay of a change
 
